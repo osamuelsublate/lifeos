@@ -1,6 +1,8 @@
 // Os widgets do Início. Cada parte nativa do LifeOS (Agenda, Diário, E-mail, Entregas, Aprovações, Memória…) e cada app
 // (Finanças, Treino e os que você criar) tem um widget; um artefato também pode virar widget. O arranjo (onde fica cada um,
-// e de que tamanho) é seu: arraste pelo topo, puxe as bordas. Fica guardado neste navegador.
+// e de que tamanho) é seu: arraste pelo topo, puxe as bordas. Fica guardado neste navegador e, com a ponte, também em
+// `.lifeos/preferencias.json` (a chave `lifeos-inicio-v2`), para aparecer igual em outro navegador.
+// Com a ponte, cada widget lê o dado real por `clientes/inicio.js`; sem ela, os dados de exemplo do protótipo.
 import { TIPOS_ENTREGA } from '../dados/entregas.js';
 import { dominio } from '../dados/dominios.js';
 import { entradaPendente, jardimPendente, ressurgir, notaDoDia } from '../dados/cofre.js';
@@ -13,6 +15,8 @@ import { INSTALADOS } from '../dados/apps.js';
 import { arquivo, ARQUIVOS, APP_DA_PASTA, gavetaDe } from '../dados/memoria.js';
 import { ARTEFATOS, artefato, TIPOS_ART } from '../dados/artefatos.js';
 import { loja } from '../loja.js';
+import * as I from '../clientes/inicio.js';
+import '../clientes/diario.js'; // o diário de hoje (o widget "Diário de hoje") vem do cliente do Diário
 
 const atr = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
 export const PASSOS = [
@@ -69,6 +73,24 @@ export function corposDaGalaxia() {
   return out;
 }
 
+// ------------------------------------------------------------------ o dado real (com a ponte) ou o de exemplo
+const gradeHab = () => (I.LIGADA ? I.gradeDeHabitos() || Array.from({ length: 52 }, () => Array(7).fill(0)) : loja.habitos);
+const nHab = () => (I.LIGADA ? I.habitosDiarios() || 1 : 6);
+// o Uso do plano com a ponte: os percentuais só quando o dado chega (nunca estimados do custo); o custo é estimativa
+const SEM_DADO = 'O Claude ainda não informou este limite (ele chega com o aviso de limite do Agent SDK). Sem o dado, o LifeOS não estima um percentual a partir do custo.';
+function usoReal(el, { app, t }) {
+  const pl = I.medidoresDoPlano(), nivel = (p) => (p >= 85 ? 'perigo' : p >= 60 ? 'atencao' : 'ok');
+  const barra = (nome, m) => (m.pct === null
+    ? `<div class="wd-pl wd-pl-sem" title="${atr(SEM_DADO)}"><div class="wd-pl-t"><span>${nome}</span><b>—</b></div><div class="wd-pl-b" role="meter" aria-label="${nome}: sem dado"><i style="width:0"></i></div><small>${pl.lido ? 'sem dado ainda' : 'lendo…'}</small></div>`
+    : `<div class="wd-pl"><div class="wd-pl-t"><span>${nome}</span><b>${m.pct}%</b></div>
+      <div class="wd-pl-b ${nivel(m.pct)}" role="meter" aria-valuenow="${m.pct}" aria-valuemin="0" aria-valuemax="100" aria-label="${nome}: ${m.pct}% usado"><i style="width:${Math.min(100, m.pct)}%"></i></div>${m.reinicia ? `<small>reinicia ${app.esc(m.reinicia)}</small>` : ''}</div>`);
+  const top = I.maisUsadosNaSemana(3);
+  el.querySelector('#ini-uso').innerHTML = barra('Sessão atual', pl.sessao) + barra('Semana · todos os modelos', pl.semana)
+    + (t === 'p' ? '' : barra('Semana · Opus', pl.opus))
+    + (t === 'g' || t === 'm' ? `<div class="wd-pl-top"><span>O que mais usou nesta semana <small class="suave">(custo estimado)</small></span>${top.map(([f, v]) => `<div><code>${app.esc(f)}</code><b>${app.usd(v)}</b></div>`).join('') || '<div class="suave">nada nos últimos 7 dias</div>'}</div>` : '')
+    + `<p class="wd-pl-pe">${pl.nome ? `Plano ${app.esc(pl.nome)} · ` : ''}sem cobrança por uso: os limites reiniciam sozinhos; os custos são estimativas</p>`;
+}
+
 // ------------------------------------------------------------------ o catálogo
 // cada widget: { id, nome, ic, de: 'lifeos' | 'app' | 'artefato', rota, tam: [w, h] (padrão), min: [w, h], tour, html(ctx), ligar?(el, ctx), atualizar?(el, ctx) }
 // ctx = { app, w, h, t: 'p' | 'm' | 'g' } (pequeno, médio, grande: o widget mostra mais quando cresce)
@@ -96,24 +118,24 @@ const NATIVOS = [
   { id: 'agenda', nome: 'Hoje na Agenda', curto: 'Agenda', ic: 'calcheck', rota: 'agenda/hoje', tam: [3, 4], min: [3, 2], tour: 'inicio.hoje',
     html: () => '<div class="wd-agenda" id="ini-agenda"></div><ul class="mini-tarefas" id="ini-tarefas"></ul>',
     atualizar(el, { app, h, t }) {
-      const { esc, svg } = app, agora = 10.5;
-      const com = itensDoDia().filter((i) => i.ini !== null && i.tipo !== 'habito' && loja.naLente(i.dominio)).sort((a, b) => a.ini - b.ini);
+      const { esc, svg } = app, agora = I.LIGADA ? I.agoraEmHoras() : 10.5; // sem a ponte, o "agora" fixo do protótipo
+      const com = (I.LIGADA ? I.compromissosDeHoje() : itensDoDia().filter((i) => i.ini !== null && i.tipo !== 'habito')).filter((i) => loja.naLente(i.dominio)).sort((a, b) => a.ini - b.ini);
       const prox = com.filter((i) => (i.fim ?? i.ini) >= agora);
       el.querySelector('#ini-agenda').innerHTML = (t === 'p' ? prox.slice(0, 1) : prox.slice(0, Math.max(1, h - 2))).map((i) => `<a class="wd-ev ${i.ini <= agora ? 'agora' : ''}" href="#/agenda/item/${atr(i.id)}">
         <span class="mono">${hh(i.ini)}</span><span class="wd-ev-t">${esc(i.titulo)}</span>${i.ini <= agora ? '<small>agora</small>' : ''}</a>`).join('') || `<p class="p suave">Nada mais com horário hoje.</p>`;
-      const abertas = loja.tarefas.filter((x) => !x.feita && !x.descartada && loja.naLente(x.dominio));
+      const abertas = (I.LIGADA ? I.tarefasAbertas() : loja.tarefas.filter((x) => !x.feita && !x.descartada)).filter((x) => loja.naLente(x.dominio));
       el.querySelector('#ini-tarefas').innerHTML = t === 'p' ? `<li class="p suave">${abertas.length} ${abertas.length === 1 ? 'tarefa aberta' : 'tarefas abertas'}</li>`
-        : abertas.slice(0, Math.max(1, h - 2)).map((x) => `<li><label><input type="checkbox" data-t="${x.id}"><span>${esc(x.txt)}</span></label>${x.skill ? `<span class="rotulo marca">${x.skill}</span>` : ''}</li>`).join('') || '<li class="suave p">Tudo feito por hoje.</li>';
+        : abertas.slice(0, Math.max(1, h - 2)).map((x) => `<li><label><input type="checkbox" data-t="${atr(x.id)}"><span>${esc(x.txt)}</span></label>${x.skill ? `<span class="rotulo marca">${esc(x.skill)}</span>` : ''}</li>`).join('') || '<li class="suave p">Tudo feito por hoje.</li>';
     },
-    conta: () => loja.tarefas.filter((x) => !x.feita && !x.descartada).length },
+    conta: () => (I.LIGADA ? I.tarefasAbertas().length : loja.tarefas.filter((x) => !x.feita && !x.descartada).length) },
   { id: 'email', nome: 'E-mail', ic: 'mail', rota: 'email', tam: [3, 2], min: [3, 2], tour: 'inicio.email',
     html: () => '<div class="wd-lista" id="ini-email"></div>',
     atualizar(el, { app, h }) {
-      const { esc } = app, ps = emails.filter((x) => x.grupo === 'precisa' && naCaixa(x));
+      const { esc } = app, ps = I.LIGADA ? I.emailsQuePrecisam() : emails.filter((x) => x.grupo === 'precisa' && naCaixa(x));
       el.querySelector('#ini-email').innerHTML = `<p class="wd-num"><b>${ps.length}</b> ${ps.length === 1 ? 'precisa' : 'precisam'} de você</p>`
         + ps.slice(0, Math.max(0, h - 2) * 2).map((x) => `<a class="wd-linha" href="#/email/${atr(x.id)}"><b>${esc(x.de)}</b><span>${esc(x.assunto)}</span><small>${esc(x.hora)}</small></a>`).join('');
     },
-    conta: () => precisamDeVoce() },
+    conta: () => (I.LIGADA ? I.emailsQuePrecisam().length : precisamDeVoce()) },
   { id: 'diario', nome: 'Diário de hoje', curto: 'Diário', ic: 'notebook', rota: 'diario', tam: [4, 3], min: [3, 2], tour: 'inicio.diario',
     html: () => '<div id="ini-diario"></div>',
     atualizar(el, { app, t }) {
@@ -125,11 +147,11 @@ const NATIVOS = [
     } },
   { id: 'habitos', nome: 'Hábitos', ic: 'flame', rota: 'agenda/habitos', tam: [8, 3], min: [3, 2], tour: 'inicio.habitos',
     html: ({ app, w, t }) => {
-      const { svg } = app, dias = loja.habitos.flat().filter((v) => v > 0.02).length, semanas = t === 'p' ? 8 : Math.min(52, Math.max(12, Math.floor((w * 88) / 16)));
-      const sem = loja.habitos.slice(-semanas);
-      return `<div class="wd-hab-topo"><span class="p suave"><b style="color:var(--marca)">18 dias</b> de sequência · ${dias} dias com hábitos no ano</span>
+      const { svg } = app, grade = gradeHab(), dias = grade.flat().filter((v) => v > 0.02).length, semanas = t === 'p' ? 8 : Math.min(52, Math.max(12, Math.floor((w * 88) / 16)));
+      const sem = grade.slice(-semanas), seq = I.LIGADA ? I.sequenciaDeHabitos(grade) : 18, de = nHab();
+      return `<div class="wd-hab-topo"><span class="p suave"><b style="color:var(--marca)">${seq} ${seq === 1 ? 'dia' : 'dias'}</b> de sequência · ${dias} dias com hábitos no ano</span>
           ${t === 'g' || w >= 6 ? `<div class="seg direita" id="ini-modo" data-tour="inicio.habitos-modo"><button class="on" data-m="grafico">Gráfico</button><button data-m="skyline">${svg('cubo3')}Skyline 3D</button></div>` : ''}</div>
-        <div id="ini-grafico"><div class="heat" id="ini-heat">${sem.map((s, k) => s.map((v, d) => `<i data-n="${nivel(v)}" title="${Math.round(v * 6)} de 6 hábitos · ${DSEM[d]}, há ${semanas - 1 - k} ${semanas - 1 - k === 1 ? 'semana' : 'semanas'}"></i>`).join('')).join('')}</div>
+        <div id="ini-grafico"><div class="heat" id="ini-heat">${sem.map((s, k) => s.map((v, d) => `<i data-n="${nivel(v)}" title="${Math.round(v * de)} de ${de} hábitos · ${DSEM[d]}, há ${semanas - 1 - k} ${semanas - 1 - k === 1 ? 'semana' : 'semanas'}"></i>`).join('')).join('')}</div>
           ${t === 'p' ? '' : `<span class="heat-leg">Menos ${[0, 1, 2, 3, 4].map((n) => `<i style="background:var(--heat${n})"></i>`).join('')} Mais</span>`}</div>
         <div class="cena skyline" id="ini-skyline" hidden></div><div class="dica-3d" id="ini-dica" hidden></div>`;
     },
@@ -140,7 +162,7 @@ const NATIVOS = [
         el.querySelector('#ini-grafico').hidden = modo !== 'grafico';
         const cena = el.querySelector('#ini-skyline'), dica = el.querySelector('#ini-dica'); cena.hidden = modo !== 'skyline';
         if (modo === 'skyline' && !sky) app.tres().then((t) => { if (!vivo) return;
-          sky = t.skyline(cena, { semanas: loja.habitos, aoPassar(p) { dica.hidden = !p; if (p) { dica.textContent = `${Math.round(p.valor * 6)} de 6 hábitos · ${DSEM[p.dia]}`; dica.style.left = cena.offsetLeft + p.x + 'px'; dica.style.top = cena.offsetTop + p.y + 'px'; } } }); }).catch(() => cena.classList.add('sem-3d'));
+          sky = t.skyline(cena, { semanas: gradeHab(), aoPassar(p) { dica.hidden = !p; if (p) { const de = nHab(); dica.textContent = `${Math.round(p.valor * de)} de ${de} hábitos · ${DSEM[p.dia]}`; dica.style.left = cena.offsetLeft + p.x + 'px'; dica.style.top = cena.offsetTop + p.y + 'px'; } } }); }).catch(() => cena.classList.add('sem-3d'));
       };
       const f = (e) => { const m = e.target.closest('#ini-modo button'); if (m) alternar(m.dataset.m); };
       el.addEventListener('click', f);
@@ -156,11 +178,14 @@ const NATIVOS = [
     </div>`,
     ligar(el, { app }) {
       const alvo = el.querySelector('#ini-gx'), dica = el.querySelector('#ini-gx-dica');
-      const corpos = corposDaGalaxia(), ocultos = gxOcultos();
-      for (const [t] of GX_TIPOS) {
-        const n = corpos.filter((c) => c.tipo === t).length, b = el.querySelector(`.gx-leg[data-tipo="${t}"]`);
+      const ocultos = gxOcultos();
+      const contar = (corpos) => { for (const [t] of GX_TIPOS) {
+        const n = corpos ? corpos.filter((c) => c.tipo === t).length : '', b = el.querySelector(`.gx-leg[data-tipo="${t}"]`);
         b.querySelector('small').textContent = n; b.setAttribute('aria-pressed', String(!ocultos.includes(t)));
-      }
+      } };
+      // com a ponte, os corpos vêm do índice do cofre (`GET /api/galaxia`); sem ela, dos dados de exemplo
+      const corposP = I.LIGADA ? I.galaxia() : Promise.resolve(corposDaGalaxia());
+      contar(null);
       let gx = null, vivo = true, ultimo = null;
       const passar = (c, pos) => {
         if (!c) { dica.hidden = true; ultimo = null; return; }
@@ -175,7 +200,7 @@ const NATIVOS = [
         if (y + dh > H - 8) y = pos.y - dh - 14;
         dica.style.transform = `translate(${Math.max(8, x)}px, ${Math.max(8, y)}px)`;
       };
-      app.tres().then((t) => {
+      corposP.then((corpos) => { if (vivo) contar(corpos); return Promise.all([corpos, app.tres()]); }).then(([corpos, t]) => {
         if (!vivo) return;
         gx = t.galaxia(alvo, { corpos, cores: GX_CORES, ocultos, aoPassar: passar, aoClicar: (c) => { if (c.rota) app.ir(c.rota); } });
         alvo.gx = gx;
@@ -193,15 +218,20 @@ const NATIVOS = [
       return () => { vivo = false; el.removeEventListener('click', clique); gx?.destruir(); };
     },
     atualizar(el, { app }) {
-      const { esc } = app, ent = entradaPendente().length, jar = jardimPendente();
+      const { esc } = app, k = I.LIGADA ? I.contasDaMemoria() : null;
+      const ent = k ? k.entrada ?? '…' : entradaPendente().length, jar = k ? k.triagem ?? '…' : jardimPendente();
       el.querySelector('#ini-gx-chips').innerHTML = `<a href="#/memoria/entrada" title="Notas que esperam destino">Caixa de entrada<b>${ent || '0'}</b></a>
         <a href="#/memoria/triagem" title="Propostas da triagem">Triagem<b>${esc(String(jar || 0))}</b></a>`;
     } },
   { id: 'rotinas', nome: 'Próximas rotinas', curto: 'Rotinas', ic: 'clock', rota: 'rotinas', tam: [4, 2], min: [3, 2], tour: 'inicio.rotinas',
-    html: ({ app, h }) => `<ul class="mini-lista">${loja.rotinas.slice(0, Math.max(2, h * 2 - 1)).map((r) => `<li>${app.svg('clock')}<span>${app.esc(r.nome)}</span><small>${r.proxima}</small></li>`).join('')}</ul>` },
+    html: ({ app, h }) => { const rs = I.LIGADA ? I.rotinasProximas() : loja.rotinas;
+      return rs.length ? `<ul class="mini-lista">${rs.slice(0, Math.max(2, h * 2 - 1)).map((r) => `<li>${app.svg('clock')}<span>${app.esc(r.nome)}</span><small>${app.esc(r.proxima)}</small></li>`).join('')}</ul>`
+        : '<p class="p suave">Nenhuma rotina ligada.</p>'; },
+    atualizar: I.LIGADA ? (el, ctx) => { el.innerHTML = widget('rotinas').html(ctx); } : undefined },
   { id: 'uso', nome: 'Uso do plano', curto: 'Uso do plano', ic: 'pulso', rota: 'insights', tam: [4, 3], min: [3, 2], tour: 'inicio.uso',
     html: () => '<div id="ini-uso" class="wd-plano"></div>',
     atualizar(el, { app, t }) {
+      if (I.LIGADA) return usoReal(el, { app, t });
       const pl = loja.plano, falta = Math.max(0, pl.sessao.reinicia - Date.now()), h = Math.floor(falta / 36e5), m = Math.round((falta % 36e5) / 6e4);
       const nivel = (p) => (p >= 85 ? 'perigo' : p >= 60 ? 'atencao' : 'ok');
       const barra = (nome, p, quando) => `<div class="wd-pl"><div class="wd-pl-t"><span>${nome}</span><b>${p}%</b></div>
@@ -252,18 +282,19 @@ const WAPP = {
 const widgetDeApp = (a) => {
   const d = INSTALADOS[a.id] || {}, w = WAPP[a.id];
   return { id: 'app:' + a.id, nome: a.nome, ic: a.ic, de: 'app', rota: 'apps/' + a.id, tam: [3, 3], min: [3, 2], tour: 'inicio.app',
-    html: w?.html || (({ app }) => { const pasta = (d.pasta || a.id + '/').replace(/\/$/, ''), n = ARQUIVOS.filter((x) => x.c.startsWith(pasta + '/') && !x.c.endsWith('CLAUDE.md')).length;
+    html: w?.html || (({ app }) => { const pasta = (d.pasta || a.pasta || a.id + '/').replace(/\/$/, ''), n = (I.LIGADA ? I.notasNaPasta(pasta) : null) ?? ARQUIVOS.filter((x) => x.c.startsWith(pasta + '/') && !x.c.endsWith('CLAUDE.md')).length;
       return `<p class="wd-grande">${n}<small> ${n === 1 ? 'nota' : 'notas'} em ${app.esc(pasta)}/</small></p><p class="p suave">${app.esc(a.desc)}</p>
-        <div class="wd-pares">${(d.skills || []).map((s) => `<span>${app.svg('zap')}<code>${app.esc(s)}</code></span>`).join('')}</div>`; }),
+        <div class="wd-pares">${(d.skills || a.skills || []).map((s) => `<span>${app.svg('zap')}<code>${app.esc(s)}</code></span>`).join('')}</div>`; }),
     atualizar: w?.atualizar };
 };
 // um artefato no Início: a caixa isolada com ele rodando (vivo: lê as notas)
-const widgetDeArtefato = (a) => ({ id: 'artefato:' + a.id, nome: a.titulo, ic: TIPOS_ART[a.tipo][1], de: 'artefato', rota: 'memoria/' + a.nota, tam: [6, 5], min: [4, 3], tour: 'inicio.artefato',
+const widgetDeArtefato = (a) => ({ id: 'artefato:' + a.id, nome: a.titulo, ic: TIPOS_ART[a.tipo]?.[1] || 'board', de: 'artefato', rota: 'memoria/' + a.nota, tam: [6, 5], min: [4, 3], tour: 'inicio.artefato',
   html: () => `<iframe class="art-frame wd-art" data-art="${atr(a.id)}" title="${atr(a.titulo)}"></iframe>` });
 
 /** O catálogo inteiro, na hora (os apps e os artefatos mudam). */
 export function catalogo() {
-  return [...NATIVOS.map((x) => ({ ...x, de: 'lifeos' })), ...APPS.map(widgetDeApp), ...ARTEFATOS.map(widgetDeArtefato)];
+  const arts = [...ARTEFATOS, ...(I.LIGADA ? I.widgetsExtra().filter((x) => !ARTEFATOS.some((a) => a.id === x.id)) : [])];
+  return [...NATIVOS.map((x) => ({ ...x, de: 'lifeos' })), ...APPS.map(widgetDeApp), ...arts.map(widgetDeArtefato)];
 }
 export const widget = (id) => catalogo().find((x) => x.id === id) || null;
 
@@ -295,8 +326,9 @@ export function arrumar(itens, fixo = null, cols = COLS, antes = null) {
   }
   return itens;
 }
+let TINHA_LOCAL = false; // este navegador já tinha um arranjo seu (senão, o das preferências vale)
 function carregar() {
-  try { const s = JSON.parse(localStorage.getItem(CHAVE) || 'null'); if (s?.itens) return s; } catch { /* começa do padrão */ }
+  try { const s = JSON.parse(localStorage.getItem(CHAVE) || 'null'); if (s?.itens) { TINHA_LOCAL = true; return s; } } catch { /* começa do padrão */ }
   try { // o arranjo de antes da galáxia: mantém o seu, e a Memória (agora a galáxia) vira uma faixa de ponta a ponta
     const v1 = JSON.parse(localStorage.getItem('lifeos-inicio-v1') || 'null');
     if (v1?.itens) { const m = v1.itens.find((x) => x.id === 'memoria'); if (m) Object.assign(m, { x: 0, w: COLS, h: 5 }); arrumar(v1.itens, m || null); arrumar(v1.itens); return v1; }
@@ -304,17 +336,41 @@ function carregar() {
   return { itens: PADRAO.map((x) => ({ ...x })), fora: [], vistos: [] };
 }
 export const arranjo = carregar();
-export function salvar() { try { localStorage.setItem(CHAVE, JSON.stringify(arranjo)); } catch { /* sem armazenamento: vale só nesta visita */ } }
+const gravarLocal = () => { try { localStorage.setItem(CHAVE, JSON.stringify(arranjo)); } catch { /* sem armazenamento: vale só nesta visita */ } };
+/** Guarda o arranjo neste navegador e, com a ponte, nas preferências do cofre (a cópia que outro navegador lê). */
+export function salvar() { arranjo.quando = Date.now(); TINHA_LOCAL = true; gravarLocal(); I.guardarArranjo(arranjo); }
+/**
+ * Com a ponte: junta o arranjo deste navegador com o das preferências. Vale o mais novo (`quando`); um navegador sem
+ * arranjo seu pega o das preferências; um arranjo daqui que as preferências ainda não têm vai para lá.
+ * Devolve `true` quando o arranjo da tela mudou.
+ */
+export function sincronizarArranjo() {
+  if (!I.LIGADA) return false;
+  const p = I.arranjoDasPreferencias();
+  if (p && (!TINHA_LOCAL || (p.quando || 0) > (arranjo.quando || 0))) {
+    if (JSON.stringify(p.itens) === JSON.stringify(arranjo.itens) && JSON.stringify(p.fora || []) === JSON.stringify(arranjo.fora)) { arranjo.quando = p.quando; return false; }
+    arranjo.itens = p.itens.filter((x) => x && typeof x.id === 'string').map((x) => ({ id: x.id, x: +x.x || 0, y: +x.y || 0, w: Math.max(1, +x.w || 1), h: Math.max(1, +x.h || 1), ...(x.novo ? { novo: true } : {}) }));
+    arranjo.fora = Array.isArray(p.fora) ? p.fora.filter((x) => typeof x === 'string') : [];
+    arranjo.vistos = Array.isArray(p.vistos) ? p.vistos : [];
+    arranjo.quando = p.quando || 0; TINHA_LOCAL = true;
+    arrumar(arranjo.itens); gravarLocal();
+    return true;
+  }
+  if (TINHA_LOCAL && (!p || (arranjo.quando || 0) > (p.quando || 0))) { arranjo.quando ||= Date.now(); I.guardarArranjo(arranjo); }
+  return false;
+}
 /** Tudo que existe e você não tirou entra no Início (um app novo chega no topo, marcado como novo). */
 export function completar() {
   const cat = catalogo(), ids = new Set(cat.map((x) => x.id));
   arranjo.itens = arranjo.itens.filter((x) => ids.has(x.id));
   arranjo.vistos ||= [];
   let mudou = false;
+  // os artefatos que viraram widget (a chave `widgets_extra`, da frente de artefatos) entram no topo, uma vez
+  const extras = new Set(I.LIGADA ? I.widgetsExtra().map((x) => 'artefato:' + x.id) : []);
   for (const w of cat) {
-    if (w.de === 'artefato' || arranjo.fora.includes(w.id) || arranjo.itens.some((x) => x.id === w.id)) continue;
+    if ((w.de === 'artefato' && !extras.has(w.id)) || arranjo.fora.includes(w.id) || arranjo.itens.some((x) => x.id === w.id)) continue;
     if (w.id === 'passos' && lerPassos().fechado) continue;
-    const novo = w.de === 'app' && !PADRAO.some((p) => p.id === w.id);
+    const novo = (w.de === 'app' || w.de === 'artefato') && !PADRAO.some((p) => p.id === w.id);
     const it = { id: w.id, x: 0, y: novo ? 0 : 999, w: w.tam[0], h: w.tam[1], ...(novo ? { novo: true } : {}) };
     arranjo.itens.push(it); arrumar(arranjo.itens, novo ? it : null); mudou = true;
   }
