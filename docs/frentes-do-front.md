@@ -40,8 +40,9 @@ Combinado comum para toda frente que liga uma área do front à ponte. Leia ante
 
 - **A bateria do protótipo** (`tests/e2e/*.spec.ts`, os 15): `npm run test:e2e -- <nome>` na raiz. Ela sobe a ponte
   com o **cofre de demonstração** gerado em 26/11/2026 e o relógio da ponte nesse dia (`tests/playwright.config.ts`),
-  então as telas mostram os dados do protótipo vindos da ponte. Rode os da sua área durante o trabalho e **todos** no
-  fim. Use `LIFEOS_PORTA_TESTE` com uma porta da sua faixa para não colidir com outra frente.
+  então as telas mostram os dados do protótipo vindos da ponte. Rode os da sua área durante o trabalho e, no fim, os
+  da sua área + `tours` (o tour de todas as telas). **Não rode a bateria inteira** (25 min, e várias frentes rodam
+  ao mesmo tempo nesta máquina): ela roda na integração. Use `LIFEOS_PORTA_TESTE` com uma porta da sua faixa.
 - **Os seus**: novos `tests/e2e/<area>-*.spec.ts` para o que ficou real — persistência ao recarregar, ação tipo A que
   a ponte recusa (desfaz), mudança feita fora do app que aparece (onde couber). Se precisar da sua própria ponte, siga
   `tests/e2e/casca-ajuda.ts` (`subirPonte(porta)`).
@@ -52,13 +53,15 @@ Combinado comum para toda frente que liga uma área do front à ponte. Leia ante
 
 | Frente | Portas |
 |---|---|
-| memória e artefatos | 7860–7869 |
+| memória | 7860–7869 |
 | agenda | 7870–7879 |
 | diário e início | 7880–7889 |
 | e-mail | 7890–7899 |
 | entregas e aprovações | 7900–7909 |
-| claude e configurações | 7910–7919 |
+| claude (skills, rotinas, atividade) | 7910–7919 |
 | apps | 7920–7929 |
+| artefatos (e a origem isolada) | 7930–7939 |
+| uso, insights e configurações | 7940–7949 |
 
 ## Entrega
 
