@@ -1,7 +1,7 @@
 import { Cron } from "croner";
 import { existsSync, watch, type FSWatcher } from "node:fs";
 import type { ColunasDePermissao, Execucao } from "../contrato/execucao.ts";
-import type { ServicoExecucoes, ServicoNotificacoes } from "../contrato/servicos.ts";
+import type { ServicoExecucoes, ServicoGit, ServicoNotificacoes } from "../contrato/servicos.ts";
 import type { Banco } from "../db/index.ts";
 import type { Contexto } from "../nucleo/contexto.ts";
 import { ErroDaPonte, naoAchou } from "../nucleo/erros.ts";
@@ -355,6 +355,7 @@ export class Agendador {
 
   criar(obj: Record<string, unknown>, id?: string): RotinaNaTela {
     const lida = this.repo.criar(obj, id);
+    this.mudancaSua(lida.arquivo, `criei a rotina ${lida.dado?.nome ?? lida.id}`);
     this.recarregar(true);
     const tela = this.naTela(lida.id)!;
     this.ctx.eventos.mudou({ recurso: "rotinas", id: lida.id, op: "criou", dado: tela });
@@ -364,6 +365,9 @@ export class Agendador {
   atualizar(id: string, patch: Record<string, unknown>): RotinaNaTela {
     const antes = this.repo.obter(id);
     const lida = this.repo.atualizar(id, patch);
+    const nome = lida.dado?.nome ?? id;
+    const soLigar = Object.keys(patch).length === 1 && patch.ligada !== undefined;
+    this.mudancaSua(lida.arquivo, soLigar ? `${patch.ligada ? "liguei" : "pausei"} a rotina ${nome}` : `editei a rotina ${nome}`);
     if (patch.ligada !== undefined && !!antes?.dado?.ligada !== !!lida.dado?.ligada) {
       this.gravarEstado(id, { ligada_desde: lida.dado?.ligada ? this.agora() : null });
     }
@@ -371,6 +375,15 @@ export class Agendador {
     const tela = this.naTela(id)!;
     this.ctx.eventos.mudou({ recurso: "rotinas", id, op: "mudou", dado: tela });
     return tela;
+  }
+
+  /**
+   * A tela gravou o arquivo da rotina (tipo A): a mudança é sua e entra no commit agrupado "você: …", como as notas
+   * e as skills. (O repositório grava direto no disco; sem isto, o arquivo ficava para o commit da próxima execução.)
+   */
+  private mudancaSua(arquivo: string, resumo: string) {
+    const git = this.ctx.servicos.get("git") as ServicoGit | undefined;
+    git?.marcarMudancaDoUsuario?.(arquivo, resumo);
   }
 
   ligar(id: string, ligada: boolean): RotinaNaTela {
