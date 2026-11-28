@@ -1,3 +1,4 @@
+import { homedir } from "node:os";
 import { isAbsolute, posix, relative, resolve, sep } from "node:path";
 import type { ColunasDePermissao, Origem } from "./execucao.ts";
 
@@ -70,19 +71,35 @@ const ESCREVE = new Set(["Write", "Edit", "MultiEdit", "NotebookEdit"]);
  * conectores e os `CLAUDE.md` (as regras ensinadas entram por `mcp__lifeos__regra_ensinar`; o de um app novo, por
  * `mcp__lifeos__app_registrar`).
  */
-// `.claude/` inteiro, menos `.claude/skills/` (o /criar-skill escreve lá; as execuções que leem conteúdo de fora
-// recebem `colunas.escrita` e não chegam lá)
-const ESCRITA_PROTEGIDA = [/^\.git(\/|$)/, /^\.lixeira(\/|$)/, /^\.lifeos(\/|$)/, /^\.claude(\/(?!skills\/)|$)/, /^\.mcp\.json$/, /(^|\/)CLAUDE\.md$/];
+// `.claude/` INTEIRO (skills entram por `mcp__lifeos__skill_gravar`, que valida o frontmatter: uma skill com
+// `allowed-tools` largo, escrita por uma execução que leu um e-mail, liberaria envio sem aprovação), `CLAUDE.local.md`,
+// e sem diferenciar maiúsculas (macOS, `/mnt/c`). Revisão de 28/11.
+const ESCRITA_PROTEGIDA = [/^\.git(\/|$)/i, /^\.lixeira(\/|$)/i, /^\.lifeos(\/|$)/i, /^\.claude(\/|$)/i, /^\.mcp\.json$/i, /(^|\/)CLAUDE(\.local)?\.md$/i];
 
 /** A escrita em `rel` cai num caminho protegido? (exportado para o aceite de propostas, que grava pelo cofre) */
 export function caminhoProtegidoParaEscrita(rel: string): boolean {
   return ESCRITA_PROTEGIDA.some((r) => r.test(rel));
 }
-const LEITURA_PROTEGIDA = [/^\.git\//, /(^|\/)\.env[^/]*$/];
+const LEITURA_PROTEGIDA = [/^\.git\//i, /(^|\/)\.env[^/]*$/i];
+
+/**
+ * Normaliza o caminho como o Claude Code faz antes de usar (conferido no binário do SDK 0.3.332): apara espaços e
+ * expande `~` e `~/`. `~usuario` é recusado (`null`). Sem isto, `"~/.bashrc"` e `" /etc/passwd"` pareciam relativos ao
+ * cofre e passavam pela trava.
+ */
+export function normalizarComoClaudeCode(caminho: string, home = homedir()): string | null {
+  const c = caminho.trim();
+  if (c === "~") return home;
+  if (c.startsWith("~/")) return home + c.slice(1);
+  if (c.startsWith("~")) return null;
+  return c;
+}
 
 /** O caminho relativo ao cofre (com `/`), ou `null` se fica fora dele. */
 export function relativoAoCofre(caminho: string, raiz: string): string | null {
-  const abs = isAbsolute(caminho) ? resolve(caminho) : resolve(raiz, caminho);
+  const normal = normalizarComoClaudeCode(caminho);
+  if (normal === null || normal.includes("\0")) return null;
+  const abs = isAbsolute(normal) ? resolve(normal) : resolve(raiz, normal);
   const rel = relative(resolve(raiz), abs);
   if (rel === "") return "";
   if (rel.startsWith("..") || isAbsolute(rel)) return null;
@@ -93,6 +110,11 @@ export function relativoAoCofre(caminho: string, raiz: string): string | null {
 export function travaDeCaminho(ferramenta: string, entrada: Record<string, unknown> | undefined, amb: Ambiente): string | null {
   const campo = CAMPO_DO_CAMINHO[ferramenta];
   if (!campo) return null;
+  // o padrão do Glob e o `glob` do Grep também podem apontar para fora
+  for (const k of ferramenta === "Glob" ? ["pattern"] : ferramenta === "Grep" ? ["glob"] : []) {
+    const p = entrada?.[k];
+    if (typeof p === "string" && padraoSaiDoCofre(p)) return "Fora do cofre: o padrão de busca precisa ser relativo ao cofre.";
+  }
   const valor = entrada?.[campo];
   if (valor === undefined || valor === null || valor === "") return null; // Grep/Glob sem `path` = o cwd, que é o cofre
   if (typeof valor !== "string") return "Caminho inválido.";
@@ -103,6 +125,11 @@ export function travaDeCaminho(ferramenta: string, entrada: Record<string, unkno
     return `Caminho protegido (${rel}): use a ferramenta do LifeOS para isso, ou peça à pessoa.`;
   if (!ESCREVE.has(ferramenta) && LEITURA_PROTEGIDA.some((r) => r.test(rel))) return `Caminho protegido (${rel}).`;
   return null;
+}
+
+function padraoSaiDoCofre(p: string): boolean {
+  const t = p.trim();
+  return isAbsolute(t) || t.startsWith("~") || t.split(/[\\/]/).includes("..") || /^[a-zA-Z]:[\\/]/.test(t);
 }
 
 function globParaRegex(glob: string): RegExp {

@@ -104,7 +104,9 @@ export const ehManutencao = (fluxoOuPedido: string) => SKILLS_DE_MANUTENCAO.has(
  * Ferramentas de apagar de um conector (descobertas no `system/init`): vão em `disallowedTools` de toda execução que
  * não seja `/aplicar-acoes` (lá, só quando a pessoa apagou na tela). O Claude nunca apaga por conta própria.
  */
-export const ehFerramentaDeApagar = (nome: string) => /^mcp__.+__(delete|remove|trash|destroy|apagar|excluir)[a-z_]*$/i.test(nome);
+export const ehFerramentaDeApagar = (nome: string) =>
+  nome === "mcp__lifeos__despublicar_artefato" ||
+  /^mcp__.+__(?:.*_)?(delete|remove|trash|destroy|purge|wipe|erase|unpublish|apagar|excluir|remover|despublicar)(?:_|$)/i.test(nome);
 
 /** O corpo de `POST /api/execucoes`. */
 export const PedidoDeExecucao = z.object({

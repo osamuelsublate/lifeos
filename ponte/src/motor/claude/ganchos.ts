@@ -9,7 +9,7 @@ import { validarFrontmatter } from "../../contrato/notas.ts";
 import type { ServicoGit } from "../../contrato/servicos.ts";
 import { lerDonos, type DonoDeApp } from "./manifesto.ts";
 import { talvez } from "./servicos.ts";
-import { comCaminhoReal, real, restricaoDaExecucao } from "./trava.ts";
+import { caminhoReal, comCaminhoReal, real, restricaoDaExecucao } from "./trava.ts";
 
 /**
  * Os ganchos em código (`options.hooks`), conferidos em https://code.claude.com/docs/en/agent-sdk/hooks.md e nos
@@ -53,7 +53,7 @@ export interface Alvo {
 /** O caminho dentro do cofre, ou `null` se sai dele (com `..` ou por link simbólico). */
 export function dentroDoCofre(raiz: string, caminho: string): Alvo | null {
   const raizReal = real(resolve(raiz));
-  const abs = real(isAbsolute(caminho) ? resolve(caminho) : resolve(raiz, caminho));
+  const abs = caminhoReal(caminho, raiz);
   const rel = relative(raizReal, abs);
   if (rel === "" || rel.startsWith("..") || isAbsolute(rel)) return null;
   return { absoluto: abs, relativo: rel.split(sep).join("/") };
