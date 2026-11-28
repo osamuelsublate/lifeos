@@ -1,0 +1,15 @@
+nome: Resumo do dia
+skill: /resumo-do-dia
+quando:
+  frequencia: diaria
+  dias: [seg, ter, qua, qui, sex, sab, dom]
+  hora: "07:00"
+cron: "0 7 * * *"
+modelo: sonnet
+teto_usd: 0.10
+livre: [Read, Grep, Glob, mcp__lifeos__entregar]
+aprovacao: []
+nunca: [Bash, WebFetch]
+avisa: [entrega, problema]
+ligada: false
+perdida: rodar

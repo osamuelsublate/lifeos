@@ -106,7 +106,11 @@ const json = <T>(s: unknown, padrao: T): T => {
 type Linha = Record<string, unknown>;
 
 export class IndiceDoCofre implements ServicoIndice {
-  readonly raiz: string;
+  private readonly raizDe: () => string;
+  /** A raiz é lida a cada uso: a instalação pode trocar a pasta do cofre com a ponte no ar. */
+  get raiz(): string {
+    return resolve(this.raizDe());
+  }
   private resolvedor = new Resolvedor();
   private resolvedorPronto = false;
   private pastasDeApps: Set<string> | null = null;
@@ -115,9 +119,9 @@ export class IndiceDoCofre implements ServicoIndice {
 
   constructor(
     private readonly db: Banco,
-    raiz: string,
+    raiz: string | (() => string),
   ) {
-    this.raiz = resolve(raiz);
+    this.raizDe = typeof raiz === "string" ? () => raiz : raiz;
   }
 
   // ================================================================ escrita
