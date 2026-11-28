@@ -30,9 +30,11 @@ async function abrirNota(page: Page, c: string) {
 }
 /** O botão direito numa nota da árvore (a pasta dela já abre quando a nota está aberta). */
 async function menuDaArvore(page: Page, c: string) {
+  // a árvore se redesenha quando algo chega da ponte: o clique (que já rola até o item) tenta de novo se ele for trocado
   const no = page.locator(`#mem-arvore a.mem-no[href="${nota(c)}"]`);
-  await no.scrollIntoViewIfNeeded();
+  await expect(no).toBeVisible({ timeout: 10_000 });
   await no.click({ button: "right" });
+  await expect(page.locator(".menu [data-cm]").first()).toBeVisible();
 }
 
 test("editar uma nota, recarregar e continuar lá", async ({ page }) => {
