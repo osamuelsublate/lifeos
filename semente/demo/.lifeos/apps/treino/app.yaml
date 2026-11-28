@@ -1,0 +1,175 @@
+# O app Treino do cofre de demonstração: só um manifesto, desenhado pela biblioteca de blocos do LifeOS
+# (ponte/src/apps/blocos.ts). As notas e os arquivos ficam em treino/ (o formato está em treino/CLAUDE.md).
+nome: Treino
+slug: treino
+icone: dumbbell
+categoria: Saúde
+descricao: O plano da semana e a evolução das cargas
+pasta: treino/
+skill: /treino
+skills: [/treino]
+rotinas: []
+ordem: 2
+subtitulo: "{semana}"
+widget: { largura: 3, altura: 3 }
+resumo: "O plano da semana, o treino de hoje e a sua evolução. O Claude ajusta o volume conforme o sono e a agenda; você treina e marca."
+tela:
+  - bloco: botao-skill
+    id: ajustar
+    rotulo: Ajustar o plano
+    skill: /treino
+    modelo: sonnet
+    principal: true
+    icone: sparkle
+    argumento:
+      titulo: Ajustar o plano de treino
+      texto: "Diga o que mudar. O Claude reescreve `treino/plano.md` levando em conta o sono, a agenda e as cargas atuais."
+      sugestoes: [Deixar a semana mais leve, Trocar a corrida de sábado por bicicleta, Subir a carga do supino, "Viajo na semana que vem: treinos de hotel"]
+      lugar: "Ex.: tirar o treino de sexta e compensar no domingo"
+    ajuda:
+      titulo: Ajustar o plano
+      tipo: [B]
+      voce: "Clica para abrir a janela \"Ajustar o plano de treino\". Escolhe uma das sugestões (ela vai para a caixa de texto) ou escreve o que mudar, e clica em \"Pedir ao Claude\". Com a caixa vazia nada é enviado. \"Cancelar\", ×, Esc ou um clique fora fecham sem pedir."
+      claude: Reescreve `treino/plano.md` levando em conta o sono, a agenda e as cargas atuais. O plano ajustado chega em Entregas.
+      como: "a skill `/treino`, no Sonnet, com o seu pedido depois do nome"
+      experimente: Clique e escolha "Deixar a semana mais leve".
+
+  - bloco: lista-pendencias
+    id: semana
+    onde: topo
+    estilo: semana
+    consulta: { onde: { tipo: treino, data: { maior_igual: "@semana", menor_igual: "@semana+6d" } }, ordenar: data }
+    item: nome
+    detalhe: "{detalhe}"
+    estado: estado
+    estados:
+      feito: { icone: okc, cor: sucesso, texto: feito }
+      hoje: { icone: pontoc, cor: atencao, texto: hoje }
+      a-fazer: { icone: pontoc, cor: neutro, texto: a fazer }
+      descanso: { icone: bed, cor: neutro, texto: descanso }
+    vazio: O plano desta semana ainda não foi montado.
+    ajuda:
+      titulo: A semana
+      tipo: [A, C]
+      voce: "Vê os sete dias: o treino de cada um, um detalhe e o estado (feito, hoje, a fazer ou descanso). O dia de hoje vem destacado e vira \"feito\" quando você marca todos os exercícios. No celular os dias viram uma lista."
+      claude: Monta o plano no domingo, junto com o /planejar-semana.
+      como: "uma nota por dia, `treino/AAAA-MM-DD.md`"
+
+  - bloco: lista-pendencias
+    id: hoje
+    titulo: "Hoje · {nome}"
+    consulta: { onde: { tipo: treino, data: "@hoje" }, desdobrar: exercicios }
+    item: nome
+    detalhe: "era {antes}"
+    fim: ["{serie}", "{carga}"]
+    marcar: feito
+    ao_completar: { campo: estado, valor: feito, senao: hoje }
+    etiqueta: { se: antes, texto: reduzido }
+    aviso: { titulo: Ajuste do Claude, campo: ajuste }
+    progresso: exercícios
+    vazio: Hoje não tem treino no plano.
+    ajuda:
+      titulo: O treino de hoje
+      tipo: [A, C]
+      voce: "Vê os exercícios do dia, o ajuste que o Claude fez e marca cada um conforme faz: clique em qualquer ponto da linha. A contagem e a barra andam a cada marca; \"reduzido\" mostra como o exercício era antes do ajuste. Com todos marcados, o dia vira \"feito\" na semana e o anel \"Carga da semana\" sobe."
+      claude: Reduz ou aumenta o volume antes de você acordar e explica o motivo na faixa do ajuste.
+      como: "`PATCH /api/apps/treino/registros` grava o `feito` do exercício na nota do dia"
+      experimente: Marque um exercício e veja a barra andar.
+
+  - bloco: grafico-linha
+    id: cargas
+    titulo: Evolução das cargas
+    subtitulo: kg · 8 semanas
+    consulta: { fonte: registro.csv, onde: { exercicio: { em: [Levantamento terra, Agachamento, Supino] } } }
+    x: data
+    por: semana
+    y: carga_kg
+    serie: exercicio
+    agregar: maximo
+    unidade: kg
+    pontos: 8
+    ajuda:
+      titulo: Evolução das cargas
+      tipo: [A, C]
+      voce: Acompanha a carga dos três exercícios principais nas últimas semanas. Pare o mouse num ponto para ver o valor daquela semana; a legenda mostra o ganho no período.
+      claude: Lê as cargas que você registra e propõe a próxima progressão.
+      como: "o registro `treino/registro.csv`, a maior carga de cada semana"
+
+  - bloco: skyline-3d
+    id: volume
+    titulo: "{sessoes} sessões no último ano"
+    consulta: { fonte: sessoes.csv }
+    data: data
+    valor: volume
+    semanas: 52
+    nota: "Volume por dia (séries × carga, e quilômetros na corrida)."
+    ajuda:
+      titulo: Volume do ano
+      tipo: [A]
+      voce: "Vê a constância no último ano, com o total de sessões no título: 52 semanas em colunas, de segunda a domingo, e quanto mais escuro, maior o volume do dia. \"Skyline 3D\" mostra o mesmo em 3D, cada dia um prédio: arraste para girar e pare o mouse num prédio para ver o volume e o dia."
+      claude: "Nada: é um desenho dos seus registros."
+      experimente: Clique em "Skyline 3D" e arraste.
+
+  - bloco: aneis-3d
+    id: recuperacao
+    onde: lateral
+    titulo: Recuperação
+    aneis:
+      - rotulo: Recuperação
+        consulta: { fonte: recuperacao.md, limite: 1 }
+        valor: recuperacao
+        texto: "{recuperacao_nota}"
+        cor: marca
+      - rotulo: Sono (7 dias)
+        consulta: { fonte: recuperacao.md, limite: 1 }
+        valor: sono_media
+        de: meta_sono
+        texto: "{sono_media|horas} de média · meta {meta_sono|horas}"
+        cor: link
+      - rotulo: Carga da semana
+        consulta: { onde: { tipo: treino, estado: feito, data: { maior_igual: "@semana", menor_igual: "@semana+6d" } }, contar: true }
+        de: 6
+        texto: "{valor} de 6 sessões"
+        cor: sucesso
+    ajuda:
+      titulo: Recuperação em 3D
+      tipo: [C]
+      voce: "Vê três anéis: a recuperação, o sono dos últimos 7 dias e quanto da semana já foi feito. Arraste para girar; ao parar o mouse num anel, a linha dele acende na legenda, que traz o nome, a explicação e a porcentagem de cada um."
+      claude: Calcula a recuperação a partir do sono e da carga recente e usa esse número para ajustar o treino.
+      como: "a nota `treino/recuperacao.md`; com o Movimento desligado em Configurações → Aparência, os anéis não se mexem sozinhos (arrastar continua valendo)"
+
+  - bloco: grafico-barras
+    id: sono
+    onde: lateral
+    titulo: Sono × treino
+    consulta: { fonte: recuperacao.md, limite: 1, desdobrar: noites }
+    rotulo: dia
+    valor: horas
+    orientacao: vertical
+    formato: horas
+    meta: pai.meta_sono
+    abaixo: 6.5
+    marca: treinou
+    escala: 9
+    nota: "As noites abaixo de 6 h 30 vêm em outra cor: são elas que fazem o treino vir menor."
+    ajuda:
+      titulo: Sono × treino
+      tipo: [A]
+      voce: Compara as horas de sono dos últimos 7 dias com a linha da meta. As noites curtas vêm em outra cor e o halter embaixo marca os dias em que você treinou. Pare o mouse numa barra para ver as horas.
+      claude: Usa a meta de sono como referência para reduzir o volume.
+
+  - bloco: lista-pendencias
+    id: recordes
+    onde: lateral
+    titulo: Recordes recentes
+    consulta: { fonte: recordes.md, desdobrar: marcas }
+    item: exercicio
+    detalhe: "{data|data}"
+    fim: ["{marca}"]
+    icone: dumbbell
+    vazio: Nenhum recorde ainda.
+    ajuda:
+      titulo: Recordes
+      tipo: [C]
+      voce: Confere as últimas marcas pessoais, com a data.
+      claude: Detecta o recorde quando você registra e guarda em `treino/recordes.md`.

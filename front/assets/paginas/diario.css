@@ -60,6 +60,9 @@
 .dia-lido p { margin: 0 0 14px; }
 .dia-lido .dia-lido-q { margin: 22px 0 4px; font-size: 13px; color: var(--fg-fraco); font-style: italic; }
 .dia-lido .dia-lido-q:first-child { margin-top: 0; }
+.dia-fechar { display: flex; justify-content: flex-end; margin-top: 18px; }
+.dia-fechar .btn { color: var(--fg-suave); }
+.dia-carregando { color: var(--fg-fraco); }
 .dia-pe { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; margin-top: 24px; padding-top: 14px; border-top: 1px solid var(--borda-sutil); font-size: 12px; color: var(--fg-fraco); }
 .dia-pe a { display: inline-flex; align-items: center; gap: 4px; color: var(--fg-suave); }
 .dia-pe a .ic { width: 13px; height: 13px; }
