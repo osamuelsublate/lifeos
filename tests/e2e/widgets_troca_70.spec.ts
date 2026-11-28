@@ -1,8 +1,10 @@
 // Só o arrastar dos widgets: o arrastado só toma o lugar do outro depois de cobrir 70% dele (para o lado e para cima).
 import { test } from "@playwright/test";
 import { BASE, SOBRE, Teste, chamar, caixa, igual, pastaDeSaida } from "./_comum.ts";
+import { arranjoPadrao } from "./inicio-ajuda.ts";
 
 test("widgets_troca_70", async ({ browser: b }) => {
+  await arranjoPadrao(); // o arranjo também vive nas preferências do cofre: começa do padrão
   const t = new Teste("widgets_troca_70");
   const SAIDA = pastaDeSaida();
   const pg = await b.newPage({ viewport: { width: 1440, height: 900 } });
