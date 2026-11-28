@@ -235,6 +235,29 @@ export class CofreDoDisco implements ServicoCofre {
     return null;
   }
 
+  /** Os apps cuja pasta é `rel` ou fica dentro dela (sem diferenciar maiúsculas). */
+  async appsEm(rel: string): Promise<string[]> {
+    const r = normalizar(rel).toLowerCase();
+    const slugs = new Set<string>();
+    for (const a of await this.appsDoCofre()) {
+      const p = a.pasta.toLowerCase();
+      if (p && (!r || p === r || p.startsWith(r + "/"))) slugs.add(a.slug);
+    }
+    return [...slugs];
+  }
+
+  /** Uma pasta que é (ou contém) a pasta de um app não sai do lugar nem vai para a lixeira: as notas do app iriam junto. */
+  private async conferirPastaDeApp(rel: string, acao: "movida" | "excluída") {
+    const apps = await this.appsEm(rel);
+    if (!apps.length) return;
+    const quais = apps.join(", ");
+    throw new ErroDaPonte(
+      403,
+      "somente_leitura",
+      `A pasta ${rel} tem as notas do app ${quais}: ela não pode ser ${acao}. Mude o app por lá ou peça ao Claude.`,
+    );
+  }
+
   // ───────────────────────── escrita ─────────────────────────
 
   /** O observador pergunta: esta mudança fui eu que fiz? */
@@ -359,6 +382,7 @@ export class CofreDoDisco implements ServicoCofre {
     }
     const stOrigem = await stat(this.abs(origem));
     const ehPasta = stOrigem.isDirectory();
+    if (ehPasta) await this.conferirPastaDeApp(origem, "movida");
     // só a caixa mudou num disco que não diferencia maiúsculas (macOS, /mnt/c): o destino "existe", mas é o mesmo
     // arquivo. Num disco que diferencia, `Plano.md` e `plano.md` são duas notas: aí é conflito.
     const stDestino = await stat(this.abs(destino)).catch(() => null);
@@ -503,6 +527,7 @@ export class CofreDoDisco implements ServicoCofre {
     const abs = this.abs(rel);
     if (!existsSync(abs)) throw naoAchou("Essa nota não existe mais.");
     const ehPasta = (await stat(abs)).isDirectory();
+    if (ehPasta) await this.conferirPastaDeApp(rel, "excluída");
     const arquivos = ehPasta ? await this.listarTudo(rel) : [rel];
     const id = `${new Date().toISOString().replace(/[-:T]/g, "").slice(0, 14)}-${randomBytes(3).toString("hex")}`;
     const pastaDoItem = join(this.raiz, PASTA_LIXEIRA, id);

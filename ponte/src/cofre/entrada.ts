@@ -1,8 +1,9 @@
 import { randomBytes } from "node:crypto";
+import { caminhoProtegidoParaEscrita } from "../contrato/aprovacao.ts";
 import type { NotaLida } from "../contrato/servicos.ts";
 import { ErroDaPonte, invalido, naoAchou } from "../nucleo/erros.ts";
 import { juntar, nomeDe, normalizar, slug } from "./caminhos.ts";
-import type { CofreDoDisco } from "./cofre.ts";
+import { ehClaudeMd, type CofreDoDisco } from "./cofre.ts";
 
 /**
  * A caixa de entrada (docs/07-memoria.md §4.19 e `cofre-modelo/entrada/CLAUDE.md`).
@@ -232,11 +233,27 @@ export async function aplicarDestino(
       const pasta = normalizar(destino.replace(/\/+$/, ""));
       if (!pasta || pasta === "entrada") throw invalido("Escolha um destino para a captura.");
       if (/\.md$/i.test(pasta)) throw invalido("Para juntar a uma nota, use o destino juntar com a nota em alvo.");
-      await marcar(pasta);
+      conferirEscrita(pasta);
       const para = cofre.livre(juntar(pasta, nomeDe(rel)));
+      conferirEscrita(para);
+      const dono = await cofre.donoApp(para);
+      if (dono) throw new ErroDaPonte(403, "somente_leitura", `A pasta ${pasta} é do app ${dono}: uma captura não vai para lá. Peça ao app ou ao Claude.`);
+      await marcar(pasta);
       await cofre.mover(rel, para);
       return { captura: await cofre.lerNota(para), destino: pasta };
     }
+  }
+}
+
+/**
+ * O destino e o alvo de uma captura podem vir do Claude (a proposta de destino): nunca num caminho protegido. A lista
+ * é a da trava (`caminhoProtegidoParaEscrita`), sem diferenciar maiúsculas, e mais `.claude/` inteiro (uma captura
+ * não vira skill nem agent).
+ */
+function conferirEscrita(rel: string) {
+  const baixo = rel.toLowerCase();
+  if (caminhoProtegidoParaEscrita(rel) || caminhoProtegidoParaEscrita(baixo) || ehClaudeMd(rel) || baixo === ".claude" || baixo.startsWith(".claude/")) {
+    throw new ErroDaPonte(403, "caminho_protegido", `A caixa de entrada não escreve em ${rel}: esse caminho é protegido.`);
   }
 }
 
@@ -249,5 +266,6 @@ async function alvoExistente(cofre: CofreDoDisco, alvo: string | null | undefine
     if (!achado) throw new ErroDaPonte(404, "nao_encontrado", `A nota ${alvo} não existe.`);
     rel = achado;
   }
+  conferirEscrita(rel);
   return rel;
 }
