@@ -13,7 +13,7 @@ describe("perguntas", () => {
     const ex = await p.pedir("/criar-app de leituras");
     await esperarQue(() => !!p.execucoes.obter(ex.id)?.pergunta);
     const { corpo: e } = await p.api("GET", `/api/execucoes/${ex.id}`);
-    expect(e.estado).toBe("rodando"); // não vai para Aprovações
+    expect(e.estado).toBe("aguardando"); // libera a vaga da fila, mas não vai para Aprovações
     expect(e.pergunta.perguntas.questions[0].question).toBe("Para que você quer o app?");
     expect(etapa(e, "pergunta")!.estado).toBe("aguardando");
     expect(p.aprovacoes.listar({ execucao: ex.id })).toHaveLength(0);

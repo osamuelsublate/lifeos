@@ -375,7 +375,7 @@ export class Execucoes implements ServicoExecucoes {
 
   // ------------------------------------------------------------------ o que a ponte decide por fora
 
-  /** A aprovação parou a execução: a vaga dela fica livre para a fila (como `passo()`, que só conta "rodando"). */
+  /** A aprovação ou a pergunta parou a execução: a vaga dela fica livre para a fila (como `passo()`, que só conta "rodando"). */
   parou(_id: string) {
     this.bombear();
   }
@@ -466,6 +466,8 @@ export class Execucoes implements ServicoExecucoes {
     if (a.ex.origem === "rotina" || a.ex.origem === "tarefa") return this.aprovacoes.perguntar(a.ex, perguntas, sinal);
     const id = `p-${randomUUID().slice(0, 8)}`;
     this.registrar(a.ex.id, { tipo: "pergunta", id, perguntas });
+    // a execução foi para "aguardando": a vaga dela fica livre para a fila
+    this.parou(a.ex.id);
     return new Promise((resolver, rejeitar) => {
       const aoAbortar = () => {
         a.pergunta = undefined;

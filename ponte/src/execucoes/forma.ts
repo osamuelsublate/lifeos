@@ -86,6 +86,8 @@ export function aplicar(ex: Execucao, ev: EventoDaExecucao, agora = Date.now()):
     case "pergunta": {
       etapaDeEspera(ex, agora);
       ex.pergunta = { id: ev.id, perguntas: ev.perguntas };
+      // esperando você: a vaga da fila fica livre (como na aprovação), e a resposta põe de volta em "rodando"
+      if (ex.estado === "rodando") ex.estado = "aguardando";
       break;
     }
     case "resposta": {
