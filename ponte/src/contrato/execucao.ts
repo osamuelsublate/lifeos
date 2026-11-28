@@ -1,0 +1,128 @@
+import { z } from "zod";
+
+/**
+ * O modelo de uma execução. A forma que a API devolve é **a mesma que a `loja` do protótipo já usa**
+ * (`semente/fonte/loja.js`: `montar()`), para as páginas não mudarem: `id`, `titulo`, `fluxo`, `gatilho`, `modelo`,
+ * `esforco`, `estado`, `inicio`, `fim`, `custo`, `tokens`, `arquivos`, `etapas[]`, `rascunho`, `decisao`, `entrega`.
+ */
+
+/** Quem disparou. Decide se uma ação de fora para em Aprovações (ver contrato/aprovacao.ts). */
+export const Origem = z.enum(["voce", "sugestao", "rotina", "tarefa"]);
+export type Origem = z.infer<typeof Origem>;
+
+/** Como o front escreve `gatilho` (o protótipo usa "você" com acento). */
+export const GATILHO_DA_ORIGEM: Record<Origem, string> = { voce: "você", sugestao: "sugestão", rotina: "rotina", tarefa: "tarefa" };
+
+export const Modelo = z.enum(["haiku", "sonnet", "opus", "fable"]);
+export type Modelo = z.infer<typeof Modelo>;
+export const Esforco = z.enum(["low", "medium", "high", "max"]);
+
+export const EstadoDaExecucao = z.enum(["fila", "rodando", "aguardando", "feito", "erro", "cancelado", "interrompida"]);
+export type EstadoDaExecucao = z.infer<typeof EstadoDaExecucao>;
+export const EstadoDaEtapa = z.enum(["fila", "rodando", "aguardando", "feito", "erro"]);
+
+export interface Etapa {
+  id: string;
+  nome: string;
+  deps: string[];
+  estado: z.infer<typeof EstadoDaEtapa>;
+  /** Segundos decorridos. */
+  t: number;
+  dur: number;
+  linhas: string[];
+  /** Texto da aprovação ("Enviar e-mail: …"), se a etapa é "Aguardar você". */
+  aprova?: string;
+  /** Nome do conector, quando a etapa é uma chamada `mcp__x__y`. */
+  conector?: string;
+}
+
+export interface Execucao {
+  id: string;
+  titulo: string;
+  /** A skill (`/planejar-semana`), o nome da rotina, ou "pedido avulso". */
+  fluxo: string;
+  origem: Origem;
+  gatilho: string;
+  modelo: string;
+  esforco?: string | null;
+  estado: EstadoDaExecucao;
+  inicio: number;
+  fim: number | null;
+  custo: number;
+  tokens: number;
+  arquivos: string[];
+  etapas: Etapa[];
+  rascunho?: string | null;
+  decisao?: { tipo: "aprovado" | "recusado"; quando: number; editado?: boolean; nota?: string } | null;
+  /** Preenchido quando a execução virou entrega (o `id` da nota em `entregas/`). */
+  entrega?: string | null;
+  sessao?: string | null;
+  rotina?: string | null;
+  teto?: number | null;
+  erro?: string | null;
+}
+
+/** O corpo de `POST /api/execucoes`. */
+export const PedidoDeExecucao = z.object({
+  pedido: z.string().min(1, "escreva o pedido"),
+  modelo: Modelo.default("sonnet"),
+  esforco: Esforco.optional(),
+  /** O chip de contexto: "Agenda › Semana de 23 a 29 nov". */
+  tela: z.string().optional(),
+  /** Caminhos (no cofre) do que está aberto: nota, e-mail, tarefa, evento. */
+  contexto: z.array(z.string()).default([]),
+  /** Caminhos já gravados em `entrada/anexos/AAAA-MM-DD/`. */
+  anexos: z.array(z.string()).default([]),
+  sessao: z.string().nullable().optional(),
+  origem: Origem.default("voce"),
+});
+export type PedidoDeExecucao = z.infer<typeof PedidoDeExecucao>;
+
+/** O que um motor emite (prompt §6.1). A ponte grava cada um em `eventos_execucao` e repassa ao SSE. */
+export type EventoDoMotor =
+  | { tipo: "inicio"; sessao?: string; skills?: string[] }
+  | { tipo: "etapa_abriu"; etapa: Pick<Etapa, "id" | "nome" | "deps"> & { conector?: string; aprova?: string } }
+  | { tipo: "etapa_linha"; etapa: string; linha: string }
+  | { tipo: "etapa_fechou"; etapa: string; estado: "feito" | "erro" }
+  | { tipo: "texto"; delta: string }
+  | { tipo: "pergunta"; id: string; perguntas: unknown }
+  | { tipo: "aprovacao"; id: string; ferramenta: string; entrada: unknown; resumo: string }
+  | { tipo: "arquivo"; caminho: string; op: "criou" | "mudou" }
+  | { tipo: "entrega"; entrega: string }
+  | { tipo: "uso"; custo: number; tokens: number; modelUsage?: unknown; limite?: unknown }
+  | { tipo: "fim"; ok: boolean; texto?: string; subtipo?: string; custo?: number; sessao?: string; negadas?: unknown[] }
+  | { tipo: "erro"; mensagem: string };
+
+/** Uma execução em andamento, do ponto de vista do motor. */
+export interface ExecucaoEmCurso {
+  execucao: Execucao;
+  pedido: PedidoDeExecucao;
+  /** A coluna de permissões que vale para esta execução (da skill, da rotina, de Permissões). */
+  colunas: ColunasDePermissao;
+}
+
+export interface ColunasDePermissao {
+  livre: string[];
+  aprovacao: string[];
+  nunca: string[];
+}
+
+/** Os dois motores implementam isto: `MotorClaude` (o SDK) e `MotorSimulado` (o porte de FLUXOS/passo). */
+export interface Motor {
+  readonly nome: "claude" | "simulado";
+  executar(ex: ExecucaoEmCurso, sinal: AbortSignal, servicos: ServicosDoMotor): AsyncIterable<EventoDoMotor>;
+}
+
+/** O que a ponte oferece ao motor durante a execução (aprovações e perguntas param aqui). */
+export interface ServicosDoMotor {
+  /** Cria a aprovação, notifica, e resolve quando o usuário decide (ou o sinal aborta). */
+  pedirAprovacao(ferramenta: string, entrada: Record<string, unknown>, sinal: AbortSignal): Promise<DecisaoDeAprovacao>;
+  /** Mostra a pergunta (chat, entrevista, ou Aprovações se for rotina) e resolve com a resposta. */
+  perguntar(perguntas: unknown, sinal: AbortSignal): Promise<unknown>;
+}
+
+export interface DecisaoDeAprovacao {
+  aprovado: boolean;
+  entradaEditada?: Record<string, unknown>;
+  nota?: string;
+}

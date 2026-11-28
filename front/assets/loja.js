@@ -3,6 +3,7 @@
 import { entregaDe } from './dados/entregas.js';
 import { DOMINIO_DO_FLUXO } from './dados/dominios.js';
 import { tarefasGeradas, execucoesGeradas } from './dados/_volume.js';
+import { ponte } from './ponte.js';
 
 const ENTREGAS_DE_FORA = {}; // fluxo → (run) => entrega, registrado pelas páginas que têm skills próprias
 const alvo = new EventTarget();
@@ -299,4 +300,25 @@ export const loja = {
     return r;
   },
   marcarTarefa(id) { const t = tarefas.find((x) => x.id === id); if (t) { t.feita = !t.feita; avisar(); } },
+
+  // ── a ponte ──────────────────────────────────────────────────────────────────────────────────────────────
+  // Cada área liga os seus dados reais registrando um recurso (em `assets/clientes/<area>.js`):
+  //   loja.recurso('tarefas', { carregar(fatia, estado) {…}, aplicar({ op, id, dado }) {…} })
+  // `carregar` recebe a fatia de `GET /api/estado`; `aplicar` recebe cada mudança `muda` do SSE com esse recurso.
+  // A loja continua sendo a fachada: as páginas seguem lendo o cache e ouvindo `muda`.
+  recurso(nome, r) { RECURSOS.set(nome, r); },
+  async carregar() {
+    if (!ponte.ligada || !RECURSOS.size) return;
+    const estado = await ponte.get('/api/estado');
+    for (const [nome, r] of RECURSOS) { try { r.carregar?.(estado[nome], estado); } catch (err) { console.error('[loja] carregar', nome, err); } }
+    if (!sseLigado) {
+      sseLigado = true;
+      ponte.em('muda', (m) => { const r = RECURSOS.get(m.recurso); if (!r?.aplicar) return; try { r.aplicar(m); } catch (err) { console.error('[loja] aplicar', m.recurso, err); } avisar('muda', m); });
+      ponte.em('entrega', (d) => avisar('entrega', d));
+      ponte.em('notif', (d) => avisar('notif', d));
+    }
+    avisar();
+  },
 };
+const RECURSOS = new Map();
+let sseLigado = false;

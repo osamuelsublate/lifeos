@@ -10,3 +10,6 @@ playwright-report/
 # qualquer cofre gerado
 cofre-gerado/
 semente/saida/
+
+# worktrees dos agentes
+.claude/worktrees/

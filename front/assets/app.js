@@ -522,4 +522,6 @@ loja.em('muda', () => desenharAbas());
 loja.em('notif', () => desenharAbas());
 // resultado pronto: o aviso anuncia a entrega e leva a ela (se você já não estiver nela)
 loja.em('entrega', (e) => { const r = e.detail; if (r && rotaAtual !== 'entregas/' + r.id) toast(`<b>${esc(r.entrega.titulo)}</b> <a href="#/entregas/${r.id}">Abrir</a>`, 6000); });
+// hidratar antes de desenhar: os dados reais chegam da ponte (sem ponte, segue com o que já tem)
+try { await loja.carregar(); } catch (err) { console.warn('[ponte]', err); }
 renderizar();
