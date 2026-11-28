@@ -42,6 +42,12 @@ import {
   somarDias,
 } from "./tempo.ts";
 
+/** A fila recusa na hora quando não há conector (estado `falhou`): a rota responde 409 em vez de mostrar otimista. */
+function conferirAcao<T extends { estado: string; erro: string | null }>(a: T): T {
+  if (a.estado === "falhou") throw new ErroDaPonte(409, "sem_conector", a.erro ?? "Conecte a integração no Claude.");
+  return a;
+}
+
 /**
  * A agenda (docs/03-agenda.md §5): as agendas em `agenda/agendas.yaml`, os eventos `local` em
  * `agenda/eventos/<id>.md` (schema `Evento`) e o espelho dos eventos do Google em `agenda/espelho/AAAA-MM.json`, que a
@@ -463,7 +469,7 @@ export function criarServicoAgenda(ctx: Contexto) {
 
   async function enfileirar(op: OperacaoDeAcao, alvo: EventoLido | null, dados: Record<string, unknown>, antes: Record<string, unknown>, alvoId: string) {
     const a: NovaAcao = { op, alvo: alvoId, externo_id: (alvo?.fm.externo_id as string | null | undefined) ?? null, dados: limpar(dados), antes: limpar(antes) };
-    return acoes().enfileirar(a);
+    return conferirAcao(acoes().enfileirar(a));
   }
 
   const s = {
@@ -505,7 +511,7 @@ export function criarServicoAgenda(ctx: Contexto) {
           if (l.some((x) => x.id !== id && x.nome.toLowerCase() === nome.toLowerCase())) throw conflito(`Já existe uma agenda chamada ${nome}.`);
           if (a.tipo !== "local" && nome !== a.nome) {
             // o nome de uma agenda do Google é do Google: vai pela fila; a cor e o "visível" são só daqui
-            acao = acoes().enfileirar({ op: "agenda.editar", alvo: id, externo_id: a.externo_id ?? null, dados: { nome }, antes: { nome: a.nome } }).id;
+            acao = conferirAcao(acoes().enfileirar({ op: "agenda.editar", alvo: id, externo_id: a.externo_id ?? null, dados: { nome }, antes: { nome: a.nome } })).id;
           }
           a.nome = capitalizar(nome);
         }
