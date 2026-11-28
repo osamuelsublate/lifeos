@@ -13,6 +13,7 @@
 import { ponte } from '../ponte.js';
 import { loja } from '../loja.js';
 import { ACOES, ENVELOPES, PREVIAS } from '../dados/agenda.js';
+import { garantir } from './entregas.js';
 
 export const LIGADA = ponte.ligada;
 const FERRAMENTAS_DE_PUBLICAR = new Set(['mcp__lifeos__publicar_artefato']);
@@ -247,14 +248,17 @@ export function rotaDe(item) {
 const BUSCAS = new Map();
 export function buscar(id) {
   id = String(id);
-  if (!LIGADA || id.startsWith('novo-')) return Promise.resolve(itemDe(id));
+  if (!LIGADA || id.startsWith('novo-') || !/^[\w-]{1,40}$/.test(id)) return Promise.resolve(itemDe(id));
   if (!BUSCAS.has(id)) {
     BUSCAS.set(id, (async () => {
+      // sem pedir um endereço que pode dar 404: pela lista da execução (ou, para `ap-<n>`, pelas mais recentes)
       try {
-        const ap = await ponte.get(`/api/aprovacoes/${encodeURIComponent(id)}`);
-        if (ap?.id && !loja.aprovacoes.some((a) => a.id === ap.id)) loja.aprovacoes.push(ap);
-        if (ap?.execucao && !loja.exec(ap.execucao)) await loja.atualizar(ap.execucao);
-      } catch { if (!loja.exec(id)) await loja.atualizar(id); }
+        const lista = id.startsWith('ap-') ? await ponte.get('/api/aprovacoes?limite=1000') : await ponte.get(`/api/aprovacoes?execucao=${encodeURIComponent(id)}`);
+        const achadas = lista.filter((a) => a.id === id || String(a.execucao) === id);
+        for (const ap of achadas) if (!loja.aprovacoes.some((a) => a.id === ap.id)) loja.aprovacoes.push(ap);
+        const exec = achadas[0]?.execucao ?? (id.startsWith('ap-') ? null : id);
+        if (exec && !loja.exec(exec)) await garantir(String(exec));
+      } catch { /* a página mostra que não há aprovação */ }
       loja.avisar();
       return itemDe(id);
     })().finally(() => setTimeout(() => BUSCAS.delete(id), 3000)));

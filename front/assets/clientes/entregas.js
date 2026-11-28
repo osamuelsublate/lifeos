@@ -16,13 +16,26 @@ import { ARQUIVOS } from '../dados/memoria.js';
 export const LIGADA = ponte.ligada;
 
 const BUSCAS = new Map();
+/**
+ * Se a execução existe na ponte, sem pedir um endereço que pode dar 404 (o navegador anota o 404 no console): pela
+ * entrega dela e, sem entrega, pela lista das recentes.
+ */
+export async function existeNaPonte(id) {
+  try {
+    if ((await ponte.get(`/api/entregas?execucao=${encodeURIComponent(id)}&limite=1`)).length) return true;
+    return (await ponte.get('/api/execucoes?limite=200')).some((x) => String(x.id) === String(id));
+  } catch { return false; }
+}
 /** A execução de uma entrega, buscada na ponte se não está no cache. Resolve com ela, ou `null`. */
 export function garantir(id) {
   id = String(id);
   const r = loja.exec(id);
   if (r && !r.parcial) return Promise.resolve(r);
-  if (!LIGADA || id.startsWith('novo-')) return Promise.resolve(r || null);
-  if (!BUSCAS.has(id)) BUSCAS.set(id, loja.atualizar(id).then(() => loja.exec(id) || null).finally(() => setTimeout(() => BUSCAS.delete(id), 3000)));
+  if (!LIGADA || id.startsWith('novo-') || !/^[\w-]{1,40}$/.test(id)) return Promise.resolve(r || null);
+  if (!BUSCAS.has(id)) {
+    BUSCAS.set(id, existeNaPonte(id).then(async (sim) => { if (sim) await loja.atualizar(id); return loja.exec(id) || null; })
+      .finally(() => setTimeout(() => BUSCAS.delete(id), 3000)));
+  }
   return BUSCAS.get(id);
 }
 
