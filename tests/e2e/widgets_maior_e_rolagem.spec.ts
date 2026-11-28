@@ -6,9 +6,9 @@ import { arranjoPadrao } from "./inicio-ajuda.ts";
 const U = BASE + "?semtour#/";
 
 test("widgets_maior_e_rolagem", async ({ browser: b }) => {
-  await arranjoPadrao(); // o arranjo também vive nas preferências do cofre: começa do padrão
   const t = new Teste("widgets_maior_e_rolagem");
   const nova = async () => {
+    await arranjoPadrao(); // o arranjo também vive nas preferências do cofre: cada navegador novo começa do padrão
     const pg = await (await b.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
     t.ouvir(pg, false);
     await pg.goto(U);
