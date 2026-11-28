@@ -736,6 +736,21 @@ instalado (`@anthropic-ai/claude-agent-sdk` 0.3.332, que traz o Claude Code 2.1.
 - `permissionMode: "default"`: o que precisa de aprovação e não casa com `allow` vai ao `canUseTool`. A ordem é
   ganchos → `deny` → `ask` → modo → `allow` → `canUseTool` (https://code.claude.com/docs/en/agent-sdk/permissions.md).
   Um `allowedTools` com nome puro gera o aviso `CLAUDE_SDK_CAN_USE_TOOL_SHADOWED` (só aviso).
+- **O gancho `PreToolUse` e as regras `allow`** (revisão de 28/11, frente correções do motor): uma regra `allow` de
+  qualquer settings (do usuário, do cofre) ou o `allowed-tools` de uma skill aprova **antes** do `canUseTool`, que só
+  roda "If no earlier step resolves the request" (permissions.md). Um `deny` de gancho vence tudo, até
+  `bypassPermissions`. **Não está documentado** se um `ask` de gancho vence uma regra `allow` (hooks.md só diz que,
+  entre ganchos, "deny takes priority over defer, which takes priority over ask, which takes priority over allow").
+  Por isso o gancho do LifeOS aplica as colunas (`decidirNaExecucao`) e **aprova dentro do próprio gancho**: devolve
+  `allow` com a entrada aprovada, ou `deny`. A mesma decisão fica guardada por `tool_use_id`, e o `canUseTool` não
+  pergunta de novo. O matcher tem `timeout` de 7 dias (a espera pela pessoa) e `onFailure: "block"` (tipos do SDK
+  0.3.332: com o padrão `continue`, um gancho que falha ou estoura o prazo deixa a ação seguir).
+- `settings` (o mesmo que `--settings`, `string | Settings`) leva
+  `permissions.blockReadsOutsideWorkingDirectories` e `permissions.blockWritesOutsideWorkingDirectories` (ambos `true`):
+  as ferramentas de arquivo recusam ler e escrever fora das pastas de trabalho em qualquer modo, "No allow rule lifts
+  it", e `true` em qualquer fonte vence (https://code.claude.com/docs/en/settings-reference.md e os tipos do SDK).
+  O bloqueio de escrita também recusa escrever nos settings do Claude Code. A documentação não diz explicitamente que
+  as chaves valem passadas pelo `settings` do `query()`; a trava do LifeOS continua sendo a primeira barreira.
 - `maxBudgetUsd` conta só o gasto desde este `query()`; numa sessão retomada, o total restaurado não entra no teto
   (https://code.claude.com/docs/en/cli-reference.md, `--max-budget-usd`).
 - **O prompt de sistema é gravado no primeiro pedido da conversa** e reaproveitado ao retomar, até a conversa ser

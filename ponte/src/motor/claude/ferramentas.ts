@@ -1,8 +1,10 @@
 import { createSdkMcpServer, tool, type McpSdkServerConfigWithInstance, type SdkMcpToolDefinition } from "@anthropic-ai/claude-agent-sdk";
-import { existsSync } from "node:fs";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { existsSync, readdirSync } from "node:fs";
+import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { z } from "zod";
+import { escapar } from "../../execucoes/forma.ts";
+import type { Banco } from "../../db/index.ts";
 import { RepositorioDeRotinas, regraDaAcao } from "../../agendador/rotinas.ts";
 import { SEMPRE_NEGADAS } from "../../contrato/aprovacao.ts";
 import { TIPOS_ENTREGA } from "../../contrato/notas.ts";
@@ -17,9 +19,13 @@ import {
   type ServicoPropostas,
 } from "../../contrato/servicos.ts";
 import type { Licencas } from "./aprovador.ts";
-import { caminhoDoManifesto, escreverYaml, lerYaml, validarManifesto } from "./manifesto.ts";
+import { caminhoDoManifesto, escreverYaml, lerDonos, lerYaml, validarManifesto, type DonoDeApp } from "./manifesto.ts";
+import { REGISTROS_FIXOS } from "../../indice/ler.ts";
 import { dentroDoCofre } from "./ganchos.ts";
-import { despublicarArtefato, publicarArtefato, type Executor } from "./publicar.ts";
+import { publicarArtefato, type Executor } from "./publicar.ts";
+import { motivoForaDaListaBranca } from "./lista-branca.ts";
+import { caminhoDaSkill, ferramentasDe, NOME_DE_SKILL } from "../../skills/skills.ts";
+import { analisarNota } from "../../cofre/formato.ts";
 import { talvez, type ServicoTarefas } from "./servicos.ts";
 
 /**
@@ -33,7 +39,7 @@ import { talvez, type ServicoTarefas } from "./servicos.ts";
  */
 
 export interface DependenciasDasFerramentas {
-  ctx: { servicos: Map<string, unknown>; eventos?: { mudou(m: { recurso: string; id?: string; op: "criou" | "mudou" | "removeu" | "recarregar"; dado?: unknown }): unknown } };
+  ctx: { servicos: Map<string, unknown>; db?: Banco; eventos?: { mudou(m: { recurso: string; id?: string; op: "criou" | "mudou" | "removeu" | "recarregar"; dado?: unknown }): unknown } };
   ex: ExecucaoEmCurso;
   raiz: string;
   emitir(evs: EventoDoMotor[]): void;
@@ -95,15 +101,29 @@ export function criarFerramentas(d: DependenciasDasFerramentas): SdkMcpToolDefin
       }),
   );
 
+  // texto puro, nunca HTML (revisão de 28/11): o Claude pode ter lido um e-mail com `<img onerror>`. A ponte escapa o
+  // título e o texto e monta o HTML do sino só com o `<b>` e o `<br>` dela (a forma de `loja.notificacoes`)
   const notificar = tool(
     "notificar",
-    "Cria um aviso que não é entrega (teto perto do fim, conector com erro). Resultado de trabalho vai por entregar.",
-    { txt: z.string().min(1), rota: z.string().optional(), tipo: z.string().optional() },
+    "Cria um aviso que não é entrega (teto perto do fim, conector com erro). Resultado de trabalho vai por entregar. Texto puro: a ponte não aceita HTML.",
+    {
+      titulo: z.string().min(1).max(120).optional().describe("A manchete do aviso, em texto puro"),
+      texto: z.string().max(500).optional().describe("Uma linha a mais, em texto puro"),
+      txt: z.string().min(1).max(500).optional().describe("Antigo: o mesmo que titulo"),
+      rota: z.string().optional().describe("Para onde o aviso leva, ex.: entregas/1042 ou financas"),
+      tipo: z.string().optional(),
+    },
     async (a) =>
       protegido(async () => {
+        const titulo = (a.titulo ?? a.txt ?? "").trim();
+        if (!titulo) return falha("O aviso precisa de um titulo.");
+        if (a.rota !== undefined && !/^[a-z0-9][a-z0-9/_.-]*$/i.test(a.rota)) return falha("rota no formato do app, ex.: entregas/1042 ou financas.");
+        if (a.tipo !== undefined && !/^[a-z0-9_-]{1,32}$/i.test(a.tipo)) return falha("tipo é uma palavra, ex.: teto.");
         const s = talvez<ServicoNotificacoes>(ctx, "notificacoes");
         if (!s) return semServico("notificacoes");
-        s.criar({ txt: a.txt, ...(a.rota ? { rota: a.rota } : {}), ...(a.tipo ? { tipo: a.tipo } : {}) });
+        const texto = a.texto?.trim();
+        const txt = `<b>${escapar(titulo)}</b>${texto ? `<br>${escapar(texto)}` : ""}`;
+        s.criar({ txt, ...(a.rota ? { rota: a.rota } : {}), ...(a.tipo ? { tipo: a.tipo } : {}) });
         return ok("Aviso criado.");
       }),
   );
@@ -196,6 +216,20 @@ export function criarFerramentas(d: DependenciasDasFerramentas): SdkMcpToolDefin
         const v = validarManifesto(bruto);
         if (!v.ok) return falha(`Manifesto recusado: ${v.motivos.join("; ")}.`);
         if (v.manifesto.slug !== a.slug) return falha(`O slug do manifesto (${v.manifesto.slug}) não é o da pasta (${a.slug}).`);
+        // a pasta do app: não toma uma pasta de notas da pessoa, e o CLAUDE.md numa pasta que já existe é só num pedido seu
+        const pasta = v.manifesto.pasta;
+        const donos = await lerDonos(d.raiz);
+        const jaDoApp = donos.some((x) => x.slug === a.slug && x.pasta.toLowerCase() === pasta.toLowerCase());
+        const pastaNoDisco = semCaixa(d.raiz, pasta);
+        if (!jaDoApp && pastaNoDisco && daGavetaNotas(pasta, donos) && (await temNotas(join(d.raiz, pastaNoDisco)))) {
+          return falha(
+            `A pasta ${pastaNoDisco}/ é da gaveta Notas e já tem notas da pessoa: um app não toma uma pasta de notas. Use uma pasta nova (ex.: ${pasta.replace(/\/$/, "")}-app/).`,
+          );
+        }
+        const claudeNoDisco = semCaixa(d.raiz, `${pasta}CLAUDE.md`);
+        if (a.claude_md?.trim() && !claudeNoDisco && pastaNoDisco && ex.execucao.origem !== "voce") {
+          return falha(`A pasta ${pastaNoDisco}/ já existe: o CLAUDE.md dela só entra num pedido da pessoa. Use uma pasta nova, ou registre sem claude_md.`);
+        }
         const existia = existsSync(abs);
         const texto = escreverYaml(v.manifesto);
         const cofre = talvez<ServicoCofre>(ctx, "cofre");
@@ -229,6 +263,29 @@ export function criarFerramentas(d: DependenciasDasFerramentas): SdkMcpToolDefin
       }),
   );
 
+  const skillGravar = tool(
+    "skill_gravar",
+    "Grava o SKILL.md de uma skill (nova ou a versão nova de uma que existe) em .claude/skills/<nome>/. A ponte confere o cabeçalho: name igual ao nome, description, sem model/effort/hooks, e allowed-tools só com o que é livre.",
+    {
+      nome: z.string().min(1).describe("O nome da skill: minúsculas, números e hífens (é a pasta)"),
+      conteudo: z.string().min(1).describe("O SKILL.md inteiro, com o cabeçalho entre ---"),
+    },
+    async (a) =>
+      protegido(async () => {
+        const nome = a.nome.trim().replace(/^\/+/, "");
+        const v = validarSkillDoClaude(nome, a.conteudo);
+        if (!v.ok) return falha(`Skill recusada: ${v.motivos.join("; ")}.`);
+        const cofre = talvez<ServicoCofre>(ctx, "cofre");
+        if (!cofre) return semServico("cofre");
+        const caminho = caminhoDaSkill(nome);
+        const existia = existsSync(join(d.raiz, caminho));
+        await cofre.gravarTexto(caminho, a.conteudo, autor);
+        d.emitir([{ tipo: "arquivo", caminho, op: existia ? "mudou" : "criou" }]);
+        ctx.eventos?.mudou({ recurso: "skills", id: nome, op: existia ? "mudou" : "criou" });
+        return ok(`Skill gravada: /${nome} (${caminho}).`);
+      }),
+  );
+
   const acaoDaRotina = z.union([z.string().min(1), z.object({ txt: z.string().optional(), ferramenta: z.string().optional() })]);
   const rotinaCriar = tool(
     "rotina_criar",
@@ -239,8 +296,8 @@ export function criarFerramentas(d: DependenciasDasFerramentas): SdkMcpToolDefin
       descricao: z.string().optional(),
       skill: z.string().min(1).describe("O prompt: /nome-da-skill e, se quiser, argumentos"),
       quando: z.record(z.string(), z.unknown()).describe('{ frequencia: diaria|dias_uteis|semanal|mensal, dias?, hora: "HH:MM" }'),
-      modelo: z.enum(["haiku", "sonnet", "opus", "fable"]).optional(),
-      teto_usd: z.number().positive().optional(),
+      modelo: z.enum(MODELOS_DE_ROTINA).optional(),
+      teto_usd: z.number().positive().max(TETO_MAXIMO_DA_ROTINA).optional().describe("Até 2.00 por execução"),
       livre: z.array(acaoDaRotina).optional(),
       aprovacao: z.array(acaoDaRotina).optional(),
       nunca: z.array(acaoDaRotina).optional(),
@@ -256,6 +313,19 @@ export function criarFerramentas(d: DependenciasDasFerramentas): SdkMcpToolDefin
               return falha(`Rotina recusada: ${regra} não entra em coluna nenhuma (o LifeOS não dá shell ao Claude).`);
             }
           }
+        }
+        // livre só com a lista branca (lista-branca.ts): nada de curinga, conector, publicar nem escrita fora da pasta
+        const largas = (a.livre ?? []).flatMap((acao) => {
+          const regra = regraDaAcao(acao);
+          const m = regra ? motivoForaDaListaBranca(regra) : null;
+          return m ? [m] : [];
+        });
+        if (largas.length) return falha(`Rotina recusada: em livre, ${largas.join("; ")}.`);
+        if (a.modelo !== undefined && !(MODELOS_DE_ROTINA as readonly string[]).includes(a.modelo)) {
+          return falha(`Rotina recusada: o modelo é um de ${MODELOS_DE_ROTINA.join(", ")}.`);
+        }
+        if (a.teto_usd !== undefined && !(typeof a.teto_usd === "number" && a.teto_usd > 0 && a.teto_usd <= TETO_MAXIMO_DA_ROTINA)) {
+          return falha("Rotina recusada: o teto_usd vai de 0,01 até 2,00 por execução.");
         }
         const { id, ...campos } = a;
         const lida = new RepositorioDeRotinas(d.raiz).criar({ ...campos, ligada: false }, id);
@@ -314,21 +384,21 @@ export function criarFerramentas(d: DependenciasDasFerramentas): SdkMcpToolDefin
     {
       slug: z.string().min(1),
       versao: z.number().int().positive().optional(),
-      html: z.string().optional().describe("O HTML inteiro do retrato revisado (a ponte grava como publico-vN.html depois da aprovação)"),
-      arquivo: z.string().optional().describe("Ou: um retrato já gravado, ex.: artefatos/<slug>/publico-v2.html"),
+      html: z.string().min(1).describe("O HTML inteiro do retrato revisado: é o que a prévia de Aprovações mostra e o que sai (a ponte grava como publico-vN.html depois da aprovação)"),
       para: z.string().optional().describe('Para quem; vazio é "quem tiver o link"'),
       validade: z.string().optional().describe("7 dias, 30 dias ou sem prazo"),
       revisao: z.array(z.string()).optional().describe("A revisão de privacidade: o que saiu, o que ficou e por quê"),
     },
     async (a) =>
       protegido(async () => {
-        // só passa quem foi aprovado em Aprovações nesta execução (o canUseTool concede a licença)
-        if (!d.licencas.gastar("mcp__lifeos__publicar_artefato")) {
-          return falha("Publicar exige a revisão aprovada em Aprovações, e ela não aconteceu. Nada saiu.");
+        // só passa o HTML que foi aprovado em Aprovações nesta execução (a licença é do hash dele, com o slug)
+        if (typeof a.html !== "string" || !a.html.trim()) return falha("Publicar exige o HTML do retrato revisado no campo html. Nada saiu.");
+        if (!d.licencas.gastar("mcp__lifeos__publicar_artefato", { slug: a.slug, html: a.html })) {
+          return falha("Publicar exige a revisão aprovada em Aprovações, com este HTML exato, e ela não aconteceu. Nada saiu.");
         }
         const r = await publicarArtefato(
-          { raiz: d.raiz, exec: d.exec, ...(talvez<ServicoCofre>(ctx, "cofre") ? { cofre: talvez<ServicoCofre>(ctx, "cofre") } : {}), autor },
-          { slug: a.slug, ...(a.versao ? { versao: a.versao } : {}), ...(a.arquivo ? { arquivo: a.arquivo } : {}), ...(a.html !== undefined ? { html: a.html } : {}) },
+          { raiz: d.raiz, exec: d.exec, ...(talvez<ServicoCofre>(ctx, "cofre") ? { cofre: talvez<ServicoCofre>(ctx, "cofre") } : {}), ...(ctx.db ? { db: ctx.db } : {}), autor },
+          { slug: a.slug, ...(a.versao ? { versao: a.versao } : {}), html: a.html },
         );
         d.emitir([{ tipo: "arquivo", caminho: `artefatos/${a.slug}/artefato.md`, op: "mudou" }]);
         ctx.eventos?.mudou({ recurso: "artefatos", id: a.slug, op: "mudou", dado: { publicado: r.url, publicado_versao: r.versao } });
@@ -336,23 +406,7 @@ export function criarFerramentas(d: DependenciasDasFerramentas): SdkMcpToolDefin
       }),
   );
 
-  const despublicar = tool(
-    "despublicar_artefato",
-    "Tira do ar o link publicado de um artefato (apaga o gist).",
-    { slug: z.string().min(1) },
-    async (a) =>
-      protegido(async () => {
-        const r = await despublicarArtefato(
-          { raiz: d.raiz, exec: d.exec, ...(talvez<ServicoCofre>(ctx, "cofre") ? { cofre: talvez<ServicoCofre>(ctx, "cofre") } : {}), autor },
-          a.slug,
-        );
-        d.emitir([{ tipo: "arquivo", caminho: `artefatos/${a.slug}/artefato.md`, op: "mudou" }]);
-        ctx.eventos?.mudou({ recurso: "artefatos", id: a.slug, op: "mudou", dado: { publicado: false } });
-        return ok(`Despublicado: ${r.url} não abre mais.`);
-      }),
-  );
-
-  return [entregar, notificar, propor, tarefasCriar, tarefasAtualizar, appRegistrar, rotinaCriar, regraEnsinar, acaoResultado, publicar, despublicar];
+  return [entregar, notificar, propor, tarefasCriar, tarefasAtualizar, appRegistrar, skillGravar, rotinaCriar, regraEnsinar, acaoResultado, publicar];
 }
 
 /** Os nomes das ferramentas do servidor `lifeos` (sem o prefixo `mcp__lifeos__`). */
@@ -363,12 +417,82 @@ export const FERRAMENTAS_DO_LIFEOS = [
   "tarefas_criar",
   "tarefas_atualizar",
   "app_registrar",
+  "skill_gravar",
   "rotina_criar",
   "regra_ensinar",
   "acao_resultado",
   "publicar_artefato",
-  "despublicar_artefato",
 ];
+
+/** O caminho como está no disco, achando cada parte sem diferenciar maiúsculas (`Leituras/` = `leituras/`), ou `null`. */
+export function semCaixa(raiz: string, rel: string): string | null {
+  const partes = rel.split("/").filter(Boolean);
+  const achadas: string[] = [];
+  for (const p of partes) {
+    let nomes: string[];
+    try {
+      nomes = readdirSync(join(raiz, ...achadas));
+    } catch {
+      return null;
+    }
+    const n = nomes.find((x) => x === p) ?? nomes.find((x) => x.toLowerCase() === p.toLowerCase());
+    if (!n) return null;
+    achadas.push(n);
+  }
+  return achadas.join("/");
+}
+
+/** A pasta fica na gaveta Notas (não é Registros, Artefatos nem de outro app)? */
+function daGavetaNotas(pasta: string, donos: DonoDeApp[]): boolean {
+  const topo = (pasta.split("/")[0] ?? "").toLowerCase();
+  if (REGISTROS_FIXOS.includes(topo) || topo === "artefatos") return false;
+  return !donos.some((x) => (x.pasta.split("/")[0] ?? "").toLowerCase() === topo);
+}
+
+/** A pasta tem alguma nota (`.md` que não é `CLAUDE.md`), em qualquer nível? */
+async function temNotas(abs: string): Promise<boolean> {
+  let itens;
+  try {
+    itens = await readdir(abs, { withFileTypes: true });
+  } catch {
+    return false;
+  }
+  for (const i of itens) {
+    if (i.isDirectory() && !i.name.startsWith(".") && (await temNotas(join(abs, i.name)))) return true;
+    if (i.isFile() && /\.md$/i.test(i.name) && !/^CLAUDE(\.local)?\.md$/i.test(i.name)) return true;
+  }
+  return false;
+}
+
+/** Os modelos de uma rotina (os quatro aliases) e o teto máximo por execução que o Claude pode pôr. */
+export const MODELOS_DE_ROTINA = ["haiku", "sonnet", "opus", "fable"] as const;
+export const TETO_MAXIMO_DA_ROTINA = 2.0;
+
+/** As skills de manutenção da ponte: o Claude nunca as reescreve. */
+export const ehSkillDeManutencao = (nome: string) => nome === "aplicar-acoes" || nome.startsWith("espelhar-");
+
+/**
+ * Confere um `SKILL.md` que o Claude quer gravar (revisão de 28/11): nome válido e fora das de manutenção; cabeçalho
+ * com `name` igual ao nome e `description`; sem `model`, `effort` nem `hooks`; e `allowed-tools` só com a lista branca
+ * (lista-branca.ts). Uma skill com `allowed-tools` largo, escrita por uma execução que leu um e-mail, liberaria
+ * enviar sem aprovação.
+ */
+export function validarSkillDoClaude(nome: string, conteudo: string): { ok: true } | { ok: false; motivos: string[] } {
+  if (!NOME_DE_SKILL.test(nome)) return { ok: false, motivos: ["o nome usa só minúsculas, números e hífens (ex.: compras-do-mes)"] };
+  if (ehSkillDeManutencao(nome)) return { ok: false, motivos: [`/${nome} é uma skill de manutenção do LifeOS e não se reescreve`] };
+  if (!/^---\r?\n/.test(conteudo)) return { ok: false, motivos: ["o SKILL.md começa pelo cabeçalho entre --- (name, description, allowed-tools)"] };
+  const { fm } = analisarNota(conteudo);
+  if (fm.__frontmatter_invalido) return { ok: false, motivos: ["o cabeçalho (entre ---) não é YAML válido"] };
+  const motivos: string[] = [];
+  if (fm.name !== nome) motivos.push(fm.name === undefined ? `falta o name (igual a ${nome})` : `o name (${String(fm.name)}) precisa ser igual ao nome (${nome})`);
+  if (typeof fm.description !== "string" || !fm.description.trim()) motivos.push("falta a description: é por ela que o Claude escolhe a skill");
+  for (const k of ["model", "effort", "hooks"]) if (k in fm) motivos.push(`tire \`${k}\` do cabeçalho${k === "hooks" ? "" : " (a skill não tem modelo: é de quem dispara)"}`);
+  for (const regra of ferramentasDe(fm["allowed-tools"])) {
+    const m = motivoForaDaListaBranca(regra);
+    if (m) motivos.push(`allowed-tools: ${m}`);
+  }
+  return motivos.length ? { ok: false, motivos } : { ok: true };
+}
 
 /** `AAAA-MM-DD` no fuso da pessoa. */
 export function hojeEm(fuso = "America/Sao_Paulo", agora = new Date()): string {

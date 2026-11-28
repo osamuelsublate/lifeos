@@ -10,7 +10,6 @@
       "mcp__lifeos__tarefas_criar",
       "mcp__lifeos__tarefas_atualizar",
       "mcp__lifeos__rotina_criar",
-      "mcp__lifeos__app_registrar",
       "mcp__lifeos__acao_resultado"
     ],
     "ask": [],
@@ -22,6 +21,7 @@
       "Edit(/.lixeira/**)",
       "Edit(/.lifeos/**)",
       "Edit(/.claude/settings*.json)",
+      "Edit(/.claude/**)",
       "Edit(/.mcp.json)",
       "Edit(/CLAUDE.md)",
       "Edit(/**/CLAUDE.md)"

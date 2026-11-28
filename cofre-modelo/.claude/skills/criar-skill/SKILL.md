@@ -5,8 +5,6 @@ allowed-tools:
   - Read
   - Grep
   - Glob
-  - Write
-  - Edit
   - mcp__lifeos__entregar
 ---
 
@@ -23,7 +21,7 @@ Escreve o `SKILL.md` de uma skill nova (ou a versão nova de uma existente), tes
 
 ## Escreve
 
-- `.claude/skills/<nome>/SKILL.md`
+- `.claude/skills/<nome>/SKILL.md`, por `mcp__lifeos__skill_gravar` (a ponte grava; o Claude não escreve em `.claude/`)
 
 ## Passos
 
@@ -34,17 +32,22 @@ Escreve o `SKILL.md` de uma skill nova (ou a versão nova de uma existente), tes
 4. Escreva o `SKILL.md`:
    - frontmatter com `name` (igual ao nome da pasta), `description` (o que faz **e quando usar**, com exemplos de
      pedido: é o que faz o modelo escolher a skill) e `allowed-tools` **só com o que é livre**: `Read`, `Grep`,
-     `Glob`, `Edit`/`Write` quando escreve no cofre, `mcp__lifeos__entregar`, `mcp__lifeos__propor`,
+     `Glob`, `Edit(/<pasta>/**)` e `Write(/<pasta>/**)` **com o caminho** da pasta que ela escreve (nunca `Edit` ou
+     `Write` sozinhos, nunca `.claude/`, `.lifeos/` nem `CLAUDE.md`), `mcp__lifeos__entregar`, `mcp__lifeos__propor`,
      `mcp__lifeos__notificar`, `mcp__lifeos__tarefas_criar`, `mcp__lifeos__tarefas_atualizar`;
-   - **nunca `model` nem `effort`** no frontmatter, mesmo que a pessoa peça um modelo: o modelo é de quem dispara (o
-     chat ou a rotina). Se ela pedir, diga isso na entrega e sugira criar uma rotina com aquele modelo;
-   - **nunca** em `allowed-tools` o que age fora do LifeOS (enviar, pagar, comprar, criar ou mover evento, publicar)
-     nem `Bash`: essas ações ficam de fora para cair na aprovação;
+   - **nunca `model`, `effort` nem `hooks`** no frontmatter, mesmo que a pessoa peça um modelo: o modelo é de quem
+     dispara (o chat ou a rotina). Se ela pedir, diga isso na entrega e sugira criar uma rotina com aquele modelo;
+   - **nunca** em `allowed-tools` o que age fora do LifeOS (enviar, pagar, comprar, criar ou mover evento, publicar),
+     os conectores (`mcp__claude_ai_…`), curingas (`*`, `mcp__…__*`) nem `Bash`: essas ações ficam de fora para cair
+     na aprovação. A ponte recusa a skill que tiver qualquer um deles, e diz o motivo;
    - o corpo: uma linha do que faz, `## Lê` (lista de caminhos), `## Escreve` (lista de caminhos), `## Passos`
      numerados, `## Regras` se houver, e o último passo chamando `mcp__lifeos__entregar` com o tipo certo e um resumo
      de duas linhas que lidera pelo resultado.
-5. Escrever em `.claude/skills/` pede o ok da pessoa ao Claude Code (é uma pasta protegida); num pedido dela, a ponte já
-   libera. Num ajuste, mude só o que foi pedido; o histórico do git guarda a versão anterior.
+5. Grave com `mcp__lifeos__skill_gravar` (`nome` e o `conteudo` inteiro do `SKILL.md`): o `.claude/` é protegido e
+   ninguém escreve nele direto. A ponte confere o cabeçalho; se recusar, corrija pelo motivo que ela devolver. Num
+   pedido da pessoa, o clique dela já é o ok; numa rotina, a gravação para em Aprovações. As skills de manutenção
+   (`/aplicar-acoes`, `/espelhar-…`) não se reescrevem. Num ajuste, mude só o que foi pedido; o histórico do git guarda
+   a versão anterior.
 6. **Rodada de teste**: releia a skill como se fosse rodá-la com um exemplo do pedido, sem agir fora do LifeOS e sem
    gravar nada além do `SKILL.md`. Anote o que ela leria e escreveria. Se algum passo depender de uma ferramenta que
    não existe, diga.

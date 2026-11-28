@@ -140,7 +140,7 @@ describe("motor-claude: MotorClaude.executar com o query injetado", () => {
     expect(o.model).toBe("haiku");
   });
 
-  it("rotina: a aprovação no meio do stream vira 'Aguardar você' + evento aprovacao, e segue", async () => {
+  it("rotina: a aprovação no meio do stream vira 'Aguardar você' (o evento aprovacao é da ponte), e segue", async () => {
     const s = servicos(true);
     const { query } = falso(async function* (o) {
       const [init] = fixture("planejar-semana");
@@ -159,9 +159,9 @@ describe("motor-claude: MotorClaude.executar com o query injetado", () => {
     });
     const motor = new MotorClaude({ ctx: { config, servicos: new Map() }, query, arquivoDeEstado: null });
     const ev = await coletar(motor.executar(execucao({}, undefined, "rotina"), new AbortController().signal, s));
-    expect(ev.map((e) => e.tipo)).toEqual(["inicio", "etapa_abriu", "etapa_linha", "etapa_abriu", "aprovacao", "etapa_linha", "etapa_fechou", "etapa_fechou", "uso", "fim"]);
+    expect(ev.map((e) => e.tipo)).toEqual(["inicio", "etapa_abriu", "etapa_linha", "etapa_abriu", "etapa_fechou", "etapa_fechou", "uso", "fim"]);
     expect(ev[3]).toEqual({ tipo: "etapa_abriu", etapa: { id: "e2", nome: "Aguardar você", deps: ["e1"], aprova: "Gmail · send message: Orçamento" } });
-    expect(ev[4]).toEqual({ tipo: "aprovacao", id: "toolu_m", ferramenta: "mcp__claude_ai_Gmail__send_message", entrada: { subject: "Orçamento" }, resumo: "Gmail · send message: Orçamento" });
+    expect(ev.some((e) => e.tipo === "aprovacao" || e.tipo === "pergunta")).toBe(false);
     expect(s.pedirAprovacao).toHaveBeenCalledOnce();
   });
 

@@ -110,13 +110,13 @@ export class TradutorDoStream {
     return ev;
   }
 
-  aprovacaoDecidida(toolUseId: string, aprovado: boolean, nota?: string): EventoDoMotor[] {
+  aprovacaoDecidida(toolUseId: string, aprovado: boolean, _nota?: string): EventoDoMotor[] {
     const id = this.aguardando.get(toolUseId);
     const e = id ? this.etapas.get(id) : undefined;
     if (!e || !e.aberta) return [];
     this.aguardando.delete(toolUseId);
-    const linha = aprovado ? "aprovado por você" : `recusado por você: nada foi feito${nota ? ` (${curto(nota, 80)})` : ""}`;
-    const ev: EventoDoMotor[] = [{ tipo: "etapa_linha", etapa: e.id, linha }];
+    // a linha da decisão ("aprovado por você", a sua nota) é da ponte, no evento `decisao`: aqui só fecha a etapa
+    const ev: EventoDoMotor[] = [];
     e.pendentes.clear();
     if (!aprovado) e.erros = e.membros;
     this.fechar(e, ev);
@@ -211,7 +211,9 @@ export class TradutorDoStream {
     // retomada: o result traz o acumulado da sessão; grave a diferença (se o total caiu, a sessão recomeçou a conta)
     const custo = totalCusto >= this.anterior.custo ? totalCusto - this.anterior.custo : totalCusto;
     const tokens = totalTokens >= this.anterior.tokens ? totalTokens - this.anterior.tokens : totalTokens;
-    this.acumulado = { custo: totalCusto, tokens: totalTokens };
+    // um total zerado (o processo voltou de um crash sem a conta) não vira o acumulado: gravá-lo faria a próxima
+    // retomada contar a sessão inteira de novo. O registro também guarda o maior valor (registro.ts)
+    this.acumulado = totalCusto > 0 || totalTokens > 0 ? { custo: totalCusto, tokens: totalTokens } : null;
 
     ev.push({
       tipo: "uso",

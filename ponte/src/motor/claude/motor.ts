@@ -6,7 +6,7 @@ import type { EventoDoMotor, ExecucaoEmCurso, Motor, ServicosDoMotor } from "../
 import type { Contexto } from "../../nucleo/contexto.ts";
 import { casa, FERRAMENTAS_DE_PUBLICAR, SEMPRE_NEGADAS } from "../../contrato/aprovacao.ts";
 import { ehFerramentaDeApagar } from "../../contrato/execucao.ts";
-import { criarAprovador, Licencas } from "./aprovador.ts";
+import { criarAprovador, criarPedidoDeAprovacao, DecisoesDaChamada, Licencas, type AvisosDoAprovador } from "./aprovador.ts";
 import { conectoresDescobertos, TradutorDoStream } from "./etapas.ts";
 import { criarServidorLifeos, FERRAMENTAS_DO_LIFEOS } from "./ferramentas.ts";
 import { Fila } from "./fila.ts";
@@ -28,7 +28,11 @@ import { apagarPermitido } from "./trava.ts";
  * - `systemPrompt`: sem ele o SDK usa um prompt mínimo, então vai o preset `claude_code` com `append`;
  * - `settingSources` fica de fora: o padrão carrega user, project e local (CLAUDE.md, settings, skills);
  * - `env` **substitui** o ambiente do subprocesso: espalhamos `process.env`;
- * - `maxBudgetUsd` e `maxTurns` sempre; `resume` continua a conversa do chat.
+ * - `maxBudgetUsd` e `maxTurns` sempre; `resume` continua a conversa do chat;
+ * - `settings` (o mesmo que `--settings`): `permissions.blockReadsOutsideWorkingDirectories` e
+ *   `blockWritesOutsideWorkingDirectories`, para as ferramentas de arquivo não saírem do cofre (segunda barreira);
+ * - o gancho `PreToolUse` aplica as colunas e pede a aprovação ele mesmo (ver ganchos.ts): uma regra `allow` de um
+ *   settings ou o `allowed-tools` de uma skill aprovaria antes do `canUseTool`.
  */
 
 export type FuncaoQuery = (p: { prompt: string | AsyncIterable<SDKUserMessage>; options?: Options }) => AsyncIterable<SDKMessage>;
@@ -144,6 +148,9 @@ export class MotorClaude implements Motor {
       disallowedTools: this.semFerramentas(ex, this.conhecidas()),
       abortController: partes.abortController,
       env: { ...process.env, LIFEOS_EXECUCAO: ex.execucao.id },
+      // reforço da trava de caminho, no próprio Claude Code (settings-reference.md, conferido em 28/11/2026): as
+      // ferramentas de arquivo recusam ler e escrever fora do cwd (o cofre) em qualquer modo, e nenhuma regra allow libera
+      settings: { permissions: { blockReadsOutsideWorkingDirectories: true, blockWritesOutsideWorkingDirectories: true } },
       ...(partes.mcpServers ? { mcpServers: partes.mcpServers } : {}),
       ...(partes.canUseTool ? { canUseTool: partes.canUseTool } : {}),
       ...(partes.hooks ? { hooks: partes.hooks } : {}),
@@ -179,19 +186,18 @@ export class MotorClaude implements Motor {
 
     const raiz = this.o.ctx.config.pastaDoCofre;
     const licencas = new Licencas();
-    const ctxFerramentas = { servicos: this.o.ctx.servicos, ...(this.o.ctx.eventos ? { eventos: this.o.ctx.eventos } : {}) };
-    const canUseTool = criarAprovador(
-      ex,
-      raiz,
-      servicos,
-      {
-        aoPerguntar: (id, perguntas) => emitir([{ tipo: "pergunta", id, perguntas }]),
-        aoPedirAprovacao: (id, ferramenta, entrada, resumo) =>
-          emitir([...tradutor.aprovacaoPedida(id, resumo), { tipo: "aprovacao", id, ferramenta, entrada, resumo }]),
-        aoDecidir: (id, aprovado, nota) => emitir(tradutor.aprovacaoDecidida(id, aprovado, nota)),
-      },
-      licencas,
-    );
+    const ctxFerramentas = { servicos: this.o.ctx.servicos, ...(this.o.ctx.eventos ? { eventos: this.o.ctx.eventos } : {}), ...(this.o.ctx.db ? { db: this.o.ctx.db } : {}) };
+    // `aprovacao` e `pergunta` são da ponte (Aprovacoes.parar e Execucoes.perguntar), com o id que a tela usa: o motor
+    // só abre e fecha a etapa "Aguardar você" do grafo dele, e a ponte adota essa etapa (forma.ts)
+    const avisos: AvisosDoAprovador = {
+      aoPerguntar: () => {},
+      aoPedirAprovacao: (id, _ferramenta, _entrada, resumo) => emitir(tradutor.aprovacaoPedida(id, resumo)),
+      aoDecidir: (id, aprovado, nota) => emitir(tradutor.aprovacaoDecidida(id, aprovado, nota)),
+    };
+    // o gancho PreToolUse e o canUseTool pedem a mesma aprovação, e o que um decidiu o outro não pergunta de novo
+    const decididas = new DecisoesDaChamada();
+    const canUseTool = criarAprovador(ex, raiz, servicos, avisos, licencas, decididas);
+    const aprovar = criarPedidoDeAprovacao(servicos, avisos, licencas, decididas);
 
     let consumo: Promise<void> = Promise.resolve();
     try {
@@ -199,7 +205,7 @@ export class MotorClaude implements Motor {
       const opcoes = this.montarOpcoes(ex, {
         abortController: controle,
         canUseTool,
-        hooks: criarGanchos({ raiz, ex, ctx: this.o.ctx, emitir }),
+        hooks: criarGanchos({ raiz, ex, ctx: this.o.ctx, emitir, aprovar }),
         mcpServers: {
           lifeos: criarServidorLifeos({ ctx: ctxFerramentas, ex, raiz, emitir, licencas, exec: this.exec, fuso: this.o.ctx.config.fuso }, this.o.ctx.versao),
         },

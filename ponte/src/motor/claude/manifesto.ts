@@ -55,7 +55,10 @@ export const Manifesto = z
     pasta: z
       .string()
       .min(1)
-      .refine((p) => !p.startsWith("/") && !p.split("/").includes("..") && !p.startsWith("."), "pasta precisa ser relativa ao cofre, sem `..` e fora das pastas ocultas")
+      .refine(
+        (p) => !p.startsWith("/") && !p.includes("\\") && !p.includes("\0") && !/^[a-zA-Z]:/.test(p) && p.replace(/\/$/, "").split("/").every((s) => s !== "" && s !== ".." && !s.startsWith(".")),
+        "pasta precisa ser relativa ao cofre, sem `..` e fora das pastas ocultas",
+      )
       .transform((p) => (p.endsWith("/") ? p : p + "/")),
     skill: z
       .string()

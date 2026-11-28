@@ -14,6 +14,7 @@ import {
   type Motor,
   type ServicosDoMotor,
 } from "../contrato/execucao.ts";
+import { FERRAMENTAS_DE_PUBLICAR } from "../contrato/aprovacao.ts";
 import type { ServicoExecucoes, ServicoGit } from "../contrato/servicos.ts";
 import { DOMINIO_DO_FLUXO } from "../motor/entregas-simuladas.ts";
 import type { Contexto } from "../nucleo/contexto.ts";
@@ -374,7 +375,7 @@ export class Execucoes implements ServicoExecucoes {
 
   // ------------------------------------------------------------------ o que a ponte decide por fora
 
-  /** A aprovação parou a execução: a vaga dela fica livre para a fila (como `passo()`, que só conta "rodando"). */
+  /** A aprovação ou a pergunta parou a execução: a vaga dela fica livre para a fila (como `passo()`, que só conta "rodando"). */
   parou(_id: string) {
     this.bombear();
   }
@@ -386,10 +387,14 @@ export class Execucoes implements ServicoExecucoes {
     queueMicrotask(() => a.ctrl.abort());
   }
 
-  decisaoPrevia(id: string, ferramenta: string): DecisaoPrevia | undefined {
+  /**
+   * A decisão que você tomou para a aprovação que estava pendente quando a ponte caiu, para esta parada da nova
+   * execução: só com a mesma ferramenta **e a mesma entrada** (comparação profunda), e nunca para publicar.
+   */
+  decisaoPrevia(id: string, ferramenta: string, entrada: Record<string, unknown>): DecisaoPrevia | undefined {
     const a = this.ativos.get(id);
-    if (!a?.decisoesPrevias.length) return undefined;
-    const k = a.decisoesPrevias.findIndex((d) => d.ferramenta === ferramenta);
+    if (!a?.decisoesPrevias.length || FERRAMENTAS_DE_PUBLICAR.has(ferramenta)) return undefined;
+    const k = a.decisoesPrevias.findIndex((d) => d.ferramenta === ferramenta && igualProfundo(d.entrada, entrada));
     return k >= 0 ? a.decisoesPrevias.splice(k, 1)[0] : undefined;
   }
 
@@ -421,10 +426,15 @@ export class Execucoes implements ServicoExecucoes {
     if (velha.estado === "interrompida") {
       const pendente = this.aprovacoes.listar({ execucao: id, estado: "pendente" })[0];
       if (decisao && pendente) this.aprovacoes.decidir(pendente.id, decisao);
+      // só a que estava pendente quando a ponte caiu (decidida depois do `fim` da interrompida): as decididas antes já
+      // foram consumidas pela execução velha (o e-mail já saiu) e voltam a pedir o seu ok
+      const caiu = velha.fim ?? 0;
       for (const ap of this.aprovacoes.listar({ execucao: id }).reverse()) {
         if (ap.estado !== "aprovada" && ap.estado !== "recusada") continue;
+        if (ap.decidida === null || ap.decidida < caiu || FERRAMENTAS_DE_PUBLICAR.has(ap.ferramenta)) continue;
         previas.push({
           ferramenta: ap.ferramenta,
+          entrada: ap.entrada,
           aprovado: ap.estado === "aprovada",
           ...(ap.entradaEditada ? { entradaEditada: ap.entradaEditada } : {}),
           ...(ap.nota ? { nota: ap.nota } : {}),
@@ -456,6 +466,8 @@ export class Execucoes implements ServicoExecucoes {
     if (a.ex.origem === "rotina" || a.ex.origem === "tarefa") return this.aprovacoes.perguntar(a.ex, perguntas, sinal);
     const id = `p-${randomUUID().slice(0, 8)}`;
     this.registrar(a.ex.id, { tipo: "pergunta", id, perguntas });
+    // a execução foi para "aguardando": a vaga dela fica livre para a fila
+    this.parou(a.ex.id);
     return new Promise((resolver, rejeitar) => {
       const aoAbortar = () => {
         a.pergunta = undefined;
@@ -518,4 +530,18 @@ export class Execucoes implements ServicoExecucoes {
     for (const a of this.ativos.values()) a.ctrl.abort();
     this.canal.removeAllListeners();
   }
+}
+
+/** Igualdade profunda de valores JSON (a ordem das chaves não conta; a das listas, sim). */
+export function igualProfundo(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false;
+  if (Array.isArray(a) !== Array.isArray(b)) return false;
+  if (Array.isArray(a)) {
+    const bb = b as unknown[];
+    return a.length === bb.length && a.every((x, i) => igualProfundo(x, bb[i]));
+  }
+  const ka = Object.keys(a as object).filter((k) => (a as Record<string, unknown>)[k] !== undefined);
+  const kb = Object.keys(b as object).filter((k) => (b as Record<string, unknown>)[k] !== undefined);
+  return ka.length === kb.length && ka.every((k) => Object.hasOwn(b as object, k) && igualProfundo((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]));
 }

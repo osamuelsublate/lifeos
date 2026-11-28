@@ -84,8 +84,8 @@ describe("motor-claude: o servidor MCP lifeos", () => {
     const tarefas = { criar: vi.fn(async () => ({ id: "t-0142" })), atualizar: vi.fn(async () => ({ id: "t-0142" })) };
     const acoes = { resultado: vi.fn(), enfileirar: vi.fn() };
     const { chamar } = montar({ notificacoes, propostas, tarefas, acoes });
-    await chamar("notificar", { txt: "Teto a 80%" });
-    expect(notificacoes.criar).toHaveBeenCalledWith({ txt: "Teto a 80%" });
+    await chamar("notificar", { titulo: "Teto a 80%" });
+    expect(notificacoes.criar).toHaveBeenCalledWith({ txt: "<b>Teto a 80%</b>" });
     const p = await chamar("propor", { propostas: [{ tipo: "ligar", alvo: "ideias/sono.md", motivo: "falam de sono", dados: { com: "ideias/cafe.md" } }] });
     expect(propostas.criar).toHaveBeenCalledWith({ tipo: "ligar", alvo: "ideias/sono.md", motivo: "falam de sono", dados: { com: "ideias/cafe.md" }, execucao: "x42" });
     expect(texto(p)).toContain("p-1");
@@ -207,7 +207,7 @@ describe("motor-claude: o servidor MCP lifeos", () => {
   it("publicar_artefato sem a aprovação não publica nada", async () => {
     artefato();
     const { chamar, exec } = montar();
-    const r = await chamar("publicar_artefato", { slug: "gastos", versao: 2 });
+    const r = await chamar("publicar_artefato", { slug: "gastos", versao: 2, html: "<p>revisado</p>" });
     expect(r.isError).toBe(true);
     expect(texto(r)).toContain("Aprovações");
     expect(exec).not.toHaveBeenCalled();
@@ -217,8 +217,8 @@ describe("motor-claude: o servidor MCP lifeos", () => {
     artefato();
     const exec = vi.fn<Executor>(async () => ({ stdout: "- Creating gist publico-v2.html\nhttps://gist.github.com/fulano/abc123\n", stderr: "" }));
     const { chamar, licencas, mudancas } = montar({}, exec);
-    licencas.conceder("mcp__lifeos__publicar_artefato");
-    const r = await chamar("publicar_artefato", { slug: "gastos", versao: 2, arquivo: "artefatos/gastos/publico-v2.html", revisao: ["tirei o endereço"] });
+    licencas.conceder("mcp__lifeos__publicar_artefato", { slug: "gastos", html: "<p>revisado</p>" });
+    const r = await chamar("publicar_artefato", { slug: "gastos", versao: 2, html: "<p>revisado</p>", revisao: ["tirei o endereço"] });
     expect(r.isError).toBeUndefined();
     expect(texto(r)).toContain("https://gist.github.com/fulano/abc123");
     const [cmd, args] = exec.mock.calls[0]!;
@@ -230,29 +230,15 @@ describe("motor-claude: o servidor MCP lifeos", () => {
     expect(fm.publicado_versao).toBe(2);
     expect(mudancas).toEqual([expect.objectContaining({ recurso: "artefatos", id: "gastos" })]);
     // a licença foi gasta: uma segunda chamada não publica
-    expect((await chamar("publicar_artefato", { slug: "gastos" })).isError).toBe(true);
+    expect((await chamar("publicar_artefato", { slug: "gastos", html: "<p>revisado</p>" })).isError).toBe(true);
   });
 
   it("publicar_artefato recusa retrato fora da pasta do artefato", async () => {
     artefato();
     const { chamar, licencas, exec } = montar();
-    licencas.conceder("mcp__lifeos__publicar_artefato");
+    licencas.conceder("mcp__lifeos__publicar_artefato", { slug: "gastos", html: "<p>x</p>" });
     const r = await chamar("publicar_artefato", { slug: "gastos", arquivo: "../../segredo.html" });
     expect(r.isError).toBe(true);
     expect(exec).not.toHaveBeenCalled();
-  });
-
-  it("despublicar_artefato apaga o gist e volta publicado para false", async () => {
-    artefato();
-    const caminho = join(raiz, "artefatos/gastos/artefato.md");
-    writeFileSync(caminho, readFileSync(caminho, "utf8").replace("publicado: false", "publicado: https://gist.github.com/fulano/abc123\npublicado_versao: 2"));
-    const exec = vi.fn<Executor>(async () => ({ stdout: "", stderr: "" }));
-    const { chamar } = montar({}, exec);
-    const r = await chamar("despublicar_artefato", { slug: "gastos" });
-    expect(r.isError).toBeUndefined();
-    expect(exec).toHaveBeenCalledWith("gh", ["gist", "delete", "https://gist.github.com/fulano/abc123", "--yes"], { cwd: raiz });
-    const fm = analisarNota(readFileSync(caminho, "utf8")).fm;
-    expect(fm.publicado).toBe(false);
-    expect(fm.publicado_versao).toBeNull();
   });
 });

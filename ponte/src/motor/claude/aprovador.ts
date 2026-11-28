@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { CanUseTool, PermissionResult } from "@anthropic-ai/claude-agent-sdk";
 import { FERRAMENTAS_DE_PUBLICAR } from "../../contrato/aprovacao.ts";
 import type { ExecucaoEmCurso, ServicosDoMotor } from "../../contrato/execucao.ts";
@@ -25,25 +26,83 @@ export interface AvisosDoAprovador {
   aoDecidir(toolUseId: string, aprovado: boolean, nota?: string): void;
 }
 
+/** A impressão de uma publicação: o hash do slug e do HTML exato que a pessoa aprovou (ou editou) na prévia. */
+export function impressaoDaPublicacao(entrada: Record<string, unknown> | undefined): string | null {
+  const slug = entrada?.slug;
+  const html = entrada?.html;
+  if (typeof slug !== "string" || typeof html !== "string") return null;
+  return createHash("sha256").update(slug).update("\0").update(html).digest("hex");
+}
+
 /**
- * Licenças de publicar: o `canUseTool` registra uma a cada publicação aprovada em Aprovações, e o handler de
- * `publicar_artefato` gasta uma. Assim, mesmo que uma regra `allow` de um settings pule o `canUseTool`, nada sai sem
- * a revisão (defesa em profundidade; a primeira barreira é o `permission_policy: "always_ask"` da ferramenta).
+ * Licenças de publicar: a aprovação em Aprovações registra uma para o **hash do HTML aprovado** (com o slug), e o
+ * handler de `publicar_artefato` gasta a do HTML que recebeu. Assim, mesmo que uma regra `allow` de um settings pule
+ * a aprovação, nada sai sem a revisão, e só sai o HTML que a pessoa viu na prévia (defesa em profundidade; a primeira
+ * barreira é o `permission_policy: "always_ask"` da ferramenta e o gancho `PreToolUse`).
  */
 export class Licencas {
   private n = new Map<string, number>();
-  conceder(ferramenta: string) {
-    this.n.set(ferramenta, (this.n.get(ferramenta) ?? 0) + 1);
+  conceder(ferramenta: string, entrada: Record<string, unknown> | undefined) {
+    const h = impressaoDaPublicacao(entrada);
+    if (!h) return;
+    const k = `${ferramenta}\0${h}`;
+    this.n.set(k, (this.n.get(k) ?? 0) + 1);
   }
-  gastar(ferramenta: string): boolean {
-    const k = this.n.get(ferramenta) ?? 0;
-    if (k <= 0) return false;
-    this.n.set(ferramenta, k - 1);
+  gastar(ferramenta: string, entrada: Record<string, unknown> | undefined): boolean {
+    const h = impressaoDaPublicacao(entrada);
+    if (!h) return false;
+    const k = `${ferramenta}\0${h}`;
+    const q = this.n.get(k) ?? 0;
+    if (q <= 0) return false;
+    this.n.set(k, q - 1);
     return true;
   }
 }
 
-export function criarAprovador(ex: ExecucaoEmCurso, raiz: string, servicos: ServicosDoMotor, avisos: AvisosDoAprovador, licencas: Licencas): CanUseTool {
+/** Pede a aprovação de uma chamada (avisos, Aprovações, licença de publicar) e devolve o resultado para o SDK. */
+export type PedirAprovacaoDaChamada = (ferramenta: string, entrada: Record<string, unknown>, toolUseID: string, sinal: AbortSignal) => Promise<PermissionResult>;
+
+/**
+ * As decisões que o gancho `PreToolUse` já tomou, por `tool_use_id`. Se o `canUseTool` ainda for chamado para a mesma
+ * chamada (uma regra `ask` do settings, o `permission_policy: "always_ask"` de publicar), ele devolve a mesma decisão
+ * em vez de abrir uma segunda aprovação.
+ */
+export class DecisoesDaChamada {
+  private m = new Map<string, PermissionResult>();
+  guardar(toolUseID: string, r: PermissionResult) {
+    this.m.set(toolUseID, r);
+  }
+  tirar(toolUseID: string): PermissionResult | undefined {
+    const r = this.m.get(toolUseID);
+    this.m.delete(toolUseID);
+    return r;
+  }
+}
+
+export function criarPedidoDeAprovacao(servicos: ServicosDoMotor, avisos: AvisosDoAprovador, licencas: Licencas, decididas?: DecisoesDaChamada): PedirAprovacaoDaChamada {
+  return async (ferramenta, entrada, toolUseID, signal) => {
+    const resumo = resumoDaAcao(ferramenta, entrada);
+    avisos.aoPedirAprovacao(toolUseID, ferramenta, entrada, resumo);
+    const d = await servicos.pedirAprovacao(ferramenta, entrada, signal);
+    avisos.aoDecidir(toolUseID, d.aprovado, d.nota);
+    const r: PermissionResult = d.aprovado
+      ? { behavior: "allow", updatedInput: d.entradaEditada ?? entrada } // "aprovar com edição": a versão editada é a que roda
+      : { behavior: "deny", message: d.nota ? `Recusado pela pessoa: ${d.nota}` : "Recusado pela pessoa. Nada foi feito." };
+    if (d.aprovado && FERRAMENTAS_DE_PUBLICAR.has(ferramenta)) licencas.conceder(ferramenta, d.entradaEditada ?? entrada);
+    decididas?.guardar(toolUseID, r);
+    return r;
+  };
+}
+
+export function criarAprovador(
+  ex: ExecucaoEmCurso,
+  raiz: string,
+  servicos: ServicosDoMotor,
+  avisos: AvisosDoAprovador,
+  licencas: Licencas,
+  decididas?: DecisoesDaChamada,
+): CanUseTool {
+  const pedir = criarPedidoDeAprovacao(servicos, avisos, licencas, decididas);
   return async (ferramenta, entrada, opcoes): Promise<PermissionResult> => {
     const { signal, toolUseID } = opcoes;
 
@@ -58,16 +117,11 @@ export function criarAprovador(ex: ExecucaoEmCurso, raiz: string, servicos: Serv
 
     const d0 = decidirNaExecucao(ex, ferramenta, entrada, raiz);
     if (d0.veredito === "negar") return { behavior: "deny", message: d0.motivo ?? "Bloqueado para esta execução." };
+    // o gancho já perguntou por esta chamada: a mesma decisão, sem uma segunda aprovação
+    const ja = decididas?.tirar(toolUseID);
+    if (ja) return ja;
     if (d0.veredito === "liberar") return { behavior: "allow", updatedInput: entrada };
-
-    const resumo = resumoDaAcao(ferramenta, entrada);
-    avisos.aoPedirAprovacao(toolUseID, ferramenta, entrada, resumo);
-    const d = await servicos.pedirAprovacao(ferramenta, entrada, signal);
-    avisos.aoDecidir(toolUseID, d.aprovado, d.nota);
-    if (!d.aprovado) return { behavior: "deny", message: d.nota ? `Recusado pela pessoa: ${d.nota}` : "Recusado pela pessoa. Nada foi feito." };
-    if (FERRAMENTAS_DE_PUBLICAR.has(ferramenta)) licencas.conceder(ferramenta);
-    // "aprovar com edição": a versão editada é a que roda
-    return { behavior: "allow", updatedInput: d.entradaEditada ?? entrada };
+    return pedir(ferramenta, entrada, toolUseID, signal);
   };
 }
 

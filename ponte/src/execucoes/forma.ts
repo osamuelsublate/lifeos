@@ -1,3 +1,4 @@
+import { FERRAMENTAS_DE_PUBLICAR } from "../contrato/aprovacao.ts";
 import type { Etapa, EventoDaExecucao, Execucao } from "../contrato/execucao.ts";
 
 /**
@@ -59,6 +60,18 @@ export function aplicar(ex: Execucao, ev: EventoDaExecucao, agora = Date.now()):
       break;
     }
     case "etapa_abriu": {
+      // a ponte já abriu a "Aguardar você" desta espera (o `aprovacao`/`pergunta` dela chegou antes da etapa do motor):
+      // adota a etapa com o id do motor, em vez de abrir uma segunda
+      if (ev.etapa.nome === "Aguardar você" && !ex.etapas.some((x) => x.id === ev.etapa.id)) {
+        const daPonte = [...ex.etapas].reverse().find((x) => x.estado === "aguardando" && x.id.startsWith("aguardar-"));
+        if (daPonte) {
+          for (const x of ex.etapas) x.deps = x.deps.map((d) => (d === daPonte.id ? ev.etapa.id : d));
+          daPonte.id = ev.etapa.id;
+          if (ev.etapa.deps) daPonte.deps = [...ev.etapa.deps];
+          if (ev.etapa.aprova && !daPonte.aprova) daPonte.aprova = ev.etapa.aprova;
+          break;
+        }
+      }
       const e = etapaDe(ex, ev.etapa.id, ev.etapa.nome);
       e.nome = ev.etapa.nome;
       if (ev.etapa.deps) e.deps = [...ev.etapa.deps];
@@ -86,6 +99,8 @@ export function aplicar(ex: Execucao, ev: EventoDaExecucao, agora = Date.now()):
     case "pergunta": {
       etapaDeEspera(ex, agora);
       ex.pergunta = { id: ev.id, perguntas: ev.perguntas };
+      // esperando você: a vaga da fila fica livre (como na aprovação), e a resposta põe de volta em "rodando"
+      if (ex.estado === "rodando") ex.estado = "aguardando";
       break;
     }
     case "resposta": {
@@ -103,7 +118,7 @@ export function aplicar(ex: Execucao, ev: EventoDaExecucao, agora = Date.now()):
       etapaDeEspera(ex, agora, ev.resumo);
       ex.estado = "aguardando";
       ex.aprovacao = ev.id;
-      ex.rascunho = rascunhoDe(ev.entrada) ?? ex.rascunho ?? null;
+      ex.rascunho = rascunhoDaAcao(ev.ferramenta, ev.entrada) ?? ex.rascunho ?? null;
       break;
     }
     case "decisao": {
@@ -166,6 +181,18 @@ export function aplicar(ex: Execucao, ev: EventoDaExecucao, agora = Date.now()):
 }
 
 // ------------------------------------------------------------------ texto
+
+/**
+ * O rascunho de uma aprovação: em publicar, **o HTML exato que vai sair** (a prévia é o retrato revisado, e é o hash
+ * dele que a licença confere); nas outras, `rascunhoDe`.
+ */
+export function rascunhoDaAcao(ferramenta: string, entrada: unknown): string | null {
+  if (FERRAMENTAS_DE_PUBLICAR.has(ferramenta)) {
+    const html = (entrada as { html?: unknown } | null)?.html;
+    return typeof html === "string" ? html : null;
+  }
+  return rascunhoDe(entrada);
+}
 
 /** O texto que a tela de Aprovações mostra a partir da `entrada` da ferramenta (o corpo do e-mail, os pares do evento). */
 export function rascunhoDe(entrada: unknown): string | null {

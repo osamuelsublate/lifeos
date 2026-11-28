@@ -96,9 +96,14 @@ export class RegistroDoMotor {
     return s ? { custo: s.custo, tokens: s.tokens } : { custo: 0, tokens: 0 };
   }
 
+  /**
+   * Guarda o acumulado da sessão, **o maior valor** de cada campo: depois de um crash o SDK pode recomeçar a conta (um
+   * total menor ou zerado), e gravar o menor faria a próxima retomada contar de novo o que já foi contado.
+   */
   gravarSessao(id: string, a: Acumulado) {
     const d = this.ler();
-    d.sessoes[id] = { ...a, em: new Date().toISOString() };
+    const antes = d.sessoes[id];
+    d.sessoes[id] = { custo: Math.max(a.custo, antes?.custo ?? 0), tokens: Math.max(a.tokens, antes?.tokens ?? 0), em: new Date().toISOString() };
     const chaves = Object.keys(d.sessoes);
     if (chaves.length > MAX_SESSOES) {
       chaves

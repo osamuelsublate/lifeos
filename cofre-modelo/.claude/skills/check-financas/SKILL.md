@@ -50,7 +50,7 @@ Lê o mês, categoriza o que dá, fecha a semana e avisa do que precisa de aten�
 7. Escreva `financas/fechamento-AAAA-NN.md`: a semana em números (por categoria, contra a média), o que ficou sem
    categoria e as contas que vencem nos próximos 7 dias.
 8. Alerta: categoria acima de 80% do orçamento, conta vencendo em até 3 dias sem estar agendada. Se for urgente, chame
-   também `mcp__lifeos__notificar`.
+   também `mcp__lifeos__notificar` com `titulo` e `texto` em texto puro (a ponte não aceita HTML).
 9. Termine chamando `mcp__lifeos__entregar` com `tipo: relatorio`, `titulo` liderando pelo resultado ("Fechamento da
    semana 48: dentro do orçamento"), `resumo` com o total da semana e o alerta principal em uma linha, no `md` a tabela
    por categoria, os itens "Para decidir" e as contas da semana, e `onde` com "Abrir Finanças" (rota `apps/financas`) e

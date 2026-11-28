@@ -77,12 +77,14 @@ describe("motor-claude: canUseTool com a tabela de origens (usa decidir)", () =>
     const ex = execucao("voce");
     ex.colunas = { ...colunas, livre: ["mcp__lifeos__*"] };
     const licencas = new Licencas();
-    await criarAprovador(ex, RAIZ, servicos, avisos, licencas)(FERRAMENTA.publicar, { slug: "gastos" }, opcoes());
+    const pub = { slug: "gastos", html: "<p>revisado</p>" };
+    await criarAprovador(ex, RAIZ, servicos, avisos, licencas)(FERRAMENTA.publicar, pub, opcoes());
     expect(servicos.pedirAprovacao).toHaveBeenCalledOnce();
     expect(avisos.aoPedirAprovacao.mock.calls[0]![3]).toBe("Publicar o artefato: gastos");
-    // aprovada: concede uma licença, que o handler gasta
-    expect(licencas.gastar(FERRAMENTA.publicar)).toBe(true);
-    expect(licencas.gastar(FERRAMENTA.publicar)).toBe(false);
+    // aprovada: concede uma licença para este HTML, que o handler gasta
+    expect(licencas.gastar(FERRAMENTA.publicar, { ...pub, html: "<p>outro</p>" })).toBe(false);
+    expect(licencas.gastar(FERRAMENTA.publicar, pub)).toBe(true);
+    expect(licencas.gastar(FERRAMENTA.publicar, pub)).toBe(false);
   });
 
   it("aprovar com edição: a entrada editada é a que roda", async () => {
@@ -95,10 +97,10 @@ describe("motor-claude: canUseTool com a tabela de origens (usa decidir)", () =>
   it("recusado: nega com a nota e não concede licença de publicar", async () => {
     const { servicos, avisos } = dubles({ aprovado: false, nota: "tem o endereço" });
     const licencas = new Licencas();
-    const r = await criarAprovador(execucao("voce"), RAIZ, servicos, avisos, licencas)(FERRAMENTA.publicar, { slug: "x" }, opcoes());
+    const r = await criarAprovador(execucao("voce"), RAIZ, servicos, avisos, licencas)(FERRAMENTA.publicar, { slug: "x", html: "<p>x</p>" }, opcoes());
     expect(r).toEqual({ behavior: "deny", message: "Recusado pela pessoa: tem o endereço" });
     expect(avisos.aoDecidir).toHaveBeenCalledWith("toolu_1", false, "tem o endereço");
-    expect(licencas.gastar(FERRAMENTA.publicar)).toBe(false);
+    expect(licencas.gastar(FERRAMENTA.publicar, { slug: "x", html: "<p>x</p>" })).toBe(false);
   });
 
   it("AskUserQuestion vai para servicos.perguntar e volta como { questions, answers }", async () => {

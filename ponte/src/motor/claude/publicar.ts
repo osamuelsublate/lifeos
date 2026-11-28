@@ -5,6 +5,8 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import { analisarNota, escreverNota } from "../../cofre/formato.ts";
 import type { Autor, ServicoCofre } from "../../contrato/servicos.ts";
+import type { Banco } from "../../db/index.ts";
+import { conflito, invalido, naoAchou } from "../../nucleo/erros.ts";
 
 /**
  * Publicar e despublicar um artefato (decisão do usuário, 28/11/2026): um gist **secreto** pelo `gh` do próprio
@@ -12,6 +14,10 @@ import type { Autor, ServicoCofre } from "../../contrato/servicos.ts";
  *
  * `gh gist create` já cria secreto por padrão (o `gh` instalado não tem `--secret`; só `--public`, que nunca usamos).
  * O link e a versão ficam em `artefato.md`: `publicado: <url>` e `publicado_versao: N` (schema `Artefato`).
+ *
+ * O id de cada gist que a ponte cria fica no SQLite (`publicacoes`, migração 210). Despublicar é ação da tela (tipo A,
+ * `POST /api/artefatos/:slug/despublicar`; o clique é o ok), nunca do Claude, e apaga **só os gists dessa tabela**:
+ * nunca o que a nota indicar, porque a nota pode ter sido editada (revisão de 28/11).
  */
 
 export type Executor = (cmd: string, args: string[], op?: { cwd?: string; timeout?: number }) => Promise<{ stdout: string; stderr: string }>;
@@ -29,13 +35,21 @@ export interface DependenciasDePublicar {
   exec: Executor;
   cofre?: ServicoCofre;
   autor?: Autor;
+  /** Onde fica o id dos gists que a ponte criou. Sem ele, publicar não guarda e despublicar recusa. */
+  db?: Banco;
+}
+
+/** `https://gist.github.com/fulano/abc123` → `abc123`. */
+export function idDoGist(url: string): string | null {
+  const m = /^https:\/\/gist\.github\.com\/(?:[A-Za-z0-9-]+\/)?([0-9a-zA-Z]+)\/?$/.exec(url.trim());
+  return m ? m[1]! : null;
 }
 
 async function lerCompanheira(d: DependenciasDePublicar, slug: string) {
-  if (!SLUG.test(slug)) throw new Error(`Slug inválido: "${slug}".`);
+  if (!SLUG.test(slug)) throw invalido(`Slug inválido: "${slug}".`);
   const caminho = `artefatos/${slug}/artefato.md`;
   const abs = join(d.raiz, caminho);
-  if (!existsSync(abs)) throw new Error(`O artefato "${slug}" não existe (falta ${caminho}).`);
+  if (!existsSync(abs)) throw naoAchou(`O artefato "${slug}" não existe (falta ${caminho}).`);
   return { caminho, abs, nota: analisarNota(await readFile(abs, "utf8")) };
 }
 
@@ -44,53 +58,52 @@ async function gravarCompanheira(d: DependenciasDePublicar, caminho: string, abs
   else await writeFile(abs, escreverNota(nota), "utf8");
 }
 
-/** Qual arquivo sai: o retrato revisado indicado, senão `publico-vN.html`, senão `vN.html`. */
-export function arquivoDoRetrato(raiz: string, slug: string, versao: number, arquivo?: string): string {
-  const pasta = `artefatos/${slug}/`;
-  if (arquivo) {
-    const rel = arquivo.replace(/^\.\//, "").replace(/^\/+/, "");
-    const dentro = rel.startsWith(pasta) ? rel : pasta + rel;
-    if (dentro.split("/").includes("..") || !/\.html?$/.test(dentro)) throw new Error("O retrato precisa ser um .html dentro da pasta do artefato.");
-    if (!existsSync(join(raiz, dentro))) throw new Error(`O retrato ${dentro} não existe.`);
-    return dentro;
-  }
-  for (const nome of [`publico-v${versao}.html`, `v${versao}.html`]) if (existsSync(join(raiz, pasta + nome))) return pasta + nome;
-  throw new Error(`Falta o retrato da v${versao} em ${pasta}.`);
-}
-
+/**
+ * Publica o retrato revisado: **só o HTML que veio no pedido** (o que a pessoa viu e aprovou na prévia), gravado como
+ * `publico-vN.html`. Não há caminho que publique o `vN.html` cru nem um arquivo já gravado sem o conteúdo na prévia
+ * (revisão de 28/11).
+ */
 export async function publicarArtefato(
   d: DependenciasDePublicar,
-  p: { slug: string; versao?: number; arquivo?: string; html?: string },
+  p: { slug: string; versao?: number; html: string },
 ): Promise<{ url: string; versao: number; arquivo: string }> {
+  if (typeof p.html !== "string" || !p.html.trim()) throw new Error("O retrato revisado veio vazio.");
+  if (Buffer.byteLength(p.html, "utf8") > 5 * 1024 * 1024) throw new Error("O retrato passa de 5 MB.");
   const { caminho, abs, nota } = await lerCompanheira(d, p.slug);
   const versao = p.versao ?? (typeof nota.fm.versao === "number" ? nota.fm.versao : 1);
-  // o retrato revisado pode vir dentro do pedido (a skill não escreve em artefatos/): a ponte grava como publico-vN.html,
-  // depois da aprovação, com o HTML exato que a pessoa viu (ou editou) na prévia
-  if (p.html !== undefined) {
-    if (!p.html.trim()) throw new Error("O retrato revisado veio vazio.");
-    if (Buffer.byteLength(p.html, "utf8") > 5 * 1024 * 1024) throw new Error("O retrato passa de 5 MB.");
-    const rel = `artefatos/${p.slug}/publico-v${versao}.html`;
-    if (d.cofre) await d.cofre.gravarTexto(rel, p.html, d.autor);
-    else await writeFile(join(d.raiz, rel), p.html, "utf8");
-  }
-  const arquivo = arquivoDoRetrato(d.raiz, p.slug, versao, p.html !== undefined ? `publico-v${versao}.html` : p.arquivo);
+  const arquivo = `artefatos/${p.slug}/publico-v${versao}.html`;
+  if (d.cofre) await d.cofre.gravarTexto(arquivo, p.html, d.autor);
+  else await writeFile(join(d.raiz, arquivo), p.html, "utf8");
   const titulo = typeof nota.fm.titulo === "string" ? nota.fm.titulo : p.slug;
   const { stdout } = await d.exec("gh", ["gist", "create", join(d.raiz, arquivo), "--desc", `${titulo} (v${versao})`], { cwd: d.raiz });
   const url = stdout.split(/\s+/).find((s) => /^https:\/\/gist\.github\.com\/\S+$/.test(s));
   if (!url) throw new Error("O gh não devolveu o link do gist. Confira `gh auth status`.");
+  const gist = idDoGist(url);
+  if (gist && d.db) {
+    d.db
+      .prepare("INSERT INTO publicacoes (gist, slug, url, versao, criada, removida) VALUES (?, ?, ?, ?, ?, NULL) ON CONFLICT(gist) DO UPDATE SET slug = excluded.slug, url = excluded.url, versao = excluded.versao, removida = NULL")
+      .run(gist, p.slug, url, versao, Date.now());
+  }
   nota.fm.publicado = url;
   nota.fm.publicado_versao = versao;
   await gravarCompanheira(d, caminho, abs, nota);
   return { url, versao, arquivo };
 }
 
-export async function despublicarArtefato(d: DependenciasDePublicar, slug: string): Promise<{ url: string }> {
+/** Tira do ar os gists que a ponte criou para este artefato (e só eles) e volta `publicado` para `false`. */
+export async function despublicarArtefato(d: DependenciasDePublicar, slug: string): Promise<{ urls: string[] }> {
   const { caminho, abs, nota } = await lerCompanheira(d, slug);
-  const url = nota.fm.publicado;
-  if (typeof url !== "string" || !/^https:\/\/gist\.github\.com\//.test(url)) throw new Error(`O artefato "${slug}" não está publicado.`);
-  await d.exec("gh", ["gist", "delete", url, "--yes"], { cwd: d.raiz });
+  if (!d.db) throw conflito("Sem o registro das publicações, a ponte não sabe qual gist ela criou: nada foi apagado.");
+  const linhas = d.db.prepare("SELECT gist, url FROM publicacoes WHERE slug = ? AND removida IS NULL ORDER BY criada").all(slug) as Array<{ gist: string; url: string }>;
+  if (!linhas.length) {
+    throw conflito(`Não há link do artefato "${slug}" publicado pelo LifeOS. Se a nota aponta para outro gist, tire-o à mão no GitHub.`);
+  }
+  for (const l of linhas) {
+    await d.exec("gh", ["gist", "delete", l.gist, "--yes"], { cwd: d.raiz });
+    d.db.prepare("UPDATE publicacoes SET removida = ? WHERE gist = ?").run(Date.now(), l.gist);
+  }
   nota.fm.publicado = false;
   nota.fm.publicado_versao = null;
   await gravarCompanheira(d, caminho, abs, nota);
-  return { url };
+  return { urls: linhas.map((l) => l.url) };
 }

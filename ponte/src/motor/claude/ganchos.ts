@@ -9,7 +9,8 @@ import { validarFrontmatter } from "../../contrato/notas.ts";
 import type { ServicoGit } from "../../contrato/servicos.ts";
 import { lerDonos, type DonoDeApp } from "./manifesto.ts";
 import { talvez } from "./servicos.ts";
-import { caminhoReal, comCaminhoReal, real, restricaoDaExecucao } from "./trava.ts";
+import type { PedirAprovacaoDaChamada } from "./aprovador.ts";
+import { caminhoReal, comCaminhoReal, decidirNaExecucao, real, restricaoDaExecucao } from "./trava.ts";
 
 /**
  * Os ganchos em código (`options.hooks`), conferidos em https://code.claude.com/docs/en/agent-sdk/hooks.md e nos
@@ -20,6 +21,14 @@ import { caminhoReal, comCaminhoReal, real, restricaoDaExecucao } from "./trava.
  *   `{ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason } }`
  *   (o motivo volta ao Claude como resultado da ferramenta). O gancho roda **antes** das regras `allow`: é ele que
  *   protege as notas de app mesmo com `Edit(/**)` liberado no `settings.json` do cofre;
+ * - as **colunas** valem aqui também (revisão de 28/11): uma regra `allow` do settings do usuário ou do cofre, ou o
+ *   `allowed-tools` de uma skill, aprova **antes** do `canUseTool` (permissions.md, "How permissions are evaluated":
+ *   hooks → deny → ask → modo → allow → canUseTool). Por isso o gancho chama `decidirNaExecucao`: `negar` vira
+ *   `deny`; `esperar` é aprovado **dentro do gancho** (`aprovar`, a mesma aprovação do `canUseTool`), e volta como
+ *   `allow` com a entrada aprovada ou `deny`. Não usamos `ask`: a documentação não diz que um `ask` de gancho vence uma
+ *   regra `allow` (conferido em hooks.md e permissions.md, 28/11/2026). Sem `aprovar` (testes), devolve `ask`;
+ * - o matcher do `PreToolUse` tem `timeout` longo (a aprovação espera a pessoa) e `onFailure: "block"`: um gancho que
+ *   estoura o prazo ou lança bloqueia a chamada, em vez do padrão `continue`, que deixaria a ferramenta rodar;
  * - `PostToolUse`: `input.tool_response` é a saída; devolver `{ decision: "block", reason }` mostra o motivo ao
  *   Claude (a ferramenta já rodou), e `hookSpecificOutput.additionalContext` acrescenta o texto ao resultado;
  * - o matcher `"Write|Edit|MultiEdit|NotebookEdit"` é uma lista de nomes exatos (só letras e `|`); sem matcher, o
@@ -32,6 +41,13 @@ import { caminhoReal, comCaminhoReal, real, restricaoDaExecucao } from "./trava.
 
 export const FERRAMENTAS_DE_ARQUIVO = "Write|Edit|MultiEdit|NotebookEdit";
 const ESCREVE = new Set(["Write", "Edit", "MultiEdit", "NotebookEdit"]);
+
+const pedirAoSdk = (motivo: string): HookJSONOutput => ({
+  hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "ask", permissionDecisionReason: motivo },
+});
+
+/** Quanto o gancho espera a sua decisão (segundos): sete dias. Depois disso a chamada é bloqueada (`onFailure`). */
+export const PRAZO_DA_APROVACAO_S = 7 * 24 * 3600;
 
 const negar = (motivo: string): HookJSONOutput => ({
   hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: motivo },
@@ -97,6 +113,8 @@ export interface DependenciasDosGanchos {
   ex: ExecucaoEmCurso;
   ctx: { servicos: Map<string, unknown> };
   emitir(evs: EventoDoMotor[]): void;
+  /** Pede a aprovação (a mesma do `canUseTool`). Sem ela, o que espera aprovação volta como `ask`. */
+  aprovar?: PedirAprovacaoDaChamada;
   /** Para testes: os donos das pastas de app (o padrão lê `.lifeos/apps/*\/app.yaml`). */
   donos?: () => Promise<DonoDeApp[]>;
 }
@@ -110,7 +128,7 @@ export function criarGanchos(d: DependenciasDosGanchos): Partial<Record<HookEven
    * Sem matcher: roda para toda ferramenta, antes das regras `allow`. É a segunda camada da trava do `canUseTool`
    * (Bash, apagar, lote, caminho), e a única para o que o `settings.json` do cofre libera (`Read(/**)`, `Edit(/**)`).
    */
-  const antes: HookCallback = async (input) => {
+  const antes: HookCallback = async (input, _id, { signal }) => {
     if (input.hook_event_name !== "PreToolUse") return {};
     const restricao = restricaoDaExecucao(d.ex, input.tool_name);
     if (restricao) return negar(restricao);
@@ -120,14 +138,24 @@ export function criarGanchos(d: DependenciasDosGanchos): Partial<Record<HookEven
     // `colunas.escrita` da execução (espelhos, lote): o `settings.json` do cofre libera `Edit(/**)` antes do canUseTool
     const fora = escritaForaDoPermitido(input.tool_name, comCaminhoReal(entrada, d.raiz), d.ex.colunas, { raizDoCofre: real(d.raiz) });
     if (fora) return negar(fora);
-    if (!ESCREVE.has(input.tool_name)) return {};
-    const caminho = caminhoDaEntrada(entrada);
-    if (!caminho) return {};
-    const motivo = motivoParaRecusar(d.raiz, caminho, d.ex.execucao.fluxo, await donos());
-    if (motivo) return negar(motivo);
-    const alvo = dentroDoCofre(d.raiz, caminho);
-    if (alvo) existia.set(input.tool_use_id, existsSync(alvo.absoluto));
-    return {};
+    if (ESCREVE.has(input.tool_name)) {
+      const caminho = caminhoDaEntrada(entrada);
+      if (caminho) {
+        const motivo = motivoParaRecusar(d.raiz, caminho, d.ex.execucao.fluxo, await donos());
+        if (motivo) return negar(motivo);
+        const alvo = dentroDoCofre(d.raiz, caminho);
+        if (alvo) existia.set(input.tool_use_id, existsSync(alvo.absoluto));
+      }
+    }
+    // as perguntas do Claude são do canUseTool (a resposta volta no updatedInput)
+    if (input.tool_name === "AskUserQuestion") return {};
+    const decisao = decidirNaExecucao(d.ex, input.tool_name, entrada, d.raiz);
+    if (decisao.veredito === "negar") return negar(decisao.motivo ?? "Bloqueado para esta execução.");
+    if (decisao.veredito === "liberar") return {}; // sem decisão: o SDK segue (deny, ask, allow, canUseTool)
+    if (!d.aprovar) return pedirAoSdk(decisao.motivo ?? "Esta ação precisa do seu ok.");
+    const r = await d.aprovar(input.tool_name, entrada, input.tool_use_id, signal);
+    if (r.behavior === "deny") return negar(r.message);
+    return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "allow", updatedInput: r.updatedInput ?? entrada } };
   };
 
   const depois: HookCallback = async (input): Promise<HookJSONOutput> => {
@@ -171,7 +199,7 @@ export function criarGanchos(d: DependenciasDosGanchos): Partial<Record<HookEven
   };
 
   return {
-    PreToolUse: [{ hooks: [antes] }],
+    PreToolUse: [{ hooks: [antes], timeout: PRAZO_DA_APROVACAO_S, onFailure: "block" }],
     PostToolUse: [{ matcher: FERRAMENTAS_DE_ARQUIVO, hooks: [depois] }],
     Stop: [{ hooks: [fim] }],
   };

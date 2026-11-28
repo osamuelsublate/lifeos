@@ -4,7 +4,7 @@ export { criarAprovador, respostaDoUsuario, Licencas } from "./aprovador.ts";
 export { criarGanchos, motivoParaRecusar, dentroDoCofre, PASTAS_DA_PONTE } from "./ganchos.ts";
 export { criarFerramentas, criarServidorLifeos } from "./ferramentas.ts";
 export { Manifesto, BLOCOS, validarManifesto, lerManifestos, lerDonos, caminhoDoManifesto } from "./manifesto.ts";
-export { publicarArtefato, despublicarArtefato, type Executor } from "./publicar.ts";
+export { publicarArtefato, despublicarArtefato, idDoGist, type Executor } from "./publicar.ts";
 export { REGRAS_DO_LIFEOS, montarAppend, montarPrompt, comandoEquivalente } from "./prompt.ts";
 export type { ServicoTarefas } from "./servicos.ts";
 export { decidirNaExecucao, restricaoDaExecucao, apagarPermitido, comCaminhoReal } from "./trava.ts";

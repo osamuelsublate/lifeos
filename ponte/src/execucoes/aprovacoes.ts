@@ -4,7 +4,7 @@ import type { ServicoAprovacoes } from "../contrato/servicos.ts";
 import { conflito, naoAchou } from "../nucleo/erros.ts";
 import type { Contexto } from "../nucleo/contexto.ts";
 import type { Entregas } from "./entregas.ts";
-import { conectorDe, escapar, rascunhoDe, resumoDaAcao } from "./forma.ts";
+import { conectorDe, escapar, rascunhoDaAcao, resumoDaAcao } from "./forma.ts";
 import type { Notificacoes } from "./notificacoes.ts";
 
 export type TipoDeAprovacao = "acao" | "pergunta" | "publicar";
@@ -60,12 +60,14 @@ export interface NucleoDasAprovacoes {
   parou(id: string): void;
   /** O usuário recusou: a execução termina como cancelada (as etapas seguintes nunca rodam). */
   recusou(id: string): void;
-  /** Uma decisão já tomada antes (reexecutar uma interrompida), para a próxima aprovação desta ferramenta. */
-  decisaoPrevia(id: string, ferramenta: string): DecisaoPrevia | undefined;
+  /** A decisão já tomada antes (reexecutar uma interrompida), para a parada com esta ferramenta e esta entrada. */
+  decisaoPrevia(id: string, ferramenta: string, entrada: Record<string, unknown>): DecisaoPrevia | undefined;
 }
 
 export interface DecisaoPrevia {
   ferramenta: string;
+  /** A entrada que você viu na aprovação: a nova parada só reaproveita a decisão com a entrada igual. */
+  entrada: Record<string, unknown>;
   aprovado: boolean;
   entradaEditada?: Record<string, unknown>;
   nota?: string;
@@ -131,7 +133,7 @@ export class Aprovacoes implements ServicoAprovacoes {
   ): Promise<DecisaoDeAprovacao & { resposta?: unknown }> {
     if (sinal.aborted) throw abortado();
     const id = `ap-${++this.num}`;
-    const rascunho = tipo === "pergunta" ? null : rascunhoDe(entrada);
+    const rascunho = tipo === "pergunta" ? null : rascunhoDaAcao(ferramenta, entrada);
     this.ctx.db
       .prepare(
         "INSERT INTO aprovacoes (id, num, execucao, tipo, ferramenta, acao, entrada, rascunho, estado, criada) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pendente', ?)",
@@ -140,7 +142,7 @@ export class Aprovacoes implements ServicoAprovacoes {
     this.nucleo.registrar(ex.id, { tipo: "aprovacao", id, ferramenta, entrada, resumo: acao });
 
     // rodar de novo uma interrompida: a decisão que você já tomou vale para esta parada
-    const previa = this.nucleo.decisaoPrevia(ex.id, ferramenta);
+    const previa = this.nucleo.decisaoPrevia(ex.id, ferramenta, entrada ?? {});
     if (previa) {
       const r = this.decidir(id, {
         decisao: previa.aprovado ? "aprovar" : "recusar",
@@ -185,7 +187,7 @@ export class Aprovacoes implements ServicoAprovacoes {
     const aprovado = p.decisao === "aprovar";
     const quando = Date.now();
     const editado = aprovado && !!p.entradaEditada && JSON.stringify(p.entradaEditada) !== JSON.stringify(ap.entrada);
-    const rascunhoNovo = editado ? rascunhoDe(p.entradaEditada) : null;
+    const rascunhoNovo = editado ? rascunhoDaAcao(ap.ferramenta, p.entradaEditada) : null;
     this.ctx.db
       .prepare("UPDATE aprovacoes SET estado = ?, decidida = ?, entrada_editada = ?, nota = ?, resposta = ?, editado = ? WHERE id = ?")
       .run(
@@ -293,7 +295,7 @@ export class Aprovacoes implements ServicoAprovacoes {
       conector: conectorDe(l.ferramenta),
       acao: l.acao,
       entrada: JSON.parse(l.entrada) as Record<string, unknown>,
-      rascunho: editada ? (rascunhoDe(editada) ?? l.rascunho) : l.rascunho,
+      rascunho: editada ? (rascunhoDaAcao(l.ferramenta, editada) ?? l.rascunho) : l.rascunho,
       estado: l.estado,
       criada: l.criada,
       decidida: l.decidida,
