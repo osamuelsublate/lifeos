@@ -1,5 +1,5 @@
-import { decidir } from "../contrato/aprovacao.ts";
-import type { EventoDoMotor, Execucao, ExecucaoEmCurso, Motor, ServicosDoMotor } from "../contrato/execucao.ts";
+import { decidirCom } from "../contrato/aprovacao.ts";
+import { ehManutencao, type EventoDoMotor, type Execucao, type ExecucaoEmCurso, type Motor, type ServicosDoMotor } from "../contrato/execucao.ts";
 import type { ServicoEntregas } from "../contrato/servicos.ts";
 import type { Contexto } from "../nucleo/contexto.ts";
 import { entregaDe } from "./entregas-simuladas.ts";
@@ -40,7 +40,7 @@ function dormir(ms: number, sinal: AbortSignal): Promise<void> {
  * uma etapa começa quando as `deps` terminam (as sem dependência entre si rodam em paralelo); as linhas do registro
  * aparecem na proporção de `t / dur`; `falha` dá erro (a não ser ao rodar de novo: "reconectado, desta vez passa").
  *
- * A etapa `aprova` passa por `decidir()` (contrato/aprovacao.ts), a mesma regra do MotorClaude: num pedido seu passa
+ * A etapa `aprova` passa por `decidirCom()` (contrato/aprovacao.ts, com a trava de caminho do cofre), a mesma regra do MotorClaude: num pedido seu passa
  * direto ("o seu pedido já é o ok…"); numa rotina ou tarefa (ou ao publicar), publica a entrega e para em Aprovações.
  * As entregas são as de `entregaDe()` do protótipo.
  */
@@ -48,7 +48,7 @@ export class MotorSimulado implements Motor {
   readonly nome = "simulado" as const;
 
   constructor(
-    private readonly ctx: Pick<Contexto, "servicos">,
+    private readonly ctx: Pick<Contexto, "servicos" | "config">,
     private readonly op: OpcoesDoSimulado = {},
   ) {}
 
@@ -92,7 +92,8 @@ export class MotorSimulado implements Motor {
           }
           if (e.aprova) {
             const ferramenta = FERRAMENTAS[chave] ?? FERRAMENTA_PADRAO;
-            const veredito = decidir(em.pedido.origem, ferramenta, em.colunas);
+            const entrada: Record<string, unknown> = { acao: e.aprova, ...(RASCUNHOS[chave] ?? { texto: e.aprova }) };
+            const { veredito, motivo } = decidirCom(em.pedido.origem, ferramenta, em.colunas, entrada, { raizDoCofre: this.ctx.config.pastaDoCofre });
             e.estado = "rodando";
             yield abriu(e);
             if (veredito === "liberar") {
@@ -105,7 +106,7 @@ export class MotorSimulado implements Motor {
               continue;
             }
             if (veredito === "negar") {
-              yield linha(e, `bloqueado: ${ferramenta} está na coluna "Nunca" desta skill`);
+              yield linha(e, `bloqueado: ${ferramenta}${motivo ? ` (${motivo})` : ""}`);
               e.estado = "erro";
               yield { tipo: "etapa_fechou", etapa: e.id, estado: "erro" };
               yield* this.falhar(ex, `Bloqueado pelas permissões: ${e.aprova}.`);
@@ -114,7 +115,6 @@ export class MotorSimulado implements Motor {
             for (const l of e.log) yield linha(e, l);
             // a rotina para: o resultado já está pronto e vira entrega antes do aviso "Falta o seu ok"
             yield* this.publicar(ex);
-            const entrada: Record<string, unknown> = { acao: e.aprova, ...(RASCUNHOS[chave] ?? { texto: e.aprova }) };
             const d = await servicos.pedirAprovacao(ferramenta, entrada, sinal);
             if (!d.aprovado) return; // recusado: a ponte encerra como cancelado; as etapas seguintes nunca rodam
             e.estado = "feito";
@@ -170,7 +170,7 @@ export class MotorSimulado implements Motor {
   /** `publicar(run)`: escreve a entrega uma vez por execução. Devolve o resumo. */
   private async *publicar(ex: Execucao): AsyncGenerator<EventoDoMotor, string | undefined> {
     const svc = this.entregas;
-    if (ex.entrega || !svc) return undefined;
+    if (ex.entrega || !svc || ehManutencao(ex.fluxo)) return undefined; // manutenção não vira entrega
     const en = entregaDe({ titulo: ex.titulo, fluxo: ex.fluxo, estado: ex.estado, inicio: ex.inicio, decisao: ex.decisao, etapas: ex.etapas });
     const { id } = await svc.criar({ execucao: ex.id, tipo: en.tipo, titulo: en.titulo, resumo: en.resumo, md: en.md, onde: en.onde, ...(en.artefato ? { artefato: en.artefato } : {}) });
     yield { tipo: "entrega", entrega: id };
@@ -181,7 +181,7 @@ export class MotorSimulado implements Motor {
   private async *falhar(ex: Execucao, motivo: string): AsyncGenerator<EventoDoMotor, void> {
     yield { tipo: "erro", mensagem: motivo };
     const svc = this.entregas;
-    if (svc) {
+    if (svc && !ehManutencao(ex.fluxo)) {
       const en = entregaDe({ titulo: ex.titulo, fluxo: ex.fluxo, estado: "erro", inicio: ex.inicio, decisao: ex.decisao, etapas: ex.etapas });
       const { id } = await svc.criar({ execucao: ex.id, tipo: en.tipo, titulo: en.titulo, resumo: en.resumo, md: en.md, onde: en.onde });
       yield { tipo: "entrega", entrega: id };

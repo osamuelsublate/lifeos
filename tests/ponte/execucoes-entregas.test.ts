@@ -203,3 +203,69 @@ describe("notificações e estado", () => {
     expect(corpo.notificacoes[0]).toMatchObject({ txt: expect.any(String), quando: expect.any(Number), lida: expect.any(Boolean) });
   });
 });
+
+describe("skills de manutenção e o que abrir() repassa ao motor", () => {
+  it("/aplicar-acoes, /espelhar-agenda e /espelhar-email não viram entrega nem avisam (nem no sucesso, nem na falha)", async () => {
+    const avisos = p.notificacoes.listar({ limite: 1000 }).length;
+    const ok = await p.pedir("/espelhar-agenda", { modelo: "haiku" });
+    expect((await p.execucoes.esperar(ok.id)).estado).toBe("feito");
+    expect(p.entregas.listar({ execucao: ok.id })).toHaveLength(0);
+    expect(p.notificacoes.listar({ limite: 1000 }).length).toBe(avisos);
+
+    const q = await ponteDeTeste({
+      porta: 7776,
+      dubleDoMotor: {
+        nome: "simulado",
+        async *executar(): AsyncIterable<EventoDoMotor> {
+          yield { tipo: "fim", ok: false, texto: "o conector recusou" };
+        },
+      },
+    });
+    try {
+      for (const skill of ["/aplicar-acoes", "/espelhar-email"]) {
+        const ex = await q.pedir(skill, { modelo: "haiku" });
+        expect((await q.execucoes.esperar(ex.id)).estado).toBe("erro");
+        expect(q.entregas.listar({ execucao: ex.id })).toHaveLength(0);
+      }
+      expect(q.notificacoes.listar()).toHaveLength(0);
+    } finally {
+      await q.fechar();
+    }
+  });
+
+  it("colunas, ferramentas, semFerramentas, dataDoDisparo e maxTurnos chegam ao motor; listar({ fluxo }) acha", async () => {
+    const vistos: ExecucaoEmCurso[] = [];
+    const q = await ponteDeTeste({
+      porta: 7776,
+      dubleDoMotor: {
+        nome: "simulado",
+        async *executar(em: ExecucaoEmCurso): AsyncIterable<EventoDoMotor> {
+          vistos.push(em);
+          yield { tipo: "fim", ok: true, texto: "ok" };
+        },
+      },
+    });
+    try {
+      const colunas = { livre: ["Read"], aprovacao: ["mcp__claude_ai_Gmail__send_message"], nunca: ["Bash"] };
+      const ex = q.execucoes.abrir(
+        { pedido: "/resumo-do-dia", modelo: "sonnet", origem: "rotina", contexto: [], anexos: [] },
+        { rotina: "resumo-do-dia", teto: 0.5, maxTurnos: 12, colunas, ferramentas: ["Read", "mcp__lifeos__entregar"], semFerramentas: ["WebFetch"], dataDoDisparo: "2026-11-27" },
+      );
+      const fim = await q.execucoes.esperar(ex.id);
+      expect(fim).toMatchObject({ rotina: "resumo-do-dia", teto: 0.5, dataDoDisparo: "2026-11-27", fluxo: "/resumo-do-dia" });
+      expect(vistos[0]!.colunas).toEqual(colunas);
+      expect(vistos[0]!.opcoes).toEqual({ maxTurnos: 12, teto: 0.5, ferramentas: ["Read", "mcp__lifeos__entregar"], semFerramentas: ["WebFetch"], dataDoDisparo: "2026-11-27" });
+      expect(q.execucoes.listar({ fluxo: "/resumo-do-dia" }).map((x) => x.id)).toEqual([ex.id]);
+      expect(q.execucoes.listar({ rotina: "resumo-do-dia", limite: 1 })).toHaveLength(1);
+      expect(q.execucoes.listar({ fluxo: "/outra" })).toHaveLength(0);
+
+      // rodar de novo leva o mesmo extra
+      const nova = q.execucoes.reexecutar(ex.id);
+      await q.execucoes.esperar(nova.id);
+      expect(vistos[1]!.opcoes).toEqual(vistos[0]!.opcoes);
+      expect(vistos[1]!.colunas).toEqual(colunas);
+    } finally {
+      await q.fechar();
+    }
+  });
+});

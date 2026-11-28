@@ -1,6 +1,7 @@
 import { EventEmitter } from "node:events";
 import { randomUUID } from "node:crypto";
 import {
+  ehManutencao,
   GATILHO_DA_ORIGEM,
   PedidoDeExecucao,
   type ColunasDePermissao,
@@ -9,6 +10,7 @@ import {
   type EventoDoMotor,
   type Execucao,
   type ExecucaoDaLoja,
+  type ExecucaoEmCurso,
   type Motor,
   type ServicosDoMotor,
 } from "../contrato/execucao.ts";
@@ -51,6 +53,17 @@ interface LinhaDeExecucao {
   pedido: string;
   extra: string;
   dados: string;
+}
+
+/** O que o motor recebe de `extra` (a fila guarda o `extra` inteiro, para rodar de novo igual). */
+function opcoesDoMotor(x: ExtraDaExecucao): NonNullable<ExecucaoEmCurso["opcoes"]> {
+  return {
+    ...(x.maxTurnos !== undefined ? { maxTurnos: x.maxTurnos } : {}),
+    ...(x.teto !== undefined ? { teto: x.teto } : {}),
+    ...(x.ferramentas ? { ferramentas: [...x.ferramentas] } : {}),
+    ...(x.semFerramentas ? { semFerramentas: [...x.semFerramentas] } : {}),
+    ...(x.dataDoDisparo ? { dataDoDisparo: x.dataDoDisparo } : {}),
+  };
 }
 
 const MSG_SEM_CLAUDE =
@@ -109,6 +122,7 @@ export class Execucoes implements ServicoExecucoes {
       erro: null,
       de: de?.id ?? null,
       dominio: DOMINIO_DO_FLUXO[fluxo] ?? null,
+      dataDoDisparo: extra.dataDoDisparo ?? null,
     };
     this.ctx.db
       .prepare(
@@ -123,7 +137,7 @@ export class Execucoes implements ServicoExecucoes {
   }
 
   private emCurso(ex: Execucao, pedido: PedidoDeExecucao, extra: ExtraDaExecucao, previas: DecisaoPrevia[] = []): EmCurso {
-    const colunas = extra.colunas ?? { livre: [...(extra.allowedTools ?? [])], aprovacao: [], nunca: [] };
+    const colunas = extra.colunas ?? { livre: [], aprovacao: [], nunca: [] };
     return { ex, pedido, extra, colunas, ctrl: new AbortController(), seq: this.ultimoSeq(ex.id), decisoesPrevias: [...previas], esperando: [] };
   }
 
@@ -149,9 +163,11 @@ export class Execucoes implements ServicoExecucoes {
     return new Promise((resolver) => a.esperando.push(resolver));
   }
 
-  listar(f: { skill?: string; estado?: string; q?: string; rotina?: string; limite?: number } = {}): Execucao[] {
+  /** Também é o `listar` opcional do contrato (`{ fluxo, rotina, limite }`), que o agendador e as skills usam. */
+  listar(f: { fluxo?: string; skill?: string; estado?: string; q?: string; rotina?: string; limite?: number } = {}): Execucao[] {
     const onde: string[] = [];
     const args: Array<string | number> = [];
+    if (f.fluxo) (onde.push("fluxo = ?"), args.push(f.fluxo));
     if (f.skill) (onde.push("fluxo = ?"), args.push(f.skill.startsWith("/") ? f.skill : `/${f.skill}`));
     if (f.estado) (onde.push("estado = ?"), args.push(f.estado));
     if (f.rotina) (onde.push("rotina = ?"), args.push(f.rotina));
@@ -262,7 +278,7 @@ export class Execucoes implements ServicoExecucoes {
         perguntar: (perguntas, sinal) => this.perguntar(a, perguntas, sinal),
       };
       try {
-        const em = { execucao: a.ex, pedido: a.pedido, colunas: a.colunas, opcoes: { ...(a.extra.maxTurnos ? { maxTurnos: a.extra.maxTurnos } : {}), ...(a.extra.allowedTools ? { allowedTools: a.extra.allowedTools } : {}) } };
+        const em = { execucao: a.ex, pedido: a.pedido, colunas: a.colunas, opcoes: opcoesDoMotor(a.extra) };
         for await (const ev of motor.executar(em, a.ctrl.signal, servicos)) {
           if (this.fechando || a.encerrarComo) break;
           this.registrar(id, ev);
@@ -314,6 +330,8 @@ export class Execucoes implements ServicoExecucoes {
    */
   private async entregaDoFim(a: EmCurso, estado: EstadoDaExecucao, motivo?: string) {
     const ex = a.ex;
+    // manutenção (/aplicar-acoes, /espelhar-*): nem entrega nem aviso; na falha, quem desfaz é a frente integrações
+    if (ehManutencao(ex.fluxo)) return;
     if (estado === "feito" && !ex.entrega && (ex.fluxo.startsWith("/") || ex.rotina)) {
       const texto = (ex.texto ?? "").trim();
       const primeira = texto.split("\n").find((l) => l.trim())?.replace(/^#+\s*/, "") ?? "";
