@@ -304,6 +304,12 @@ export function comandoDaExecucao(id) {
 /** Busca na ponte uma execução que o cache não tem (ou só tem pela entrega); resolve com ela, ou `null`. */
 export async function buscarExecucao(id) {
   if (!LIGADA) return loja.exec(id) || null;
+  // o cache traz as 100 últimas: com menos que isso, ou com um número no meio delas, o que não está lá não existe
+  // (e não vale um 404 no console); só busca a mais antiga que o cache, a que só veio pela entrega, ou uma recém-criada
+  const ja = loja.exec(id);
+  const nums = loja.execucoes.filter((x) => !x.provisoria && !x.parcial).map((x) => Number(x.id)).filter(Number.isFinite);
+  const n = Number(id);
+  if (!ja && Number.isFinite(n) && nums.length && (nums.length < 100 || n >= Math.min(...nums)) && n <= Math.max(...nums)) return null;
   await loja.atualizar(id);
   const r = loja.exec(id);
   return r && !r.parcial ? r : r || null;
