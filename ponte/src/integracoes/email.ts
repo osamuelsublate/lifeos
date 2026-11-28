@@ -344,7 +344,7 @@ export class CaixaDeEmail {
     const modo = this.modo();
     const lido = modo === "espelho" ? this.espelhos.lerCaixa() : lerJson(this.raiz, ARQUIVO_DE_DEMONSTRACAO);
     const bruto = abrirContainer(lido?.dado);
-    const atualizadoEm = bruto.atualizado ?? lido?.mtime ?? null;
+    const atualizadoEm = bruto.atualizado ?? (lido ? Math.round(lido.mtime) : null);
 
     const porId = new Map<string, EmailDaTela>();
     const enviados: Enviado[] = [];
