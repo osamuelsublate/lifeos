@@ -16,7 +16,7 @@ import { registrarFatia } from "./estado.ts";
 
 const CAMPOS = ["nome", "skill", "quando", "modelo", "teto_usd", "livre", "aprovacao", "nunca", "avisa", "ligada", "perdida", "descricao", "tipo"];
 const Ag = z.object({
-  freq: z.enum(["dia", "uteis", "semana", "horas", "mes"]),
+  freq: z.enum(["dia", "uteis", "semana", "horas", "mes", "manual"]),
   hora: z.string().optional(),
   dia: z.number().int().optional(),
   dias: z.array(z.number().int()).optional(),
