@@ -3,8 +3,10 @@
 Objetos prontos feitos das notas: uma página, um gráfico, uma calculadora, uma linha do tempo, um 3D. O artefato nunca é
 a fonte de nada: o dado continua nas notas. É o **único** objeto do LifeOS que pode sair dele, e só com o ok da pessoa.
 
-- **Dona:** as skills `/artefato` (cria) e `/ajustar-artefato` (faz uma versão nova). Publicar por link é outra skill e
-  sempre passa pela revisão de privacidade.
+- **Dona:** as skills `/artefato` (cria) e `/ajustar-artefato` (faz uma versão nova). Publicar por link é da
+  `/publicar-artefato`, que só prepara o retrato e a revisão de privacidade e **não escreve aqui**: o
+  `publico-vN.html`, o `## Compartilhado` e o `publicado:` são gravados pela ponte, no handler de
+  `mcp__lifeos__publicar_artefato`, depois da aprovação.
 - **Gaveta:** Artefatos.
 
 ## Arquivos
@@ -13,6 +15,7 @@ a fonte de nada: o dado continua nas notas. É o **único** objeto do LifeOS que
 |---|---|
 | `artefatos/<slug>/artefato.md` | a nota companheira |
 | `artefatos/<slug>/v1.html`, `v2.html`, … | cada versão; as antigas nunca são apagadas nem reescritas |
+| `artefatos/<slug>/publico-vN.html` | o retrato revisado que foi publicado (gravado pela ponte) |
 
 ## Formato da nota companheira
 
@@ -26,7 +29,7 @@ retrato_de: null        # a data, quando vivo: false
 versao: 2               # a versão atual
 de:                     # as notas de origem
   - "[[financas/2026-11.md]]"
-publicado: false        # false | o link, quando publicado e aprovado
+publicado: false        # false | o link, quando publicado e aprovado (a ponte grava)
 feito_por: "/artefato"  # a skill, a rotina ou "pedido seu"
 dominio: financas
 tags: [artefato]

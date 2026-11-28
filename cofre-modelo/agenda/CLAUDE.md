@@ -3,8 +3,8 @@
 Os planos da semana e as regras de horário da pessoa. Os eventos em si moram no calendário dela (o Google Agenda, ou a
 agenda local); arrastar e editar um evento na tela é tipo A e não passa por aqui.
 
-- **Dona:** a skill `/planejar-semana` (os planos da semana) e `/espelhar-agenda` (o espelho). `/agendar` cria eventos
-  pelo conector e não escreve aqui.
+- **Dona:** a skill `/planejar-semana` (os planos da semana) e `/espelhar-agenda` (o espelho). Os eventos locais
+  (`agenda/eventos/`) são da tela da Agenda (tipo A). `/agendar` cria eventos pelo conector e não escreve aqui.
 - **Gaveta:** Registros. Na Memória, as notas abrem só para leitura.
 
 ## Arquivos
@@ -13,6 +13,38 @@ agenda local); arrastar e editar um evento na tela é tipo A e não passa por aq
 |---|---|
 | `agenda/semana-AAAA-NN.md` | o plano da semana NN (semana ISO) |
 | `agenda/espelho/AAAA-MM.json` | o espelho dos eventos do mês (cache) |
+| `agenda/eventos/<id>.md` | um evento da agenda local (sem conector, ou a agenda "Demonstração") |
+
+## Formato de um evento
+
+O mesmo para um evento local (`agenda/eventos/<id>.md`) e para cada evento do espelho (lá, em JSON, com
+`origem: google` e o `externo_id`):
+
+```markdown
+---
+tipo: evento
+id: ev-0042
+agenda: pessoal
+titulo: "Daily do time"
+inicio: 2026-11-26T09:00:00-03:00
+fim: 2026-11-26T09:15:00-03:00
+dia_todo: false          # true: inicio e fim são datas (AAAA-MM-DD), e fim é o dia seguinte
+repete: { freq: semanal, intervalo: 1, dias: [seg, ter, qua, qui, sex] }   # ou null
+rrule: null              # ou a regra do Google como texto ("FREQ=WEEKLY;BYDAY=MO"), quando não cabe em repete
+pessoas: []
+local: null
+link: null
+anexos: []
+origem: local            # local | google | demonstracao
+externo_id: null         # o id no Google, num evento do espelho
+proposto: false          # true: um evento que o Claude propôs e a pessoa ainda não aceitou (tracejado na Agenda)
+---
+
+A descrição, se houver.
+```
+
+O Claude não escreve eventos aqui. Para sugerir um evento sem criar, proponha com `mcp__lifeos__propor`
+(`tipo: evento`): ele aparece tracejado na Agenda, e aceitar cria o evento.
 
 ## O espelho (`agenda/espelho/`)
 
@@ -53,4 +85,5 @@ O `Estado` de um bloco é `proposto`, `criado` ou `recusado`.
 
 ## Regras ensinadas
 
-<!-- Ex.: "nada de reunião antes das 10 h", "manhãs livres para consultas: terça e quinta". Uma por linha, com a data. -->
+<!-- Ex.: "nada de reunião antes das 10 h", "manhãs livres para consultas: terça e quinta". Uma por linha, com a data.
+     Entram pela ponte (`mcp__lifeos__regra_ensinar`), depois do sim da pessoa; o Claude não edita este arquivo. -->

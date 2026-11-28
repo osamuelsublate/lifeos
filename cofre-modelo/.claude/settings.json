@@ -9,18 +9,24 @@
       "mcp__lifeos__propor",
       "mcp__lifeos__tarefas_criar",
       "mcp__lifeos__tarefas_atualizar",
+      "mcp__lifeos__rotina_criar",
       "mcp__lifeos__app_registrar",
       "mcp__lifeos__acao_resultado"
     ],
     "ask": [],
     "deny": [
-      "Bash(rm *)",
-      "Bash(git push *)",
+      "Bash",
       "Read(./.env*)",
       "Read(~/.config/lifeos/**)",
       "Edit(/.git/**)",
       "Edit(/.lixeira/**)",
-      "mcp__lifeos__agenda_apagar_evento"
-    ]
+      "Edit(/.lifeos/**)",
+      "Edit(/.claude/settings*.json)",
+      "Edit(/.mcp.json)",
+      "Edit(/CLAUDE.md)",
+      "Edit(/**/CLAUDE.md)"
+    ],
+    "blockReadsOutsideWorkingDirectories": true,
+    "blockWritesOutsideWorkingDirectories": true
   }
 }

@@ -127,6 +127,22 @@ describe("recarrega quando o YAML muda", () => {
     expect(ag.agendadas().map((a) => a.id)).toEqual(["diario"]);
   });
 
+  it("manual (\"Só quando eu pedir\"): ligada, mas sem agendamento nem horário perdido; roda pelo \"Rodar agora\"", () => {
+    const ctx = contextoDeTeste();
+    ctx.servicos.set("execucoes", dubleDeExecucoes().servico);
+    escrever(ctx.config.pastaDoCofre, ARQ, rotinaYaml({ frequencia: "manual", ligada: true }));
+    ag = new Agendador(ctx);
+    ag.iniciar();
+    expect(ag.agendadas()).toEqual([]);
+    const t = ag.naTela("resumo-do-dia")!;
+    expect(t.erro).toBeUndefined();
+    expect(t.cron).toBe("");
+    expect(t.proxima).toBeNull();
+    expect(t.quando).toBe("só quando você pedir");
+    expect(ag.recuperarPerdidas()).toEqual([]);
+    expect(ag.disparar("resumo-do-dia", "agora").execucao).toBeDefined();
+  });
+
   it("arquivo inválido aparece com o motivo e não roda", () => {
     const ctx = contextoDeTeste();
     escrever(ctx.config.pastaDoCofre, ARQ, "nome: Sem horário\nskill: /x\nligada: true\n");

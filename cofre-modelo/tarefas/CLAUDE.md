@@ -35,19 +35,21 @@ arquivada: false
 tipo: tarefa
 id: t-0142
 lista: trabalho          # o nome da pasta; "caixa-de-entrada" quando não tem lista
-prioridade: alta         # alta | media | baixa | null
+titulo: "Enviar a proposta revisada"
+prioridade: 3            # 0 nenhuma | 1 baixa | 2 média | 3 alta
 data: 2026-11-26         # ou null
 hora: "15:00"            # ou null; com hora, vira bloco no calendário
-duracao: 60              # minutos
-repete: null             # null | dia | uteis | semana
-lembrete: null           # null | na-hora | 5min | 30min | 1dia
+duracao: 60              # minutos, ou null
+repete: { freq: semanal, intervalo: 1, dias: [qui] }   # ou null
+lembrete: 30             # minutos antes (0 = na hora; 1440 = um dia antes), ou null
 tags: [proposta]
 feita: false
 feita_em: null
 descartada: false
 anexos: []
 subtarefas:
-  - { texto: "Revisar números", feita: true }
+  - { txt: "Revisar números", feita: true }
+  - { txt: "Mandar para a Ana", feita: false }
 skill: null              # ex.: "/rascunho" quando a tarefa é delegada ao Claude
 criada: 2026-11-20
 criada_por: voce         # voce | o id da execução
@@ -56,8 +58,16 @@ criada_por: voce         # voce | o id da execução
 A descrição, em Markdown simples.
 ```
 
+| Campo | O que é |
+|---|---|
+| `titulo` | o título da tarefa (obrigatório) |
+| `prioridade` | um número: `0` nenhuma, `1` baixa, `2` média, `3` alta |
+| `repete` | `null` ou a repetição: `freq` (`diaria`, `semanal`, `mensal`, `anual`), `intervalo` (a cada quantos), `dias` (`seg`…`dom`, no semanal), e o fim, `ate` (data) ou `vezes` |
+| `lembrete` | quantos minutos antes de `data` e `hora` avisar, ou `null` |
+| `subtarefas` | a lista, cada uma com `txt` e `feita` |
+
 ## Regras
 
-- O título é a primeira linha `# …` do corpo; se não houver, o nome do arquivo.
+- O título é o `titulo` do frontmatter.
 - Concluir é `feita: true` e `feita_em`; descartar é `descartada: true`. Nada se apaga.
 - Uma tarefa com `skill` pode ser rodada pelo Claude; agir fora do LifeOS a partir dela para em Aprovações.

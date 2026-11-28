@@ -1,0 +1,3 @@
+# Cache dos conectores (terceiros): fica fora do histórico do cofre.
+agenda/espelho/
+email/espelho/
