@@ -39,6 +39,9 @@ export interface OpcoesDoCofre {
 
 const VOCE: Autor = { tipo: "voce" };
 
+/** Dentro de `.lixeira/<id>/`: o `indice.json` do item e a subpasta com o que foi excluído. */
+const PASTA_DO_ITEM = "item";
+
 /** Datas do YAML sem aspas (`data: 2026-11-28`) chegam como `Date`; aqui viram texto de novo. */
 function normalizarDatas(v: unknown): unknown {
   if (v instanceof Date) {
@@ -482,7 +485,9 @@ export class CofreDoDisco implements ServicoCofre {
       notas: arquivos.filter((a) => /\.md$/i.test(a)).length,
       excluidoEm: new Date().toISOString(),
     };
-    await rename(abs, join(pastaDoItem, nomeDe(rel)));
+    // o item numa subpasta própria: um arquivo chamado `indice.json` não cai por cima do índice do item
+    await mkdir(join(pastaDoItem, PASTA_DO_ITEM), { recursive: true });
+    await rename(abs, join(pastaDoItem, PASTA_DO_ITEM, nomeDe(rel)));
     await writeFile(join(pastaDoItem, "indice.json"), JSON.stringify(item, null, 2) + "\n", "utf8");
     for (const a of arquivos) await this.marcarProprio(a);
     await this.marcarProprio(rel);
@@ -524,8 +529,9 @@ export class CofreDoDisco implements ServicoCofre {
       throw naoAchou("Esse item não está mais na lixeira.");
     }
     const original = this.relativo(item.caminho);
-    const guardado = join(pastaDoItem, nomeDe(original));
-    if (!existsSync(guardado)) throw naoAchou("Esse item não está mais na lixeira.");
+    // o formato de agora (`<id>/item/<nome>`) e o antigo (`<id>/<nome>`, ao lado do `indice.json`)
+    const guardado = [join(pastaDoItem, PASTA_DO_ITEM, nomeDe(original)), join(pastaDoItem, nomeDe(original))].find((g) => existsSync(g));
+    if (!guardado) throw naoAchou("Esse item não está mais na lixeira.");
     const destino = this.livre(original);
     await mkdir(dirname(this.abs(destino)), { recursive: true });
     await rename(guardado, this.abs(destino));
