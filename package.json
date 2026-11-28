@@ -14,6 +14,6 @@
     "lint": "npm run lint -w ponte",
     "test": "npm run test -w tests",
     "test:e2e": "npm run e2e -w tests",
-    "semente": "npm run gerar -w semente"
+    "semente": "npm run gerar -w semente --"
   }
 }
