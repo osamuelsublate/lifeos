@@ -439,8 +439,24 @@ export function converter(e: EstadoDoPrototipo, { dias = 0 } = {}): { arquivos: 
     saida.push(csv("treino/registro.csv", ["data", "exercicio", "series", "reps", "carga_kg"], linhas));
     conta("series_de_treino", linhas.length);
     const recordes = t.recordes.map((r: any) => [r.nome, dataDeRotulo(r.quando) ?? hoje, r.val]);
-    saida.push(nota("treino/recordes.md", { tipo: "treino-recordes", titulo: "Recordes" },
+    // as marcas também no frontmatter: é o que a tela do app (o manifesto) lê
+    const marcas = recordes.map(([exercicio, data, marca]: any) => ({ exercicio, data, marca }));
+    saida.push(nota("treino/recordes.md", { tipo: "treino-recordes", titulo: "Recordes", marcas },
       `# Recordes\n\n| Exercício | Data | Marca |\n|---|---|---|\n${recordes.map((r: any) => `| ${r.join(" | ")} |`).join("\n")}\n`));
+    // a recuperação e o sono da semana (o /treino escreve a partir do diário; a tela não lê fora de treino/)
+    const an = Object.fromEntries(t.aneis.map((a: any) => [a.id, a]));
+    const noites = t.sono.map(([dia, horas, treinou]: any, k: number) => ({ data: somarDias(hoje, k - (t.sono.length - 1)), dia, horas: +Number(horas).toFixed(2), treinou }));
+    saida.push(nota("treino/recuperacao.md", {
+      tipo: "treino-recuperacao", titulo: "Recuperação", data: hoje,
+      recuperacao: an.recup?.valor ?? null, recuperacao_nota: an.recup?.txt ?? "",
+      sono_media: +(noites.reduce((s: number, n: any) => s + n.horas, 0) / Math.max(1, noites.length)).toFixed(2), meta_sono: t.metaSono, noites,
+    }, `# Recuperação\n\nO sono dos últimos 7 dias e a recuperação que o /treino usa para ajustar o volume.\n`));
+    // o volume de cada dia do último ano (0–100), para o Gráfico e o Skyline 3D
+    const sessoes: unknown[][] = [];
+    (t.volume ?? []).forEach((sem: number[], s: number) => sem.forEach((v: number, d: number) => {
+      if (v > 0.02) sessoes.push([somarDias(seg, (s - (t.volume.length - 1)) * 7 + d), Math.round(v * 100)]);
+    }));
+    saida.push(csv("treino/sessoes.csv", ["data", "volume"], sessoes));
   }
 
   // ---------------------------------------------------------------- 13. skills e rotinas do protótipo que o cofre-modelo não tem (o modelo vem por cima)
