@@ -2,6 +2,7 @@ import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { parse, stringify } from "yaml";
 import { z } from "zod";
+import { BLOCOS as BIBLIOTECA, validarBloco } from "../../apps/blocos.ts";
 
 /**
  * O manifesto de um app (prompt §8.9; o formato que `/criar-app` escreve, em `cofre-modelo/.claude/skills/criar-app`):
@@ -24,26 +25,20 @@ import { z } from "zod";
  * | `tela` | lista de blocos `{ bloco: <da biblioteca>, … }`, ao menos um | sim |
  */
 
-export const BLOCOS = [
-  "tabela-notas",
-  "cartoes-numero",
-  "grafico-barras",
-  "grafico-linha",
-  "lista-pendencias",
-  "skyline-3d",
-  "aneis-3d",
-  "texto",
-  "botao-skill",
-] as const;
+export const BLOCOS = BIBLIOTECA;
 
 const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
+/** Um bloco da tela: o tipo vem da biblioteca fixa, e a forma de cada tipo (e a consulta) é a de `apps/blocos.ts`. */
 export const Bloco = z
   .object({
     bloco: z.enum(BLOCOS, { message: `bloco fora da biblioteca (use um de: ${BLOCOS.join(", ")})` }),
-    consulta: z.record(z.string(), z.unknown()).optional(),
   })
-  .passthrough();
+  .passthrough()
+  .superRefine((b, ctx) => {
+    const v = validarBloco(b);
+    if (!v.ok) for (const m of v.motivos) ctx.addIssue({ code: "custom", message: m });
+  });
 
 export const Manifesto = z
   .object({

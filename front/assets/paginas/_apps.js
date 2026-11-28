@@ -1,15 +1,51 @@
 // O que as páginas de app compartilham: a lista dos apps e quais estão fixados no menu principal.
 // Só o que é personalizado é app. Agenda, Diário e E-mail são partes nativas do LifeOS, com aba própria.
-export const APPS = [
-  { id: 'financas', nome: 'Finanças', ic: 'wallet', desc: 'Gastos categorizados e contas a pagar', skill: '/check-financas' },
-  { id: 'treino', nome: 'Treino', ic: 'dumbbell', desc: 'O plano da semana e a evolução das cargas', skill: '/treino' },
-];
-// apps fixados no menu principal (entram antes da aba Apps); a escolha fica neste navegador
+//
+// Um app é um manifesto (`.lifeos/apps/<slug>/app.yaml`): a lista vem da ponte (`clientes/apps.js` a preenche, no
+// lugar) e, sem a ponte, dos manifestos de exemplo. Cada item tem a forma que as páginas já usam: `{ id, nome, ic,
+// desc, skill }`, mais a categoria, a pasta e o manifesto inteiro.
+import { loja } from '../loja.js';
+import { ponte } from '../ponte.js';
+
+export const APPS = [];
+
+/** Um manifesto na forma da lista. */
+export const appDoManifesto = (m) => ({
+  id: m.slug, nome: m.nome, ic: m.icone || 'apps', desc: m.descricao, skill: m.skill, categoria: m.categoria || '', pasta: m.pasta,
+  skills: m.skills?.length ? m.skills : [m.skill], notas: m.notas ?? null, manifesto: m,
+});
+
+// apps fixados no menu principal (entram antes da aba Apps). Com a ponte, a lista mora nas preferências
+// (`apps_fixados`, gravada por `PATCH /api/apps/:slug`); sem ela, neste navegador.
 const CH_FIX = 'lifeos-apps-fixados';
-export const fixados = () => { try { const v = JSON.parse(localStorage.getItem(CH_FIX) || '[]'); return Array.isArray(v) ? v.filter((id) => APPS.some((a) => a.id === id)) : []; } catch { return []; } };
-export function fixar(id, sim) {
-  const v = fixados().filter((x) => x !== id); if (sim) v.push(id);
-  try { localStorage.setItem(CH_FIX, JSON.stringify(v)); } catch { /* sem armazenamento: vale só nesta visita */ }
-  document.dispatchEvent(new CustomEvent('lifeos:apps-fixados'));
+const prefs = () => loja.estadoDaPonte?.preferencias || null;
+function lidos() {
+  const p = prefs()?.apps_fixados;
+  if (ponte.ligada && Array.isArray(p)) return p;
+  try { const v = JSON.parse(localStorage.getItem(CH_FIX) || '[]'); return Array.isArray(v) ? v : []; } catch { return []; }
+}
+export const fixados = () => lidos().filter((id) => typeof id === 'string' && APPS.some((a) => a.id === id));
+
+function guardarLocal(v) { try { localStorage.setItem(CH_FIX, JSON.stringify(v)); } catch { /* sem armazenamento: vale só nesta visita */ } }
+function avisarCasca(v) {
+  // a casca redesenha as abas; com a ponte, as preferências já têm a lista nova (ela não grava de novo)
+  const p = prefs(); if (p) p.apps_fixados = v;
+  guardarLocal(v);
+  document.dispatchEvent(new CustomEvent('lifeos:apps-fixados', { detail: v }));
+}
+
+/**
+ * Fixa ou solta um app. Otimista: o menu muda na hora; com a ponte, `PATCH /api/apps/:slug` grava, e se a ponte
+ * recusar, volta como estava e `aoFalhar` recebe o erro.
+ */
+export function fixar(id, sim, { aoFalhar } = {}) {
+  const antes = lidos().filter((x) => typeof x === 'string');
+  const v = antes.filter((x) => x !== id); if (sim) v.push(id);
+  avisarCasca(v);
+  if (ponte.ligada) {
+    import('../clientes/apps.js').then((c) => c.fixarNaPonte(id, sim)).then((r) => {
+      if (Array.isArray(r?.apps_fixados) && JSON.stringify(r.apps_fixados) !== JSON.stringify(lidos())) avisarCasca(r.apps_fixados);
+    }, (e) => { avisarCasca(antes); aoFalhar?.(e); });
+  }
   return v;
 }
