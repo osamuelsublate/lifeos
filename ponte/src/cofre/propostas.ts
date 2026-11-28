@@ -242,6 +242,7 @@ export async function aceitarProposta(
       const acoes = ctx.servicos.get("acoes") as ServicoAcoes | undefined;
       if (agenda !== "local" && acoes) {
         const a = acoes.enfileirar({ op: "evento.criar", alvo: id, dados: { ...dados, id, agenda }, antes: {} });
+        if (a.estado === "falhou") throw new ErroDaPonte(409, "sem_conector", a.erro ?? "Conecte a integração no Claude.");
         resultado = { acao: a.id, evento: id };
         break;
       }
