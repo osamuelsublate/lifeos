@@ -125,7 +125,7 @@ export class Espelhos implements ServicoEspelhos {
     // nada de `await` entre a checagem e o registro: dois pedidos no mesmo instante não abrem duas execuções
     const ex = execucoes.abrir(
       PedidoDeExecucao.parse({ pedido: SKILL[recurso] + args, modelo: "haiku", origem: "voce", tela: "Integrações" }),
-      { teto: TETO_DO_ESPELHO, maxTurnos: TURNOS[recurso], allowedTools: ["Read", "Write", ...leitura].sort() },
+      { teto: TETO_DO_ESPELHO, maxTurnos: TURNOS[recurso], ferramentas: ["Read", "Write", ...leitura].sort() },
     );
     this.rodando.set(recurso, ex.id);
     this.ctx.db

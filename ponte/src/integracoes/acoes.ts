@@ -68,7 +68,7 @@ function daLinha(l: Linha): AcaoGravada {
 
 /** Os campos que cada operação de e-mail leva ao Claude. Nada do conteúdo do e-mail recebido entra no pedido. */
 const CAMPOS_DO_EMAIL: Partial<Record<OperacaoDeAcao, string[]>> = {
-  "email.arquivar": [],
+  "email.arquivar": ["remover"],
   "email.lido": ["lido"],
   "email.estrela": ["estrela"],
   "email.marcador": ["adicionar", "remover"],
@@ -78,22 +78,20 @@ const CAMPOS_DO_EMAIL: Partial<Record<OperacaoDeAcao, string[]>> = {
   "email.enviar": ["para", "cc", "cco", "assunto", "corpo", "conversa", "em_resposta_a", "rascunho_id"],
 };
 
-/** Uma ação no formato que `/aplicar-acoes` lê: `{ id, tipo: "email_arquivar", email: "<id no Gmail>", … }`. */
-export function itemDoPedido(a: Pick<AcaoDeIntegracao, "id" | "op" | "alvo" | "externo_id" | "dados">): Record<string, unknown> {
-  const recurso = recursoDaOp(a.op);
-  let tipo = a.op.replace(".", "_");
-  if (a.op === "email.lido" && a.dados.lido === false) tipo = "email_nao_lido";
+type AcaoDoPedido = Pick<AcaoDeIntegracao, "id" | "op" | "alvo" | "externo_id" | "dados"> & { antes?: Record<string, unknown> };
+
+/**
+ * Uma ação no formato que `/aplicar-acoes` lê, o mesmo de `NovaAcao` com o id: `{ id, op, alvo, externo_id, dados,
+ * antes }`. Nas de e-mail, `dados` e `antes` levam só os campos da operação (ids, marcadores, o que a pessoa
+ * escreveu ao enviar); campos com `_` são da ponte e nunca vão.
+ */
+export function itemDoPedido(a: AcaoDoPedido): Record<string, unknown> {
   const campos = CAMPOS_DO_EMAIL[a.op];
-  const dados =
+  const filtrar = (o: Record<string, unknown> = {}) =>
     campos === undefined
-      ? Object.fromEntries(Object.entries(a.dados).filter(([k]) => !k.startsWith("_")))
-      : Object.fromEntries(campos.filter((k) => a.dados[k] !== undefined).map((k) => [k, a.dados[k]]));
-  if (a.op === "email.lido") delete dados.lido;
-  const item: Record<string, unknown> = { id: a.id, tipo };
-  if (!(a.op === "evento.criar" || a.op === "email.enviar" || (a.op === "email.rascunho" && !a.externo_id))) {
-    item[recurso] = a.externo_id ?? a.alvo;
-  }
-  return { ...item, ...dados };
+      ? Object.fromEntries(Object.entries(o).filter(([k]) => !k.startsWith("_")))
+      : Object.fromEntries(campos.filter((k) => o[k] !== undefined).map((k) => [k, o[k]]));
+  return { id: a.id, op: a.op, alvo: a.alvo, externo_id: a.externo_id ?? null, dados: filtrar(a.dados), antes: filtrar(a.antes) };
 }
 
 export const ABRE = "<acoes-lifeos>";
@@ -103,7 +101,7 @@ export const FECHA = "</acoes-lifeos>";
  * O pedido de `/aplicar-acoes`: a lista em JSON entre marcadores. `<`, `>` e `&` viram `<`… (o JSON continua o
  * mesmo), então nenhum texto dentro de um campo consegue fechar o marcador nem parecer outra instrução.
  */
-export function montarPedido(acoes: Array<Pick<AcaoDeIntegracao, "id" | "op" | "alvo" | "externo_id" | "dados">>): string {
+export function montarPedido(acoes: AcaoDoPedido[]): string {
   const json = JSON.stringify(acoes.map(itemDoPedido), null, 1)
     .replace(/</g, "\\u003c")
     .replace(/>/g, "\\u003e")
@@ -273,7 +271,7 @@ export class FilaDeAcoes implements ServicoAcoes {
     try {
       const ex = execucoes.abrir(
         PedidoDeExecucao.parse({ pedido: montarPedido(vao), modelo: "haiku", origem: "voce", tela: "Integrações" }),
-        { teto: TETO_DO_LOTE, maxTurnos: TURNOS_DO_LOTE, allowedTools: [...ferramentas].sort() },
+        { teto: TETO_DO_LOTE, maxTurnos: TURNOS_DO_LOTE, ferramentas: [...ferramentas].sort() },
       );
       exId = ex.id;
     } catch (e) {

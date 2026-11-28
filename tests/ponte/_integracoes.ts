@@ -75,7 +75,7 @@ export function relogioFalso(inicio = INICIO): RelogioFalso {
 export interface ExecucaoAberta {
   ex: Execucao;
   pedido: PedidoDeExecucao;
-  extra: { teto?: number; maxTurnos?: number; allowedTools?: string[] } | undefined;
+  extra: { teto?: number; maxTurnos?: number; ferramentas?: string[] } | undefined;
   terminar(estado?: Execucao["estado"]): Promise<void>;
 }
 

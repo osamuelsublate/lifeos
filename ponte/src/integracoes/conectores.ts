@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { OperacaoDeAcao } from "../contrato/acoes.ts";
+import { ehFerramentaDeApagar } from "../contrato/execucao.ts";
 import type { ConectoresDescobertos, ServicoCofre } from "../contrato/servicos.ts";
 import type { Contexto } from "../nucleo/contexto.ts";
 
@@ -10,7 +11,7 @@ import type { Contexto } from "../nucleo/contexto.ts";
  *
  * - sabe quais ferramentas existem (a lista do `system/init`, pelo serviço `conectores:descobertos` do motor);
  * - sabe quais o usuário desligou (o `.claude/settings.json` do cofre);
- * - escolhe as ferramentas que um lote de ações precisa (o mínimo, para o `allowedTools`).
+ * - escolhe as ferramentas que um lote de ações precisa (o mínimo, para `extra.ferramentas`).
  *
  * Formato do `settings.json` (conferido em https://code.claude.com/docs/en/settings.md e /mcp.md, 28/11/2026):
  * - `deniedMcpServers: [{ serverName: "claude.ai Gmail" }]` bloqueia um servidor pelo nome de exibição (vale em
@@ -301,20 +302,20 @@ const VERBOS_DA_OP: Record<OperacaoDeAcao, string[]> = {
 const PERIGOSOS = new Set(["send", "delete", "remove", "trash", "forward", "reply"]);
 
 /**
- * As ferramentas do conector que um lote precisa: as de leitura (para achar o objeto) + as de escrita cujos verbos
- * casam com as operações. Se nenhuma casar com uma operação, entram as de escrita sem verbo perigoso.
+ * As ferramentas do conector que um lote precisa (vão em `extra.ferramentas`, a opção `tools` do SDK, que restringe):
+ * só as de escrita cujos verbos casam com as operações. Nada de leitura: a ação já traz os ids, e ler a caixa poria
+ * conteúdo de e-mail no contexto do lote. Se nenhuma casar com uma operação, entram as de escrita sem verbo perigoso.
+ * Apagar (`ehFerramentaDeApagar`) só entra quando o lote tem `evento.apagar`; enviar, só com `email.enviar`.
  */
 export function ferramentasParaOps(c: Conector, ops: OperacaoDeAcao[]): string[] {
-  const escolhidas = new Set(c.ferramentas.filter((f) => f.acesso === "leitura").map((f) => f.completo));
+  const escolhidas = new Set<string>();
   const escrita = c.ferramentas.filter((f) => f.acesso === "escrita");
   for (const op of new Set(ops)) {
     const verbos = VERBOS_DA_OP[op] ?? [];
-    const casam = escrita.filter((f) => {
-      const t = tokens(f.nome);
-      if (t.some((x) => PERIGOSOS.has(x) && !verbos.includes(x))) return false;
-      return t.some((x) => verbos.includes(x));
-    });
-    const usar = casam.length ? casam : escrita.filter((f) => !tokens(f.nome).some((x) => PERIGOSOS.has(x) && !verbos.includes(x)));
+    const proibida = (f: FerramentaDoConector) =>
+      tokens(f.nome).some((x) => PERIGOSOS.has(x) && !verbos.includes(x)) || (ehFerramentaDeApagar(f.completo) && op !== "evento.apagar");
+    const casam = escrita.filter((f) => !proibida(f) && tokens(f.nome).some((x) => verbos.includes(x)));
+    const usar = casam.length ? casam : escrita.filter((f) => !proibida(f));
     for (const f of usar) escolhidas.add(f.completo);
   }
   return [...escolhidas].sort();

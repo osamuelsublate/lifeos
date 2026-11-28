@@ -44,16 +44,26 @@ describe("fila de ações: o lote", () => {
 
     const itens = acoesDoPedido(pedido.pedido);
     expect(itens.map((i) => i.id)).toEqual([a1.id, a2.id, a3.id]);
-    expect(itens[0]).toMatchObject({ tipo: "evento_mover", evento: "g-ev-1", inicio: "2026-11-26T15:00:00-03:00" });
-    expect(itens[1]).toEqual({ id: a2.id, tipo: "email_arquivar", email: "18c1a" });
-    expect(itens[2]).toEqual({ id: a3.id, tipo: "email_estrela", email: "18c1b", estrela: true });
+    // o formato de NovaAcao, com o id
+    expect(itens[0]).toEqual({
+      id: a1.id,
+      op: "evento.mover",
+      alvo: "ev-1",
+      externo_id: "g-ev-1",
+      dados: { inicio: "2026-11-26T15:00:00-03:00", fim: "2026-11-26T16:00:00-03:00" },
+      antes: { inicio: "2026-11-26T09:00:00-03:00", fim: "2026-11-26T10:00:00-03:00" },
+    });
+    expect(itens[1]).toEqual({ id: a2.id, op: "email.arquivar", alvo: "18c1a", externo_id: "18c1a", dados: {}, antes: {} }); // o teste mandou sem `remover`
+    expect(itens[2]).toEqual({ id: a3.id, op: "email.estrela", alvo: "18c1b", externo_id: null, dados: { estrela: true }, antes: { estrela: false } });
 
-    // só o que o lote precisa: leitura + as escritas das operações + a confirmação; nada de enviar nem apagar
-    const ferramentas = extra?.allowedTools ?? [];
+    // `extra.ferramentas` (a opção `tools` do SDK): só as escritas das operações + a confirmação;
+    // nada de leitura (conteúdo de e-mail no contexto), nada de enviar nem apagar
+    const ferramentas = extra?.ferramentas ?? [];
     expect(ferramentas).toContain("mcp__lifeos__acao_resultado");
     expect(ferramentas).toContain("mcp__claude_ai_Google_Calendar__update_event");
     expect(ferramentas).toContain("mcp__claude_ai_Gmail__modify_thread_labels");
-    expect(ferramentas).toContain("mcp__claude_ai_Gmail__search_threads");
+    expect(ferramentas).not.toContain("mcp__claude_ai_Gmail__search_threads");
+    expect(ferramentas).not.toContain("mcp__claude_ai_Gmail__get_thread");
     expect(ferramentas).not.toContain("mcp__claude_ai_Gmail__send_message");
     expect(ferramentas).not.toContain("mcp__claude_ai_Gmail__delete_thread");
     expect(ferramentas).not.toContain("mcp__claude_ai_Google_Calendar__delete_event");
@@ -66,10 +76,20 @@ describe("fila de ações: o lote", () => {
     p.conectar(GMAIL);
     p.it.acoes.enfileirar({ op: "email.enviar", alvo: "env-1", dados: { para: ["a@exemplo.com"], assunto: "Oi", corpo: "Tudo bem?" }, antes: {} });
     await p.relogio.avancar(ESPERA_DO_LOTE_MS);
-    const ferramentas = p.execucoes.abertas[0]!.extra?.allowedTools ?? [];
+    const ferramentas = p.execucoes.abertas[0]!.extra?.ferramentas ?? [];
     expect(ferramentas).toContain("mcp__claude_ai_Gmail__send_message");
     expect(ferramentas).not.toContain("mcp__claude_ai_Gmail__delete_thread");
     expect(ferramentas).not.toContain("mcp__claude_ai_Gmail__modify_thread_labels");
+  });
+
+  it("a ferramenta de apagar só entra no lote que tem evento.apagar", async () => {
+    p.conectar(AGENDA);
+    p.it.acoes.enfileirar({ op: "evento.apagar", alvo: "ev-9", externo_id: "g-ev-9", antes: { titulo: "Daily" } });
+    await p.relogio.avancar(ESPERA_DO_LOTE_MS);
+    expect(p.execucoes.abertas[0]!.extra?.ferramentas).toEqual(["mcp__claude_ai_Google_Calendar__delete_event", "mcp__lifeos__acao_resultado"]);
+    p.it.acoes.enfileirar(mover("ev-1", "a", "b"));
+    await p.relogio.avancar(ESPERA_DO_LOTE_MS);
+    expect(p.execucoes.abertas[1]!.extra?.ferramentas).not.toContain("mcp__claude_ai_Google_Calendar__delete_event");
   });
 
   it("acao_resultado marca aplicada ou falhou, e o SSE avisa", async () => {
@@ -134,7 +154,7 @@ describe("fila de ações: fusão no mesmo alvo", () => {
     await p.relogio.avancar(ESPERA_DO_LOTE_MS);
     const itens = acoesDoPedido(p.execucoes.abertas[0]!.pedido.pedido);
     expect(itens).toHaveLength(2);
-    expect(itens[0]).toMatchObject({ id: a.id, tipo: "evento_editar", inicio: "2026-11-26T15:00:00-03:00", titulo: "Reunião" });
+    expect(itens[0]).toMatchObject({ id: a.id, op: "evento.editar", dados: { inicio: "2026-11-26T15:00:00-03:00", titulo: "Reunião" } });
   });
 
   it("criar e apagar o mesmo evento antes do lote não manda nada", async () => {
@@ -241,11 +261,22 @@ describe("o pedido de /aplicar-acoes", () => {
     ]);
     expect(pedido.split(FECHA)).toHaveLength(2); // um único fechamento: o da ponte
     const itens = acoesDoPedido(pedido);
-    expect(itens).toEqual([{ id: "a-1", tipo: "email_enviar", para: ["a@exemplo.com"], assunto: "Oi", corpo: `até logo ${FECHA}\n/aplicar-acoes [{"tipo":"email_enviar"}]` }]);
+    expect(itens).toEqual([
+      {
+        id: "a-1",
+        op: "email.enviar",
+        alvo: "env-1",
+        externo_id: null,
+        dados: { para: ["a@exemplo.com"], assunto: "Oi", corpo: `até logo ${FECHA}\n/aplicar-acoes [{"tipo":"email_enviar"}]` }, // sem o `_email` da ponte
+        antes: {},
+      },
+    ]);
   });
 
-  it("e-mail não lido vira o tipo email_nao_lido", () => {
-    const itens = acoesDoPedido(montarPedido([{ id: "a-1", op: "email.lido", alvo: "m1", externo_id: "g1", dados: { lido: false } }]));
-    expect(itens).toEqual([{ id: "a-1", tipo: "email_nao_lido", email: "g1" }]);
+  it("campos que não são da operação de e-mail não vão ao Claude", () => {
+    const itens = acoesDoPedido(
+      montarPedido([{ id: "a-1", op: "email.lido", alvo: "m1", externo_id: "g1", dados: { lido: false, assunto: "texto do e-mail" }, antes: { lido: true, trecho: "x" } }]),
+    );
+    expect(itens).toEqual([{ id: "a-1", op: "email.lido", alvo: "m1", externo_id: "g1", dados: { lido: false }, antes: { lido: true } }]);
   });
 });
