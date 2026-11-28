@@ -100,7 +100,7 @@ describe("tarefas", () => {
     expect(t).toMatchObject({ data: hoje(FUSO), duracao: 30, fim: "15:30" });
     const f = (await m.pedir("PATCH", `/api/tarefas/${t.id}`, { feita: true })).corpo;
     expect(f.feita).toBe(true);
-    expect(f.feita_em).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:00[+-]\d{2}:\d{2}$/);
+    expect(f.feita_em).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2}$/);
     const a = (await m.pedir("PATCH", `/api/tarefas/${t.id}`, { feita: false })).corpo;
     expect(a).toMatchObject({ feita: false, feita_em: null });
     // tirar a hora tira a duração

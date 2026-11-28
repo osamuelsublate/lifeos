@@ -74,10 +74,12 @@ export function isoLocal(data: string, hora: string, fuso: string): string {
   return `${data}T${hora}:00${sinal}${dois(Math.trunc(off / 60))}:${dois(off % 60)}`;
 }
 
-/** Um instante qualquer como ISO com o deslocamento do fuso. */
+/** Um instante qualquer como ISO com o deslocamento do fuso (com os segundos, quando há). */
 export function isoDoInstante(instante: number, fuso: string): string {
   const p = partes(instante, fuso);
-  return isoLocal(p.data, p.hora, fuso);
+  const iso = isoLocal(p.data, p.hora, fuso);
+  const seg = Math.floor(instante / 1000) % 60;
+  return seg ? iso.replace(/:00([+-])/, `:${dois(seg)}$1`) : iso;
 }
 
 const utc = (data: string) => {
