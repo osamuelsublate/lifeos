@@ -112,11 +112,11 @@ function lerRegistros(saida: string): CommitResumo[] {
 }
 
 /** O assunto do commit de uma execução: a skill (`/planejar-semana`) ou, no pedido avulso, o próprio pedido. */
-export function assuntoDaExecucao(ex: Pick<Execucao, "id" | "titulo" | "fluxo">): string {
+export function assuntoDaExecucao(ex: Pick<Execucao, "id" | "titulo" | "fluxo"> & Partial<Pick<Execucao, "estado">>): string {
   const fluxo = (ex.fluxo ?? "").trim();
   const base = !fluxo || fluxo === "pedido avulso" ? (ex.titulo ?? "").trim() || "pedido avulso" : fluxo;
   const curto = base.replace(/\s+/g, " ").slice(0, 72);
-  return `${curto} · execução #${ex.id}`;
+  return `${curto} · execução #${ex.id}${ex.estado === "cancelado" ? " (cancelada)" : ""}`;
 }
 
 export class GitDoCofre implements ServicoGit {
@@ -145,7 +145,7 @@ export class GitDoCofre implements ServicoGit {
     return p;
   }
 
-  async commitDaExecucao(ex: Pick<Execucao, "id" | "titulo" | "fluxo">): Promise<string | null> {
+  async commitDaExecucao(ex: Pick<Execucao, "id" | "titulo" | "fluxo"> & Partial<Pick<Execucao, "estado">>): Promise<string | null> {
     return this.enfileirar(async () => {
       if (!existsSync(this.raiz)) return null;
       await garantirRepositorio(this.raiz);
