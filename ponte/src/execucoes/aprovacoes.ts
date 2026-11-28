@@ -106,7 +106,14 @@ export class Aprovacoes implements ServicoAprovacoes {
     private readonly entregas: Entregas,
     private readonly notificacoes: Notificacoes,
   ) {
-    this.num = (this.ctx.db.prepare("SELECT MAX(num) AS m FROM aprovacoes").get() as { m: number | null }).m ?? 0;
+    this.num = 0;
+    this.sincronizarContador();
+  }
+
+  /** O próximo `ap-<n>` continua depois do maior que está no SQLite (a demonstração semeia por fora). */
+  sincronizarContador() {
+    const m = (this.ctx.db.prepare("SELECT MAX(num) AS m FROM aprovacoes").get() as { m: number | null }).m;
+    this.num = Math.max(this.num, m ?? 0);
   }
 
   async criarEEsperar(ex: Execucao, ferramenta: string, entrada: Record<string, unknown>, sinal: AbortSignal): Promise<DecisaoDeAprovacao> {
@@ -185,6 +192,12 @@ export class Aprovacoes implements ServicoAprovacoes {
     if (!ap) throw naoAchou("Não há aprovação com este número.");
     if (ap.estado !== "pendente") throw conflito("Esta aprovação já foi decidida.");
     const aprovado = p.decisao === "aprovar";
+    // uma execução de exemplo da demonstração parada aqui nunca teve processo: segue o caminho de uma interrompida
+    // (a decisão fica guardada e "Rodar de novo" a aplica)
+    const daDemonstracao = this.nucleo.obter(ap.execucao);
+    if (daDemonstracao?.demonstracao && daDemonstracao.estado === "aguardando" && !this.esperas.has(ap.id)) {
+      this.nucleo.registrar(ap.execucao, { tipo: "estado", estado: "interrompida", erro: "Execução de exemplo da demonstração: ela não roda. Rode de novo para seguir com a sua decisão." });
+    }
     const quando = Date.now();
     const editado = aprovado && !!p.entradaEditada && JSON.stringify(p.entradaEditada) !== JSON.stringify(ap.entrada);
     const rascunhoNovo = editado ? rascunhoDaAcao(ap.ferramenta, p.entradaEditada) : null;

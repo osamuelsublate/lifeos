@@ -87,8 +87,14 @@ export class Execucoes implements ServicoExecucoes {
   notificacoes!: Notificacoes;
 
   constructor(private readonly ctx: Contexto) {
+    this.num = PRIMEIRO_ID - 1;
+    this.sincronizarContador();
+  }
+
+  /** O próximo id continua depois do maior que está no SQLite (as execuções semeadas da demonstração entram por fora). */
+  sincronizarContador() {
     const m = (this.ctx.db.prepare("SELECT MAX(num) AS m FROM execucoes").get() as { m: number | null }).m;
-    this.num = Math.max(m ?? 0, PRIMEIRO_ID - 1);
+    this.num = Math.max(this.num, m ?? 0);
   }
 
   // ------------------------------------------------------------------ abrir, obter, esperar
@@ -400,7 +406,15 @@ export class Execucoes implements ServicoExecucoes {
 
   cancelar(id: string): boolean {
     const a = this.ativos.get(id);
-    if (!a || !["fila", "rodando", "aguardando"].includes(a.ex.estado)) return false;
+    if (!a) {
+      // uma execução de exemplo da demonstração parada em "rodando" ou "aguardando": não há processo, só o registro
+      const ex = this.obter(id);
+      if (!ex?.demonstracao || !["fila", "rodando", "aguardando"].includes(ex.estado)) return false;
+      this.registrar(id, { tipo: "estado", estado: "cancelado" });
+      this.aprovacoes.cancelarPendentes(id);
+      return true;
+    }
+    if (!["fila", "rodando", "aguardando"].includes(a.ex.estado)) return false;
     const naFila = a.ex.estado === "fila";
     a.encerrarComo = "cancelado";
     this.registrar(id, { tipo: "estado", estado: "cancelado" });
@@ -514,6 +528,8 @@ export class Execucoes implements ServicoExecucoes {
       .prepare("SELECT * FROM execucoes WHERE estado IN ('fila', 'rodando', 'aguardando') ORDER BY num")
       .all() as unknown as LinhaDeExecucao[];
     for (const l of linhas) {
+      // as de exemplo da demonstração nunca rodam: ficam como estão no histórico
+      if ((JSON.parse(l.dados) as Execucao).demonstracao) continue;
       if (l.estado === "fila") {
         const ex = JSON.parse(l.dados) as Execucao;
         this.ativos.set(ex.id, this.emCurso(ex, JSON.parse(l.pedido) as PedidoDeExecucao, JSON.parse(l.extra) as ExtraDaExecucao));
