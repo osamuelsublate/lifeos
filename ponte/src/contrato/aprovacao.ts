@@ -53,6 +53,13 @@ export const SEMPRE_LIVRES = new Set([
   "TodoWrite",
 ]);
 
+/**
+ * Ferramentas do LifeOS que mudam a configuração do próprio LifeOS (regras ensinadas, apps, skills): nunca ficam
+ * livres por uma coluna (nem por `mcp__lifeos__*`), então numa rotina ou tarefa sempre param em Aprovações. Num pedido
+ * seu, o seu clique já é o ok.
+ */
+export const NUNCA_LIVRES = new Set(["mcp__lifeos__regra_ensinar", "mcp__lifeos__app_registrar", "mcp__lifeos__skill_gravar"]);
+
 /** As ferramentas que leem ou escrevem arquivo, e o campo da entrada com o caminho. */
 const CAMPO_DO_CAMINHO: Record<string, string> = {
   Read: "file_path",
@@ -179,6 +186,7 @@ export function colunaDe(ferramenta: string, c: ColunasDePermissao, entrada?: Re
   if (c.nunca.some((r) => casa(ferramenta, r, entrada, amb, true))) return "nunca";
   if (FERRAMENTAS_DE_PUBLICAR.has(ferramenta)) return "aprovacao";
   if (SEMPRE_LIVRES.has(ferramenta)) return "livre";
+  if (NUNCA_LIVRES.has(ferramenta)) return "aprovacao";
   if (c.livre.some((r) => casa(ferramenta, r, entrada, amb, false))) return "livre";
   return "aprovacao";
 }

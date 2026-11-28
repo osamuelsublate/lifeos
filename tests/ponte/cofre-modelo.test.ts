@@ -56,7 +56,7 @@ const SKILLS = join(COFRE, ".claude", "skills");
 const ROTINAS = join(COFRE, ".lifeos", "rotinas");
 
 /** O que pede aprovação ou nunca pode acontecer: não entra em `allow`, em `allowed-tools` nem em `livre`. */
-const PEDE_APROVACAO_OU_NUNCA = ["mcp__lifeos__publicar_artefato", "mcp__lifeos__regra_ensinar", "Bash", "BashOutput", "KillShell"];
+const PEDE_APROVACAO_OU_NUNCA = ["mcp__lifeos__publicar_artefato", "mcp__lifeos__regra_ensinar", "mcp__lifeos__skill_gravar", "Bash", "BashOutput", "KillShell"];
 
 /** O que uma skill pode ter em `allowed-tools`: só o que é livre. */
 const LIVRES = new Set([
@@ -75,6 +75,7 @@ const DO_LIFEOS = new Set([
   "mcp__lifeos__tarefas_atualizar",
   "mcp__lifeos__app_registrar",
   "mcp__lifeos__regra_ensinar",
+  "mcp__lifeos__skill_gravar",
   "mcp__lifeos__publicar_artefato",
 ]);
 
@@ -392,6 +393,7 @@ describe("permissões do cofre-modelo", () => {
       "Edit(/.lixeira/**)",
       "Edit(/.lifeos/**)",
       "Edit(/.claude/settings*.json)",
+      "Edit(/.claude/**)",
       "Edit(/.mcp.json)",
       "Edit(/CLAUDE.md)",
       "Edit(/**/CLAUDE.md)",

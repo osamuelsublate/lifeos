@@ -22,6 +22,7 @@
       "Edit(/.lixeira/**)",
       "Edit(/.lifeos/**)",
       "Edit(/.claude/settings*.json)",
+      "Edit(/.claude/**)",
       "Edit(/.mcp.json)",
       "Edit(/CLAUDE.md)",
       "Edit(/**/CLAUDE.md)"

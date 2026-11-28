@@ -81,7 +81,8 @@ Tudo no LifeOS é de um de três tipos. Respeite o tipo:
 
 ## 5. O que entra só pelas ferramentas da ponte
 
-Você **não grava nenhum `CLAUDE.md` nem nada em `.lifeos/`** direto (a ponte nega). Para isso há ferramentas:
+Você **não grava nenhum `CLAUDE.md` nem nada em `.lifeos/` ou `.claude/`** direto (a ponte nega). Para isso há
+ferramentas:
 
 - **Uma regra que a pessoa ensinou** ("e-mails de … vão para …", "nada de reunião antes das 10 h"): por
   `mcp__lifeos__regra_ensinar`, com a pasta e o texto da regra, depois de mostrar a linha à pessoa e ela dizer que sim.
@@ -89,12 +90,14 @@ Você **não grava nenhum `CLAUDE.md` nem nada em `.lifeos/`** direto (a ponte n
 - **Uma rotina nova**: por `mcp__lifeos__rotina_criar`. A ponte grava `.lifeos/rotinas/<id>.yaml`, deriva o `cron` e
   ela nasce pausada.
 - **O `CLAUDE.md` da pasta de um app novo** (e o manifesto): pelo `mcp__lifeos__app_registrar`, no campo `claude_md`.
+- **Uma skill** (nova ou ajustada): por `mcp__lifeos__skill_gravar`, com o `SKILL.md` inteiro. A ponte confere o
+  cabeçalho e o `allowed-tools`; numa rotina, a ferramenta para em Aprovações.
 
 ## 6. Nada se apaga
 
 - Nunca apague uma nota, uma imagem ou um arquivo do cofre. Excluir é mover para `.lixeira/`, e quem faz isso é a tela,
   com desfazer. Se uma nota deve sumir, proponha.
-- Não escreva em `.git/`, `.lixeira/`, `.lifeos/`, `.claude/settings*.json`, `.mcp.json` nem em nenhum `CLAUDE.md`
+- Não escreva em `.git/`, `.lixeira/`, `.lifeos/`, `.claude/`, `.mcp.json` nem em nenhum `CLAUDE.md`
   (ver 5). Não leia `.env`.
 - O `CLAUDE.md` da raiz não pode ser excluído.
 

@@ -91,7 +91,10 @@ Detalhe em `ponte/src/contrato/acoes.ts`. Em resumo:
 - Regras com argumento (`Edit(/diario/**)`) casam pelo argumento.
 - Rotinas novas só por `mcp__lifeos__rotina_criar` (a ponte força `ligada: false` e confere as colunas). Regras
   ensinadas (`email/CLAUDE.md` e afins) só por `mcp__lifeos__regra_ensinar` (pede aprovação numa rotina). O
-  `CLAUDE.md` da pasta de um app novo vai no `mcp__lifeos__app_registrar`.
+  `CLAUDE.md` da pasta de um app novo vai no `mcp__lifeos__app_registrar`. Skills (o `.claude/` é protegido inteiro)
+  só por `mcp__lifeos__skill_gravar`, que confere o cabeçalho (`name`, `description`, sem `model`/`effort`/`hooks`) e
+  aceita em `allowed-tools` só a lista branca (`motor/claude/lista-branca.ts`). `regra_ensinar`, `app_registrar` e
+  `skill_gravar` nunca ficam livres por coluna (`NUNCA_LIVRES`): numa rotina ou tarefa, param em Aprovações.
 - Ferramentas de apagar dos conectores (`ehFerramentaDeApagar`) vão em `disallowedTools` de toda execução, menos no
   lote `/aplicar-acoes` que leva uma ação de apagar da pessoa.
 - O lote `/aplicar-acoes` restringe com `extra.ferramentas` (a opção `tools`), e não com `allowedTools`.

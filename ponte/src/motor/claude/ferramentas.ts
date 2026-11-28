@@ -20,6 +20,9 @@ import type { Licencas } from "./aprovador.ts";
 import { caminhoDoManifesto, escreverYaml, lerYaml, validarManifesto } from "./manifesto.ts";
 import { dentroDoCofre } from "./ganchos.ts";
 import { despublicarArtefato, publicarArtefato, type Executor } from "./publicar.ts";
+import { motivoForaDaListaBranca } from "./lista-branca.ts";
+import { caminhoDaSkill, ferramentasDe, NOME_DE_SKILL } from "../../skills/skills.ts";
+import { analisarNota } from "../../cofre/formato.ts";
 import { talvez, type ServicoTarefas } from "./servicos.ts";
 
 /**
@@ -229,6 +232,29 @@ export function criarFerramentas(d: DependenciasDasFerramentas): SdkMcpToolDefin
       }),
   );
 
+  const skillGravar = tool(
+    "skill_gravar",
+    "Grava o SKILL.md de uma skill (nova ou a versão nova de uma que existe) em .claude/skills/<nome>/. A ponte confere o cabeçalho: name igual ao nome, description, sem model/effort/hooks, e allowed-tools só com o que é livre.",
+    {
+      nome: z.string().min(1).describe("O nome da skill: minúsculas, números e hífens (é a pasta)"),
+      conteudo: z.string().min(1).describe("O SKILL.md inteiro, com o cabeçalho entre ---"),
+    },
+    async (a) =>
+      protegido(async () => {
+        const nome = a.nome.trim().replace(/^\/+/, "");
+        const v = validarSkillDoClaude(nome, a.conteudo);
+        if (!v.ok) return falha(`Skill recusada: ${v.motivos.join("; ")}.`);
+        const cofre = talvez<ServicoCofre>(ctx, "cofre");
+        if (!cofre) return semServico("cofre");
+        const caminho = caminhoDaSkill(nome);
+        const existia = existsSync(join(d.raiz, caminho));
+        await cofre.gravarTexto(caminho, a.conteudo, autor);
+        d.emitir([{ tipo: "arquivo", caminho, op: existia ? "mudou" : "criou" }]);
+        ctx.eventos?.mudou({ recurso: "skills", id: nome, op: existia ? "mudou" : "criou" });
+        return ok(`Skill gravada: /${nome} (${caminho}).`);
+      }),
+  );
+
   const acaoDaRotina = z.union([z.string().min(1), z.object({ txt: z.string().optional(), ferramenta: z.string().optional() })]);
   const rotinaCriar = tool(
     "rotina_criar",
@@ -351,7 +377,7 @@ export function criarFerramentas(d: DependenciasDasFerramentas): SdkMcpToolDefin
       }),
   );
 
-  return [entregar, notificar, propor, tarefasCriar, tarefasAtualizar, appRegistrar, rotinaCriar, regraEnsinar, acaoResultado, publicar, despublicar];
+  return [entregar, notificar, propor, tarefasCriar, tarefasAtualizar, appRegistrar, skillGravar, rotinaCriar, regraEnsinar, acaoResultado, publicar, despublicar];
 }
 
 /** Os nomes das ferramentas do servidor `lifeos` (sem o prefixo `mcp__lifeos__`). */
@@ -362,12 +388,39 @@ export const FERRAMENTAS_DO_LIFEOS = [
   "tarefas_criar",
   "tarefas_atualizar",
   "app_registrar",
+  "skill_gravar",
   "rotina_criar",
   "regra_ensinar",
   "acao_resultado",
   "publicar_artefato",
   "despublicar_artefato",
 ];
+
+/** As skills de manutenção da ponte: o Claude nunca as reescreve. */
+export const ehSkillDeManutencao = (nome: string) => nome === "aplicar-acoes" || nome.startsWith("espelhar-");
+
+/**
+ * Confere um `SKILL.md` que o Claude quer gravar (revisão de 28/11): nome válido e fora das de manutenção; cabeçalho
+ * com `name` igual ao nome e `description`; sem `model`, `effort` nem `hooks`; e `allowed-tools` só com a lista branca
+ * (lista-branca.ts). Uma skill com `allowed-tools` largo, escrita por uma execução que leu um e-mail, liberaria
+ * enviar sem aprovação.
+ */
+export function validarSkillDoClaude(nome: string, conteudo: string): { ok: true } | { ok: false; motivos: string[] } {
+  if (!NOME_DE_SKILL.test(nome)) return { ok: false, motivos: ["o nome usa só minúsculas, números e hífens (ex.: compras-do-mes)"] };
+  if (ehSkillDeManutencao(nome)) return { ok: false, motivos: [`/${nome} é uma skill de manutenção do LifeOS e não se reescreve`] };
+  if (!/^---\r?\n/.test(conteudo)) return { ok: false, motivos: ["o SKILL.md começa pelo cabeçalho entre --- (name, description, allowed-tools)"] };
+  const { fm } = analisarNota(conteudo);
+  if (fm.__frontmatter_invalido) return { ok: false, motivos: ["o cabeçalho (entre ---) não é YAML válido"] };
+  const motivos: string[] = [];
+  if (fm.name !== nome) motivos.push(fm.name === undefined ? `falta o name (igual a ${nome})` : `o name (${String(fm.name)}) precisa ser igual ao nome (${nome})`);
+  if (typeof fm.description !== "string" || !fm.description.trim()) motivos.push("falta a description: é por ela que o Claude escolhe a skill");
+  for (const k of ["model", "effort", "hooks"]) if (k in fm) motivos.push(`tire \`${k}\` do cabeçalho${k === "hooks" ? "" : " (a skill não tem modelo: é de quem dispara)"}`);
+  for (const regra of ferramentasDe(fm["allowed-tools"])) {
+    const m = motivoForaDaListaBranca(regra);
+    if (m) motivos.push(`allowed-tools: ${m}`);
+  }
+  return motivos.length ? { ok: false, motivos } : { ok: true };
+}
 
 /** `AAAA-MM-DD` no fuso da pessoa. */
 export function hojeEm(fuso = "America/Sao_Paulo", agora = new Date()): string {

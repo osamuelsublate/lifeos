@@ -5,7 +5,6 @@ allowed-tools:
   - Read
   - Grep
   - Glob
-  - Write
   - mcp__lifeos__rotina_criar
   - mcp__lifeos__app_registrar
   - mcp__lifeos__entregar
@@ -25,7 +24,8 @@ Entrevista a pessoa e cria um app: uma pasta de notas, uma tela descrita por um 
 
 ## Escreve
 
-- `.claude/skills/<slug>/SKILL.md` (a skill dona), com `Write`
+- `.claude/skills/<slug>/SKILL.md` (a skill dona), por `mcp__lifeos__skill_gravar` (a ponte grava; o Claude não
+  escreve em `.claude/`)
 - a rotina, pausada, só se houver automação, por `mcp__lifeos__rotina_criar` (a ponte grava `.lifeos/rotinas/`)
 - o manifesto e o `CLAUDE.md` da pasta do app, por `mcp__lifeos__app_registrar` (campos `manifesto` e `claude_md`; a
   ponte grava `.lifeos/apps/<slug>/app.yaml` e `<pasta>/CLAUDE.md`). Você não grava `CLAUDE.md` nem `.lifeos/` direto
@@ -66,9 +66,12 @@ Entrevista a pessoa e cria um app: uma pasta de notas, uma tela descrita por um 
 5. Escreva o texto do `CLAUDE.md` da pasta do app (ele vai no campo `claude_md` de `mcp__lifeos__app_registrar`, no
    passo 8): o que é uma nota do app, o frontmatter exato (`tipo: <slug-no-singular>` e as propriedades escolhidas,
    com o tipo de cada uma), as fontes, a **skill dona** (`/<slug>`) e a regra do ok (pergunta 7).
-6. Crie `.claude/skills/<slug>/SKILL.md` no formato das skills do LifeOS: `name`, `description` dizendo quando usar,
-   `allowed-tools` **só com o que é livre** (nunca enviar, pagar, criar evento, publicar, nem `Bash`), **sem `model` e
-   sem `effort`**, as seções `## Lê`, `## Escreve`, `## Passos`, e o fim chamando `mcp__lifeos__entregar`.
+6. Crie a skill dona com `mcp__lifeos__skill_gravar` (`nome: <slug>` e o `conteudo` do `SKILL.md`), no formato das
+   skills do LifeOS: `name` igual ao slug, `description` dizendo quando usar, `allowed-tools` **só com o que é livre**
+   (`Read`, `Grep`, `Glob`, `Edit(/<pasta>/**)` e `Write(/<pasta>/**)` com o caminho da pasta do app, e as
+   `mcp__lifeos__` livres; nunca conectores, curingas, publicar nem `Bash`), **sem `model`, `effort` nem `hooks`**, as
+   seções `## Lê`, `## Escreve`, `## Passos`, e o fim chamando `mcp__lifeos__entregar`. Se a ponte recusar, corrija
+   pelo motivo.
 7. Se houver automação, crie a rotina com `mcp__lifeos__rotina_criar`, montando os campos, o horário e as colunas
    como nos passos 3 a 7 da `/criar-rotina` (`.claude/skills/criar-rotina/SKILL.md`), com `modelo: sonnet`,
    `teto_usd: 0.20`, `ligada: false` e `perdida: rodar`. O horário sai da pergunta 6:
@@ -126,5 +129,5 @@ Entrevista a pessoa e cria um app: uma pasta de notas, uma tela descrita por um 
 - As rotinas do app nascem pausadas. A pessoa liga quando quiser.
 - Nunca ponha um `CLAUDE.md` com dona numa pasta que já tem notas da pessoa sem dizer isso na entrevista e ter o ok
   dela (passo 3).
-- Gravar em `.claude/skills/` pede o ok da pessoa ao Claude Code (é uma pasta protegida); num pedido dela, a ponte já
-  libera.
+- A skill dona entra só por `mcp__lifeos__skill_gravar` (o `.claude/` é protegido). Num pedido da pessoa, o clique
+  dela já é o ok.
