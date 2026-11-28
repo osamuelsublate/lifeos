@@ -3,6 +3,7 @@ import { existsSync, readdirSync } from "node:fs";
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { z } from "zod";
+import { escapar } from "../../execucoes/forma.ts";
 import type { Banco } from "../../db/index.ts";
 import { RepositorioDeRotinas, regraDaAcao } from "../../agendador/rotinas.ts";
 import { SEMPRE_NEGADAS } from "../../contrato/aprovacao.ts";
@@ -100,15 +101,29 @@ export function criarFerramentas(d: DependenciasDasFerramentas): SdkMcpToolDefin
       }),
   );
 
+  // texto puro, nunca HTML (revisão de 28/11): o Claude pode ter lido um e-mail com `<img onerror>`. A ponte escapa o
+  // título e o texto e monta o HTML do sino só com o `<b>` e o `<br>` dela (a forma de `loja.notificacoes`)
   const notificar = tool(
     "notificar",
-    "Cria um aviso que não é entrega (teto perto do fim, conector com erro). Resultado de trabalho vai por entregar.",
-    { txt: z.string().min(1), rota: z.string().optional(), tipo: z.string().optional() },
+    "Cria um aviso que não é entrega (teto perto do fim, conector com erro). Resultado de trabalho vai por entregar. Texto puro: a ponte não aceita HTML.",
+    {
+      titulo: z.string().min(1).max(120).optional().describe("A manchete do aviso, em texto puro"),
+      texto: z.string().max(500).optional().describe("Uma linha a mais, em texto puro"),
+      txt: z.string().min(1).max(500).optional().describe("Antigo: o mesmo que titulo"),
+      rota: z.string().optional().describe("Para onde o aviso leva, ex.: entregas/1042 ou financas"),
+      tipo: z.string().optional(),
+    },
     async (a) =>
       protegido(async () => {
+        const titulo = (a.titulo ?? a.txt ?? "").trim();
+        if (!titulo) return falha("O aviso precisa de um titulo.");
+        if (a.rota !== undefined && !/^[a-z0-9][a-z0-9/_.-]*$/i.test(a.rota)) return falha("rota no formato do app, ex.: entregas/1042 ou financas.");
+        if (a.tipo !== undefined && !/^[a-z0-9_-]{1,32}$/i.test(a.tipo)) return falha("tipo é uma palavra, ex.: teto.");
         const s = talvez<ServicoNotificacoes>(ctx, "notificacoes");
         if (!s) return semServico("notificacoes");
-        s.criar({ txt: a.txt, ...(a.rota ? { rota: a.rota } : {}), ...(a.tipo ? { tipo: a.tipo } : {}) });
+        const texto = a.texto?.trim();
+        const txt = `<b>${escapar(titulo)}</b>${texto ? `<br>${escapar(texto)}` : ""}`;
+        s.criar({ txt, ...(a.rota ? { rota: a.rota } : {}), ...(a.tipo ? { tipo: a.tipo } : {}) });
         return ok("Aviso criado.");
       }),
   );

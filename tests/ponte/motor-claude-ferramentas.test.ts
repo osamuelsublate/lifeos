@@ -84,8 +84,8 @@ describe("motor-claude: o servidor MCP lifeos", () => {
     const tarefas = { criar: vi.fn(async () => ({ id: "t-0142" })), atualizar: vi.fn(async () => ({ id: "t-0142" })) };
     const acoes = { resultado: vi.fn(), enfileirar: vi.fn() };
     const { chamar } = montar({ notificacoes, propostas, tarefas, acoes });
-    await chamar("notificar", { txt: "Teto a 80%" });
-    expect(notificacoes.criar).toHaveBeenCalledWith({ txt: "Teto a 80%" });
+    await chamar("notificar", { titulo: "Teto a 80%" });
+    expect(notificacoes.criar).toHaveBeenCalledWith({ txt: "<b>Teto a 80%</b>" });
     const p = await chamar("propor", { propostas: [{ tipo: "ligar", alvo: "ideias/sono.md", motivo: "falam de sono", dados: { com: "ideias/cafe.md" } }] });
     expect(propostas.criar).toHaveBeenCalledWith({ tipo: "ligar", alvo: "ideias/sono.md", motivo: "falam de sono", dados: { com: "ideias/cafe.md" }, execucao: "x42" });
     expect(texto(p)).toContain("p-1");
