@@ -4,6 +4,28 @@
 >
 > Os valores, nomes e datas que aparecem nas telas (gastos, contas, exercícios, cargas) são **dados de exemplo** e não estão descritos aqui. Este documento descreve só o comportamento.
 
+## 0. No LifeOS real (o que mudou do protótipo)
+
+- **Um app é um manifesto**, `.lifeos/apps/<slug>/app.yaml`, e não código: a tela é uma lista de blocos da biblioteca
+  fixa (`ponte/src/apps/blocos.ts`: `tabela-notas`, `cartoes-numero`, `grafico-barras`, `grafico-linha`,
+  `lista-pendencias`, `skyline-3d`, `aneis-3d`, `texto`, `botao-skill` e `importar`). Cada bloco tem uma consulta
+  (dado, validado por zod) sobre as notas e os CSV da pasta do app, que a ponte resolve (`ponte/src/apps/resolver.ts`)
+  sem nunca sair da pasta. O front tem um desenhista por bloco (`assets/paginas/apps-vida.js`) e desenha qualquer app
+  pela mesma tela (`assets/paginas/apps-novos.js`), com o tour tirado dos blocos.
+- **Finanças e Treino** são manifestos do cofre de demonstração (`semente/demo/.lifeos/apps/`), desenhados pela mesma
+  biblioteca. O extrato de Finanças entra por importação de CSV ou OFX (tipo A, bloco `importar`), no lugar da faixa do
+  conector do Banco; aceitar ou escolher a categoria e marcar um exercício gravam na hora (tipo A).
+- **Rotas**: `GET /api/apps`, `GET /api/apps/:slug`, `PATCH /api/apps/:slug` (fixar no menu, `apps_fixados` nas
+  preferências), `PATCH /api/apps/:slug/registros` e `POST /api/apps/:slug/importar`; a fatia `apps` do estado.
+- **A entrevista do "Novo app"** é a execução real de `/criar-app`: a janela pergunta o assunto e abre a execução; as
+  outras perguntas são as do Claude (`AskUserQuestion`, evento `pergunta`), respondidas por `/responder`, com as
+  convenções da skill (o `header` de cada pergunta, a opção "Sugestão", o resumo em linhas, o "Voltar"). Não há mais
+  roteiro fixo nem perfis no front. O app criado continua lá depois de recarregar.
+- Sem a ponte, o índice e as telas de Finanças e Treino vêm do cofre de demonstração já resolvido
+  (`assets/dados/apps-exemplo.js`, gerado por `npm run apps-exemplo -w semente`); a entrevista avisa que precisa da ponte.
+
+As seções abaixo descrevem o protótipo; onde elas falam de simulação, valem os itens acima.
+
 ## 1. O que é e para que serve
 
 **App** é o que é personalizado: uma tela feita sob medida para uma parte da *sua* vida (as suas finanças, o seu treino, as suas leituras). O que todo mundo tem (Agenda, Diário, E-mail, Memória) **não** é app: é nativo do LifeOS e tem aba própria.
