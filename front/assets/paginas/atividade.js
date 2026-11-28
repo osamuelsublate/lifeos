@@ -103,7 +103,7 @@ function lista(el, app) {
 // ------------------------------------------------------------------ uma execução
 function execucao(el, app) {
   const { loja, svg, esc, params } = app;
-  const naoExiste = () => { el.innerHTML = `<div class="caixa"><div class="vazio">${svg('search')}<h3>Execução #${esc(params.id)} não existe</h3><a class="btn" href="#/atividade">Ver todas</a></div></div>`; };
+  const naoExiste = () => { el.innerHTML = `<div class="caixa" data-tour="exec.topo"><div class="vazio">${svg('search')}<h3>Execução #${esc(params.id)} não existe</h3><a class="btn" href="#/atividade">Ver todas</a></div></div>`; };
   const r = loja.exec(params.id);
   if (r && !r.parcial) return montarExecucao(el, app, r);
   if (!LIGADA) { naoExiste(); return null; }

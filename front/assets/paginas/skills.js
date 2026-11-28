@@ -253,7 +253,7 @@ function lista(el, app) {
 // ------------------------------------------------------------------ uma skill
 function naoExiste(el, app, nome) {
   const { svg, esc } = app;
-  el.innerHTML = `<div class="caixa"><div class="vazio">${svg('search')}<h3>A skill /${esc(nome)} não existe</h3><p>Ela pode ter sido arquivada, ou o nome mudou.</p><a class="btn" href="#/skills">Ver todas as skills</a></div></div>`;
+  el.innerHTML = `<div class="caixa" data-tour="skill.topo"><div class="vazio">${svg('search')}<h3>A skill /${esc(nome)} não existe</h3><p>Ela pode ter sido arquivada, ou o nome mudou.</p><a class="btn" href="#/skills">Ver todas as skills</a></div></div>`;
 }
 function detalhe(el, app) {
   const { svg, esc, params } = app;
@@ -265,7 +265,7 @@ function detalhe(el, app) {
     if (!vivo) return;
     const s = skillDe(params.nome) || (() => { const { texto, corpo, fm, aprendizados, execucoes, rotinasQueUsam, ...resumo } = pag; loja.skills.push(resumo); return resumo; })();
     parar = montarSkill(el, app, s, pag);
-  }, (e) => { if (vivo) (e?.status === 404 || e?.status === 400 ? naoExiste(el, app, params.nome) : (el.innerHTML = `<div class="caixa"><div class="vazio">${svg('xc')}<h3>Não deu para abrir /${esc(params.nome)}</h3><p>${esc(e?.message || 'A ponte não respondeu.')}</p><a class="btn" href="#/skills">Ver todas as skills</a></div></div>`)); });
+  }, (e) => { if (vivo) (e?.status === 404 || e?.status === 400 ? naoExiste(el, app, params.nome) : (el.innerHTML = `<div class="caixa" data-tour="skill.topo"><div class="vazio">${svg('xc')}<h3>Não deu para abrir /${esc(params.nome)}</h3><p>${esc(e?.message || 'A ponte não respondeu.')}</p><a class="btn" href="#/skills">Ver todas as skills</a></div></div>`)); });
   return () => { vivo = false; parar?.(); };
 }
 

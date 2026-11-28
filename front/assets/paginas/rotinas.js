@@ -198,7 +198,7 @@ function itensDaColuna(r, col) {
 function detalhe(el, app) {
   const { svg, st, ha, dur, usd, esc, params } = app;
   const r = rotinaDe(params.id);
-  if (!r) { el.innerHTML = `<div class="caixa"><div class="vazio">${svg('search')}<h3>Essa rotina não existe</h3><p>Ela pode ter sido apagada, ou o endereço mudou.</p><a class="btn" href="#/rotinas">Ver todas as rotinas</a></div></div>`; return null; }
+  if (!r) { el.innerHTML = `<div class="caixa" data-tour="rotina.topo"><div class="vazio">${svg('search')}<h3>Essa rotina não existe</h3><p>Ela pode ter sido apagada, ou o endereço mudou.</p><a class="btn" href="#/rotinas">Ver todas as rotinas</a></div></div>`; return null; }
   const velhas = velhasDe(r);
   let historico = null, vivo = true; // com a ponte: as passagens da rotina (`GET /api/rotinas/:id`)
   const caminho = LIGADA ? r.arquivo || `.lifeos/rotinas/${r.id}.yaml` : `rotinas/${r.id}.yml`;
