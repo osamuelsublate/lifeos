@@ -363,3 +363,21 @@ Tipo **B** (você pede, o Claude faz): não há nenhum na tela. Para pedir algo 
 - O chat fica embaixo, no centro, e sabe em que tela você está. A etiqueta de contexto mostra "Diário" na folha de hoje e "Diário › 25 nov" num dia do histórico. Clique no `×` da etiqueta para tirar a tela do contexto.
 - Quando a tela está no contexto e você faz uma pergunta, o chat cita o começo do que está na folha (até 220 caracteres): o texto que você escreveu hoje ou o texto do dia aberto. Para isso o texto precisa ter mais de 20 caracteres.
 - Um pedido feito no chat (por exemplo, começando com um verbo ou com `/diario`) vira uma execução do Claude, e o resultado chega em Entregas.
+
+## 10. Com a ponte (o produto)
+
+O que o protótipo simulava e agora é real (`front/assets/clientes/diario.js`):
+
+| O quê | Como |
+| --- | --- |
+| Ler | A fatia `diario` de `GET /api/estado` (os últimos 60 dias, leves: humor, título, o começo do texto). Ao abrir a tela, o histórico inteiro (`GET /api/diario?de=…`); ao abrir um dia, o texto inteiro (`GET /api/diario/:data`, com "Carregando…" enquanto chega). |
+| Escrever | `PUT /api/diario/:data` com `{ texto }` (1,2 s depois da última tecla, ao clicar fora e ao sair da tela; ao fechar a aba, o pedido sai com `keepalive`). A ponte troca só a seção **Reflexão** do arquivo: o Resumo do Claude, O dia e as Anotações ficam como estão. Uma linha da pessoa que começa com `## ` é guardada escapada (`\## `) e não vira seção. |
+| "salvo na nota de hoje" | Só depois que a ponte confirmou. Se ela recusar, o texto **continua na folha**, aparece o aviso de erro e o indicador diz "não salvou: tento de novo na próxima pausa". |
+| Apagar tudo | Também grava: a Reflexão fica vazia no arquivo (no protótipo, o texto vazio não era gravado e o antigo voltaria ao recarregar). |
+| Humor | `PUT /api/diario/:data` com `{ humor }`, otimista: se a ponte recusar, a carinha volta e aparece o aviso. |
+| Hoje | A data do relógio da ponte, no fuso dela (o `agora` de `GET /api/estado`). |
+| Busca | Filtra na hora pelo título e pelo começo de cada dia e, para o texto inteiro, pergunta ao índice do cofre (`GET /api/busca?pasta=diario`). Sem IA. |
+| Mudança fora do app | O arquivo editado no editor, pelo git ou pela skill `/diario` chega pelo SSE (`nota` com `deFora`) e a tela relê aquele dia. A folha que está sendo digitada não é atropelada. |
+| Fechar o dia (tipo B) | Botão abaixo da folha de hoje: grava o que está escrito e pede `/diario` agora (`POST /api/execucoes`, origem você, Opus), com a nota de hoje no contexto. O resultado chega em Entregas. A skill nunca reescreve o texto da pessoa. |
+
+Sem a ponte (a página aberta por um servidor de arquivos), a tela segue com os dados de exemplo, como no protótipo.
