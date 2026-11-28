@@ -1,0 +1,137 @@
+// Só o "Novo app": entrevista pergunta a pergunta, opções, "Você decide", voltar, resumo, criar, e o app criado com o combinado.
+import { test } from "@playwright/test";
+import { BASE, Teste, caixa, pastaDeSaida } from "./_comum.ts";
+
+const B = BASE + "?semtour#/apps";
+
+test("novo_app_entrevista", async ({ browser: b }) => {
+  const t = new Teste("novo_app_entrevista");
+  const OUT = pastaDeSaida("ent");
+  const ctx = await b.newContext({ viewport: { width: 1440, height: 900 } });
+  const pg = await ctx.newPage();
+  t.ouvir(pg, true);
+  await pg.goto(B);
+  await pg.waitForTimeout(3000);
+  const passo = () => pg.innerText("#ap-passo");
+  const ultima = () => pg.locator(".ent-msg.claude").last().innerText();
+  const esp = () => pg.waitForTimeout(700);
+  const hash = () => pg.evaluate<string>("location.hash");
+  await pg.click("#ap-novo");
+  await pg.waitForTimeout(400);
+  t.checa(`abre na primeira pergunta (${await passo()})`, (await passo()) === "pergunta 1 de 8" && (await ultima()).includes("Que parte da sua vida"));
+  t.checa("ainda não dá para criar", (await pg.locator("#ap-criar").count()) === 0);
+  await pg.click("#ap-responder");
+  await pg.waitForTimeout(200);
+  t.checa("resposta vazia não avança", (await passo()) === "pergunta 1 de 8");
+  await pg.click(".ent-op[data-ideia] >> text=Leituras");
+  t.checa("a ideia preenche a caixa", (await pg.inputValue("#ap-desc")).includes("Leituras"));
+  await pg.keyboard.press("Enter");
+  await esp();
+  t.checa(
+    `2: o Claude entendeu o assunto e pergunta o que guardar (${await passo()})`,
+    (await passo()) === "pergunta 2 de 8" && (await ultima()).includes("Leituras") && (await ultima()).includes("um livro"),
+  );
+  t.checa("propriedades sugeridas já marcadas", (await pg.locator(".ent-op.on").count()) === 5);
+  await pg.screenshot({ path: OUT + "pergunta2.png" });
+  await pg.click('.ent-op[data-op="quando terminei"]');
+  await pg.fill("#ap-desc", "quem indicou, páginas");
+  await pg.click("#ap-responder");
+  await esp();
+  const dito = await pg.locator(".ent-msg.eu").last().innerText();
+  t.checa(
+    `resposta junta marcadas e escritas (${dito})`,
+    dito.includes("autor") && dito.includes("quem indicou") && dito.includes("páginas") && !dito.includes("quando terminei"),
+  );
+  t.checa(
+    `3: de onde vêm, já sabendo das notas que existem (${await passo()})`,
+    (await ultima()).includes("De onde vêm") && (await pg.locator(".ent-op", { hasText: "notas que já estão em leituras/" }).count()) === 1,
+  );
+  await pg.click("[data-decide]");
+  await esp();
+  t.checa('"Você decide" responde com a sugestão', (await pg.locator(".ent-msg.eu").last().innerText()).startsWith("Você decide:"));
+  t.checa("4: a tela, com uma opção só", (await ultima()).includes("ver primeiro"));
+  await pg.click('.ent-op[data-op="Quadro por status"]');
+  await esp();
+  t.checa("5: o que o Claude faz sozinho", (await ultima()).includes("sozinho"));
+  // voltar refaz a última
+  await pg.click("#ap-voltar");
+  await pg.waitForTimeout(200);
+  t.checa("voltar reabre a pergunta anterior", (await ultima()).includes("ver primeiro") && (await passo()) === "pergunta 4 de 8");
+  await pg.fill("#ap-desc", "Uma estante com as capas");
+  await pg.keyboard.press("Enter");
+  await esp();
+  await pg.click("#ap-responder");
+  await esp(); // aceita as duas automações já marcadas
+  t.checa("6: frequência (porque há automação)", (await ultima()).includes("frequência"));
+  await pg.click('.ent-op[data-op="Toda semana, domingo às 18:00"]');
+  await esp();
+  t.checa("7: o que pede o ok", (await ultima()).includes("seu ok"));
+  await pg.click(".ent-op >> nth=0");
+  await esp();
+  t.checa(
+    `8: o nome, já sugerido (${await passo()})`,
+    (await ultima()).includes("chamamos") && (await pg.inputValue("#ap-desc")) === "Leituras" && (await passo()) === "pergunta 8 de 8",
+  );
+  await pg.fill("#ap-desc", "Estante");
+  await pg.keyboard.press("Enter");
+  await esp();
+  const r = await pg.innerText("#ap-resumo");
+  t.checa(
+    "resumo traz o combinado",
+    ["Estante", "estante/", "quem indicou", "Uma estante com as capas", "/estante", "domingo às 18:00", "Só o que sair do LifeOS", "widget"].every((x) =>
+      r.includes(x),
+    ),
+  );
+  t.checa("agora dá para criar", (await pg.locator("#ap-criar").count()) === 1 && (await passo()) === "resumo");
+  await pg.screenshot({ path: OUT + "resumo.png" });
+  await pg.click("#ap-criar");
+  await pg.waitForTimeout(1500);
+  t.checa(`criar leva à execução em Entregas (${await hash()})`, (await hash()).startsWith("#/entregas/"));
+  for (let i = 0; i < 80; i++) {
+    if (await pg.evaluate("import('./assets/paginas/_apps.js').then(m => m.APPS.some(a => a.id === 'estante'))")) break;
+    await pg.waitForTimeout(500);
+  }
+  await pg.waitForTimeout(1000);
+  let tx = await pg.innerText("#conteudo");
+  t.checa("a entrega lista o que ficou combinado", tx.includes("O que ficou combinado") && tx.includes("quem indicou"));
+  await pg.evaluate("location.hash = '#/apps/estante'");
+  await pg.waitForTimeout(1200);
+  tx = await pg.innerText("#conteudo");
+  t.checa("a tela do app mostra o combinado", tx.includes("Estante") && tx.includes("O que ficou combinado") && tx.includes("Uma estante com as capas"));
+  // sem automação: a pergunta da frequência some
+  await pg.evaluate("location.hash = '#/apps'");
+  await pg.waitForTimeout(1000);
+  await pg.click("#ap-novo");
+  await pg.waitForTimeout(300);
+  await pg.fill("#ap-desc", "Plantas: quando regar cada uma");
+  await pg.keyboard.press("Enter");
+  await esp();
+  t.checa("ideia fora dos exemplos: nome tirado da frase", (await ultima()).includes("Plantas"));
+  for (let i = 0; i < 3; i++) {
+    await pg.click("[data-decide]");
+    await esp();
+  }
+  await pg.click(".ent-op.on >> nth=0");
+  await pg.click(".ent-op.on >> nth=0");
+  await pg.click('.ent-op[data-op^="Nada por enquanto"]');
+  await pg.click("#ap-responder");
+  await esp();
+  t.checa(`sem automação, pula a frequência (${await passo()})`, (await ultima()).includes("seu ok") && (await passo()) === "pergunta 6 de 7");
+  await pg.keyboard.press("Escape");
+  await pg.waitForTimeout(200);
+  // celular
+  await pg.setViewportSize({ width: 390, height: 800 });
+  await pg.click("#ap-novo");
+  await pg.waitForTimeout(300);
+  await pg.fill("#ap-desc", "Viagens: Lisboa em março");
+  await pg.keyboard.press("Enter");
+  await esp();
+  const jn = await caixa(pg.locator(".janela.ent"));
+  t.checa(
+    "celular: a janela cabe na tela",
+    jn.x >= 0 && jn.x + jn.width <= 390 && (await pg.evaluate<boolean>("document.documentElement.scrollWidth <= innerWidth")),
+  );
+  await pg.screenshot({ path: OUT + "celular.png" });
+  await ctx.close();
+  t.fim(8);
+});
