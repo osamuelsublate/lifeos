@@ -4,7 +4,10 @@
 // Vistas do cofre inteiro: grafo 3D (com ajustes) e histórico (commits por dia, quem mexeu: você ou o Claude).
 // O lado vivo (tela inicial, caixa de entrada, triagem, perguntar à memória, nota do dia) fica em _memoria-vistas.js.
 import { ARQUIVOS, COMMITS, PASTAS, TIPOS_PROP, APP_DA_PASTA, FAVORITOS, arquivo, conteudo, commitsVivos, grafoDados, saidas, entradas, mencoes, tagsDe,
-  yaml, lerFonte, diffLinhas, registrar, criarNota, rotaDaSkill, GAVETAS, gavetaDe, ESTAGIOS, ehNativa } from '../dados/memoria.js';
+  yaml, lerFonte, diffLinhas, registrar, criarNota, rotaDaSkill, GAVETAS, gavetaDe, ESTAGIOS, ehNativa, COFRE } from '../dados/memoria.js';
+import * as C from '../clientes/memoria.js';
+import { loja as LOJA } from '../loja.js';
+import { ponte } from '../ponte.js';
 import { DOMINIOS, dominio, pilulaDominio, DOMINIO_DA_PASTA } from '../dados/dominios.js';
 import { notaDoDia, continuar } from '../dados/cofre.js';
 import { vistasDoCofre } from './_memoria-vistas.js';
@@ -24,9 +27,12 @@ const ehLivre = (c) => !!c && c.includes('/') ? gavetaDe(c.split('/')[0]) === 'n
 const PREP = { Agenda: 'na', 'Diário': 'no', 'E-mail': 'no', Treino: 'no', 'Finanças': 'em', Entregas: 'em' };
 function donoDe(a) {
   if (!a || !a.c.includes('/') || a.c.endsWith('CLAUDE.md')) return null;
-  const pasta = a.c.split('/')[0], ap = APP_DA_PASTA[pasta]; if (!ap) return null;
+  const pasta = a.c.split('/')[0], ap = APP_DA_PASTA[pasta];
+  // um app criado por você (`.lifeos/apps/<slug>/app.yaml`): a ponte diz quem é o dono ao ler a nota
+  if (!ap) return a.donoApp ? { nome: a.donoApp, rota: 'apps/' + a.donoApp, abrir: `Abrir em ${a.donoApp}` } : null;
   const dia = /^diario\/(\d{4}-\d{2}-\d{2})\.md$/.exec(a.c)?.[1];
-  const rota = pasta === 'diario' ? (dia ? (dia === '2026-11-26' ? 'diario' : 'diario/' + dia) : 'diario') : pasta === 'entregas' ? (a.exec ? 'entregas/' + a.exec : 'entregas') : ap[1];
+  const exec = a.exec || a.props?.find((p) => p.k === 'execucao')?.v;
+  const rota = pasta === 'diario' ? (dia ? (dia === LOJA.hoje() ? 'diario' : 'diario/' + dia) : 'diario') : pasta === 'entregas' ? (exec ? 'entregas/' + String(exec).replace(/^#/, '') : 'entregas') : ap[1];
   return { nome: ap[0], rota, abrir: `Abrir ${PREP[ap[0]] || 'em'} ${ap[0]}` };
 }
 // as três gavetas do cofre, explicadas no fundo da Memória
@@ -73,7 +79,9 @@ const E = {
 // [[ligações]] (com apelido e "nota que ainda não existe"), #tags, caixas de marcar que marcam, callouts, tabela, código, ![[incorporação]]
 function md(txt, o) {
   const { esc, nota = null, semH1 = false, prof = 0, loja = null } = o;
-  const wl = (c, al) => { const a = arquivo(c);
+  // com a ponte, `[[Nome]]` sem a pasta vale pelo que o índice resolveu (as ligações da nota aberta)
+  const res = o.res || null, achar = (c) => arquivo(c) || arquivo(res?.get(c) || '') || arquivo(c + '.md');
+  const wl = (c0, al) => { const a = achar(c0), c = a ? a.c : c0;
     return `<a class="mem-wl ${a || ehPasta(c) ? '' : 'falta'}" href="#/memoria/${atr(c)}" data-nota="${atr(c)}"${a ? '' : ' title="Esta nota ainda não existe: clique para criar"'}>${esc(al || curto(c))}</a>`; };
   const linha = (s) => esc(s)
     .replace(/`([^`]+)`/g, '<code>$1</code>')
@@ -95,7 +103,8 @@ function md(txt, o) {
       continue;
     }
     if ((m = /^!\[\[([^\]|]+)(?:\|[^\]]*)?\]\]\s*$/.exec(l))) { // incorporação: a outra nota aparece aqui dentro
-      const a = arquivo(m[1].trim()); i++;
+      const a = achar(m[1].trim()); i++;
+      if (a?.daPonte && !a.carregada && prof < 1) { C.garantir([a.c]); out.push(`<div class="mem-embutida"><a class="mem-embutida-cab" href="#/memoria/${atr(a.c)}">${o.svg(icArq(a.c))}${esc(curto(a.c))}</a><p class="mem-dica">Carregando…</p></div>`); continue; }
       const art = a && artefatoDaNota(a.c);
       if (art && prof < 1) { out.push(embutidoHtml(art, o.svg)); continue; }
       out.push(a && prof < 1 ? `<div class="mem-embutida"><a class="mem-embutida-cab" href="#/memoria/${atr(a.c)}">${o.svg(icArq(a.c))}${esc(curto(a.c))}</a><div class="mem-md">${md(conteudo(a, loja), { ...o, nota: null, semH1: true, prof: prof + 1 })}</div></div>` : `<p>${wl(m[1].trim())}</p>`);
@@ -159,7 +168,7 @@ function render(el, app) {
 
   // ---------------------------------------------------------------- abas: a rota é a aba ativa
   // A raiz do cofre (lifeos) não é aba: é o fundo, o que aparece quando nenhuma nota está aberta. Toda aba pode ser fechada.
-  if (!E.iniciado) { E.iniciado = true; E.abas = id ? [id] : ['agenda/semana-48.md', 'viagens/lisboa-2027.md']; E.ativa = id ? 0 : -1; }
+  if (!E.iniciado) { E.iniciado = true; E.abas = id ? [id] : ['agenda/semana-48.md', 'viagens/lisboa-2027.md'].filter((x) => arquivo(x)); E.ativa = id ? 0 : -1; }
   else if (!id) E.ativa = -1;
   else if (E.abas.includes(id)) E.ativa = E.abas.indexOf(id);
   else if (E.nova || E.ativa < 0) { E.abas.push(id); E.ativa = E.abas.length - 1; }
@@ -170,10 +179,24 @@ function render(el, app) {
   if (arq) { const p = arq.c.split('/'); for (let k = 1; k < p.length; k++) E.pastas.add(p.slice(0, k).join('/')); }
   else if (pastaAtual && caminho) { const p = caminho.split('/'); for (let k = 1; k <= p.length; k++) E.pastas.add(p.slice(0, k).join('/')); }
   if (arq) E.vistos = [arq.c, ...(E.vistos || []).filter((c) => c !== arq.c)].slice(0, 6);
-  if (arq && E.editar && arq.c.endsWith('.md')) editando = true;
+  if (arq && E.editar && arq.c.endsWith('.md')) { editando = true; E.fonte = null; }
   E.editar = false;
 
-  const commits = () => [...commitsVivos(loja), ...COMMITS].sort((a, b) => b.quando - a.quando);
+  // o histórico: sem a ponte, os commits de exemplo; com ela, o git log do cofre (ou de uma nota/pasta), sob demanda
+  const commits = (c = '') => {
+    if (!COFRE.ligado) return [...commitsVivos(loja), ...COMMITS].sort((a, b) => b.quando - a.quando);
+    const l = COFRE.historico.get(c);
+    if (!l) { C.carregarHistorico(c).catch((err) => console.warn('[memória] histórico', err)); return []; }
+    return l;
+  };
+  const histCarregando = (c = '') => COFRE.ligado && !COFRE.historico.has(c);
+  /** As linhas de um arquivo num commit (com a ponte, o diff chega sob demanda). */
+  const diffDe = (k) => { if (!COFRE.ligado || !k.hash) return k.arqs; const d = COFRE.diffs.get(k.hash); if (!d) { C.carregarDiff(k.hash).catch(() => {}); return null; } return d; };
+  if (arq?.daPonte) {
+    app.aberto?.([arq.c]);
+    if (!arq.carregada) C.carregarNota(arq.c).then((a) => { if (vivo && !a) { app.toast(`<b>${esc(curto(caminho))}</b> não está mais no cofre.`); app.ir('memoria'); } }).catch((err) => app.toast(`Não deu para ler a nota: ${esc(err.message)}`, 6000));
+    if (arq.c.endsWith('.md')) { C.carregarLigacoes(arq.c).catch(() => {}); C.carregarMencoes(arq.c).catch(() => {}); }
+  }
   const dentro = (c) => (x) => !c || x === c || x.startsWith(c + '/');
   const ultima = (c, lista = commits()) => {
     const k = lista.find((x) => x.arqs.some((a) => dentro(c)(a.c)));
@@ -181,7 +204,7 @@ function render(el, app) {
     return k && (!reserva || k.quando >= reserva.quando) ? k : reserva ? { quando: reserva.quando, autor: reserva.autor, via: reserva.via, exec: reserva.exec, msg: reserva.msg } : null;
   };
   const via = (v) => (v ? (rotaDaSkill(v) ? `<a href="#/${rotaDaSkill(v)}">${esc(v)}</a>` : esc(v)) : '');
-  const quem = (k, comVia = true) => (k.autor === 'c'
+  const quem = (k, comVia = true) => (k.autor === 'l' ? `<span class="mem-quem"><span class="avatar p">${svg('database')}</span><b>${esc(k.nome || 'LifeOS')}</b></span>` : k.autor === 'c'
     ? `<span class="mem-quem"><span class="avatar p claude">${svg('sparkle')}</span><b>Claude</b>${k.via && comVia ? ` <span class="suave">via</span> ${via(k.via)}` : ''}</span>`
     : `<span class="mem-quem"><span class="avatar p">${svg('user')}</span><b>você</b></span>`);
   const texto = () => (arq ? conteudo(arq, loja) : '');
@@ -258,7 +281,8 @@ function render(el, app) {
       const fixa = FIXAS.includes(c); // a caixa de entrada e ideias/ não saem do lugar (mas recebem notas)
       if (f.dir) { const ab = E.pastas.has(c);
         return `<a class="mem-no ${on ? 'on' : ''}" href="#/memoria/${atr(c)}" style="--n:${n}" title="${atr(PASTAS[c]?.[1] || c)}" ${livre ? `data-solta="${atr(c)}" ${fixa ? '' : `draggable="true" data-mover="${atr(c)}"`}` : ''}><button class="mem-chev ${ab ? 'ab' : ''}" data-pasta="${atr(c)}" title="${ab ? 'Recolher' : 'Abrir'}">${svg('seta')}</button>${livre && !pre && !fixa ? `<button class="mem-ic-btn" id="mem-ic-${atr(c.replace(/[^\w-]/g, '-'))}" data-icone="${atr(c)}" title="Trocar o ícone da pasta">${svg(PASTAS[c]?.[0] || 'pasta', 'mem-ic-pasta')}</button>` : svg(PASTAS[c]?.[0] || 'pasta', 'mem-ic-pasta')}<span>${esc(f.nome)}</span>${livre ? `<button class="mem-sub" data-subpasta="${atr(c)}" title="Nova subpasta em ${atr(f.nome)}">${svg('plus')}</button>` : ''}<small>${f.n}</small></a>${ab ? nivel(c + '/', n + 1) : ''}`; }
-      return `<a class="mem-no arq ${on ? 'on' : ''}" href="#/memoria/${atr(c)}" style="--n:${n}" ${livre && !c.endsWith('CLAUDE.md') ? `draggable="true" data-mover="${atr(c)}"` : ''}>${svg(icArq(c))}<span>${esc(f.nome.replace(/\.md$/, ''))}</span>${f.nome.endsWith('.csv') ? '<small class="mem-ext">CSV</small>' : ''}</a>`;
+      const inval = COFRE.ligado && arquivo(c)?.valida === false; // a nota que não passa no schema do tipo: o aviso, com o motivo na dica
+      return `<a class="mem-no arq ${on ? 'on' : ''}" href="#/memoria/${atr(c)}" style="--n:${n}" ${livre && !c.endsWith('CLAUDE.md') ? `draggable="true" data-mover="${atr(c)}"` : ''}>${svg(icArq(c))}<span>${esc(f.nome.replace(/\.md$/, ''))}</span>${f.nome.endsWith('.csv') ? '<small class="mem-ext">CSV</small>' : ''}${inval ? `<i class="mem-no-aviso" title="${atr('Propriedades inválidas: ' + (arquivo(c).motivos || []).join('; '))}">${svg('info')}</i>` : ''}</a>`;
     };
     // no topo, as pastas vêm nas gavetas (Notas, Artefatos, Registros); dentro de cada pasta, a ordem de sempre
     const nivel = (pre, n) => { const fs = filhos(pre);
@@ -276,7 +300,7 @@ function render(el, app) {
         if (!ps.length) return '';
         const total = ps.reduce((n2, f) => n2 + f.n, 0);
         return cab(k, nome, dica, total, k === 'notas' ? `<button class="mem-sub" data-subpasta="" title="Nova pasta em Notas">${svg('plus')}</button>` : '')
-          + (E.gavFechadas.has(k) ? '' : ps.map((f) => no('', f, 0)).join('') + (k === 'notas' && E.lixeira?.length ? `<button class="mem-no mem-lixeira" id="mem-lixeira" data-tour="mem.lixeira" style="--n:0">${svg('trash')}<span>Lixeira</span><small>${E.lixeira.length}</small></button>` : ''));
+          + (E.gavFechadas.has(k) ? '' : ps.map((f) => no('', f, 0)).join('') + (k === 'notas' && lixo().length ? `<button class="mem-no mem-lixeira" id="mem-lixeira" data-tour="mem.lixeira" style="--n:0">${svg('trash')}<span>Lixeira</span><small>${lixo().length}</small></button>` : ''));
       }).join('') + fs.filter((f) => !f.dir).map((f) => no('', f, 0)).join(''); };
     return `<div class="mem-painel-cab" data-tour="mem.arvore-acoes"><span>Arquivos</span>
         <button class="btn-ic nu" id="mem-nova" title="Nova nota">${svg('pencil')}</button><button class="btn-ic nu" id="mem-nova-pasta" title="Nova pasta">${svg('pasta')}</button>
@@ -284,7 +308,25 @@ function render(el, app) {
         <button class="btn-ic nu" id="mem-recolher" title="Recolher todas as pastas">${svg('minus')}</button></div>
       <nav class="mem-arvore" id="mem-arvore" data-tour="mem.arvore"><a class="mem-no raiz ${!caminho && vista === 'arquivos' ? 'on' : ''}" href="#/memoria" style="--n:0">${svg('database')}<span>lifeos</span><small>${ARQUIVOS.filter(naLente).length}</small></a>${avisoLente()}${nivel('', 0)}</nav>`;
   }
+  // a busca: com a ponte, `GET /api/busca` (FTS5 no índice, com `tag:` e `path:` e o filtro de domínio); sem ela, aqui mesmo
+  const marcas = (h) => String(h || '').replace(/<(?!\/?mark>)/g, '&lt;'); // a ponte já escapou o texto: só o <mark> passa
+  let tBusca = 0;
+  function buscarNaPonte(q, alvo, limite = 50) {
+    const k = q + '|' + (loja.lente || '') + '|' + limite;
+    if (alvo.k === k) return alvo.r;
+    if (alvo.pedindo !== k) {
+      alvo.pedindo = k; clearTimeout(tBusca);
+      tBusca = setTimeout(() => C.buscar(q, { limite, dominio: loja.lente }).then((r) => {
+        if (alvo.pedindo !== k) return; alvo.k = k; alvo.pedindo = null;
+        alvo.r = r.resultados.map((x) => ({ a: arquivo(x.caminho) || { c: x.caminho, props: [] }, linhas: (x.linhas || []).slice(0, 3).map(marcas), total: r.total }));
+        if (vivo) alvo.depois?.();
+      }, (err) => { alvo.pedindo = null; alvo.k = k; alvo.r = []; alvo.erro = err.message; if (vivo) alvo.depois?.(); }), 180);
+    }
+    return null;
+  }
+  E.busca ||= {};
   function achar(q) {
+    if (COFRE.ligado) { E.busca.depois = () => { if (E.painel !== 'busca') return; const el2 = $('#mem-q'), foco = !!el2 && document.activeElement === el2, pos = el2?.selectionStart ?? 0; desenharEsq(); if (foco) { const n2 = $('#mem-q'); n2?.focus(); n2?.setSelectionRange(pos, pos); } }; return buscarNaPonte(q, E.busca); }
     const tag = /(?:^|\s)tag:#?([\wà-ú-]+)/i.exec(q)?.[1]?.toLowerCase(), path = /(?:^|\s)path:(\S+)/i.exec(q)?.[1]?.toLowerCase();
     const livre = q.replace(/(?:^|\s)(tag|path):\S+/gi, ' ').trim().toLowerCase();
     return ARQUIVOS.map((a) => {
@@ -304,11 +346,11 @@ function render(el, app) {
     }).filter(Boolean);
   }
   function painelBusca() {
-    const ach = E.q.trim() ? achar(E.q.trim()) : null;
+    const ach = E.q.trim() ? achar(E.q.trim()) : null; // com a ponte, null enquanto a resposta não chega
     return `<div class="mem-painel-cab"><span>Buscar</span></div>
       <div class="mem-painel-corpo"><label class="campo">${svg('search')}<input id="mem-q" placeholder="Buscar nas notas" autocomplete="off" value="${atr(E.q)}"></label>
         <p class="mem-dica">Use <button data-op="tag:">tag:</button> e <button data-op="path:">path:</button> para filtrar. Ex.: <code>tag:diario treino</code></p>${avisoLente()}</div>
-      <div class="mem-resultados" id="mem-resultados">${ach === null ? '' : ach.length ? `<p class="mem-res-n">${ach.length} ${ach.length === 1 ? 'nota' : 'notas'}</p>` + ach.map(({ a, linhas }) =>
+      <div class="mem-resultados" id="mem-resultados">${ach === null ? (E.q.trim() ? '<p class="mem-res-n">Buscando…</p>' : '') : ach.length ? `<p class="mem-res-n">${ach[0].total ?? ach.length} ${(ach[0].total ?? ach.length) === 1 ? 'nota' : 'notas'}</p>` + ach.map(({ a, linhas }) =>
         `<a class="mem-res" href="#/memoria/${atr(a.c)}"><b>${svg(icArq(a.c))}${esc(curto(a.c))}</b><small>${esc(a.c)}</small>${linhas.map((l) => `<span>${l}</span>`).join('')}</a>`).join('')
         : `<div class="mem-res-vazio"><p>Nenhuma nota com isso.</p><button class="btn p" id="mem-perg">${svg('sparkle')}Perguntar ao Claude</button></div>`}</div>`;
   }
@@ -394,6 +436,7 @@ function render(el, app) {
       return p.v ? `<a class="mem-wl ${a ? '' : 'falta'}" href="#/memoria/${atr(p.v)}" data-nota="${atr(p.v)}">${esc(curto(p.v))}</a><button class="mem-prop-ed" data-troca="${atr(p.k)}" title="Trocar a nota">${svg('pencil')}</button>`
         : `<input class="mem-in" data-p="${atr(p.k)}" list="mem-notas" placeholder="pasta/nota.md">`;
     }
+    if (p.t === 'objeto') return `<code class="mem-in mem-obj" title="Um valor composto: mude no modo Edição">${esc(JSON.stringify(p.v))}</code>`;
     if (p.t === 'numero') return `<input class="mem-in mono" type="number" step="any" data-p="${atr(p.k)}" value="${atr(p.v)}">`;
     if (p.t === 'data') return donoDe(arq) && !editando ? `<span class="mem-data-txt">${esc(dataBr(p.v))}</span>` : `<input class="mem-in" type="date" data-p="${atr(p.k)}" value="${atr(p.v)}">`;
     return `<input class="mem-in" data-p="${atr(p.k)}" value="${atr(p.v)}" placeholder="vazio">`;
@@ -409,18 +452,22 @@ function render(el, app) {
             <select class="mem-in" id="mem-prop-tipo" aria-label="Tipo">${Object.entries(TIPOS_PROP).map(([k, n]) => `<option value="${k}">${n}</option>`).join('')}</select>
             <button class="btn p ok" type="submit">Adicionar</button><button class="btn p nu" type="button" id="mem-prop-desiste">Cancelar</button></form>`
           : `<button class="mem-prop-mais" id="mem-prop-mais">${svg('plus')}Adicionar propriedade</button>`}
-        <datalist id="mem-notas">${ARQUIVOS.map((a) => `<option value="${atr(a.c)}">`).join('')}</datalist></div>`;
+        <datalist id="mem-notas">${(COFRE.ligado ? ARQUIVOS.filter((a) => a.c.endsWith('.md') && a.gaveta === 'notas').slice(0, 3000) : ARQUIVOS).map((a) => `<option value="${atr(a.c)}">`).join('')}</datalist></div>`;
     if (s.classList.contains('so-leitura')) s.querySelectorAll('.mem-props-linhas input, .mem-props-linhas select, .mem-props-linhas button').forEach((x) => { x.disabled = true; });
     if (focar) s.querySelector(focar)?.focus();
   }
   const mostra = (p) => (p.t === 'lista' ? `[${(p.v || []).join(', ')}]` : p.t === 'link' && !p.href ? `[[${p.v}]]` : String(p.v ?? ''));
   function mudarProp(k, fn, msg) {
     const p = arq.props.find((x) => x.k === k); if (!p) return;
-    const antes = mostra(p); fn(p); const depois = mostra(p);
+    const copia = C.copiaDaNota(arq), antes = mostra(p); fn(p); const depois = mostra(p);
     if (antes === depois) return;
     registrar(arq.c, msg || `${k}: ${antes || 'vazio'} → ${depois || 'vazio'}`, [`-${k}: ${antes}`, `+${k}: ${depois}`]);
+    persistir(copia, 'A propriedade não foi gravada');
     depoisDeMudar();
   }
+  // com a ponte, toda mudança feita na nota aberta (propriedade, caixa do corpo, ligação) vai para o arquivo: PUT /api/nota
+  // (otimista: se a ponte recusar, a nota volta ao que era e sai o aviso)
+  function persistir(copia, erro) { if (COFRE.ligado && arq?.daPonte) C.gravarNota(arq, copia, { erro, mesmoAssim: !!donoDe(arq) }); }
   // depois de uma mudança sua: o que depende dela (painéis, status, árvore) é redesenhado; o corpo da nota fica como está
   function depoisDeMudar({ tudo = false } = {}) {
     if (tudo) desenharCentro(); else desenharProps();
@@ -432,20 +479,54 @@ function render(el, app) {
     const txt = texto();
     if (arq.c.endsWith('.csv')) return `<article class="mem-folha larga"><h1 class="mem-titulo">${esc(arq.c.split('/').pop())}</h1>
       <p class="suave" style="margin-bottom:16px">Tabela de dados. Uma skill acrescenta linhas; os apps e o Claude leem daqui.</p><div class="caixa mem-csv-corpo" data-tour="mem.csv">${csv(txt, esc)}</div></article>`;
-    if (editando) return `<article class="mem-folha"><p class="mem-edit-dica">${svg('pencil')}Edição: o que fica entre <code>---</code> são as propriedades (o frontmatter). Embaixo, o markdown da nota.</p>
-      <textarea class="mem-editor" id="mem-editor" data-tour="mem.editor" spellcheck="false" aria-label="Fonte da nota">${esc(yaml(arq.props) + txt)}</textarea></article>`;
+    if (editando) { const fonte = fonteDoEditor();
+      return `<article class="mem-folha"><p class="mem-edit-dica">${svg('pencil')}Edição: o que fica entre <code>---</code> são as propriedades (o frontmatter). Embaixo, o markdown da nota.</p>
+      <textarea class="mem-editor" id="mem-editor" data-tour="mem.editor" spellcheck="false" aria-label="Fonte da nota" ${fonte === null ? 'disabled placeholder="Abrindo o arquivo…"' : ''}>${esc(fonte ?? '')}</textarea></article>`; }
+    if (arq.daPonte && !arq.carregada) return `<article class="mem-folha"><h1 class="mem-titulo">${esc(arq.titulo || curto(arq.c))}</h1>
+      <section class="mem-props" id="mem-props" data-tour="mem.props"></section><div class="mem-md" id="mem-md" data-tour="mem.corpo"><p class="mem-dica mem-carregando">${svg('giro', 'gira')}Abrindo a nota…</p></div></article>`;
     const h1 = /^#\s+(.*)$/m.exec(txt)?.[1];
     const dia = V.ehDia(arq), dono = donoDe(arq);
     return `<article class="mem-folha">
       ${dia ? V.navDia(arq) : ''}
       <h1 class="mem-titulo">${esc(h1 || curto(arq.c))}</h1>
+      ${arq.daPonte && arq.valida === false ? `<div class="aviso mem-invalida" data-tour="mem.invalida">${svg('info', 'st atencao')}<div><b>As propriedades não batem com o tipo ${esc(arq.tipo || 'nota')}.</b> ${esc((arq.motivos || []).join('; ') || 'Confira o frontmatter.')} A nota está em <a href="#/memoria">Para rever</a>; corrija no modo Edição.</div></div>` : ''}
       ${dono && !dia ? `<div class="mem-dono" data-tour="mem.dono">${svg('shield')}<span>Esta nota é ${PREP[dono.nome] === 'na' ? 'da' : PREP[dono.nome] === 'no' ? 'do' : 'de'} <b>${esc(dono.nome)}</b>: você muda por lá. O Claude também pode mudar, se você pedir no chat ou em <b>Pedir ao Claude</b>.</span><a class="btn p" href="#/${atr(dono.rota)}">${esc(dono.abrir)}</a></div>` : ''}
       <section class="mem-props" id="mem-props" data-tour="mem.props"></section>
-      <div class="mem-md" id="mem-md" data-tour="${dia ? 'mem.corpo-dia' : 'mem.corpo'}">${md(txt, { ...mdo, nota: dia || dono ? null : arq, semH1: !!h1 })}</div>
+      <div class="mem-md" id="mem-md" data-tour="${dia ? 'mem.corpo-dia' : 'mem.corpo'}">${md(txt, { ...mdo, nota: dia || dono ? null : arq, semH1: !!h1, res: resolvidas() })}</div>
     </article>`;
+  }
+  // com a ponte, o editor mostra o arquivo de verdade (GET /api/nota/fonte) e salvar manda o texto inteiro (PUT): a ponte
+  // lê o frontmatter, valida pelo tipo e grava; se o YAML não se lê, recusa e o texto continua no editor
+  const resolvidas = () => { const l = arq && COFRE.ligacoes.get(arq.c); return l ? new Map(l.saidas.filter((x) => x.para).map((x) => [x.alvo, x.para])) : null; };
+  function fonteDoEditor() {
+    if (!arq.daPonte) return yaml(arq.props) + texto();
+    if (E.fonte?.c === arq.c) return E.fonte.texto;
+    C.lerFonte(arq.c).then((f) => { E.fonte = { c: arq.c, texto: f.texto, mtime: f.mtime }; if (vivo && editando) { desenharCentro(); $('#mem-editor')?.focus(); } },
+      (err) => { app.toast(`Não deu para abrir o arquivo: ${esc(err.message)}`, 6000); editando = false; if (vivo) { desenharBarra(); desenharCentro(); desenharStatus(); } });
+    return null;
+  }
+  function entrarEdicao({ mesmoAssim = false } = {}) {
+    editando = true; E.fonte = null; E.mesmoAssim = mesmoAssim;
+    desenharBarra(); desenharCentro(); desenharStatus(); $('#mem-editor')?.focus();
+  }
+  let salvando = false;
+  function salvarNaPonte(ed) {
+    if (salvando || ed.disabled) return;
+    const dono = donoDe(arq), antes = arq.props.map((p) => ({ ...p })), texto = ed.value.replace(/\r/g, '');
+    if (E.fonte && texto === E.fonte.texto) { editando = false; desenharBarra(); depoisDeMudar({ tudo: true }); return; }
+    salvando = true;
+    C.gravarFonte(arq.c, texto, { mtime: E.fonte?.mtime, mesmoAssim: !!dono || E.mesmoAssim }).then(({ nota: n }) => {
+      salvando = false; E.fonte = null; editando = false;
+      const props = arq.props, sumiu = dono ? antes.filter((p) => !props.some((q) => q.k === p.k)).map((p) => p.k) : [], virou = dono ? antes.filter((p) => props.some((q) => q.k === p.k && q.t !== p.t)).map((p) => p.k) : [];
+      if (sumiu.length || virou.length) setTimeout(() => app.toast(`Atenção: ${sumiu.length ? `${sumiu.map((k) => `<b>${esc(k)}</b>`).join(', ')} ${sumiu.length === 1 ? 'sumiu' : 'sumiram'}` : ''}${sumiu.length && virou.length ? ' e ' : ''}${virou.length ? `${virou.map((k) => `<b>${esc(k)}</b>`).join(', ')} mudou de tipo` : ''}. ${esc(dono.nome)} pode não mostrar esta nota direito.`, 8000), 50);
+      else if (n.validacao && !n.validacao.ok) app.toast(`Nota salva, mas as propriedades não batem com o tipo <b>${esc(n.validacao.tipo)}</b>: ${esc(n.validacao.motivos.join('; '))}. Ela fica em Para rever.`, 8000);
+      else app.toast(`Nota salva. Fica no <a href="#/memoria/historico/${atr(arq.c)}">histórico</a> como sua.`);
+      if (vivo) { desenharBarra(); depoisDeMudar({ tudo: true }); }
+    }, (err) => { salvando = false; app.toast(`Não salvei: ${esc(err.message)}`, 8000); $('#mem-editor')?.focus(); });
   }
   function salvar() {
     const ed = $('#mem-editor'); if (!ed) return;
+    if (arq.daPonte) { salvarNaPonte(ed); return; }
     const antes = yaml(arq.props) + texto(), { props, txt } = lerFonte(ed.value.replace(/\r/g, ''), arq.props);
     const d = diffLinhas(antes, yaml(props) + txt), dono = donoDe(arq);
     const sumiu = dono ? arq.props.filter((p) => !props.some((q) => q.k === p.k)).map((p) => p.k) : [], virou = dono ? arq.props.filter((p) => props.some((q) => q.k === p.k && q.t !== p.t)).map((p) => p.k) : [];
@@ -480,6 +561,7 @@ function render(el, app) {
     const notas = ARQUIVOS.filter((a) => a.c.startsWith(pre) && !a.c.slice(pre.length).includes('/'));
     const subs = [...new Set(ARQUIVOS.filter((a) => a.c.startsWith(pre) && a.c.slice(pre.length).includes('/')).map((a) => a.c.slice(pre.length).split('/')[0]))].sort();
     const leia = arquivo(pre + 'CLAUDE.md'), ap = APP_DA_PASTA[caminho.split('/')[0]];
+    if (leia?.daPonte && !leia.carregada) C.garantir([leia.c]); // as regras da pasta (ou "O que o Claude sabe sobre você") chegam sob demanda
     const regras = leia ? `<section class="caixa mem-regras" data-tour="mem.readme"><div class="caixa-cab">${svg('book')}<a href="#/memoria/${atr(leia.c)}" style="color:inherit">CLAUDE.md</a>
         <span class="suave p" style="font-weight:400">as regras ${caminho ? 'desta pasta' : 'do LifeOS'}: o Claude lê antes de trabalhar aqui</span></div>
         <div class="mem-md">${md(conteudo(leia, loja), { ...mdo, semH1: true, prof: 1 })}</div></section>` : '';
@@ -493,6 +575,7 @@ function render(el, app) {
       // a nota que você acabou de abrir vem primeiro; o resto é o que a triagem viu que ficou pela metade
       const escolhas = continuar(), motivo = Object.fromEntries(escolhas.map((x) => [x.caminho, x.motivo]));
       const recentes = [...vistos.slice(0, 1), ...escolhas.map((x) => arquivo(x.caminho))].filter((a, k, l) => a && l.indexOf(a) === k).slice(0, 6);
+      if (COFRE.ligado) C.garantir(recentes.map((a) => a.c));
       const legivel = (c) => (/^\d{4}-\d{2}/.test(curto(c)) ? c.replace(/\.(md|csv)$/, '') : curto(c));
       const nPasta = (pp) => ARQUIVOS.filter((a) => a.c.startsWith(pp + '/')).length;
       const topo = [...new Set(ARQUIVOS.filter((a) => a.c.includes('/')).map((a) => a.c.split('/')[0]))];
@@ -509,7 +592,7 @@ function render(el, app) {
         ${nEnt || nJar ? `<p class="mem-casa-espera" data-tour="mem.casa-espera">${nEnt ? `<a href="#/memoria/entrada">${svg('inbox')}<b>${nEnt}</b> na caixa de entrada</a>` : ''}${nJar ? `<a href="#/memoria/triagem">${svg('sprout')}<b>${nJar}</b> propostas da triagem</a>` : ''}</p>` : ''}
         <section class="mem-continuar" data-tour="mem.continuar"><div class="mem-secao-cab">${svg('clock')}<h2>Continuar de onde parou</h2><span class="suave p">o que a <a href="#/memoria/triagem">triagem</a> viu que ficou pela metade</span></div>
           <div class="mem-cont-g">${recentes.map((a) => `<a class="mem-cont" href="#/memoria/${atr(a.c)}" data-nota="${atr(a.c)}"><b>${svg(icArq(a.c))}<span>${esc(legivel(a.c))}</span></b>
-            <p>${motivo[a.c] ? `${svg('sprout', 'mem-cont-ic')}${esc(motivo[a.c])}` : esc(trechoDe(a).slice(0, 110))}</p><small>${esc(a.c.includes('/') ? a.c.split('/').slice(0, -1).join('/') + '/' : 'raiz')} · ${vistos[0] === a.c || vistos[0] === a ? 'você abriu há pouco' : `${a.autor === 'c' ? 'o Claude mexeu' : 'você mexeu'} ${ha(a.quando)}`}</small></a>`).join('') || '<p class="mem-dica">Nada pela metade. A triagem olha de novo no domingo, às 18:00.</p>'}</div></section>
+            <p>${motivo[a.c] ? `${svg('sprout', 'mem-cont-ic')}${esc(motivo[a.c])}` : esc(trechoDe(a).slice(0, 110))}</p><small>${esc(a.c.includes('/') ? a.c.split('/').slice(0, -1).join('/') + '/' : 'raiz')} · ${vistos[0] === a.c || vistos[0] === a ? 'você abriu há pouco' : `${a.autor === 'c' ? 'o Claude mexeu' : a.autor === 'v' || !a.daPonte ? 'você mexeu' : 'mudou'} ${ha(a.quando)}`}</small></a>`).join('') || '<p class="mem-dica">Nada pela metade. A triagem olha de novo no domingo, às 18:00.</p>'}</div></section>
         ${V.reverHtml()}
         <section class="mem-gavetas" data-tour="mem.gavetas"><div class="mem-secao-cab">${svg('database')}<h2>As três gavetas</h2></div>
           <p class="mem-gav-intro">Notas é a sua parte, organizada do seu jeito. Artefatos são o que já está pronto para mostrar. Registros são o dado das telas, e mudam por lá.</p>
@@ -550,21 +633,23 @@ function render(el, app) {
 
   // ---------------------------------------------------------------- histórico (commits por dia)
   function historico() {
-    const todos = commits().filter((k) => (!caminho || k.arqs.some((a) => dentro(caminho)(a.c))) && (!E.quemHist || k.autor === E.quemHist));
+    const todos = (COFRE.ligado ? commits(caminho) : commits().filter((k) => !caminho || k.arqs.some((a) => dentro(caminho)(a.c)))).filter((k) => !E.quemHist || k.autor === E.quemHist);
+    if (histCarregando(caminho)) return `<article class="mem-folha larga" data-tour="mem.historico"><h1 class="mem-titulo">Histórico${caminho ? ` de ${esc(curto(caminho))}` : ''}</h1><p class="mem-dica mem-carregando">${svg('giro', 'gira')}Lendo o git do cofre…</p></article>`;
     const grupos = [];
     for (const k of todos) { const d = chaveDia(k.quando); if (grupos[grupos.length - 1]?.d !== d) grupos.push({ d, t: k.quando, ks: [] }); grupos[grupos.length - 1].ks.push(k); }
     return `<article class="mem-folha larga" data-tour="mem.historico"><h1 class="mem-titulo">Histórico${caminho ? ` de ${esc(curto(caminho))}` : ''}</h1>
       <p class="suave" style="margin-bottom:20px">O que mudou na memória, quem mudou e por quê. Clique numa alteração para ver o que entrou e o que saiu.</p>
       ${grupos.map((g) => `<div class="mem-dia">${svg('branch')}Alterações de ${diaDe(g.t)}</div>
         <div class="caixa mem-commits">${g.ks.map((k) => {
-          const mais = k.arqs.reduce((s, a) => s + a.mais, 0), menos = k.arqs.reduce((s, a) => s + a.menos, 0), ab = abertos.has(k.h);
+          const ab = abertos.has(k.h), arqs = ab ? diffDe(k) : COFRE.ligado ? COFRE.diffs.get(k.hash) : k.arqs, temN = !!arqs;
+          const mais = temN ? arqs.reduce((s, a) => s + a.mais, 0) : 0, menos = temN ? arqs.reduce((s, a) => s + a.menos, 0) : 0;
           return `<div class="mem-commit ${ab ? 'aberto' : ''}" data-h="${k.h}" data-tour="mem.commit">
             <div class="item"><div class="corpo"><button class="tit mem-commit-tit" data-abre="${k.h}">${esc(k.msg)}</button>
-                <div class="meta">${quem(k)}${k.exec ? `<a href="#/entregas/${k.exec}">ver a entrega</a>` : ''}<span>${ha(k.quando)}</span>${k.vivo || k.seu ? `<span class="rotulo marca">agora há pouco</span>` : ''}</div></div>
-              <div class="fim"><span class="mem-pm"><b class="mais">+${mais}</b> <b class="menos">−${menos}</b></span><code class="some-p">${k.h}</code>
+                <div class="meta">${quem(k)}${k.exec ? `<a href="#/entregas/${k.exec}">ver a entrega</a>` : ''}<span>${ha(k.quando)}</span>${k.vivo || k.seu || k.novo ? `<span class="rotulo marca">agora há pouco</span>` : ''}</div></div>
+              <div class="fim">${temN ? `<span class="mem-pm"><b class="mais">+${mais}</b> <b class="menos">−${menos}</b></span>` : `<span class="mem-pm suave">${k.arqs.length} ${k.arqs.length === 1 ? 'arquivo' : 'arquivos'}</span>`}<code class="some-p">${k.h}</code>
                 <button class="btn-ic nu" data-abre="${k.h}" title="${ab ? 'Fechar' : 'Ver o que mudou'}">${svg('seta', 'seta')}</button></div></div>
-            ${ab ? `<div class="mem-diffs">${k.arqs.map((a) => `<div class="diff"><div class="cab">${svg('file')} <a href="#/memoria/${atr(a.c)}">${esc(a.c)}</a> <span class="mem-pm"><b class="mais">+${a.mais}</b> <b class="menos">−${a.menos}</b></span></div>
-              ${a.d.map((l) => `<div class="${l[0] === '+' ? 'mais' : l[0] === '-' ? 'menos' : ''}">${esc(l[0] === ' ' ? '  ' + l.slice(1) : l[0] + ' ' + l.slice(1))}</div>`).join('')}</div>`).join('')}</div>` : ''}
+            ${ab ? !arqs ? `<div class="mem-diffs"><p class="mem-dica mem-carregando">${svg('giro', 'gira')}Lendo o que mudou…</p></div>` : `<div class="mem-diffs">${arqs.slice(0, 40).map((a) => `<div class="diff"><div class="cab">${svg('file')} <a href="#/memoria/${atr(a.c)}">${esc(a.c)}</a> <span class="mem-pm"><b class="mais">+${a.mais}</b> <b class="menos">−${a.menos}</b></span></div>
+              ${a.d.map((l) => `<div class="${l[0] === '+' ? 'mais' : l[0] === '-' ? 'menos' : ''}">${esc(l[0] === ' ' ? '  ' + l.slice(1) : l[0] + ' ' + l.slice(1))}</div>`).join('')}</div>`).join('')}${arqs.length > 40 ? `<p class="mem-dica">e mais ${arqs.length - 40} arquivos</p>` : ''}</div>` : ''}
           </div>`; }).join('')}</div>`).join('')
         || `<div class="caixa"><div class="vazio">${svg('clock')}<h3>Nenhuma alteração</h3><p>Nada mudou aqui com esse filtro.</p></div></div>`}</article>`;
   }
@@ -574,9 +659,12 @@ function render(el, app) {
   G.cor ||= 'pasta'; G.foraEst ||= new Set();
   const ORDEM_EST = ['permanente', 'leitura', 'rabisco', 'sem estágio'], foraG = () => (G.cor === 'estagio' ? G.foraEst : G.fora);
   function dadosGrafo() {
-    const base = grafoDados({ estrutura: G.estrutura, loja });
+    const base = grafoDados({ estrutura: G.estrutura, loja }); // com a ponte: GET /api/grafo (o índice), sob demanda
+    if (base.carregando) C.carregarGrafo(G.estrutura).catch((err) => console.warn('[memória] grafo', err));
+    G.carregando = !!base.carregando;
     const todos = [...new Set(base.nos.map((n) => n.grupo))];
-    let nos = base.nos.filter((n) => !G.fora.has(n.grupo) && (!G.q || n.id.toLowerCase().includes(G.q.toLowerCase())) && (!G.tag || tagsDe(arquivo(n.id), loja).includes(G.tag)));
+    const tagsDoNo = (n) => n.tags || tagsDe(arquivo(n.id) || { c: n.id, props: [] }, loja);
+    let nos = base.nos.filter((n) => !G.fora.has(n.grupo) && (!G.q || n.id.toLowerCase().includes(G.q.toLowerCase())) && (!G.tag || tagsDoNo(n).includes(G.tag)));
     // colorir por estágio: o grupo de cada nota passa a ser o estágio dela (permanente, leitura, rabisco) e a legenda filtra por ele
     if (G.cor === 'estagio') nos = nos.map((n) => ({ ...n, grupo: n.estagio || 'sem estágio' })).filter((n) => !G.foraEst.has(n.grupo));
     const tem = new Set(nos.map((n) => n.id)), elos = base.elos.filter(([a, b]) => tem.has(a) && tem.has(b));
@@ -608,7 +696,7 @@ function render(el, app) {
   const noHtml = (idNo, d) => { const a = arquivo(idNo);
     if (!a) return `<p class="mem-dica">Passe o mouse sobre um ponto para ver a nota; clique para abrir. Os pontos maiores têm mais ligações. As linhas saem das <code>[[ligações]]</code> no texto e nas propriedades.</p>`;
     const lig = d.elos.filter(([x, y]) => x === idNo || y === idNo).map(([x, y]) => (x === idNo ? y : x));
-    return `<div class="mem-no-card"><a class="neg" href="#/memoria/${atr(a.c)}">${svg(icArq(a.c))}${esc(curto(a.c))}</a><p class="p suave">${esc(a.c)}</p><p class="p suave">${esc(a.msg)} · ${ha(a.quando)}</p>
+    return `<div class="mem-no-card"><a class="neg" href="#/memoria/${atr(a.c)}">${svg(icArq(a.c))}${esc(curto(a.c))}</a><p class="p suave">${esc(a.c)}</p><p class="p suave">${a.msg ? esc(a.msg) + ' · ' : 'alterada '}${ha(a.quando)}</p>
       <p class="p"><b>${lig.length}</b> ${lig.length === 1 ? 'ligação' : 'ligações'}</p><div class="mem-lista-p">${lig.slice(0, 7).map((c) => `<button data-foco="${atr(c)}">${svg('link')}<span>${esc(curto(c))}</span></button>`).join('')}${lig.length > 7 ? `<span class="p suave">e mais ${lig.length - 7}</span>` : ''}</div></div>`; };
   function ligarGrafo() {
     cena?.destruir(); cena = null;
@@ -646,15 +734,16 @@ function render(el, app) {
   const vistaViva = () => (ESPECIAIS[vista] ? vista : vista === 'arquivos' && !arq && pastaAtual && !caminho ? 'inicio' : vista);
   function sobreHtml() {
     const cs = commits(), semana = cs.filter((k) => k.quando > Date.now() - 7 * 864e5 && k.arqs.some((a) => dentro(pastaAtual ? caminho : '')(a.c)));
-    const pc = Math.round((semana.filter((k) => k.autor === 'c').length / Math.max(semana.length, 1)) * 100);
+    const doisLados = semana.filter((k) => k.autor === 'c' || k.autor === 'v'); // o commit inicial (LifeOS) não é de nenhum dos dois
+    const pc = Math.round((doisLados.filter((k) => k.autor === 'c').length / Math.max(doisLados.length, 1)) * (doisLados.length ? 100 : 0)), pv = doisLados.length ? 100 - pc : 0;
     const ativas = Object.entries(semana.flatMap((k) => k.arqs.map((a) => (a.c.includes('/') ? a.c.split('/')[0] : 'raiz'))).reduce((o, p) => ((o[p] = (o[p] || 0) + 1), o), {})).sort((a, b) => b[1] - a[1]).slice(0, 5);
     const ap = pastaAtual && caminho ? APP_DA_PASTA[caminho.split('/')[0]] : null;
     return secao('sobre', 'info', pastaAtual && caminho ? 'Sobre a pasta' : 'Sobre o cofre', null, `<p class="suave">${pastaAtual && caminho ? esc(PASTAS[caminho]?.[1] || 'Uma pasta do cofre') + '.' + (ap ? ` O app <a href="#/${ap[1]}">${esc(ap[0])}</a> mostra estas notas.` : '')
         : 'Tudo o que o LifeOS sabe sobre a sua vida, em arquivos de texto no seu computador. O Claude lê daqui o contexto e guarda aqui o que faz.'}</p>
-        <h4>Quem escreveu (7 dias)</h4><div class="prop"><i style="width:${pc}%;background:var(--marca)"></i><i style="width:${100 - pc}%;background:var(--link)"></i></div>
-        <div class="prop-leg"><span><i class="mem-pt" style="background:var(--marca)"></i> <b>Claude</b> ${pc}%</span><span><i class="mem-pt" style="background:var(--link)"></i> <b>você</b> ${100 - pc}%</span></div>`)
+        <h4>Quem escreveu (7 dias)</h4><div class="prop"><i style="width:${pc}%;background:var(--marca)"></i><i style="width:${pv}%;background:var(--link)"></i></div>
+        <div class="prop-leg"><span><i class="mem-pt" style="background:var(--marca)"></i> <b>Claude</b> ${pc}%</span><span><i class="mem-pt" style="background:var(--link)"></i> <b>você</b> ${pv}%</span></div>`)
       + (pastaAtual && caminho ? '' : secao('ativas', 'pulso', 'Pastas mais ativas', null, `<div class="mem-lista-p">${ativas.map(([p, n]) => `<a href="#/memoria${p === 'raiz' ? '' : '/' + p}">${svg(PASTAS[p]?.[0] || 'pasta')}<span>${p}</span><small>${n}</small></a>`).join('')}</div>`))
-      + secao('recentes', 'clock', 'Últimas alterações', null, `<div class="mem-hist">${semana.slice(0, 6).map((k) => `<a href="#/memoria/${atr(k.arqs[0].c)}"><span>${esc(k.msg)}</span><small>${k.autor === 'c' ? 'Claude' : 'você'} · ${ha(k.quando)}</small></a>`).join('') || '<p class="mem-dica">Nada mudou nesta semana.</p>'}</div>`);
+      + secao('recentes', 'clock', 'Últimas alterações', null, `<div class="mem-hist">${semana.slice(0, 6).map((k) => `<a href="#/memoria/${atr(k.arqs[0].c)}"><span>${esc(k.msg)}</span><small>${k.autor === 'c' ? 'Claude' : k.autor === 'l' ? esc(k.nome || 'LifeOS') : 'você'} · ${ha(k.quando)}</small></a>`).join('') || '<p class="mem-dica">Nada mudou nesta semana.</p>'}</div>`);
   }
   function desenharDir() {
     const d = $('#mem-dir');
@@ -667,27 +756,39 @@ function render(el, app) {
     if (!arq || !arq.c.endsWith('.md')) { d.innerHTML = `<div class="mem-dir-cab">${vista === 'historico' ? 'Histórico' : arq ? 'Tabela' : 'Pasta'}</div>` + sobreHtml(); return; }
     const txt = texto(), ent = entradas(arq.c, loja), men = mencoes(arq.c, loja), sai = saidas(arq, loja), tags = tagsDe(arq, loja);
     const hs = [...txt.matchAll(/^(#{2,3})\s+(.*)$/gm)].map((m) => [m[1].length, m[2]]);
-    const hist = commits().filter((k) => k.arqs.some((a) => a.c === arq.c)).slice(0, 5);
+    const hist = (COFRE.ligado ? commits(arq.c) : commits().filter((k) => k.arqs.some((a) => a.c === arq.c))).slice(0, 5);
+    const lendoLig = COFRE.ligado && !COFRE.ligacoes.has(arq.c), lendo = '<p class="mem-dica">Lendo as ligações…</p>';
+    // a linha do diff desta nota num commit (com a ponte, o diff chega quando você abre)
+    const linhasDe = (k) => { const d = diffDe(k); if (!d) return null; return d.find((a) => a.c === arq.c)?.d || []; };
     d.innerHTML = `<div class="mem-dir-cab">${svg(icArq(arq.c))}<span>${esc(curto(arq.c))}</span></div>`
       + (V.ehDia(arq) ? V.calendario(arq) : '')
       + secao('local', 'cubo3', 'Grafo local', null, `<div class="cena mem-local" id="mem-local" data-tour="mem.local"></div><a class="p" href="#/memoria/grafo/${atr(arq.c)}">ver no grafo do cofre</a>`)
-      + secao('backlinks', 'link', 'Backlinks', ent.length, ent.map(({ a, linhas }) => `<div class="mem-bl"><a href="#/memoria/${atr(a.c)}" data-nota="${atr(a.c)}">${svg(icArq(a.c))}${esc(curto(a.c))}</a>${linhas.map((l) => `<p>${contexto(l, arq.c)}</p>`).join('')}</div>`).join('')
+      + secao('backlinks', 'link', 'Backlinks', lendoLig ? null : ent.length, lendoLig ? lendo : ent.map(({ a, linhas }) => `<div class="mem-bl"><a href="#/memoria/${atr(a.c)}" data-nota="${atr(a.c)}">${svg(icArq(a.c))}${esc(curto(a.c))}</a>${linhas.map((l) => `<p>${contexto(l, arq.c)}</p>`).join('')}</div>`).join('')
         || '<p class="mem-dica">Nenhuma nota aponta para esta ainda.</p>')
-      + (men.length ? secao('mencoes', 'at', 'Menções não ligadas', men.length, men.map((m) => `<div class="mem-bl"><a href="#/memoria/${atr(m.a.c)}" data-nota="${atr(m.a.c)}">${svg(icArq(m.a.c))}${esc(curto(m.a.c))}</a><p>${esc(limpa(m.linha)).replace(esc(m.nome), `<mark>${esc(m.nome)}</mark>`)}</p>
+      + (men.length ? secao('mencoes', 'at', 'Menções não ligadas', men.length, men.map((m) => `<div class="mem-bl"><a href="#/memoria/${atr(m.a.c)}" data-nota="${atr(m.a.c)}">${svg(icArq(m.a.c))}${esc(curto(m.a.c))}</a><p>${m.html ? marcas(m.linha) : esc(limpa(m.linha)).replace(esc(m.nome), `<mark>${esc(m.nome)}</mark>`)}</p>
           <button class="btn p" data-ligar="${atr(m.a.c)}" data-nome="${atr(m.nome)}">${svg('link')}Ligar</button></div>`).join('')) : '')
       + V.relacionadasHtml(arq)
-      + secao('saida', 'external', 'Links de saída', sai.length, `<div class="mem-lista-p">${sai.map((c) => `<a class="${arquivo(c) ? '' : 'falta'}" href="#/memoria/${atr(c)}" data-nota="${atr(c)}">${svg(arquivo(c) ? icArq(c) : 'plus')}<span>${esc(curto(c))}</span>${arquivo(c) ? '' : '<small>não existe</small>'}</a>`).join('') || '<p class="mem-dica">Esta nota não aponta para nenhuma outra.</p>'}</div>`)
+      + secao('saida', 'external', 'Links de saída', lendoLig ? null : sai.length, lendoLig ? lendo : `<div class="mem-lista-p">${sai.map((c) => `<a class="${arquivo(c) ? '' : 'falta'}" href="#/memoria/${atr(c)}" data-nota="${atr(c)}">${svg(arquivo(c) ? icArq(c) : 'plus')}<span>${esc(curto(c))}</span>${arquivo(c) ? '' : '<small>não existe</small>'}</a>`).join('') || '<p class="mem-dica">Esta nota não aponta para nenhuma outra.</p>'}</div>`)
       + secao('tags', 'tag', 'Tags', tags.length, `<div class="mem-pilulas">${tags.map((t) => `<a class="mem-pil tag mem-tag" data-tag="${atr(t)}" href="#/memoria">#${esc(t)}</a>`).join('') || '<span class="mem-dica">Sem tags.</span>'}</div>`)
       + secao('sumario', 'list', 'Sumário', hs.length, `<nav class="mem-sumario">${hs.map(([n, t], k) => `<button data-h="${k}" class="n${n}">${esc(t.replace(/\*\*|`/g, ''))}</button>`).join('') || '<p class="mem-dica">A nota não tem seções.</p>'}</nav>`)
-      + secao('hist', 'clock', 'Histórico desta nota', null, `<div class="mem-hist">${hist.map((k) => `<div class="mem-hist-i ${abertos.has(k.h) ? 'aberto' : ''}"><button data-abre="${k.h}"><span>${esc(k.msg)}</span><small>${k.autor === 'c' ? `Claude${k.via ? ' · ' + esc(k.via) : ''}` : 'você'} · ${ha(k.quando)}</small></button>
-          ${abertos.has(k.h) ? `<div class="diff">${k.arqs.find((a) => a.c === arq.c).d.map((l) => `<div class="${l[0] === '+' ? 'mais' : l[0] === '-' ? 'menos' : ''}">${esc(l[0] === ' ' ? '  ' + l.slice(1) : l[0] + ' ' + l.slice(1))}</div>`).join('')}</div>${k.exec ? `<a class="p" href="#/entregas/${k.exec}">ver a entrega que escreveu isto</a>` : ''}` : ''}</div>`).join('')
-        || `<p class="mem-dica">${arq.autor === 'c' ? 'Escrita pelo Claude' : 'Escrita por você'}: ${esc(arq.msg)}, ${ha(arq.quando)}.</p>`}</div><a class="p" href="#/memoria/historico/${atr(arq.c)}">ver todo o histórico</a>`);
+      + secao('hist', 'clock', 'Histórico desta nota', null, `<div class="mem-hist">${hist.map((k) => `<div class="mem-hist-i ${abertos.has(k.h) ? 'aberto' : ''}"><button data-abre="${k.h}"><span>${esc(k.msg)}</span><small>${k.autor === 'c' ? `Claude${k.via ? ' · ' + esc(k.via) : ''}` : k.autor === 'l' ? esc(k.nome || 'LifeOS') : 'você'} · ${ha(k.quando)}</small></button>
+          ${abertos.has(k.h) ? !linhasDe(k) ? '<p class="mem-dica">Lendo o que mudou…</p>' : `<div class="diff">${linhasDe(k).map((l) => `<div class="${l[0] === '+' ? 'mais' : l[0] === '-' ? 'menos' : ''}">${esc(l[0] === ' ' ? '  ' + l.slice(1) : l[0] + ' ' + l.slice(1))}</div>`).join('')}</div>${k.exec ? `<a class="p" href="#/entregas/${k.exec}">ver a entrega que escreveu isto</a>` : ''}` : ''}</div>`).join('')
+        || (histCarregando(arq.c) ? '<p class="mem-dica">Lendo o histórico…</p>' : arq.daPonte ? `<p class="mem-dica">Nenhuma alteração no git do cofre ainda (mudou ${ha(arq.quando)}; as suas entram num commit depois de 30 s sem mexer).</p>`
+          : `<p class="mem-dica">${arq.autor === 'c' ? 'Escrita pelo Claude' : 'Escrita por você'}: ${esc(arq.msg)}, ${ha(arq.quando)}.</p>`)}</div><a class="p" href="#/memoria/historico/${atr(arq.c)}">ver todo o histórico</a>`);
     ligarLocal();
   }
   function ligarLocal() {
     const alvo = $('#mem-local'); if (!alvo || E.fechadas.has('local') || alvo.dataset.ligado) return;
     alvo.dataset.ligado = '1'; // o <details open> dispara "toggle" ao nascer: sem isto a cena seria montada duas vezes
-    const base = grafoDados({ estrutura: true, loja }), viz = new Set([arq.c]);
+    let base;
+    if (COFRE.ligado) { // as vizinhas saem das ligações da nota (GET /api/ligacoes) e do CLAUDE.md da pasta, sem ler o grafo inteiro
+      const l = COFRE.ligacoes.get(arq.c); if (!l) { delete alvo.dataset.ligado; return; }
+      const pasta = arq.c.includes('/') ? arq.c.split('/')[0] : null, regras = pasta && arquivo(pasta + '/CLAUDE.md') ? pasta + '/CLAUDE.md' : 'CLAUDE.md';
+      const viz = [...new Set([...l.saidas.map((x) => x.para).filter(Boolean), ...l.entradas.map((x) => x.c), ...(arq.c === regras ? [] : [regras])])].filter((c) => c !== arq.c && arquivo(c)).slice(0, 60);
+      const grupo = (c) => (c.includes('/') ? c.split('/')[0] : 'raiz');
+      base = { nos: [arq.c, ...viz].map((c) => ({ id: c, nome: c, grupo: grupo(c), peso: 1 })), elos: viz.map((c) => [arq.c, c]) };
+    } else base = grafoDados({ estrutura: true, loja });
+    const viz = new Set([arq.c]);
     base.elos.forEach(([a, b]) => { if (a === arq.c) viz.add(b); if (b === arq.c) viz.add(a); });
     const nos = base.nos.filter((n) => viz.has(n.id)), elos = base.elos.filter(([a, b]) => viz.has(a) && viz.has(b));
     import('../tres-grafo.js').then((t) => {
@@ -697,17 +798,22 @@ function render(el, app) {
   }
 
   // ---------------------------------------------------------------- status e centro
+  // quem mexeu por último: o que esta tela sabe (você, agora), o último commit da nota, ou só quando
+  const quemMexeu = (a) => {
+    const k = a.daPonte && a.autor === undefined ? COFRE.historico.get(a.c)?.[0] : null, autor = k ? k.autor : a.autor, via = k ? k.via : a.via;
+    return autor === 'c' ? `por Claude${via ? ` (${esc(via)})` : ''} ` : autor === 'v' || !a.daPonte ? 'por você ' : autor === 'l' ? `por ${esc(k?.nome || 'LifeOS')} ` : '';
+  };
   function desenharStatus() {
     const s = $('#mem-status');
     if (ESPECIAIS[vista]) s.innerHTML = V.status(vista);
     else if (naGaleria()) s.innerHTML = AR.status(null);
     else if (arq && AR.ehArtefato(arq) && !editando) s.innerHTML = AR.status(arq);
     else if (vista === 'grafo') { const d = dadosGrafo(); s.innerHTML = `<span>${d.nos.length} notas</span><span>${d.elos.length} ligações</span><span>${d.orfas} órfãs</span>`; }
-    else if (vista === 'historico') s.innerHTML = `<span>${commits().length} alterações</span><span>${commits().filter((k) => k.autor === 'c').length} do Claude</span>`;
+    else if (vista === 'historico') { const ks = commits(COFRE.ligado ? caminho : ''); s.innerHTML = `<span>${ks.length} alterações</span><span>${ks.filter((k) => k.autor === 'c').length} do Claude</span>`; }
     else if (arq) {
       const txt = texto(), pal = arq.c.endsWith('.csv') ? null : (txt.replace(/[#*`>|\[\]-]/g, ' ').match(/\S+/g) || []).length;
       s.innerHTML = `${arq.c.endsWith('.md') ? `<span>${entradas(arq.c, loja).length} backlinks</span>` : `<span>${txt.trim().split('\n').length - 1} linhas</span>`}${pal === null ? '' : `<span>${pal} palavras</span>`}<span class="some-p">${txt.length} caracteres</span>
-        <span class="direita mem-status-quem">${editando ? 'editando' : `alterada por ${arq.autor === 'c' ? `Claude${arq.via ? ` (${esc(arq.via)})` : ''}` : 'você'} ${ha(arq.quando)}`}</span>`;
+        <span class="direita mem-status-quem">${editando ? 'editando' : `alterada ${quemMexeu(arq)}${ha(arq.quando)}`}</span>`;
     } else if (pastaAtual) { const pre = caminho ? caminho + '/' : ''; s.innerHTML = `<span>${ARQUIVOS.filter((a) => a.c.startsWith(pre)).length} notas</span><span>${RAIZ}${caminho ? '/' + esc(caminho) : ''}</span>`; }
     else s.innerHTML = '';
   }
@@ -742,12 +848,18 @@ function render(el, app) {
     j.el.querySelector('#mem-nn-ok').addEventListener('click', () => {
       const n = nome.value.trim().toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''); if (!n) { nome.focus(); return; }
       const p = j.el.querySelector('#mem-nn-pasta').value, c = `${p ? p + '/' : ''}${n}.md`;
+      if (COFRE.ligado) { // POST /api/nota: a ponte faz o arquivo, as propriedades (tipo, tags, criada) e o commit seu
+        const ok = j.el.querySelector('#mem-nn-ok'); ok.disabled = true;
+        C.criarNota({ pasta: p, nome: nome.value.trim() }).then((a) => { j.fechar(); E.editar = true; E.nova = true; app.ir('memoria/' + a.c); },
+          (err) => { ok.disabled = false; app.toast(esc(err.message), 6000); nome.focus(); });
+        return;
+      }
       criarNota(c, `# ${nome.value.trim()}\n\n`); j.fechar(); E.editar = true; E.nova = true; app.ir('memoria/' + c);
     });
     j.el.querySelector('#mem-nn-claude').addEventListener('click', () => {
       const t = j.el.querySelector('#mem-nn-txt').value.trim() || nome.value.trim(), p = j.el.querySelector('#mem-nn-pasta').value;
       if (!t) { j.el.querySelector('#mem-nn-txt').focus(); return; }
-      const r = loja.criar(`Guardar nota${p ? ' em ' + p + '/' : ''}: ${t}`, { modelo: 'Haiku' });
+      const r = loja.criar(`Guardar nota${p ? ' em ' + p + '/' : ''}: ${t}`, { modelo: 'Haiku', tela: 'Memória' });
       j.fechar(); app.toast('O Claude está guardando a nota. Aviso quando estiver pronto.'); app.ir('entregas/' + r.id);
     });
   }
@@ -763,6 +875,11 @@ function render(el, app) {
     const ok = () => { const n = nome.value.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''); if (!n) { nome.focus(); return; }
       const base = j.el.querySelector('#mem-np-pai').value, c = (base ? base + '/' : '') + n;
       if (ARQUIVOS.some((a) => a.c.startsWith(c + '/'))) { app.toast(`Já existe a pasta <b>${esc(c)}</b>.`); nome.focus(); return; }
+      if (COFRE.ligado) { // POST /api/pasta: nasce com o CLAUDE.md dentro
+        C.criarPasta(base, n).then((r) => { j.fechar(); String(r.caminho).split('/').forEach((_, k, l) => E.pastas.add(l.slice(0, k + 1).join('/')));
+          app.toast(`Pasta <b>${esc(r.caminho)}</b> criada. Arraste notas para ela.`); app.ir('memoria/' + r.caminho); }, (err) => { app.toast(esc(err.message), 6000); nome.focus(); });
+        return;
+      }
       criarNota(`${c}/CLAUDE.md`, `# ${nome.value.trim()}\n\n- Escreva aqui as regras desta pasta, se quiser.\n`); j.fechar();
       String(c).split('/').forEach((_, k, l) => E.pastas.add(l.slice(0, k + 1).join('/')));
       app.toast(`Pasta <b>${esc(c)}</b> criada. Arraste notas para ela.`); app.ir('memoria/' + c); };
@@ -776,6 +893,17 @@ function render(el, app) {
     if (novo === orig || (ehP && (dest === orig || dest.startsWith(orig + '/')))) return false;
     if (ehP ? ARQUIVOS.some((a) => a.c.startsWith(novo + '/')) : arquivo(novo)) { app.toast(`Já existe ${ehP ? 'uma pasta' : 'uma nota'} <b>${esc(nome.replace(/\.md$/, ''))}</b> em ${esc(dest || 'Notas')}.`); return false; }
     const pares = ehP ? ARQUIVOS.filter((a) => a.c.startsWith(orig + '/')).map((a) => [a.c, novo + a.c.slice(orig.length)]) : [[orig, novo]];
+    const aviso = nomeNovo ? `Agora se chama <b>${esc(nome.replace(/\.md$/, ''))}</b>. As ligações foram atualizadas.` : `${ehP ? 'Pasta' : 'Nota'} <b>${esc(nome.replace(/\.md$/, ''))}</b> movida para <b>${esc(dest || 'Notas')}</b>. As ligações foram atualizadas.`;
+    if (COFRE.ligado) { // POST /api/mover ou /api/renomear: a ponte move e reescreve as [[ligações]] das outras notas, num commit só
+      const troca = (x) => (x === orig || x.startsWith(orig + '/') ? novo + x.slice(orig.length) : x);
+      const abas0 = [...E.abas], vistos0 = [...(E.vistos || [])], ida = aqui && (aqui === orig || aqui.startsWith(orig + '/')) ? troca(aqui) : null;
+      E.abas = E.abas.map(troca); E.vistos = (E.vistos || []).map(troca);
+      for (const pp of [dest, ehP ? novo : ''].filter(Boolean)) String(pp).split('/').forEach((_, k, l) => E.pastas.add(l.slice(0, k + 1).join('/')));
+      C.mover(orig, novo, { nome: nomeNovo, aoDesfazer: () => { E.abas = abas0; E.vistos = vistos0; if (ida && location.hash.slice(2).startsWith('memoria/' + ida)) app.ir('memoria/' + aqui); } })
+        .then((r) => { if (r) app.toast(aviso); });
+      if (ida) app.ir('memoria/' + ida); else { desenharEsq(); desenharAbas(); if (pastaAtual) desenharCentro(); desenharDir(); }
+      return true;
+    }
     for (const [de, para] of pares) {
       arquivo(de).c = para;
       for (const x of ARQUIVOS) {
@@ -788,7 +916,7 @@ function render(el, app) {
     if (ehP) E.abas = E.abas.map((x) => (x === orig || x.startsWith(orig + '/') ? novo + x.slice(orig.length) : x));
     registrar(pares[0][1], nomeNovo ? `renomeei ${orig} para ${novo}` : `movi ${orig} para ${dest || 'Notas'}`, ['-' + orig, '+' + novo]);
     for (const pp of [dest, ehP ? novo : ''].filter(Boolean)) String(pp).split('/').forEach((_, k, l) => E.pastas.add(l.slice(0, k + 1).join('/'))); // o destino (e a pasta movida) abrem na árvore
-    app.toast(nomeNovo ? `Agora se chama <b>${esc(nome.replace(/\.md$/, ''))}</b>. As ligações foram atualizadas.` : `${ehP ? 'Pasta' : 'Nota'} <b>${esc(nome.replace(/\.md$/, ''))}</b> movida para <b>${esc(dest || 'Notas')}</b>. As ligações foram atualizadas.`);
+    app.toast(aviso);
     const nova = pares.find(([de]) => de === aqui)?.[1] || (ehP && aqui && (aqui === orig || aqui.startsWith(orig + '/')) ? novo + aqui.slice(orig.length) : null);
     if (nova) app.ir('memoria/' + nova); else { desenharEsq(); desenharAbas(); if (pastaAtual) desenharCentro(); desenharDir(); }
     loja.avisar(); return true;
@@ -857,16 +985,30 @@ function render(el, app) {
   });
   // excluir: vai para a lixeira (dá para desfazer e restaurar); entrada/ e ideias/ não saem
   E.lixeira ||= [];
-  function excluir(c) {
+  function lixo() { return COFRE.ligado ? COFRE.lixeira : E.lixeira || []; }
+  function excluir(c, pronto = false) {
     const ehP = !arquivo(c), itens = ehP ? ARQUIVOS.filter((a) => a.c.startsWith(c + '/')) : [arquivo(c)].filter(Boolean);
     if (!itens.length || FIXAS.includes(c) || c.endsWith('CLAUDE.md')) return; // as pastas do sistema e as regras (CLAUDE.md) não se excluem
-    const nome = c.split('/').pop().replace(/\.md$/, ''), lig = ARQUIVOS.filter((a) => !itens.includes(a) && itens.some((i2) => a.txt.includes('[[' + i2.c))).length;
+    // com a ponte, quem aponta para a nota vem do índice (as ligações de volta)
+    if (COFRE.ligado && !ehP && !pronto && !COFRE.ligacoes.has(c)) { C.carregarLigacoes(c).catch(() => {}).finally(() => excluir(c, true)); return; }
+    const nome = c.split('/').pop().replace(/\.md$/, ''), lig = COFRE.ligado ? (ehP ? 0 : (COFRE.ligacoes.get(c)?.entradas || []).length)
+      : ARQUIVOS.filter((a) => !itens.includes(a) && itens.some((i2) => a.txt.includes('[[' + i2.c))).length;
     const j = app.janela(`<div class="janela-cab">${svg('trash')}Excluir ${ehP ? 'a pasta' : 'a nota'} ${esc(nome)}?</div>
       <div class="janela-corpo pilha"><p>${ehP ? `A pasta e ${itens.length === 1 ? 'a nota dentro dela vão' : `as ${itens.length} notas dentro dela vão`}` : 'A nota vai'} para a <b>lixeira</b>. Dá para restaurar depois.</p>
         ${lig ? `<p class="p suave">${lig} ${lig === 1 ? 'nota aponta' : 'notas apontam'} para ${ehP ? 'notas desta pasta' : 'esta nota'}: as ligações ficam marcadas como "nota que não existe" até você restaurar.</p>` : ''}</div>
       <div class="janela-pe"><button class="btn" data-fechar>Cancelar</button><button class="btn perigo" id="mem-ex-ok">${svg('trash')}Excluir</button></div>`);
     j.el.querySelector('#mem-ex-ok').addEventListener('click', () => {
       j.fechar();
+      if (COFRE.ligado) { // POST /api/excluir: vai para .lixeira/ (nada se apaga de verdade); otimista, desfaz se a ponte recusar
+        const saiu = (x) => x === c || x.startsWith(c + '/'), abas0 = [...E.abas], ativa0 = E.ativa, vistos0 = [...(E.vistos || [])], aqui = arq ? arq.c : caminho;
+        E.abas = E.abas.filter((x) => !saiu(x)); if (E.ativa >= E.abas.length) E.ativa = E.abas.length - 1;
+        E.vistos = (E.vistos || []).filter((x) => !saiu(x));
+        C.excluir(c, { aoDesfazer: () => { E.abas = abas0; E.ativa = ativa0; E.vistos = vistos0; } }).then((r) => {
+          if (r) app.toast(`${ehP ? 'Pasta' : 'Nota'} <b>${esc(nome)}</b> foi para a lixeira. <a href="#" data-restaurar="${atr(r.idLixeira)}">Desfazer</a>`, 8000);
+        });
+        if (aqui && saiu(aqui)) app.ir('memoria'); else { desenharEsq(); desenharAbas(); if (pastaAtual) desenharCentro(); desenharDir(); }
+        return;
+      }
       for (const a of itens) ARQUIVOS.splice(ARQUIVOS.indexOf(a), 1);
       const item = { c, ehP, itens, quando: Date.now() }; E.lixeira.unshift(item);
       registrar(itens[0].c, `excluí ${ehP ? 'a pasta' : 'a nota'} ${c} (foi para a lixeira)`, itens.slice(0, 8).map((a) => '-' + a.c));
@@ -881,6 +1023,15 @@ function render(el, app) {
     });
   }
   function restaurar(quando) {
+    if (COFRE.ligado) { // POST /api/restaurar: volta para o mesmo caminho (ou um ao lado, se ele foi ocupado)
+      const item = COFRE.lixeira.find((x) => x.id === quando);
+      C.restaurar(quando).then((r) => {
+        const c = r.caminho || item?.caminho || '';
+        app.toast(`<b>${esc(c.split('/').pop().replace(/\.md$/, ''))}</b> voltou para ${esc(c.includes('/') ? c.split('/').slice(0, -1).join('/') : 'Notas')}.`);
+        if (vivo) { desenharEsq(); if (pastaAtual) desenharCentro(); desenharDir(); }
+      }, (err) => app.toast(`Não deu para restaurar: ${esc(err.message)}`, 6000));
+      return;
+    }
     const k = E.lixeira.findIndex((x) => String(x.quando) === String(quando)); if (k < 0) return;
     const [item] = E.lixeira.splice(k, 1);
     for (const a of item.itens) if (!arquivo(a.c)) ARQUIVOS.push(a);
@@ -892,7 +1043,7 @@ function render(el, app) {
   document.addEventListener('click', aoRestaurar);
   function janelaLixeira() {
     const j = app.janela(`<div class="janela-cab">${svg('trash')}Lixeira<button class="btn-ic nu direita" data-fechar title="Fechar">${svg('x')}</button></div>
-      <div class="janela-corpo"><div class="mem-lixo" id="mem-lixo">${E.lixeira.map((x) => `<div class="mem-lixo-i">${svg(x.ehP ? 'pasta' : 'file')}<span><b>${esc(x.c.split('/').pop().replace(/\.md$/, ''))}</b><small>${esc(x.c)}${x.ehP ? ` · ${x.itens.length} notas` : ''} · ${ha(x.quando)}</small></span><button class="btn p" data-restaurar="${x.quando}">Restaurar</button></div>`).join('') || '<p class="p suave">A lixeira está vazia.</p>'}</div></div>`);
+      <div class="janela-corpo"><div class="mem-lixo" id="mem-lixo">${COFRE.ligado ? COFRE.lixeira.map((x) => `<div class="mem-lixo-i">${svg(x.tipo === 'pasta' ? 'pasta' : 'file')}<span><b>${esc(x.nome.replace(/\.md$/, ''))}</b><small>${esc(x.caminho)}${x.tipo === 'pasta' ? ` · ${x.notas} notas` : ''} · ${ha(Date.parse(x.excluidoEm))}</small></span><button class="btn p" data-restaurar="${atr(x.id)}">Restaurar</button></div>`).join('') || '<p class="p suave">A lixeira está vazia.</p>' : E.lixeira.map((x) => `<div class="mem-lixo-i">${svg(x.ehP ? 'pasta' : 'file')}<span><b>${esc(x.c.split('/').pop().replace(/\.md$/, ''))}</b><small>${esc(x.c)}${x.ehP ? ` · ${x.itens.length} notas` : ''} · ${ha(x.quando)}</small></span><button class="btn p" data-restaurar="${x.quando}">Restaurar</button></div>`).join('') || '<p class="p suave">A lixeira está vazia.</p>'}</div></div>`);
     j.el.addEventListener('click', (e) => { if (e.target.closest('[data-restaurar]')) setTimeout(() => j.fechar(), 0); });
   }
 
@@ -902,8 +1053,9 @@ function render(el, app) {
     const a = e.target.closest('a[data-nota]'); if (!a || a.closest('.mem-previa') || estreito()) return;
     const n = arquivo(a.dataset.nota); if (!n || n === arq || !n.c.endsWith('.md')) return;
     clearTimeout(tPrevia);
-    tPrevia = setTimeout(() => {
+    tPrevia = setTimeout(async () => {
       if (!vivo || !a.isConnected) return;
+      if (n.daPonte && !n.carregada) { try { await C.carregarNota(n.c); } catch { return; } if (!vivo || !a.isConnected || !a.matches(':hover')) return; }
       previa?.remove();
       previa = document.createElement('div'); previa.className = 'mem-previa';
       const txt = conteudo(n, loja);
@@ -994,17 +1146,28 @@ function render(el, app) {
     if (alvo('#mem-perg')) { app.abrirPaleta(`procure na memória: ${E.q}`); return; }
     if (alvo('#mem-criar-esta')) { // a nota passa a existir e abre em edição (a rota pode ser a mesma: aí é só redesenhar)
       const c = caminho.endsWith('.md') ? caminho : caminho + '.md';
+      if (COFRE.ligado) {
+        const nome = curto(c).split('/').pop(), pasta = c.includes('/') ? c.split('/')[0] : '', hoje = loja.hoje();
+        C.criarNota({ caminho: c, fm: { tipo: 'nota', titulo: nome, tags: [pasta || 'notas'], criada: hoje, atualizada: hoje }, corpo: `# ${nome}\n\n` }).then((a) => {
+          E.editar = true; if (a.c === caminho) dispatchEvent(new HashChangeEvent('hashchange')); else app.ir('memoria/' + a.c);
+        }, (err) => app.toast(esc(err.message), 6000));
+        return;
+      }
       criarNota(c, `# ${curto(c).split('/').pop()}\n\n`); E.editar = true;
       if (c === caminho) dispatchEvent(new HashChangeEvent('hashchange')); else app.ir('memoria/' + c);
       return;
     }
     // barra da nota
-    if ((x = alvo('#mem-modo button'))) { if (x.dataset.m === 'editar') { editando = true; desenharBarra(); desenharCentro(); desenharStatus(); $('#mem-editor')?.focus(); } return; }
-    if (alvo('#mem-cancelar')) { editando = false; desenharBarra(); desenharCentro(); desenharStatus(); return; }
+    if ((x = alvo('#mem-modo button'))) { if (x.dataset.m === 'editar') entrarEdicao(); return; }
+    if (alvo('#mem-cancelar')) { editando = false; E.fonte = null; desenharBarra(); desenharCentro(); desenharStatus(); return; }
     if (alvo('#mem-salvar')) { salvar(); return; }
-    if (alvo('#mem-fav')) { FAVORITOS.has(arq.c) ? FAVORITOS.delete(arq.c) : FAVORITOS.add(arq.c); desenharBarra(); desenharEsq(); app.toast(FAVORITOS.has(arq.c) ? 'Nos favoritos' : 'Saiu dos favoritos'); return; }
+    if (alvo('#mem-fav')) {
+      if (COFRE.ligado) C.favoritar(arq.c, !FAVORITOS.has(arq.c)); // .lifeos/preferencias.json (POST /api/favoritos), otimista
+      else FAVORITOS.has(arq.c) ? FAVORITOS.delete(arq.c) : FAVORITOS.add(arq.c);
+      desenharBarra(); desenharEsq(); app.toast(FAVORITOS.has(arq.c) ? 'Nos favoritos' : 'Saiu dos favoritos'); return;
+    }
     if ((x = alvo('#mem-pedir'))) {
-      const pedir = (t) => { const r = loja.criar(`${t}: ${arq.c}`); app.toast('Pedido enviado ao Claude. Aviso quando estiver pronto.'); app.ir('entregas/' + r.id); };
+      const pedir = (t) => { const r = loja.criar(`${t}: ${arq.c}`, { contexto: [arq.c], tela: `Memória › ${arq.c}` }); app.toast('Pedido enviado ao Claude. Aviso quando estiver pronto.'); app.ir('entregas/' + r.id); };
       const m = app.menu(x, `<h4>Sobre ${esc(curto(arq.c))}</h4>
         <button data-p="Resumir a nota">${svg('list')}Resumir</button><button data-p="Atualizar com o que mudou desde a última alteração">${svg('refresh')}Atualizar</button>
         <button data-p="Preencher as propriedades que faltam">${svg('tag')}Preencher propriedades</button><button data-p="Achar notas relacionadas e ligar">${svg('link')}Ligar com outras notas</button>
@@ -1019,7 +1182,7 @@ function render(el, app) {
         ${donoDe(arq) && arq.c.endsWith('.md') ? `<hr><button data-m="forcar">${svg('pencil')}Editar o arquivo mesmo assim</button>` : ''}`);
       m?.addEventListener('click', (ev) => { const b = ev.target.closest('[data-m]'); if (!b) return;
         if (b.dataset.m === 'copiar') { navigator.clipboard?.writeText(`${RAIZ}/${arq.c}`).catch(() => {}); app.toast(`Caminho copiado: <code>${RAIZ}/${esc(arq.c)}</code>`); }
-        else if (b.dataset.m === 'forcar') { editando = true; desenharBarra(); desenharCentro(); desenharStatus(); $('#mem-editor')?.focus(); app.toast(`Cuidado: esta nota é ${esc(donoDe(arq).nome === 'Agenda' ? 'da Agenda' : 'de ' + donoDe(arq).nome)}. Mantenha as propriedades e o formato; ao salvar, eu confiro.`, 7000); }
+        else if (b.dataset.m === 'forcar') { entrarEdicao({ mesmoAssim: true }); app.toast(`Cuidado: esta nota é ${esc(donoDe(arq).nome === 'Agenda' ? 'da Agenda' : 'de ' + donoDe(arq).nome)}. Mantenha as propriedades e o formato; ao salvar, eu confiro.`, 7000); }
         else trocaRapida(true); });
       return;
     }
@@ -1027,7 +1190,7 @@ function render(el, app) {
     if (alvo('#mem-props-alt')) { E.propsFechadas = !E.propsFechadas; desenharProps(); return; }
     if (alvo('#mem-prop-mais')) { novaProp = true; desenharProps('#mem-prop-nome'); return; }
     if (alvo('#mem-prop-desiste')) { novaProp = false; desenharProps(); return; }
-    if ((x = alvo('[data-rm]'))) { const k = x.dataset.rm, p = arq.props.find((y) => y.k === k); arq.props = arq.props.filter((y) => y.k !== k); registrar(arq.c, `tirei a propriedade ${k}`, [`-${k}: ${mostra(p)}`]); depoisDeMudar(); return; }
+    if ((x = alvo('[data-rm]'))) { const k = x.dataset.rm, p = arq.props.find((y) => y.k === k), copia = C.copiaDaNota(arq); arq.props = arq.props.filter((y) => y.k !== k); registrar(arq.c, `tirei a propriedade ${k}`, [`-${k}: ${mostra(p)}`]); persistir(copia, 'A propriedade não foi tirada'); depoisDeMudar(); return; }
     if ((x = alvo('[data-tira]'))) { mudarProp(x.dataset.tira, (p) => { p.v = p.v.filter((_, k) => k !== +x.dataset.i); }); return; }
     if ((x = alvo('[data-troca]'))) { const p = arq.props.find((y) => y.k === x.dataset.troca); const v = x.closest('.mem-prop-v');
       v.innerHTML = `<input class="mem-in" data-p="${atr(p.k)}" list="mem-notas" value="${atr(p.v)}" placeholder="pasta/nota.md">`; v.querySelector('input').focus(); v.querySelector('input').select(); return; }
@@ -1042,11 +1205,18 @@ function render(el, app) {
     // painéis, histórico, grafo
     if ((x = alvo('.mem-sumario [data-h]'))) { $(`#mem-h-${x.dataset.h}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); if (estreito()) appEl.classList.remove('gav-dir'); return; }
     if ((x = alvo('[data-ligar]'))) { // menção não ligada → vira [[ligação]] na outra nota
+      if (COFRE.ligado) {
+        const bc = x.dataset.ligar, nome = x.dataset.nome, re = new RegExp(`(^|[^\\wà-ú\\[])(${nome.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})(?![\\wà-ú\\]])`);
+        C.mudarNota(bc, (b) => { const novo = b.txt.replace(re, `$1[[${arq.c}|$2]]`); if (novo === b.txt) return false; b.txt = novo; }, { erro: 'A ligação não foi escrita' })
+          .then((r) => { if (r) { COFRE.mencoes.delete(arq.c); COFRE.ligacoes.delete(arq.c); app.toast(`Ligado: <b>${esc(curto(bc))}</b> agora aponta para <b>${esc(curto(arq.c))}</b>.`); } });
+        return;
+      }
       const b = arquivo(x.dataset.ligar), nome = x.dataset.nome, antes = conteudo(b, loja);
       b.txt = antes.replace(new RegExp(`(^|[^\\wà-ú\\[])(${nome.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})(?![\\wà-ú\\]])`), `$1[[${arq.c}|$2]]`); b.editada = true;
       registrar(b.c, `liguei "${nome}" a ${curto(arq.c)}`, diffLinhas(antes, b.txt)); app.toast(`Ligado: <b>${esc(curto(b.c))}</b> agora aponta para <b>${esc(curto(arq.c))}</b>.`); desenharDir(); desenharStatus(); return;
     }
     if ((x = alvo('#mem-quem button'))) { E.quemHist = x.dataset.q; desenharBarra(); desenharCentro(); return; }
+    // com a ponte, o diff chega quando a alteração abre (GET /api/historico/:commit)
     if ((x = alvo('[data-abre]'))) { const h = x.dataset.abre; abertos.has(h) ? abertos.delete(h) : abertos.add(h); if (vista === 'historico') desenharCentro(); else desenharDir(); return; }
     if ((x = alvo('[data-foco]'))) { cena?.aoFoco?.(x.dataset.foco); return; }
     if ((x = alvo('[data-grupo]'))) { const g = x.dataset.grupo, f = foraG(); f.has(g) ? f.delete(g) : f.add(g); ligarGrafo(); return; }
@@ -1059,9 +1229,10 @@ function render(el, app) {
   el.addEventListener('change', (e) => {
     const t = e.target;
     if (t.matches('#mem-md input[type=checkbox][data-l]')) { // a caixa marca de verdade: muda a linha da nota
-      const antes = texto(), ls = antes.split('\n'), i = +t.dataset.l;
+      const antes = texto(), ls = antes.split('\n'), i = +t.dataset.l, copia = C.copiaDaNota(arq);
       ls[i] = ls[i].replace(/^- \[( |x)\]/, t.checked ? '- [x]' : '- [ ]');
       arq.txt = ls.join('\n'); arq.editada = true;
+      persistir(copia, 'A caixa não foi marcada no arquivo');
       registrar(arq.c, `${t.checked ? 'marquei' : 'desmarquei'} "${ls[i].replace(/^- \[.\]\s+/, '').replace(/\[\[[^\]]*\]\]|[`*→]/g, '').trim().slice(0, 48)}"`, diffLinhas(antes, arq.txt));
       desenharDir(); desenharStatus(); desenharEsq(); return;
     }
@@ -1082,7 +1253,11 @@ function render(el, app) {
     else if (t.id === 'mem-casa-q') { // a busca do fundo: o nome primeiro, depois o texto
       const q = t.value.trim(), box = $('#mem-casa-res'), ql = q.toLowerCase();
       if (!q) { box.hidden = true; return; }
-      const porNome = ARQUIVOS.filter((a) => curto(a.c).toLowerCase().includes(ql)), porTexto = achar(q).map((x) => x.a).filter((a) => !porNome.includes(a));
+      const porNome = ARQUIVOS.filter((a) => curto(a.c).toLowerCase().includes(ql)).slice(0, 7);
+      // com a ponte, o texto vem da busca do índice (chega um instante depois e completa a lista)
+      E.buscaCasa ||= {};
+      if (COFRE.ligado) E.buscaCasa.depois = () => { const i2 = $('#mem-casa-q'); if (i2 && i2.value.trim() === q) i2.dispatchEvent(new Event('input', { bubbles: true })); };
+      const porTexto = (COFRE.ligado ? buscarNaPonte(q, E.buscaCasa, 7) || [] : achar(q)).map((x) => x.a).filter((a) => !porNome.includes(a));
       const res = [...porNome, ...porTexto].slice(0, 7);
       box.hidden = false;
       box.innerHTML = res.map((a, k) => `<a href="#/memoria/${atr(a.c)}" class="${k ? '' : 'foco'}">${svg(icArq(a.c))}<span>${esc(curto(a.c))}</span><small>${esc(a.c)}</small></a>`).join('')
@@ -1098,9 +1273,10 @@ function render(el, app) {
     const k = $('#mem-prop-nome').value.trim().toLowerCase().replace(/\s+/g, '_').replace(/[^\wà-ú-]/g, ''), t = $('#mem-prop-tipo').value;
     if (!k) { $('#mem-prop-nome').focus(); return; }
     if (arq.props.some((p) => p.k === k)) { app.toast(`Já existe a propriedade <b>${esc(k)}</b>.`); return; }
-    const hoje = new Date(), p = { k, t, v: t === 'lista' ? [] : t === 'caixa' ? false : t === 'data' ? `${hoje.getFullYear()}-${String(hoje.getMonth() + 1).padStart(2, '0')}-${String(hoje.getDate()).padStart(2, '0')}` : '' };
-    const fim = arq.props.findIndex((x) => ['app', 'skill', 'criada', 'atualizada'].includes(x.k));
+    const p = { k, t, v: t === 'lista' ? [] : t === 'caixa' ? false : t === 'data' ? loja.hoje() : '' };
+    const fim = arq.props.findIndex((x) => ['app', 'skill', 'criada', 'atualizada'].includes(x.k)), copia = C.copiaDaNota(arq);
     arq.props.splice(fim < 0 ? arq.props.length : fim, 0, p);
+    persistir(copia, 'A propriedade não foi criada');
     registrar(arq.c, `nova propriedade: ${k}`, [`+${k}: ${mostra(p)}`]);
     novaProp = false; depoisDeMudar();
     $(`#mem-props [data-k="${k}"] input`)?.focus();
@@ -1119,7 +1295,7 @@ function render(el, app) {
     if (k === 'o') { e.preventDefault(); trocaRapida(e.shiftKey); }
     else if (k === 's' && editando) { e.preventDefault(); salvar(); }
     else if (k === 'e' && arq?.c.endsWith('.md') && !V.ehDia(arq) && donoDe(arq) && !editando) { e.preventDefault(); app.toast(`Esta nota é de ${esc(donoDe(arq).nome)}: mude por lá, peça ao Claude ou use ⋯ → Editar o arquivo mesmo assim.`); }
-    else if (k === 'e' && arq?.c.endsWith('.md') && !V.ehDia(arq)) { e.preventDefault(); if (editando) salvar(); else { editando = true; desenharBarra(); desenharCentro(); desenharStatus(); $('#mem-editor')?.focus(); } }
+    else if (k === 'e' && arq?.c.endsWith('.md') && !V.ehDia(arq)) { e.preventDefault(); if (editando) salvar(); else entrarEdicao(); }
   };
   addEventListener('keydown', tecla);
 
@@ -1149,7 +1325,24 @@ function render(el, app) {
     if (c2 !== conta || ARQUIVOS.length !== nArq) { conta = c2; nArq = ARQUIVOS.length; desenharEsq(); }
   });
   const pararLente = loja.em('lente', () => desenharEsq());
-  return () => { vivo = false; document.removeEventListener('click', aoRestaurar); AR.parar(); parar(); pararLente(); fecharPrevia(); removeEventListener('keydown', tecla); mqTour.removeEventListener('change', marcarTela); roTopo.disconnect(); cena?.destruir(); local?.destruir(); };
+  // com a ponte: o cache da Memória mudou (uma nota chegou, foi lida, mudou fora do app, o Claude escreveu): redesenha o que
+  // depende disso, sem perder o que você está digitando nem a rolagem (o editor aberto e o grafo ficam como estão)
+  let tMem = 0, avisouFora = false;
+  const pararMem = loja.em('muda', (e) => {
+    const m = e.detail; if (!COFRE.ligado || !m || (m.recurso !== 'memoria' && m.recurso !== 'favoritos')) return;
+    if (m.op === 'claude') app.toast('A memória mudou: o Claude escreveu arquivos · <a href="#/memoria/historico">ver no histórico</a>');
+    clearTimeout(tMem); tMem = setTimeout(() => {
+      if (!vivo) return;
+      const grafoEsperava = G.carregando;
+      if (arq && !arquivo(arq.c) && ARQUIVOS.indexOf(arq) < 0) { app.toast(`<b>${esc(curto(arq.c))}</b> saiu do cofre.`); app.ir('memoria'); return; }
+      if (arq && editando && arq.mudouFora && !avisouFora) { avisouFora = true; app.toast('Esta nota mudou fora do app enquanto você editava. Ao salvar, eu aviso se der conflito.', 7000); }
+      desenharEsq(); desenharAbas(); desenharStatus();
+      if (editando) return;
+      if (vista === 'grafo') { if (grafoEsperava) { desenharCentro(); desenharDir(); desenharStatus(); } return; }
+      centroVivo(); desenharBarra(); desenharDir();
+    }, 60);
+  });
+  return () => { vivo = false; clearTimeout(tMem); clearTimeout(tBusca); document.removeEventListener('click', aoRestaurar); AR.parar(); parar(); pararLente(); pararMem(); fecharPrevia(); removeEventListener('keydown', tecla); mqTour.removeEventListener('change', marcarTela); roTopo.disconnect(); cena?.destruir(); local?.destruir(); };
 }
 
 // ------------------------------------------------------------------ tours (o mesmo texto vira o tutorial em página)
@@ -1316,9 +1509,42 @@ const R = {
   quem: { sel: dt('quem'), titulo: 'Tudo, Claude ou Você', tipo: ['A'], voce: 'Filtra as alterações por quem fez. O que você muda pelo app (uma propriedade, uma caixa marcada, uma edição, mover, excluir) entra como seu.', claude: 'Nada: é um filtro.' },
 };
 // a barra de status muda de texto conforme a tela: uma região por tour, sempre no mesmo lugar
+R.invalida = { sel: dt('invalida'), titulo: 'Propriedades que não batem com o tipo', tipo: ['A'], voce: 'Aparece quando o frontmatter da nota não passa nas regras do tipo dela (o `tipo:`), com o motivo de cada campo. A nota abre e funciona normalmente; ela só fica na lista "Para rever" do fundo do cofre até você corrigir no modo Edição.', claude: 'Nada: quem confere é a ponte, ao gravar e ao indexar. Se ele escreveu errado, peça para corrigir.', como: 'o schema do tipo (`ponte/src/contrato/notas.ts`); a lista sai de `GET /api/para-rever` e da árvore (`valida: false`)' };
+// com a ponte, o tour descreve o mecanismo de verdade: o arquivo no cofre, a rota da ponte, a skill
+const REAIS = {
+  arvore: { claude: 'As notas que ele escreve (e as que mudam fora do app, num editor ou num `git pull`) aparecem aqui sozinhas.', como: 'a árvore é o índice da ponte (`GET /api/arvore`, a fatia `notas` do estado); as mudanças chegam pelo SSE (`/api/eventos`); arrastar é `POST /api/mover`, que reescreve as `[[ligações]]` das outras notas num commit só' },
+  arvoreAcoes: { como: 'criar em branco é `POST /api/nota` (o arquivo, as propriedades `tipo`, `tags`, `criada`); nova pasta é `POST /api/pasta`, com o `CLAUDE.md` dentro' },
+  lixeira: { como: 'excluir é `POST /api/excluir`: o item vai para `.lixeira/` do cofre (nada se apaga de verdade); restaurar é `POST /api/restaurar`, de volta ao mesmo caminho' },
+  painelBusca: { como: 'a busca do índice da ponte (`GET /api/busca`, FTS5 no título, nas propriedades e no texto, sem acento e sem maiúscula), com `tag:`, `path:` e o filtro de domínio' },
+  painelFav: { como: 'os favoritos ficam em `.lifeos/preferencias.json` do cofre (`POST /api/favoritos`): valem em qualquer navegador' },
+  casaBusca: { como: 'o nome vem da árvore; o texto, da busca do índice (`GET /api/busca`)' },
+  continuar: { como: 'as propostas `continuar` que a skill `/triagem` grava com `mcp__lifeos__propor` (`GET /api/triagem`)' },
+  rever: { voce: 'Relê as notas que a triagem escolheu para hoje, cada uma com o motivo, e as notas cujas propriedades não batem com o tipo (com o motivo do erro). Quando não sobra nada, a lista dá lugar a um aviso de que está tudo revisto.', como: 'as propostas `rever` da triagem (`mcp__lifeos__propor`) e as notas inválidas do índice (`valida: false`)' },
+  reverItem: { como: '**Revi** aceita a proposta (`POST /api/triagem/:id`) e grava `revista` na nota (`PUT /api/nota`); **Adiar** recusa a proposta' },
+  sabe: { como: 'o `CLAUDE.md` da raiz do cofre, que o Claude Code carrega em toda execução; editar grava o arquivo (`PUT /api/nota/fonte`) e ele não pode ser excluído nem movido' },
+  salvar: { como: '`PUT /api/nota/fonte`: a ponte lê o frontmatter, confere o tipo e grava; se o YAML não se lê, nada é salvo e o texto fica aqui; as suas mudanças entram num commit depois de 30 s sem mexer' },
+  editor: { voce: 'Edita o arquivo de verdade, como texto. O bloco entre `---` são as propriedades, em YAML: `nome: valor`, listas com `- item` ou `[a, b]`, link como `"[[pasta/nota.md]]"`, `true`/`false`, números e datas `AAAA-MM-DD`. Embaixo vai o markdown: `[[nota]]`, `![[nota]]`, `#tag`, `- [ ]`, `> [!note]`.', como: '`GET /api/nota/fonte` traz o arquivo; se ele mudar fora do app enquanto você edita, salvar avisa do conflito em vez de sobrescrever' },
+  fav: { como: '`POST /api/favoritos` (em `.lifeos/preferencias.json`)' },
+  mais: { como: '"Editar o arquivo mesmo assim" grava com `mesmoAssim` (a ponte só aceita assim numa nota de app); ao salvar, o LifeOS confere se alguma propriedade sumiu ou mudou de tipo' },
+  props: { como: 'o frontmatter do arquivo; cada mudança vai na hora para `PUT /api/nota` (se a ponte recusar, a nota volta ao que era e sai o aviso)' },
+  corpo: { como: 'o corpo chega da ponte quando a nota abre (`GET /api/nota`); marcar uma caixa grava a linha no arquivo (`PUT /api/nota`)' },
+  secBacklinks: { como: 'as ligações de volta do índice (`GET /api/ligacoes`), no texto e nas propriedades do tipo link' },
+  secMencoes: { como: 'a busca do índice pelos apelidos (`aliases`); **Ligar** grava a outra nota (`PUT /api/nota`), como sua' },
+  secHist: { como: '`git log` do arquivo (`GET /api/historico?c=`) e o diff de cada commit (`GET /api/historico/:commit`); a execução do Claude que escreveu vem no trailer `LifeOS-Execucao`' },
+  captura: { claude: 'A skill `/triar-entrada` (pela rotina ou por "Triar agora") sugere o destino de cada captura, com o porquê.', como: '`POST /api/captura` grava `entrada/AAAA-MM-DD-HHMMSS-<slug>.md` com `tipo: captura`, `estagio: rabisco` e `triada: false`' },
+  triarTudo: { voce: '**Triar agora** pede ao Claude as sugestões das capturas que ainda não têm (nada muda sem você aceitar); o botão fica "Lendo a caixa…" enquanto ele trabalha. **Triar tudo com as sugestões** manda o Claude aplicar a sugestão em todas e leva você para a entrega.', como: 'a skill `/triar-entrada` (modelo Haiku): as sugestões são propostas `destino` (`mcp__lifeos__propor`); aplicar grava as tarefas por `mcp__lifeos__tarefas_criar`' },
+  cap: { como: 'aceitar é tipo A, sem o Claude: `POST /api/entrada/:id/destino` cria a tarefa, a linha do registro, o rabisco em `ideias/` ou junta à nota, e marca a captura `triada: true`' },
+  jardimRodar: { como: 'a skill `/triagem` (modelo Sonnet), a mesma da rotina de domingo às 18:00; as propostas chegam por `mcp__lifeos__propor` e aparecem aqui pelo SSE' },
+  jardim: { como: 'as propostas pendentes da ponte (`GET /api/triagem`); aceitar, ajustar ou dispensar é `POST /api/triagem/:id` (tipo A), que escreve nas notas como você' },
+  pergunta: { como: 'a pergunta vira uma execução da skill `/perguntar-memoria` (modelo Sonnet, `POST /api/execucoes`); a resposta é a entrega dela' },
+  respostaPe: { como: 'salvar é `POST /api/nota` em `ideias/`, com `tipo: resposta`, `estagio: rabisco` e `notas_usadas`' },
+  grafo: { como: 'os nós e as ligações vêm do índice da ponte (`GET /api/grafo`): as `[[ligações]]` do texto e as propriedades do tipo link' },
+  historico: { como: '`git log` do cofre (`GET /api/historico`): um commit por execução do Claude e os seus agrupados (um a cada 30 s de silêncio, "você: …")' },
+};
+if (ponte.ligada) for (const [k, v] of Object.entries(REAIS)) if (R[k]) Object.assign(R[k], v);
 const st = (voce) => ({ sel: dt('status'), titulo: 'Barra de status', tipo: ['A'], voce, claude: 'Nada: são contagens.' });
 const CASCA = [R.faixa, R.atalhos, R.arvoreAcoes, R.arvore, R.gavNotas, R.gavArtefatos, R.gavRegistros, R.lixeira, R.lente, R.painelBusca, R.painelTags, R.painelFav, R.cofrePe, R.divisor, R.abas, R.abaMais, R.altEsq, R.altDir];
-const NOTA = [R.caminhoNota, R.modo, R.salvar, R.editor, R.abrirNo, R.fav, R.pedir, R.mais, R.diaNav, R.diaDica, R.dono, R.props, R.corpo, R.corpoDia, R.anotar, R.csv, R.paineis, R.secCal, R.local, R.secBacklinks, R.secMencoes, R.secRelacionadas, R.secSaida, R.secTags, R.secSumario, R.secHist];
+const NOTA = [R.caminhoNota, R.modo, R.salvar, R.editor, R.abrirNo, R.fav, R.pedir, R.mais, R.diaNav, R.diaDica, R.dono, R.invalida, R.props, R.corpo, R.corpoDia, R.anotar, R.csv, R.paineis, R.secCal, R.local, R.secBacklinks, R.secMencoes, R.secRelacionadas, R.secSaida, R.secTags, R.secSumario, R.secHist];
 const PASTA = [R.barraPasta, R.abrirApp, R.novaAqui, R.pastaCab, R.appDica, R.tabela, R.tabelaFiltro, R.virarGraf, R.tabelaCols, R.readme, R.naoExiste, R.secSobre, R.secAtivas, R.secRecentes];
 const ST_NOTA = st('Numa nota: quantas notas apontam para ela (backlinks), as palavras, os caracteres e quem alterou por último (ou "editando"). Num CSV: o número de linhas. Numa pasta: quantas notas há nela e o caminho no computador.');
 

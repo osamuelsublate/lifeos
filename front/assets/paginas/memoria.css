@@ -843,3 +843,14 @@ body.mem-puxando iframe, body.mem-puxando canvas { pointer-events: none; }
 .mem-gaveta .mem-sub { margin-left: 4px; }
 .mem-gaveta:hover:has(.mem-sub) > small { display: none; }
 .mem-gaveta:hover .mem-sub { margin-left: auto; }
+
+/* ---------------------------------------------------------------- com a ponte: carregando, nota inválida, valores compostos */
+.mem-carregando { display: flex; align-items: center; gap: 8px; padding: 12px 0; }
+.mem-carregando .ic { width: 16px; height: 16px; }
+.mem-no-aviso { display: inline-flex; color: var(--atencao); margin-left: 4px; flex: none; }
+.mem-no-aviso .ic { width: 13px; height: 13px; }
+.mem-invalida { margin: 0 0 14px; align-items: flex-start; }
+.mem-invalida b { font-weight: 600; }
+.mem-obj { font-family: var(--mono, monospace); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; display: block; color: var(--fg-suave); }
+.mem-triar { display: inline-flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.mem-cap-sug.sem { color: var(--fg-suave); font-style: italic; }
