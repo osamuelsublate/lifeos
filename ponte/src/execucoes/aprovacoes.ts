@@ -60,12 +60,14 @@ export interface NucleoDasAprovacoes {
   parou(id: string): void;
   /** O usuário recusou: a execução termina como cancelada (as etapas seguintes nunca rodam). */
   recusou(id: string): void;
-  /** Uma decisão já tomada antes (reexecutar uma interrompida), para a próxima aprovação desta ferramenta. */
-  decisaoPrevia(id: string, ferramenta: string): DecisaoPrevia | undefined;
+  /** A decisão já tomada antes (reexecutar uma interrompida), para a parada com esta ferramenta e esta entrada. */
+  decisaoPrevia(id: string, ferramenta: string, entrada: Record<string, unknown>): DecisaoPrevia | undefined;
 }
 
 export interface DecisaoPrevia {
   ferramenta: string;
+  /** A entrada que você viu na aprovação: a nova parada só reaproveita a decisão com a entrada igual. */
+  entrada: Record<string, unknown>;
   aprovado: boolean;
   entradaEditada?: Record<string, unknown>;
   nota?: string;
@@ -140,7 +142,7 @@ export class Aprovacoes implements ServicoAprovacoes {
     this.nucleo.registrar(ex.id, { tipo: "aprovacao", id, ferramenta, entrada, resumo: acao });
 
     // rodar de novo uma interrompida: a decisão que você já tomou vale para esta parada
-    const previa = this.nucleo.decisaoPrevia(ex.id, ferramenta);
+    const previa = this.nucleo.decisaoPrevia(ex.id, ferramenta, entrada ?? {});
     if (previa) {
       const r = this.decidir(id, {
         decisao: previa.aprovado ? "aprovar" : "recusar",
