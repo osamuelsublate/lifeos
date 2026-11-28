@@ -129,7 +129,7 @@ const falhou = (mensagem, e) => loja.avisar('erro', { mensagem: `${mensagem}: ${
 /** A skill da ponte, com os campos que as páginas leem garantidos. */
 function normalSkill(s) {
   s.slug ??= String(s.nome || '').replace(/^\//, '');
-  for (const k of ['conectores', 'le', 'escreve', 'rotinas', 'regras', 'exemplos', 'perms', 'ferramentas', 'semanas']) if (!Array.isArray(s[k])) s[k] = [];
+  for (const k of ['conectores', 'le', 'escreve', 'rotinas', 'regras', 'exemplos', 'perms', 'ferramentas', 'semanas', 'aprendizados']) if (!Array.isArray(s[k])) s[k] = [];
   if (!s.semanas.length) s.semanas = Array(12).fill(0);
   s.usos ??= 0; s.custoMedio ??= 0; s.desc ??= ''; s.fluxo ??= s.nome;
   return s;

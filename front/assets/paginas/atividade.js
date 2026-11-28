@@ -208,7 +208,8 @@ function montarExecucao(el, app, r) {
     el.querySelector(`[data-etapa="${CSS.escape(id)}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
   };
   desenhar();
-  if (LIGADA) comandoDaExecucao(r.id).then((c) => { if (!vivo) return; comando = c; desenhar(); }, () => { comando = { comando: 'não deu para ler o comando desta execução' }; if (vivo) desenhar(); });
+  // (uma execução provisória, recém-pedida, ainda não tem id na ponte: o endereço é corrigido e a página abre de novo)
+  if (LIGADA && !r.provisoria) comandoDaExecucao(r.id).then((c) => { if (!vivo) return; comando = c; desenhar(); }, () => { comando = { comando: 'não deu para ler o comando desta execução' }; if (vivo) desenhar(); });
   app.tres().then((t) => { if (vivo) pipe = t.pipeline(el.querySelector('#ex-pipe'), { etapas: etapas3d(), aoClicar: abrirEtapa }); })
     .catch(() => { el.querySelector('#ex-pipe').hidden = true; el.querySelector('#ex-pipe-lista').hidden = false; el.querySelector('#ex-modo').hidden = true; });
 
