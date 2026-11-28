@@ -1,9 +1,11 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
+import type { Banco } from "../../db/index.ts";
 import type { Acumulado, ServidorMcp } from "./etapas.ts";
 
 /**
- * O pouco que o MotorClaude guarda entre execuções, num JSON na pasta de dados (fora do cofre, nunca no git):
+ * O pouco que o MotorClaude guarda entre execuções, fora do cofre (nunca no git): na tabela `meta` do SQLite (chave
+ * `motor-claude`), ou num JSON, ou só em memória (testes). Sobrevive ao reinício da ponte:
  *
  * - o último `system/init` (versão do Claude Code, conectores descobertos, servidores MCP, skills), que Configurações
  *   → Conectores mostra;
@@ -13,6 +15,8 @@ import type { Acumulado, ServidorMcp } from "./etapas.ts";
 
 export interface UltimoInicio {
   versao: string | null;
+  /** Todas as `tools` do init (embutidas, `mcp__lifeos__…`, conectores do claude.ai e do `.mcp.json`). */
+  ferramentas?: string[];
   conectores: string[];
   servidores: ServidorMcp[];
   skills: string[];
@@ -26,31 +30,56 @@ interface Dados {
 
 const MAX_SESSOES = 500;
 
+/** Onde o registro mora. */
+export interface Armazem {
+  ler(): string | null;
+  gravar(texto: string): void;
+}
+
+export function armazemEmArquivo(arquivo: string): Armazem {
+  return {
+    ler: () => (existsSync(arquivo) ? readFileSync(arquivo, "utf8") : null),
+    gravar: (texto) => {
+      mkdirSync(dirname(arquivo), { recursive: true });
+      const tmp = arquivo + ".tmp";
+      writeFileSync(tmp, texto, { mode: 0o600 });
+      renameSync(tmp, arquivo);
+    },
+  };
+}
+
+export function armazemNaMeta(db: Banco, chave = "motor-claude"): Armazem {
+  return {
+    ler: () => (db.prepare("SELECT valor FROM meta WHERE chave = ?").get(chave) as { valor: string } | undefined)?.valor ?? null,
+    gravar: (texto) => {
+      db.prepare("INSERT INTO meta (chave, valor) VALUES (?, ?) ON CONFLICT(chave) DO UPDATE SET valor = excluded.valor").run(chave, texto);
+    },
+  };
+}
+
 export class RegistroDoMotor {
   private dados: Dados | null = null;
-  constructor(private readonly arquivo: string | null) {}
+  /** `null` = só em memória. */
+  constructor(private readonly armazem: Armazem | null) {}
 
   private ler(): Dados {
     if (this.dados) return this.dados;
     let d: Dados = { sessoes: {} };
-    if (this.arquivo && existsSync(this.arquivo)) {
-      try {
-        const lido = JSON.parse(readFileSync(this.arquivo, "utf8")) as Partial<Dados>;
+    try {
+      const texto = this.armazem?.ler();
+      if (texto) {
+        const lido = JSON.parse(texto) as Partial<Dados>;
         d = { ...(lido.inicio ? { inicio: lido.inicio } : {}), sessoes: lido.sessoes ?? {} };
-      } catch {
-        /* arquivo corrompido: recomeça (só se perde a diferença de custo da próxima retomada) */
       }
+    } catch {
+      /* corrompido: recomeça (só se perde a diferença de custo da próxima retomada) */
     }
     this.dados = d;
     return d;
   }
 
   private salvar() {
-    if (!this.arquivo || !this.dados) return;
-    mkdirSync(dirname(this.arquivo), { recursive: true });
-    const tmp = this.arquivo + ".tmp";
-    writeFileSync(tmp, JSON.stringify(this.dados, null, 2), { mode: 0o600 });
-    renameSync(tmp, this.arquivo);
+    if (this.armazem && this.dados) this.armazem.gravar(JSON.stringify(this.dados));
   }
 
   inicio(): UltimoInicio | null {

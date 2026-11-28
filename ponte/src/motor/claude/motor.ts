@@ -1,4 +1,5 @@
-import type { Options, SDKMessage, SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
+import type { McpServerStatus, Options, SDKMessage, SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
+import type { ConectoresDescobertos } from "../../contrato/servicos.ts";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import type { EventoDoMotor, ExecucaoEmCurso, Motor, ServicosDoMotor } from "../../contrato/execucao.ts";
@@ -12,7 +13,7 @@ import { Fila } from "./fila.ts";
 import { criarGanchos } from "./ganchos.ts";
 import { comandoEquivalente, montarAppend, montarPrompt } from "./prompt.ts";
 import { executorPadrao, type Executor } from "./publicar.ts";
-import { RegistroDoMotor } from "./registro.ts";
+import { armazemEmArquivo, armazemNaMeta, RegistroDoMotor } from "./registro.ts";
 import { apagarPermitido } from "./trava.ts";
 
 /**
@@ -23,7 +24,7 @@ import { apagarPermitido } from "./trava.ts";
  *   `canUseTool`;
  * - `allowedTools` **aprova sem perguntar e não restringe**: entra só o que é livre (ou o lote de `/aplicar-acoes`);
  * - `disallowedTools`: Bash, a coluna Nunca, as de apagar dos conectores e as negações de segurança (§13);
- * - `tools` só com `extra.ferramentas` (o lote `/aplicar-acoes`): restringe as embutidas;
+ * - `tools` só com `opcoes.ferramentas` (o lote `/aplicar-acoes`): restringe as embutidas;
  * - `systemPrompt`: sem ele o SDK usa um prompt mínimo, então vai o preset `claude_code` com `append`;
  * - `settingSources` fica de fora: o padrão carrega user, project e local (CLAUDE.md, settings, skills);
  * - `env` **substitui** o ambiente do subprocesso: espalhamos `process.env`;
@@ -36,12 +37,12 @@ export const TETO_PADRAO_USD = 1.0;
 export const MAX_TURNOS_PADRAO = 40;
 
 export interface OpcoesDoMotorClaude {
-  ctx: Pick<Contexto, "config" | "servicos"> & Partial<Pick<Contexto, "eventos" | "versao">>;
+  ctx: Pick<Contexto, "config" | "servicos"> & Partial<Pick<Contexto, "eventos" | "versao" | "db">>;
   /** Injete nos testes. O padrão é o `query` do SDK (que chama o modelo de verdade). */
   query?: FuncaoQuery;
   /** Para `gh` e para sondar o Claude Code. */
   exec?: Executor;
-  /** `null` = só em memória. Padrão: `<pasta de dados>/motor-claude.json`. */
+  /** `null` = só em memória; um caminho = JSON nesse arquivo. Padrão: a tabela `meta` do SQLite (ou o JSON na pasta de dados). */
   arquivoDeEstado?: string | null;
   tetoPadrao?: number;
   maxTurnosPadrao?: number;
@@ -75,14 +76,22 @@ export class MotorClaude implements Motor {
 
   constructor(private readonly o: OpcoesDoMotorClaude) {
     this.exec = o.exec ?? executorPadrao;
-    this.registro = new RegistroDoMotor(o.arquivoDeEstado === undefined ? join(o.ctx.config.pastaDeDados, "motor-claude.json") : o.arquivoDeEstado);
+    this.registro = new RegistroDoMotor(
+      o.arquivoDeEstado === null
+        ? null
+        : o.arquivoDeEstado
+          ? armazemEmArquivo(o.arquivoDeEstado)
+          : o.ctx.db
+            ? armazemNaMeta(o.ctx.db)
+            : armazemEmArquivo(join(o.ctx.config.pastaDeDados, "motor-claude.json")),
+    );
   }
 
   private teto(ex: ExecucaoEmCurso) {
-    return ex.execucao.teto ?? this.o.tetoPadrao ?? TETO_PADRAO_USD;
+    return ex.opcoes?.teto ?? ex.execucao.teto ?? this.o.tetoPadrao ?? TETO_PADRAO_USD;
   }
   private maxTurnos(ex: ExecucaoEmCurso) {
-    return ex.extra?.maxTurnos ?? this.o.maxTurnosPadrao ?? MAX_TURNOS_PADRAO;
+    return ex.opcoes?.maxTurnos ?? this.o.maxTurnosPadrao ?? MAX_TURNOS_PADRAO;
   }
 
   comandoEquivalente(ex: ExecucaoEmCurso): string {
@@ -96,16 +105,16 @@ export class MotorClaude implements Motor {
   }
 
   /**
-   * O que sai do contexto desta execução (`disallowedTools`): Bash, a coluna Nunca, `extra.semFerramentas`, as
+   * O que sai do contexto desta execução (`disallowedTools`): Bash, a coluna Nunca, `opcoes.semFerramentas`, as
    * ferramentas de apagar dos conectores já descobertos (menos no lote `/aplicar-acoes` que apaga a pedido da pessoa)
-   * e, num lote com `extra.ferramentas`, as ferramentas MCP conhecidas que não estão na lista (a opção `tools` só
+   * e, num lote com `opcoes.ferramentas`, as ferramentas MCP conhecidas que não estão na lista (a opção `tools` só
    * restringe as embutidas; conferido em custom-tools.md, 28/11/2026).
    */
   semFerramentas(ex: ExecucaoEmCurso, conhecidas: string[]): string[] {
     const apagar = conhecidas.filter((t) => ehFerramentaDeApagar(t) && !apagarPermitido(ex, t));
-    const lista = ex.extra?.ferramentas;
+    const lista = ex.opcoes?.ferramentas;
     const foraDoLote = lista ? conhecidas.filter((t) => t.startsWith("mcp__") && !lista.some((r) => casa(t, r))) : [];
-    return [...new Set([...this.negadasSempre(), ...ex.colunas.nunca, ...(ex.extra?.semFerramentas ?? []), ...apagar, ...foraDoLote])];
+    return [...new Set([...this.negadasSempre(), ...ex.colunas.nunca, ...(ex.opcoes?.semFerramentas ?? []), ...apagar, ...foraDoLote])];
   }
 
   /** As ferramentas MCP que a ponte conhece: as do `lifeos` e as do último `system/init`. */
@@ -119,7 +128,7 @@ export class MotorClaude implements Motor {
     partes: Pick<Options, "canUseTool" | "hooks" | "mcpServers"> & { abortController: AbortController },
   ): Options {
     // allowedTools aprova sem perguntar: só o que é livre, e nunca shell, apagar ou publicar
-    const livres = [...ex.colunas.livre, ...(ex.extra?.allowedTools ?? [])].filter((r) => {
+    const livres = ex.colunas.livre.filter((r) => {
       const nome = r.replace(/\(.*\)$/, "");
       return !SEMPRE_NEGADAS.has(nome) && !FERRAMENTAS_DE_PUBLICAR.has(nome) && !ehFerramentaDeApagar(nome);
     });
@@ -140,7 +149,7 @@ export class MotorClaude implements Motor {
       ...(partes.hooks ? { hooks: partes.hooks } : {}),
     };
     // `tools` restringe as ferramentas embutidas que o Claude vê (as MCP não: ver semFerramentas)
-    if (ex.extra?.ferramentas) opcoes.tools = ex.extra.ferramentas.filter((t) => !t.startsWith("mcp__"));
+    if (ex.opcoes?.ferramentas) opcoes.tools = ex.opcoes.ferramentas.filter((t) => !t.startsWith("mcp__"));
     if (ex.pedido.sessao) opcoes.resume = ex.pedido.sessao;
     if (ex.pedido.esforco) opcoes.effort = ex.pedido.esforco;
     return opcoes;
@@ -203,6 +212,7 @@ export class MotorClaude implements Motor {
             if (m.type === "system" && m.subtype === "init") {
               this.registro.gravarInicio({
                 versao: tradutor.versaoDoClaude,
+                ferramentas: tradutor.ferramentas,
                 conectores: tradutor.conectores,
                 servidores: tradutor.servidores,
                 skills: tradutor.skills,
@@ -237,6 +247,74 @@ export class MotorClaude implements Motor {
         consumo.catch(() => {});
       }
     }
+  }
+
+  /**
+   * Relê as ferramentas dos conectores **sem mandar mensagem ao modelo**: abre o Claude Code em modo de entrada por
+   * stream sem nenhuma mensagem, pergunta `mcpServerStatus()` (cada servidor com o estado e as `tools`) até não haver
+   * `pending` (ou o prazo acabar), e fecha. Nunca roda sozinho no startup: só quando alguém pede (Configurações →
+   * Conectores, "Reconectar"). Não confirmado ao vivo nesta frente (ver docs/integracao-com-o-claude.md).
+   */
+  async atualizarConectores(prazoMs = 20_000): Promise<{ ferramentas: string[]; servidores: Array<{ name: string; status: string; source?: string }> }> {
+    const query = await this.carregarQuery();
+    const controle = new AbortController();
+    let soltar: () => void = () => {};
+    const espera = new Promise<void>((r) => (soltar = r));
+    async function* semMensagem(): AsyncGenerator<SDKUserMessage> {
+      await espera; // nunca manda nada: o modelo não é chamado
+    }
+    const q = query({
+      prompt: semMensagem(),
+      options: {
+        cwd: this.o.ctx.config.pastaDoCofre,
+        abortController: controle,
+        permissionMode: "default",
+        disallowedTools: [...SEMPRE_NEGADAS],
+        env: { ...process.env, LIFEOS_EXECUCAO: "conectores" },
+      },
+    }) as AsyncIterable<SDKMessage> & { mcpServerStatus?: () => Promise<McpServerStatus[]> };
+    try {
+      if (typeof q.mcpServerStatus !== "function") throw new Error("Este SDK não tem mcpServerStatus().");
+      const fim = Date.now() + prazoMs;
+      let st = await q.mcpServerStatus();
+      while (st.some((s) => s.status === "pending") && Date.now() < fim) {
+        await new Promise((r) => setTimeout(r, 1000));
+        st = await q.mcpServerStatus();
+      }
+      const normal = (s: string) => s.replace(/[^A-Za-z0-9_-]/g, "_");
+      const ferramentas = st.flatMap((s) => (s.status === "connected" ? (s.tools ?? []).map((t) => `mcp__${normal(s.name)}__${t.name}`) : []));
+      const servidores = st.map((s) => ({ name: s.name, status: s.status, ...(s.source ? { source: s.source } : {}) }));
+      const antes = this.registro.inicio();
+      this.registro.gravarInicio({
+        versao: antes?.versao ?? null,
+        ferramentas: [...(antes?.ferramentas ?? []).filter((t) => !t.startsWith("mcp__") || t.startsWith("mcp__lifeos__")), ...ferramentas],
+        conectores: ferramentas.filter((t) => t.startsWith("mcp__claude_ai_")),
+        servidores,
+        skills: antes?.skills ?? [],
+        em: new Date().toISOString(),
+      });
+      return { ferramentas, servidores };
+    } finally {
+      soltar();
+      controle.abort();
+      (q as AsyncIterable<SDKMessage> & { return?: () => Promise<unknown> }).return?.().catch(() => {});
+    }
+  }
+
+  /** O serviço `conectores:descobertos` (contrato/servicos.ts), lido do registro que sobrevive ao reinício. */
+  conectoresDescobertos(): ConectoresDescobertos & { atualizar(): Promise<{ ferramentas: string[] }> } {
+    const registro = this.registro;
+    return {
+      ferramentas: () => {
+        const i = registro.inicio();
+        return i?.ferramentas ?? i?.conectores ?? [];
+      },
+      get atualizadoEm() {
+        const em = registro.inicio()?.em;
+        return em ? Date.parse(em) : null;
+      },
+      atualizar: () => this.atualizarConectores(),
+    };
   }
 
   /** Para `GET /api/motor` e Configurações → Conectores. Nunca expõe o e-mail da conta. */

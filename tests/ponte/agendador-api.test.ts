@@ -123,7 +123,10 @@ describe("rotas de rotinas", () => {
 
   it("rodar sem o serviço de execuções: 503 com a mensagem, e notifica", async () => {
     const n = dubleDeNotificacoes();
-    await subir((ctx) => ctx.servicos.set("notificacoes", n.servico));
+    await subir((ctx) => {
+      ctx.servicos.set("notificacoes", n.servico);
+      ctx.servicos.delete("execucoes"); // a frente execuções registra o serviço de verdade: aqui ele falta de propósito
+    });
     const r = await pedir("POST", "/api/rotinas/resumo-do-dia/rodar");
     expect(r.statusCode).toBe(503);
     expect(r.json().erro.mensagem).toMatch(/não rodou/);

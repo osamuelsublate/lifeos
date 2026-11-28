@@ -106,7 +106,7 @@ interface EstadoDaRotina {
 }
 
 export class Agendador {
-  readonly repo: RepositorioDeRotinas;
+  repo: RepositorioDeRotinas;
   readonly lembretes: Lembretes;
   private readonly agora: () => number;
   private readonly log: Registro;
@@ -157,6 +157,17 @@ export class Agendador {
     if (this.espera) clearTimeout(this.espera);
     this.espera = null;
     this.lembretes.parar();
+  }
+
+  /** A instalação trocou a pasta do cofre com a ponte no ar: aponta para a nova e recomeça. */
+  trocarDeCofre() {
+    const novo = new RepositorioDeRotinas(this.ctx.config.pastaDoCofre);
+    if (novo.pasta === this.repo.pasta) return;
+    const estava = this.iniciado;
+    this.parar();
+    this.repo = novo;
+    this.assinaturaCarregada = null;
+    if (estava) this.iniciar();
   }
 
   /** Relê a pasta. Sem mudança nos arquivos (e sem `forcar`), não faz nada. Devolve se recarregou. */
@@ -490,8 +501,14 @@ const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&l
 export function agendadorDe(ctx: ContextoDoAgendador, op?: OpcoesDoAgendador): Agendador {
   let a = ctx.servicos.get("agendador") as Agendador | undefined;
   if (!a) {
-    a = new Agendador(ctx, op);
-    ctx.servicos.set("agendador", a);
+    const novo = new Agendador(ctx, op);
+    a = novo;
+    ctx.servicos.set("agendador", novo);
+    const parar = ctx.eventos.ouvir((e) => {
+      const m = e.dado as { recurso?: string } | undefined;
+      if (e.canal === "muda" && m?.recurso === "instalacao") novo.trocarDeCofre();
+    });
+    (ctx as { aoFechar?: Array<() => void> }).aoFechar?.push(parar);
   }
   return a;
 }

@@ -60,7 +60,38 @@ export interface Execucao {
   rotina?: string | null;
   teto?: number | null;
   erro?: string | null;
+  /** A execução que esta repete ("Tentar de novo", "Rodar de novo com esta decisão"). */
+  de?: string | null;
+  /** O texto que o Claude escreveu (soma dos `texto`). */
+  texto?: string;
+  /** O texto preparado antes da sua edição (só quando você editou). */
+  rascunhoOriginal?: string | null;
+  /** A aprovação pendente desta execução (`ap-<n>`), enquanto espera. */
+  aprovacao?: string | null;
+  /** A pergunta pendente do Claude (§6.7), enquanto espera a resposta. */
+  pergunta?: { id: string; perguntas: unknown } | null;
+  dominio?: string | null;
+  /** A data do disparo (`AAAA-MM-DD`) de uma rotina, que pode ter rodado atrasada. */
+  dataDoDisparo?: string | null;
 }
+
+/** A entrega como a `loja` do front a guarda dentro da execução (`r.entrega.titulo`). */
+export interface EntregaDaLoja {
+  id: string;
+  tipo: string;
+  titulo: string;
+  resumo: string;
+  md: string;
+  onde: Array<[string, string]>;
+  quando: number;
+  lida: boolean;
+  caminho: string;
+  artefato?: string | null;
+  dominio?: string | null;
+}
+
+/** A forma que a API e o SSE devolvem: a `Execucao`, com `entrega` já resolvida para o objeto (como `montar()`). */
+export type ExecucaoDaLoja = Omit<Execucao, "entrega"> & { entrega: EntregaDaLoja | null };
 
 /**
  * Skills de manutenção do LifeOS: não viram entrega (nem a `resposta` automática), não avisam, e a Atividade as mostra
@@ -93,7 +124,8 @@ export type PedidoDeExecucao = z.infer<typeof PedidoDeExecucao>;
 
 /** O que um motor emite (prompt §6.1). A ponte grava cada um em `eventos_execucao` e repassa ao SSE. */
 export type EventoDoMotor =
-  | { tipo: "inicio"; sessao?: string; skills?: string[] }
+  /** `etapas`: o pipeline já conhecido (o simulado manda as etapas do fluxo, que aparecem "na fila"). */
+  | { tipo: "inicio"; sessao?: string; skills?: string[]; etapas?: Array<Pick<Etapa, "id" | "nome" | "deps"> & { dur?: number; aprova?: string }> }
   | { tipo: "etapa_abriu"; etapa: Pick<Etapa, "id" | "nome" | "deps"> & { conector?: string; aprova?: string } }
   | { tipo: "etapa_linha"; etapa: string; linha: string }
   | { tipo: "etapa_fechou"; etapa: string; estado: "feito" | "erro" }
@@ -102,6 +134,7 @@ export type EventoDoMotor =
   | { tipo: "aprovacao"; id: string; ferramenta: string; entrada: unknown; resumo: string }
   | { tipo: "arquivo"; caminho: string; op: "criou" | "mudou" }
   | { tipo: "entrega"; entrega: string }
+  /** `custo` e `tokens` são o total da execução até agora (não a diferença). */
   | { tipo: "uso"; custo: number; tokens: number; modelUsage?: unknown; limite?: unknown }
   | {
       tipo: "fim";
@@ -130,19 +163,24 @@ export interface ResultadoDoMotor {
   errors?: string[];
 }
 
+/**
+ * O que o SSE de uma execução (`GET /api/execucoes/:id/eventos`) manda: os eventos do motor e os da própria ponte
+ * (mudança de estado, a sua decisão numa aprovação, a sua resposta a uma pergunta). Cada um vai com `seq` e `quando`.
+ */
+export type EventoDaExecucao =
+  | EventoDoMotor
+  | { tipo: "estado"; estado: EstadoDaExecucao; erro?: string }
+  | { tipo: "decisao"; aprovacao: string; decisao: "aprovado" | "recusado"; editado?: boolean; nota?: string; rascunho?: string | null }
+  | { tipo: "resposta"; pergunta: string; respostas: unknown };
+
 /** Uma execução em andamento, do ponto de vista do motor. */
 export interface ExecucaoEmCurso {
   execucao: Execucao;
   pedido: PedidoDeExecucao;
   /** A coluna de permissões que vale para esta execução (da skill, da rotina, de Permissões). */
   colunas: ColunasDePermissao;
-  /**
-   * O que vem de `ServicoExecucoes.abrir(pedido, extra)` e não é do pedido do front (o front nunca manda isto).
-   * `ferramentas` vira a opção `tools` (restringe as ferramentas embutidas que o Claude vê; as MCP fora da lista o
-   * motor tira por `disallowedTools` e nega no `canUseTool`/gancho); `semFerramentas` soma em `disallowedTools`;
-   * `allowedTools` só pré-aprova (nunca entra nele o que pede aprovação).
-   */
-  extra?: { maxTurnos?: number; ferramentas?: string[]; semFerramentas?: string[]; allowedTools?: string[]; dataDoDisparo?: string };
+  /** O que quem abriu pediu além do pedido (`ServicoExecucoes.abrir(pedido, extra)`), para o motor. */
+  opcoes?: { maxTurnos?: number; teto?: number; ferramentas?: string[]; semFerramentas?: string[]; dataDoDisparo?: string };
 }
 
 export interface ColunasDePermissao {

@@ -46,6 +46,8 @@ export class TradutorDoStream {
   versaoDoClaude: string | null = null;
   raiz: string | undefined;
   skills: string[] = [];
+  /** Todas as `tools` do init. */
+  ferramentas: string[] = [];
   /** Nomes completos das ferramentas de conectores do claude.ai que o init trouxe. */
   conectores: string[] = [];
   servidores: ServidorMcp[] = [];
@@ -140,7 +142,10 @@ export class TradutorDoStream {
     this.versaoDoClaude = m.claude_code_version ?? this.versaoDoClaude;
     this.raiz = m.cwd ?? this.raiz;
     this.skills = Array.isArray(m.skills) ? m.skills : this.skills;
-    if (Array.isArray(m.tools)) this.conectores = m.tools.filter((t) => t.startsWith("mcp__claude_ai_"));
+    if (Array.isArray(m.tools)) {
+      this.ferramentas = [...m.tools];
+      this.conectores = m.tools.filter((t) => t.startsWith("mcp__claude_ai_"));
+    }
     if (Array.isArray(m.mcp_servers)) this.servidores = m.mcp_servers;
     if (this.iniciou) return []; // inits repetidos só atualizam o estado
     this.iniciou = true;

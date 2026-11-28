@@ -165,7 +165,7 @@ describe("motor-claude: canUseTool com a tabela de origens (usa decidir)", () =>
       const ex = execucao("voce");
       ex.execucao.fluxo = "/aplicar-acoes";
       ex.pedido.pedido = '/aplicar-acoes [{"id":"a-1","tipo":"evento_apagar"}]';
-      ex.extra = { ferramentas: ["mcp__claude_ai_Google_Calendar__delete_event", "mcp__lifeos__acao_resultado"] };
+      ex.opcoes = { ferramentas: ["mcp__claude_ai_Google_Calendar__delete_event", "mcp__lifeos__acao_resultado"] };
       const { servicos, avisos } = dubles();
       const aprovar = criarAprovador(ex, RAIZ, servicos, avisos, new Licencas());
       expect(await aprovar("mcp__claude_ai_Google_Calendar__delete_event", { eventId: "e1" }, opcoes())).toEqual({ behavior: "allow", updatedInput: { eventId: "e1" } });

@@ -24,7 +24,7 @@ describe.skipIf(process.env.LIFEOS_TESTE_REAL !== "1")("motor-claude: fumaça co
         execucao: { id: "real-1", titulo: "Fumaça", fluxo: "pedido avulso", origem: "voce", gatilho: "você", modelo: "haiku", estado: "rodando", inicio: Date.now(), fim: null, custo: 0, tokens: 0, arquivos: [], etapas: [], teto: 0.05 },
         pedido: { pedido: "Responda só a palavra: pronto", modelo: "haiku", contexto: [], anexos: [], origem: "voce" },
         colunas: { livre: ["Read"], aprovacao: [], nunca: [] },
-        extra: { maxTurnos: 2 },
+        opcoes: { maxTurnos: 2 },
       };
       const ev: EventoDoMotor[] = [];
       const servicos = { pedirAprovacao: async () => ({ aprovado: false }), perguntar: async () => null };

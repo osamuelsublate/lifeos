@@ -30,13 +30,13 @@ afterEach(() => {
   pastas = [];
 });
 
-function execucao(o: Partial<ExecucaoEmCurso["pedido"]> = {}, extra?: ExecucaoEmCurso["extra"], origem: ExecucaoEmCurso["execucao"]["origem"] = "voce"): ExecucaoEmCurso {
+function execucao(o: Partial<ExecucaoEmCurso["pedido"]> = {}, opcoes?: ExecucaoEmCurso["opcoes"], origem: ExecucaoEmCurso["execucao"]["origem"] = "voce"): ExecucaoEmCurso {
   const pedido = { pedido: "/planejar-semana", modelo: "sonnet" as const, contexto: [], anexos: [], origem, ...o };
   return {
     execucao: { id: "x7", titulo: "Planejar a semana", fluxo: "/planejar-semana", origem, gatilho: origem, modelo: "sonnet", estado: "rodando", inicio: 0, fim: null, custo: 0, tokens: 0, arquivos: [], etapas: [], teto: 0.5 },
     pedido,
     colunas: { livre: ["Read", "mcp__claude_ai_Google_Calendar__list_events"], aprovacao: ["mcp__claude_ai_Gmail__send_message"], nunca: ["mcp__claude_ai_Google_Calendar__delete_event"] },
-    ...(extra ? { extra } : {}),
+    ...(opcoes ? { opcoes } : {}),
   };
 }
 
@@ -120,7 +120,7 @@ describe("motor-claude: MotorClaude.executar com o query injetado", () => {
     expect(o.tools).toBeUndefined();
   });
 
-  it("o lote /aplicar-acoes restringe com extra.ferramentas: tools (embutidas) + disallowedTools (MCP fora da lista); apagar só se a lista traz", async () => {
+  it("o lote /aplicar-acoes restringe com opcoes.ferramentas: tools (embutidas) + disallowedTools (MCP fora da lista); apagar só se a lista traz", async () => {
     const { query, chamadas } = falso(async function* () {
       yield* fixture("subagentes");
     });
@@ -294,6 +294,71 @@ describe("motor-claude: GET /api/motor", () => {
     const r = await app.inject({ method: "GET", url: "/api/motor", headers: { host: "127.0.0.1:7781", "x-lifeos-token": token } });
     expect(r.json().claude.login).toEqual({ presente: false, metodo: "none" });
     expect(r.json().claude.conectores).toEqual([]);
+    await app.close();
+  });
+});
+
+describe("motor-claude: conectores:descobertos", () => {
+  it("guarda as tools do último init na meta do SQLite e sobrevive ao reinício da ponte", async () => {
+    const token = "t".repeat(64);
+    const arquivo = join(config.pastaDeDados, "lifeos.db");
+    const a = await criarServidor({ config, db: abrirBanco(arquivo), token, registrar: false });
+    const { query } = falso(async function* () {
+      yield* fixture("planejar-semana");
+    });
+    const motorA = a.ctx.servicos.get("motor:claude") as MotorClaude;
+    (motorA as unknown as { o: { query: FuncaoQuery } }).o.query = query;
+    expect((a.ctx.servicos.get("conectores:descobertos") as { atualizadoEm: number | null }).atualizadoEm).toBeNull();
+    await coletar(motorA.executar(execucao(), new AbortController().signal, servicos()));
+    await a.app.close();
+
+    const b = await criarServidor({ config, db: abrirBanco(arquivo), token, registrar: false });
+    const s = b.ctx.servicos.get("conectores:descobertos") as { ferramentas(): string[]; atualizadoEm: number | null };
+    expect(s.ferramentas()).toEqual(expect.arrayContaining(["Read", "mcp__lifeos__entregar", "mcp__claude_ai_Google_Calendar__list_events", "mcp__claude_ai_Gmail__search_threads"]));
+    expect(typeof s.atualizadoEm).toBe("number");
+    await b.app.close();
+  });
+
+  it("atualizar() relê os conectores por mcpServerStatus(), sem mandar mensagem ao modelo", async () => {
+    let mensagens = 0;
+    const abortou: boolean[] = [];
+    const query: FuncaoQuery = ({ prompt, options }) => {
+      void (async () => {
+        for await (const _ of prompt as AsyncIterable<unknown>) mensagens++;
+      })();
+      let chamadas = 0;
+      const it = (async function* () {})();
+      return Object.assign(it, {
+        mcpServerStatus: async () => {
+          chamadas++;
+          abortou.push(options!.abortController!.signal.aborted);
+          return [
+            { name: "lifeos", status: "connected", tools: [{ name: "entregar" }] },
+            { name: "claude.ai Gmail", status: chamadas < 2 ? "pending" : "connected", tools: chamadas < 2 ? [] : [{ name: "search_threads" }, { name: "send_message" }] },
+            { name: "claude.ai Slack", status: "needs-auth" },
+          ];
+        },
+      });
+    };
+    const motor = new MotorClaude({ ctx: { config, servicos: new Map() }, query, arquivoDeEstado: null });
+    const r = await motor.conectoresDescobertos().atualizar();
+    expect(r.ferramentas).toEqual(["mcp__lifeos__entregar", "mcp__claude_ai_Gmail__search_threads", "mcp__claude_ai_Gmail__send_message"]);
+    expect(motor.conectoresDescobertos().ferramentas()).toEqual(expect.arrayContaining(["mcp__claude_ai_Gmail__send_message"]));
+    expect(motor.registro.inicio()!.servidores).toContainEqual({ name: "claude.ai Slack", status: "needs-auth" });
+    expect(mensagens).toBe(0);
+    expect(abortou.every((x) => !x)).toBe(true);
+  });
+
+  it("com motor=claude na fila de execuções e sem LIFEOS_TESTE_REAL, a execução falha com motivo claro e sem chamar o Claude", async () => {
+    const token = "t".repeat(64);
+    const c = { ...config, porta: 7783, motor: "claude" as const };
+    const { app, ctx } = await criarServidor({ config: c, db: abrirBanco(":memory:"), token, registrar: false });
+    await app.ready();
+    const execs = ctx.servicos.get("execucoes") as { abrir(p: unknown): { id: string }; esperar(id: string): Promise<{ estado: string; erro?: string | null }> };
+    const ex = execs.abrir({ pedido: "oi", modelo: "haiku", contexto: [], anexos: [], origem: "voce" });
+    const fim = await execs.esperar(ex.id);
+    expect(fim.estado).toBe("erro");
+    expect(fim.erro).toContain("LIFEOS_TESTE_REAL=1");
     await app.close();
   });
 });

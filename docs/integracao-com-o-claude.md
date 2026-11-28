@@ -457,6 +457,29 @@ Os conectores do LifeOS (Google Agenda, Gmail, banco, navegador, Telegram) são 
 - O **calendário** do LifeOS (arrastar, esticar, editar) é do tipo A. Quem chama a API do Google ali é a ponte, direto, sem o Claude. Arrastar um evento não deve gastar uma chamada de modelo.
 - Quando é o **Claude** que mexe na agenda (uma rotina propõe blocos de foco), ele usa o conector MCP, e a ação passa pela regra de aprovação.
 
+> **Decisão de 28/11/2026:** a ponte não tem cliente do Google. Arrastar um evento ou arquivar um e-mail vai para a
+> fila `acoes_integracao` e, em lote, para uma execução curta de `/aplicar-acoes` pelos conectores do claude.ai (ver
+> `ponte/src/contrato/acoes.ts` e `ponte/src/integracoes/`). O item acima vale só como histórico.
+
+**Ligar e desligar um conector pelo `.claude/settings.json` do cofre** (conferido em
+https://code.claude.com/docs/en/settings.md e https://code.claude.com/docs/en/mcp.md em 28/11/2026):
+
+- `deniedMcpServers`, `allowedMcpServers`, `enabledMcpjsonServers`, `disabledMcpjsonServers` e
+  `enableAllProjectMcpServers` valem em qualquer arquivo de configuração (não só no gerenciado).
+- `deniedMcpServers` bloqueia por nome, comando ou URL; a doc dá o exemplo `{ "serverName": "claude.ai Slack" }`. O
+  `/mcp`, ao desligar um conector do claude.ai, grava o nome de exibição (`claude.ai <Nome>`) em `disabledMcpServers`.
+- As ferramentas de um conector do claude.ai aparecem como `mcp__claude_ai_<Servidor>__<ferramenta>` (espaços e
+  pontos do nome viram `_`). A ponte deduz o nome de exibição trocando `claude_ai_` por `claude.ai ` e `_` por espaço
+  (dedução, não exemplo da doc).
+- `permissions.deny: ["mcp__<servidor>__*"]` tira todas as ferramentas do servidor do contexto do Claude.
+- `disableClaudeAiConnectors: true` (ou `ENABLE_CLAUDEAI_MCP_SERVERS=false`) desliga todos os conectores do claude.ai.
+- `enabledMcpjsonServers` no `.claude/settings.json` do projeto é ignorado numa pasta não confiável; um
+  `disabledMcpjsonServers` vale sempre.
+
+A ponte (`POST /api/conectores/:id/ligar`) grava as duas formas ao desligar (`deniedMcpServers` ou
+`disabledMcpjsonServers`, mais o `deny` das ferramentas) e tira as duas ao ligar. Não confirmado: os campos exatos de
+cada entrada de `deniedMcpServers` além de `serverName`.
+
 ---
 
 ## 11. Uso do plano
@@ -768,7 +791,7 @@ ferramenta `ToolSearch` aparece no stream e não vira etapa.
   prompt único **lança depois** de entregar um `result` de erro.
 - **Sessão retomada:** `total_cost_usd` e `modelUsage` já contam o que a sessão gastou antes ("a resumed or forked
   session continues from the total its transcript saved"). A ponte guarda o acumulado de cada sessão
-  (`<dados>/motor-claude.json`) e grava a diferença.
+  (na tabela `meta` do SQLite, chave `motor-claude`) e grava a diferença.
 - `rate_limit_event`: `{ rate_limit_info: { status: "allowed" | "allowed_warning" | "rejected", rateLimitType?:
   "five_hour" | "seven_day" | "seven_day_opus" | "seven_day_sonnet" | …, utilization?, resetsAt?, … } }`. A ponte
   guarda o último de cada `rateLimitType`, inteiro, em `uso.limite`; sem ele, nenhum percentual.
@@ -802,3 +825,7 @@ conta. `--max-budget-usd` e `--max-turns` existem só em `-p` (o "comando equiva
 - O formato exato do JSON de `claude auth status` além de `authMethod` (a ponte lê `loggedIn` se vier, senão usa
   o código de saída).
 - O fluxo `defer` + `resume` para aprovações comuns (continua fora; a espera vive no processo).
+- Se `Query.mcpServerStatus()` responde em modo de entrada por stream **antes de qualquer mensagem** (sem chamar o
+  modelo) e já traz as `tools` dos conectores do claude.ai. É o que `atualizarConectores()` (`POST
+  /api/motor/conectores`) usa; está nos tipos do SDK 0.3.332 (`McpServerStatus.tools`), mas não foi rodado ao vivo
+  nesta frente. Sem ele, a lista vem do `system/init` da próxima execução.
