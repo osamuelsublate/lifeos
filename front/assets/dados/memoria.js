@@ -439,7 +439,58 @@ export const GAVETAS = [
   ['notas', 'Notas', 'a sua estrutura: pastas e subpastas do seu jeito, e as ideias que amadurecem', ['entrada', 'ideias', 'leituras', 'pessoas', 'casa', 'trabalho', 'viagens']],
   ['registros', 'Registros', 'o dado das telas: uma nota por dia, por gasto, por treino', ['diario', 'hoje', 'agenda', 'email', 'financas', 'habitos', 'treino', 'entregas']],
 ];
-export const gavetaDe = (pasta) => GAVETAS.find((g) => g[0] !== 'notas' && g[3].includes(pasta))?.[0] || 'notas';
+export const gavetaDe = (pasta) => (COFRE.ligado && COFRE.gavetaDaPasta.get(pasta)) || GAVETAS.find((g) => g[0] !== 'notas' && g[3].includes(pasta))?.[0] || 'notas';
+
+// ------------------------------------------------------------------ o cofre de verdade (com a ponte)
+// `clientes/memoria.js` enche isto com o que a ponte manda (a árvore do índice, os corpos sob demanda, as ligações, o
+// grafo, o git log, a lixeira, a caixa de entrada e as propostas). Sem a ponte, `ligado` fica falso e tudo abaixo segue
+// com os dados de exemplo, como no protótipo.
+export const COFRE = {
+  ligado: false,
+  /** Sobe a cada mudança no cache (quem guarda contas derivadas confere por aqui). */
+  versao: 0,
+  gavetaDaPasta: new Map(),
+  /** caminho → { entradas: [{ c, titulo, linhas }], saidas: [{ alvo, para, quebrada, origem, linha }] } */
+  ligacoes: new Map(),
+  /** caminho → [{ c, linha (HTML com <mark>), nome }] (menções não ligadas, pela busca da ponte) */
+  mencoes: new Map(),
+  grafo: new Map(), // '1' | '0' (com ou sem as ligações de pasta) → { nos, elos }
+  historico: new Map(), // caminho ('' = o cofre) → [commit]
+  diffs: new Map(), // hash → [{ c, d: [linhas], mais, menos }]
+  lixeira: [],
+  entrada: null, // GET /api/entrada: { esperando, triadas }
+  propostas: [], // GET /api/triagem
+  paraRever: [], // GET /api/para-rever: as notas cujo frontmatter não passa no schema do tipo
+  raiz: '~/lifeos',
+};
+let mapaVer = -1, mapaN = -1, MAPA = new Map();
+const mapa = () => { if (mapaVer !== COFRE.versao || mapaN !== ARQUIVOS.length) { MAPA = new Map(ARQUIVOS.map((a) => [a.c, a])); mapaVer = COFRE.versao; mapaN = ARQUIVOS.length; } return MAPA; };
+const RE_LINK_PROP = /^\s*!?\[\[([^\]|#\n]+)(?:#[^\]|\n]*)?(?:\|[^\]\n]*)?\]\]\s*$/;
+/** O frontmatter como as propriedades da tela (o mesmo que `propriedadesDe` do índice da ponte). */
+export function propsDeFm(fm) {
+  const out = [];
+  for (const [k, v] of Object.entries(fm || {})) {
+    if (k.startsWith('__')) continue;
+    if (Array.isArray(v)) out.push({ k, t: 'lista', v });
+    else if (typeof v === 'boolean') out.push({ k, t: 'caixa', v });
+    else if (typeof v === 'number') out.push({ k, t: 'numero', v });
+    else if (typeof v === 'string') { const l = RE_LINK_PROP.exec(v); out.push(l ? { k, t: 'link', v: l[1].trim() } : /^\d{4}-\d{2}-\d{2}$/.test(v) ? { k, t: 'data', v } : { k, t: 'texto', v }); }
+    else if (v && typeof v === 'object') out.push({ k, t: 'objeto', v });
+    else out.push({ k, t: 'texto', v: v ?? '' });
+  }
+  return out;
+}
+const mesmoValor = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+/** As propriedades de volta para o frontmatter, guardando o valor cru de quem não mudou (a ordem é a das propriedades). */
+export function fmDeProps(props, antigo = {}) {
+  const fm = {};
+  for (const p of props) {
+    const era = antigo[p.k], deEra = era === undefined ? null : propsDeFm({ [p.k]: era })[0];
+    if (deEra && deEra.t === p.t && mesmoValor(deEra.v, p.v)) { fm[p.k] = era; continue; }
+    fm[p.k] = p.t === 'lista' ? [...(p.v || [])] : p.t === 'link' && !p.href ? (p.v ? `[[${p.v}]]` : '') : p.t === 'caixa' ? !!p.v : p.t === 'numero' ? (p.v === '' ? null : Number(p.v)) : p.v;
+  }
+  return fm;
+}
 export const ESTAGIOS = { rabisco: ['Rabisco', 'anotado na hora, ainda cru'], leitura: ['Leitura', 'o que tirei de um livro, artigo ou vídeo'], permanente: ['Permanente', 'a ideia lapidada, com as minhas palavras'] };
 export const HOJE = '2026-11-26';
 const META = {}; // caminho → [tipo, tags, propriedades do assunto] das notas desta seção
@@ -787,18 +838,20 @@ export const ARQUIVOS = ARVORE.map(([c, q, autor, via, msg]) => {
   return { c, txt, linhas: txt.trimEnd().split('\n').length, bytes: new Blob([txt]).size, props,
     quando, autor: k ? k.autor : autor, via: k ? k.via : via, exec: k?.exec, msg: k ? k.msg : msg };
 });
-export const arquivo = (c) => ARQUIVOS.find((a) => a.c === c);
+export const arquivo = (c) => (COFRE.ligado ? mapa().get(c) : ARQUIVOS.find((a) => a.c === c));
 
 // o conteúdo "vivo": a semana 48 muda quando a execução #1042 escreve os arquivos
 const VIVOS = []; // [teste(caminho), (nota, loja) => texto]: notas cujo texto é gerado na hora (a nota do dia)
 export const registrarVivo = (teste, fn) => { VIVOS.push([teste, fn]); };
 export function conteudo(a, loja) {
+  if (a.daPonte) return a.txt ?? ''; // a nota de verdade: o corpo chega sob demanda (clientes/memoria.js)
   if (a.c === 'agenda/semana-48.md' && !a.editada && loja?.exec('1042')?.arquivos.includes(a.c)) return SEMANA_48_PLANO;
   if (!a.editada) for (const [teste, fn] of VIVOS) if (teste(a.c)) return fn(a, loja);
   return a.txt;
 }
 // commits que nascem das execuções ao vivo (quando a etapa "Escrever arquivos" termina)
 export function commitsVivos(loja) {
+  if (COFRE.ligado) return []; // com a ponte, o histórico é o git do cofre
   const ja = new Set(COMMITS.map((k) => k.exec).filter(Boolean));
   return loja.execucoes.filter((r) => r.arquivos?.length && !ja.has(r.id)).map((r) => ({
     h: (parseInt(r.id, 10) * 7919).toString(16).slice(-7).padStart(7, '0'), quando: r.fim || r.inicio, autor: 'c', via: r.fluxo, exec: r.id, vivo: true,
@@ -826,6 +879,10 @@ export const PASTAS = {
 const RE_LIGA = /!?\[\[([^\]|]+)(?:\|[^\]]*)?\]\]/g;
 // para onde a nota aponta: [[ligações]] no texto e nas propriedades do tipo link
 export function saidas(a, loja) {
+  if (a?.daPonte) { // a ponte resolve as ligações (o índice); sem elas ainda, o que der para ler do corpo carregado
+    const l = COFRE.ligacoes.get(a.c);
+    if (l) return [...new Set(l.saidas.map((s) => s.para || s.alvo))].filter((c) => c !== a.c);
+  }
   const out = new Set();
   for (const m of conteudo(a, loja).matchAll(RE_LIGA)) out.add(m[1].trim());
   for (const p of a.props || []) if (p.t === 'link' && !p.href && p.v) out.add(p.v);
@@ -834,6 +891,7 @@ export function saidas(a, loja) {
 }
 // quem aponta para a nota, com a linha onde a ligação aparece
 export function entradas(c, loja) {
+  if (COFRE.ligado) return (COFRE.ligacoes.get(c)?.entradas || []).map((x) => ({ a: arquivo(x.c) || { c: x.c, props: [] }, linhas: x.linhas }));
   const out = [];
   for (const a of ARQUIVOS) {
     if (a.c === c) continue;
@@ -845,6 +903,7 @@ export function entradas(c, loja) {
 }
 // menções não ligadas: o nome (ou um alias) da nota aparece no texto de outra, sem [[ ]]
 export function mencoes(c, loja) {
+  if (COFRE.ligado) return (COFRE.mencoes.get(c) || []).map((m) => ({ a: arquivo(m.c) || { c: m.c, props: [] }, linha: m.linha, nome: m.nome, html: true }));
   const a = arquivo(c); if (!a) return [];
   const nomes = (a.props.find((p) => p.k === 'aliases')?.v || []).filter((s) => s.length > 2);
   if (!nomes.length) return [];
@@ -861,6 +920,7 @@ export function mencoes(c, loja) {
 // todas as tags: as da propriedade `tags` e as #tags escritas no texto
 const RE_TAG = /(^|[\s(])#([a-zà-ú][\wà-ú-]*)/gi;
 export function tagsDe(a, loja) {
+  if (a?.daPonte) return a.tags || []; // o índice já junta a propriedade tags e as #tags do texto
   const out = new Set(a.props?.find((p) => p.k === 'tags')?.v || []);
   if (a.c.endsWith('.md')) for (const l of conteudo(a, loja).split('\n')) for (const m of l.matchAll(RE_TAG)) out.add(m[2].toLowerCase());
   return [...out];
@@ -876,6 +936,10 @@ export function diffLinhas(antes, depois) {
   return [...(i ? [' ' + a[i - 1]] : []), ...a.slice(i, fa).map((l) => '-' + l), ...b.slice(i, fb).map((l) => '+' + l), ...(fa < a.length ? [' ' + a[fa]] : [])];
 }
 export function registrar(c, msg, d) {
+  if (COFRE.ligado) { // o commit é da ponte (o git agrupa as suas mudanças); aqui só a marca de "alterada por você agora"
+    const a = arquivo(c); if (a) Object.assign(a, { quando: Date.now(), autor: 'v', via: '', exec: undefined, msg });
+    return { h: '', quando: Date.now(), autor: 'v', via: '', msg, seu: true, arqs: [{ c, d, mais: 0, menos: 0 }] };
+  }
   const k = { h: Math.floor(Math.random() * 0xfffffff).toString(16).padStart(7, '0'), quando: Date.now(), autor: 'v', via: '', msg, seu: true,
     arqs: [{ c, d, mais: d.filter((l) => l[0] === '+').length, menos: d.filter((l) => l[0] === '-').length }] };
   COMMITS.unshift(k);
@@ -899,6 +963,7 @@ export function criarNota(c, txt, extras = []) {
 
 // ------------------------------------------------------------------ grafo: nós = notas, elos = [[ligações]] (+ o CLAUDE.md de cada pasta, se `estrutura`)
 export function grafoDados({ estrutura = true, loja = null } = {}) {
+  if (COFRE.ligado) return COFRE.grafo.get(estrutura ? '1' : '0') || { nos: [], elos: [], carregando: true };
   const nos = ARQUIVOS.map((a) => ({ id: a.c, nome: a.c, grupo: a.c.includes('/') ? a.c.split('/')[0] : 'raiz', peso: 1, estagio: a.props?.find((p) => p.k === 'estagio')?.v || '' }));
   const tem = new Set(nos.map((n) => n.id));
   const elos = [], visto = new Set();
