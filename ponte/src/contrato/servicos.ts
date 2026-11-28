@@ -115,6 +115,38 @@ export interface ServicoAcoes {
   resultado(r: { id: string; ok: boolean; externo_id?: string; erro?: string }): void;
 }
 
+/**
+ * `ctx.servicos.get("conectores:descobertos")` — frente motor-claude. As ferramentas (`tools`) do último
+ * `system/init`, com quando chegaram. Inclui as dos conectores do claude.ai (`mcp__claude_ai_<servidor>__<ferramenta>`)
+ * e as do `.mcp.json`. Se o serviço não existe, a lista vale vazia (nenhum conector).
+ */
+export interface ConectoresDescobertos {
+  ferramentas(): string[];
+  /** Quando a lista chegou (ms desde 1970), ou `null` se nunca chegou. */
+  readonly atualizadoEm: number | null;
+}
+
+/**
+ * `ctx.servicos.get("espelhos")` — frente integrações. O cache que o Claude grava no cofre a partir dos conectores
+ * (`agenda/espelho/AAAA-MM.json`, `email/espelho/caixa.json`).
+ */
+export interface ServicoEspelhos {
+  /** O conteúdo de `agenda/espelho/<mes>.json` (`mes` = `AAAA-MM`), ou `null` se ainda não há espelho do mês. */
+  lerAgenda(mes: string): Promise<unknown | null>;
+  /** Abre `/espelhar-agenda` ou `/espelhar-email`, com trava (nunca dois iguais) e intervalo mínimo. */
+  atualizar(recurso: "agenda" | "email", motivo?: "abrir" | "manual"): Promise<ResultadoDaAtualizacao>;
+}
+
+export interface ResultadoDaAtualizacao {
+  /** A execução aberta agora, ou a que já estava rodando. */
+  execucao: string | null;
+  /** `aberta` (nova), `rodando` (já havia uma), `recente` (dentro do intervalo), `sem_conector`. */
+  situacao: "aberta" | "rodando" | "recente" | "sem_conector";
+  mensagem?: string;
+  ultima: number | null;
+  proxima: number | null;
+}
+
 export function servico<T>(ctx: { servicos: Map<string, unknown> }, chave: string): T {
   const s = ctx.servicos.get(chave);
   if (!s) throw new Error(`Serviço "${chave}" não registrado`);
