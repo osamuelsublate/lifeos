@@ -50,6 +50,9 @@ export function rodarGit(cwd: string, args: string[], opcoes: { entrada?: string
     filho.stdout.on("data", (b: Buffer) => out.push(b));
     filho.stderr.on("data", (b: Buffer) => err.push(b));
     filho.on("error", reject);
+    // o git pode sair antes de ler a entrada (pasta que sumiu, comando que não lê stdin): o EPIPE não é erro,
+    // o código de saída no `close` já diz o que houve
+    filho.stdin.on("error", () => {});
     filho.on("close", (codigo) =>
       resolve({ stdout: Buffer.concat(out).toString("utf8"), stderr: Buffer.concat(err).toString("utf8"), codigo: codigo ?? 1 }),
     );
