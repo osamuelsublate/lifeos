@@ -6,7 +6,6 @@ allowed-tools:
   - Grep
   - Glob
   - mcp__lifeos__rotina_criar
-  - mcp__lifeos__app_registrar
   - mcp__lifeos__entregar
 ---
 
@@ -56,13 +55,11 @@ Entrevista a pessoa e cria um app: uma pasta de notas, uma tela descrita por um 
    ela faz sozinha, quando roda, o que pede o ok, e "o app ganha um widget no Início". Se a pessoa corrigir, refaça só
    a pergunta dela.
 
-   **Pasta que já tem notas da pessoa.** Se a pasta do app já existe e tem notas dela (ex.: `leituras/` na gaveta
-   Notas), diga isso no resumo, com todas as letras: "a pasta `leituras/` já tem 14 notas suas. Com o app, ela passa
-   para a gaveta Registros e ganha uma dona, a `/leituras`: daí em diante, só a `/leituras` e a tela do app escrevem
-   ali, e as suas notas abrem só para leitura na Memória". Ofereça a alternativa de uma pasta nova (`leituras-app/`).
-   Só use a pasta existente com o ok explícito dela nessa pergunta; sem o ok, use a pasta nova.
+   **Pasta que já tem notas da pessoa.** Um app não toma uma pasta da gaveta Notas que já tem notas dela (ex.:
+   `leituras/` com 14 notas): a ponte recusa. Diga isso no resumo e use uma pasta nova (`leituras-app/`); a pessoa pode
+   mover as notas para lá depois, pela Memória. Numa rotina, o `CLAUDE.md` também só entra numa pasta nova.
 4. O **slug** sai do nome: minúsculas, sem acento, com hífens. Se já existe um app ou uma skill com ele, acrescente
-   `-2`, `-3`… A `pasta` é a que ficou combinada no passo 3 (a existente, com o ok, ou uma nova sem notas).
+   `-2`, `-3`… A `pasta` é a que ficou combinada no passo 3: uma pasta nova, ou uma que existe e não tem notas.
 5. Escreva o texto do `CLAUDE.md` da pasta do app (ele vai no campo `claude_md` de `mcp__lifeos__app_registrar`, no
    passo 8): o que é uma nota do app, o frontmatter exato (`tipo: <slug-no-singular>` e as propriedades escolhidas,
    com o tipo de cada uma), as fontes, a **skill dona** (`/<slug>`) e a regra do ok (pergunta 7).
@@ -127,7 +124,6 @@ Entrevista a pessoa e cria um app: uma pasta de notas, uma tela descrita por um 
 ## Regras
 
 - As rotinas do app nascem pausadas. A pessoa liga quando quiser.
-- Nunca ponha um `CLAUDE.md` com dona numa pasta que já tem notas da pessoa sem dizer isso na entrevista e ter o ok
-  dela (passo 3).
+- Nunca use como pasta do app uma pasta que já tem notas da pessoa (passo 3): a ponte recusa.
 - A skill dona entra só por `mcp__lifeos__skill_gravar` (o `.claude/` é protegido). Num pedido da pessoa, o clique
   dela já é o ok.

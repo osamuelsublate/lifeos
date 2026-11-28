@@ -1,6 +1,6 @@
 import { createSdkMcpServer, tool, type McpSdkServerConfigWithInstance, type SdkMcpToolDefinition } from "@anthropic-ai/claude-agent-sdk";
-import { existsSync } from "node:fs";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { existsSync, readdirSync } from "node:fs";
+import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { z } from "zod";
 import { RepositorioDeRotinas, regraDaAcao } from "../../agendador/rotinas.ts";
@@ -17,7 +17,8 @@ import {
   type ServicoPropostas,
 } from "../../contrato/servicos.ts";
 import type { Licencas } from "./aprovador.ts";
-import { caminhoDoManifesto, escreverYaml, lerYaml, validarManifesto } from "./manifesto.ts";
+import { caminhoDoManifesto, escreverYaml, lerDonos, lerYaml, validarManifesto, type DonoDeApp } from "./manifesto.ts";
+import { REGISTROS_FIXOS } from "../../indice/ler.ts";
 import { dentroDoCofre } from "./ganchos.ts";
 import { despublicarArtefato, publicarArtefato, type Executor } from "./publicar.ts";
 import { motivoForaDaListaBranca } from "./lista-branca.ts";
@@ -199,6 +200,20 @@ export function criarFerramentas(d: DependenciasDasFerramentas): SdkMcpToolDefin
         const v = validarManifesto(bruto);
         if (!v.ok) return falha(`Manifesto recusado: ${v.motivos.join("; ")}.`);
         if (v.manifesto.slug !== a.slug) return falha(`O slug do manifesto (${v.manifesto.slug}) não é o da pasta (${a.slug}).`);
+        // a pasta do app: não toma uma pasta de notas da pessoa, e o CLAUDE.md numa pasta que já existe é só num pedido seu
+        const pasta = v.manifesto.pasta;
+        const donos = await lerDonos(d.raiz);
+        const jaDoApp = donos.some((x) => x.slug === a.slug && x.pasta.toLowerCase() === pasta.toLowerCase());
+        const pastaNoDisco = semCaixa(d.raiz, pasta);
+        if (!jaDoApp && pastaNoDisco && daGavetaNotas(pasta, donos) && (await temNotas(join(d.raiz, pastaNoDisco)))) {
+          return falha(
+            `A pasta ${pastaNoDisco}/ é da gaveta Notas e já tem notas da pessoa: um app não toma uma pasta de notas. Use uma pasta nova (ex.: ${pasta.replace(/\/$/, "")}-app/).`,
+          );
+        }
+        const claudeNoDisco = semCaixa(d.raiz, `${pasta}CLAUDE.md`);
+        if (a.claude_md?.trim() && !claudeNoDisco && pastaNoDisco && ex.execucao.origem !== "voce") {
+          return falha(`A pasta ${pastaNoDisco}/ já existe: o CLAUDE.md dela só entra num pedido da pessoa. Use uma pasta nova, ou registre sem claude_md.`);
+        }
         const existia = existsSync(abs);
         const texto = escreverYaml(v.manifesto);
         const cofre = talvez<ServicoCofre>(ctx, "cofre");
@@ -395,6 +410,46 @@ export const FERRAMENTAS_DO_LIFEOS = [
   "publicar_artefato",
   "despublicar_artefato",
 ];
+
+/** O caminho como está no disco, achando cada parte sem diferenciar maiúsculas (`Leituras/` = `leituras/`), ou `null`. */
+export function semCaixa(raiz: string, rel: string): string | null {
+  const partes = rel.split("/").filter(Boolean);
+  const achadas: string[] = [];
+  for (const p of partes) {
+    let nomes: string[];
+    try {
+      nomes = readdirSync(join(raiz, ...achadas));
+    } catch {
+      return null;
+    }
+    const n = nomes.find((x) => x === p) ?? nomes.find((x) => x.toLowerCase() === p.toLowerCase());
+    if (!n) return null;
+    achadas.push(n);
+  }
+  return achadas.join("/");
+}
+
+/** A pasta fica na gaveta Notas (não é Registros, Artefatos nem de outro app)? */
+function daGavetaNotas(pasta: string, donos: DonoDeApp[]): boolean {
+  const topo = (pasta.split("/")[0] ?? "").toLowerCase();
+  if (REGISTROS_FIXOS.includes(topo) || topo === "artefatos") return false;
+  return !donos.some((x) => (x.pasta.split("/")[0] ?? "").toLowerCase() === topo);
+}
+
+/** A pasta tem alguma nota (`.md` que não é `CLAUDE.md`), em qualquer nível? */
+async function temNotas(abs: string): Promise<boolean> {
+  let itens;
+  try {
+    itens = await readdir(abs, { withFileTypes: true });
+  } catch {
+    return false;
+  }
+  for (const i of itens) {
+    if (i.isDirectory() && !i.name.startsWith(".") && (await temNotas(join(abs, i.name)))) return true;
+    if (i.isFile() && /\.md$/i.test(i.name) && !/^CLAUDE(\.local)?\.md$/i.test(i.name)) return true;
+  }
+  return false;
+}
 
 /** As skills de manutenção da ponte: o Claude nunca as reescreve. */
 export const ehSkillDeManutencao = (nome: string) => nome === "aplicar-acoes" || nome.startsWith("espelhar-");

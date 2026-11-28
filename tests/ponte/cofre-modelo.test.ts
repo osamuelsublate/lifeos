@@ -65,7 +65,6 @@ const LIVRES = new Set([
   "Write",
   "mcp__lifeos__tarefas_criar",
   "mcp__lifeos__tarefas_atualizar",
-  "mcp__lifeos__app_registrar",
 ]);
 
 /** Ferramentas do LifeOS que existem (para não negar nem liberar um nome inventado). */
