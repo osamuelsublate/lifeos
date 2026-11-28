@@ -64,7 +64,7 @@ export function lerCsv(texto: string, op: { numeros?: boolean } = {}): { colunas
 
 const celula = (v: unknown): string => {
   const s = v === null || v === undefined ? "" : typeof v === "number" ? String(v) : String(v);
-  return /[",\n\r]/.test(s) || /^\s|\s$/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  return /[",;\n\r]/.test(s) || /^\s|\s$/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 };
 
 export function escreverCsv(colunas: string[], linhas: Array<Record<string, unknown>>): string {
