@@ -1,20 +1,36 @@
 // Só o "Novo app": entrevista pergunta a pergunta, opções, "Você decide", voltar, resumo, criar, e o app criado com o combinado.
+// A entrevista é a execução real de /criar-app: as perguntas chegam da ponte (eventos `pergunta`) e as respostas voltam
+// por /responder. Com o motor simulado não há perguntas, então o teste sobe a ponte da frente apps (apps-servidor.ts),
+// cujo motor faz a entrevista como a skill manda; o cofre é o de demonstração.
 import { test } from "@playwright/test";
-import { BASE, Teste, caixa, pastaDeSaida } from "./_comum.ts";
+import { Teste, caixa, pastaDeSaida } from "./_comum.ts";
+import { subirPonteDeApps, type PonteDeApps } from "./apps-ajuda.ts";
 
-const B = BASE + "?semtour#/apps";
+let ponte: PonteDeApps | null = null;
+test.afterAll(async () => {
+  await ponte?.fechar();
+});
 
 test("novo_app_entrevista", async ({ browser: b }) => {
+  test.setTimeout(5 * 60 * 1000);
+  ponte = await subirPonteDeApps(7926);
+  const B = ponte.url + "/?semtour#/apps";
   const t = new Teste("novo_app_entrevista");
   const OUT = pastaDeSaida("ent");
   const ctx = await b.newContext({ viewport: { width: 1440, height: 900 } });
   const pg = await ctx.newPage();
   t.ouvir(pg, true);
   await pg.goto(B);
-  await pg.waitForTimeout(3000);
+  await pg.waitForSelector("#ap-novo", { timeout: 60000 });
+  await pg.waitForTimeout(500);
   const passo = () => pg.innerText("#ap-passo");
   const ultima = () => pg.locator(".ent-msg.claude").last().innerText();
-  const esp = () => pg.waitForTimeout(700);
+  // o Claude "pensa" (os três pontinhos) até a próxima pergunta chegar da ponte
+  const esp = async () => {
+    await pg.waitForTimeout(150);
+    await pg.waitForFunction(() => !document.querySelector(".ent-pensa"), null, { timeout: 30000 });
+    await pg.waitForTimeout(150);
+  };
   const hash = () => pg.evaluate<string>("location.hash");
   await pg.click("#ap-novo");
   await pg.waitForTimeout(400);
@@ -132,6 +148,12 @@ test("novo_app_entrevista", async ({ browser: b }) => {
     jn.x >= 0 && jn.x + jn.width <= 390 && (await pg.evaluate<boolean>("document.documentElement.scrollWidth <= innerWidth")),
   );
   await pg.screenshot({ path: OUT + "celular.png" });
+  await pg.keyboard.press("Escape");
+  // o app criado continua lá depois de recarregar (era um limite conhecido do protótipo)
+  await pg.setViewportSize({ width: 1440, height: 900 });
+  await pg.goto(B);
+  await pg.waitForFunction(() => !!document.querySelector('.apps-item a[href="#/apps/estante"]'), null, { timeout: 30000 });
+  t.checa("o app criado continua em Apps depois de recarregar", (await pg.locator('.apps-item a[href="#/apps/estante"]').count()) === 1);
   await ctx.close();
   t.fim(8);
 });

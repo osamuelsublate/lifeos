@@ -32,28 +32,52 @@ Entrevista a pessoa e cria um app: uma pasta de notas, uma tela descrita por um 
 ## Passos
 
 1. Leia o contexto. O pedido (`$ARGUMENTS`) pode já trazer o assunto; mesmo assim, faça a entrevista.
-2. **A entrevista.** Pergunte **uma coisa por vez** com a ferramenta `AskUserQuestion` (a ponte mostra cada pergunta na
-   janela do "Novo app", com as opções e o botão "Você decide"). Cada pergunta traz opções prontas sugeridas para o
-   assunto e aceita resposta escrita. "Você decide" vale a sua sugestão. As oito perguntas:
-   1. "Que parte da sua vida esse app vai cuidar? Pode responder em uma frase." (texto; ideias: Leituras, Viagens,
-      Casa, Estúdio). A resposta define o assunto, o que é "uma nota" e as sugestões das próximas.
-   2. "Certo, um app de *Nome*. Cada nota do app vai ser *um item*. O que ela guarda?" (múltipla escolha; as
-      propriedades sugeridas vêm todas marcadas; a pessoa desmarca e acrescenta).
-   3. "De onde vêm essas informações?" (múltipla: as notas que já existem na pasta, se houver; as fontes do assunto;
-      "Eu mesmo escrevo"; "O que eu capturar na caixa de entrada"; "Meus e-mails"; "Minha agenda").
-   4. "O que você quer ver primeiro ao abrir o app?" (única: Lista com filtros · Quadro por status · Calendário ·
-      Galeria · Números e gráfico no topo).
-   5. "O que eu devo fazer sozinho por esse app?" (múltipla: as automações do assunto, as duas primeiras marcadas, e
-      "Nada por enquanto: só guardar", que exclui as outras).
-   6. "E com que frequência isso roda?" (única: Só quando eu pedir · Todo dia, às 08:00 · Toda semana, domingo às
-      18:00 · Quando chegar algo novo). **Pule esta pergunta** se a resposta da 5 foi só "Nada por enquanto".
-   7. "O que precisa do seu ok antes de eu fazer?" (única: "Só o que sair do LifeOS (e-mail, compra, mensagem)" ·
-      "Também qualquer mudança nas minhas notas").
-   8. "Última: como chamamos o app?" (texto; sugira o nome, até 28 caracteres).
-3. **O resumo.** Mostre o que será criado e pergunte, ainda com `AskUserQuestion`, se pode criar (Criar o app ·
-   Voltar e corrigir): a pasta (`<slug>/`, o que cada nota é e as propriedades), de onde vem, a tela, a skill e o que
-   ela faz sozinha, quando roda, o que pede o ok, e "o app ganha um widget no Início". Se a pessoa corrigir, refaça só
-   a pergunta dela.
+2. **A entrevista.** Pergunte **uma coisa por vez** com a ferramenta `AskUserQuestion`: a janela do "Novo app" mostra
+   cada pergunta com as opções, aceita resposta escrita e tem os botões "Você decide" e "Voltar". **A pergunta 1 é da
+   janela**: "Que parte da sua vida esse app vai cuidar?" vira o pedido (`/criar-app <a frase da pessoa>`). Com o
+   assunto em `$ARGUMENTS`, comece pela pergunta 2; sem ele (pedido no chat), pergunte o assunto primeiro, com
+   `header: Assunto`.
+
+   O que a janela lê em cada pergunta (siga à risca):
+   - o `header` diz qual é a pergunta: `Guarda`, `Fontes`, `Tela`, `Sozinho`, `Frequência`, `Ok`, `Nome`, `Resumo`;
+   - a sua sugestão é a opção cuja `description` começa com **"Sugestão"** (ex.: `"Sugestão: é o que todo livro tem"`).
+     Na múltipla escolha ela já vem marcada; "Você decide" responde com ela;
+   - no máximo 4 opções por pergunta (o limite do `AskUserQuestion`): ponha as mais prováveis; a pessoa escreve o resto;
+   - a resposta "Você decide" chega como a própria sugestão; uma resposta escrita chega como texto.
+
+   As perguntas:
+   2. `Guarda` (múltipla): "Certo, um app de **Nome**. Cada nota do app vai ser **um item** (um livro, uma viagem…).
+      O que ela guarda?" As propriedades sugeridas, todas como sugestão.
+   3. `Fontes` (múltipla): "De onde vêm essas informações?" As notas que já existem na pasta (se houver), as fontes do
+      assunto, "Eu mesmo escrevo", "O que eu capturar na caixa de entrada", "Meus e-mails", "Minha agenda".
+   4. `Tela` (única): "O que você quer ver primeiro ao abrir o app?" Lista com filtros · Quadro por status · Calendário
+      · Galeria · Números e gráfico no topo.
+   5. `Sozinho` (múltipla): "O que eu devo fazer sozinho por esse app?" As automações do assunto (as duas primeiras como
+      sugestão) e **"Nada por enquanto: só guardar"**, que exclui as outras.
+   6. `Frequência` (única): "E com que frequência isso roda?" Só quando eu pedir · Todo dia, às 08:00 · Toda semana,
+      domingo às 18:00 · Quando chegar algo novo. **Pule esta pergunta** se a resposta da 5 foi só "Nada por enquanto".
+   7. `Ok` (única): "O que precisa do seu ok antes de eu fazer?" "Só o que sair do LifeOS (e-mail, compra, mensagem)" ·
+      "Também qualquer mudança nas minhas notas".
+   8. `Nome` (texto): "Última: como chamamos o app?" A primeira opção é o nome sugerido (até 28 caracteres): a janela
+      põe ele na caixa.
+
+   **Voltar.** Se a resposta chegar como `Voltar: <header>` (com o texto em `response`), a pessoa voltou e corrigiu
+   aquela pergunta: use a resposta nova que vem no texto, esqueça as respostas que vieram depois dela e pergunte de novo
+   a partir da seguinte.
+3. **O resumo** (`header: Resumo`). Pergunte, ainda com `AskUserQuestion`, se pode criar, com as opções **"Criar o
+   app"** e "Voltar e corrigir". A pergunta é o resumo, numa linha por item, no formato `Rótulo: texto` (a janela
+   desenha o cartão a partir delas):
+
+   ```
+   Pronto, já tenho o que preciso. Confira o que eu vou criar:
+   Pasta de notas: leituras-app/ — cada nota é um livro, com autor, status e nota
+   De onde vem: Eu mesmo escrevo; Os livros que cito no diário
+   Tela: Quadro por status, em Apps
+   Skill: /leituras — sugere o próximo livro; resume os trechos
+   Quando roda: Toda semana, domingo às 18:00
+   Pede o seu ok: Só o que sair do LifeOS
+   Início: O app ganha um widget.
+   ```
 
    **Pasta que já tem notas da pessoa.** Um app não toma uma pasta da gaveta Notas que já tem notas dela (ex.:
    `leituras/` com 14 notas): a ponte recusa. Diga isso no resumo e use uma pasta nova (`leituras-app/`); a pessoa pode
@@ -95,10 +119,13 @@ Entrevista a pessoa e cria um app: uma pasta de notas, uma tela descrita por um 
    skill: /leituras
    rotinas: [leituras]
    widget: { largura: 3, altura: 3 }
-   combinado:                  # as respostas da entrevista, para a lateral "O que ficou combinado"
+   combinado:                  # as respostas da entrevista, para a lateral "O que ficou combinado" da tela
      nota: um livro
      guarda: [autor, status, nota, terminei]
      fontes: [Eu mesmo escrevo]
+     tela: Quadro por status
+     sozinho: [Sugerir o próximo livro]
+     quando: "Toda semana, domingo às 18:00"
      ok: "Só o que sair do LifeOS"
    tela:
      - bloco: cartoes-numero
@@ -113,8 +140,12 @@ Entrevista a pessoa e cria um app: uma pasta de notas, uma tela descrita por um 
    ```
 
    Os blocos são **só** os da biblioteca fixa: `tabela-notas`, `cartoes-numero`, `grafico-barras`, `grafico-linha`,
-   `lista-pendencias`, `skyline-3d`, `aneis-3d`, `texto`, `botao-skill`. Cada consulta lê as propriedades das notas da
-   `pasta`. Se a tela pedida precisa de um bloco que não existe, use o mais próximo e diga na entrega o que faltou.
+   `lista-pendencias`, `skyline-3d`, `aneis-3d`, `texto`, `botao-skill`, `importar`. Cada consulta lê as propriedades
+   das notas da `pasta` (e nada fora dela): `fonte` (padrão: as notas da pasta; `*.csv` para planilhas), `onde`,
+   `desdobrar` (um campo lista), `agrupar` (com `por: dia|semana|mes`), `somar`, `contar` ou `maximo`, `ordenar`
+   (`-campo` para decrescente) e `limite`. Datas aceitam `@hoje`, `@semana`, `@mes` e deslocamentos (`@hoje-7d`).
+   Os campos de cada bloco estão em `ponte/src/apps/blocos.ts`; Finanças e Treino do cofre de demonstração
+   (`.lifeos/apps/financas/app.yaml`) são bons exemplos. Se a tela pedida precisa de um bloco que não existe, use o mais próximo e diga na entrega o que faltou.
    Se `mcp__lifeos__app_registrar` recusar o manifesto, corrija pelo motivo que ela devolver.
 9. Termine chamando `mcp__lifeos__entregar` com `tipo: criado`, `titulo` liderando pelo resultado ("App novo pronto:
    Leituras"), `resumo` "a pasta, a tela e a skill · ganhou um widget no Início", no `md` as três partes (**O que eu
