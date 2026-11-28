@@ -140,6 +140,16 @@ export interface ServicoAcoes {
   resultado(r: { id: string; ok: boolean; externo_id?: string; erro?: string }): void;
 }
 
+/**
+ * `ctx.servicos.get("tarefas")` — frente domínio. O servidor MCP do Claude cria e muda tarefas por aqui (validado pelo
+ * schema `Tarefa`). Os campos aceitam os nomes do cofre (`titulo`, `lista`, `data`, `hora`, `subtarefas`…) ou os do
+ * front (`txt`, `dominio`, `dia`, `inicio`, `sub`…). Devolve a tarefa na forma da API (`GET /api/tarefas`).
+ */
+export interface ServicoTarefas {
+  criar(campos: Record<string, unknown>, autor?: Autor): Promise<Record<string, unknown>>;
+  atualizar(id: string, campos: Record<string, unknown>, autor?: Autor): Promise<Record<string, unknown>>;
+}
+
 export function servico<T>(ctx: { servicos: Map<string, unknown> }, chave: string): T {
   const s = ctx.servicos.get(chave);
   if (!s) throw new Error(`Serviço "${chave}" não registrado`);
