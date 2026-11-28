@@ -26,7 +26,7 @@ import {
   normalizarValor,
   slug,
 } from "./comum.ts";
-import { contarAntes, deslocarRegra, ocorreEm, ocorrencias, repParaFront, repeticaoDeEntrada, type Repeticao } from "./repeticao.ts";
+import { contarAntes, deRrule, deslocarRegra, excecoesDaRrule, ocorreEm, ocorrencias, repParaFront, repeticaoDeEntrada, type Repeticao } from "./repeticao.ts";
 import { lerTarefas, tarefaParaApi } from "./tarefas.ts";
 import {
   dataValida,
@@ -228,14 +228,25 @@ export interface EventoLido {
   caminho: string | null;
 }
 
-const repDe = (fm: Record<string, unknown>): Repeticao | null => {
+/**
+ * A repetição do evento. Uma `rrule` do Google que o LifeOS não sabe expandir (`BYDAY=1MO`, `BYMONTHDAY`,
+ * `BYSETPOS`…) faz o evento valer como instância, mesmo que venha um `repete` junto: expandir errado é pior.
+ */
+const repDe = (fm: Record<string, unknown>, fuso: string): Repeticao | null => {
   try {
-    return (fm.repete ? repeticaoDeEntrada(fm.repete) : fm.rrule ? repeticaoDeEntrada(String(fm.rrule)) : null) ?? null;
+    const rrule = typeof fm.rrule === "string" && fm.rrule.trim() ? fm.rrule : null;
+    if (rrule && !deRrule(rrule, fuso)) return null;
+    return (fm.repete ? repeticaoDeEntrada(fm.repete, fuso) : rrule ? repeticaoDeEntrada(rrule, fuso) : null) ?? null;
   } catch {
     return null;
   }
 };
-const excecoesDe = (fm: Record<string, unknown>) => (Array.isArray(fm.excecoes) ? (fm.excecoes as unknown[]).map(String) : []);
+/** As ocorrências tiradas da série: as `excecoes` do LifeOS e o `EXDATE` da regra do Google, se vier. */
+const excecoesDe = (fm: Record<string, unknown>, fuso: string) => {
+  const proprias = Array.isArray(fm.excecoes) ? (fm.excecoes as unknown[]).map(String) : [];
+  const doGoogle = typeof fm.rrule === "string" ? excecoesDaRrule(fm.rrule, fuso) : [];
+  return doGoogle.length ? [...new Set([...proprias, ...doGoogle])].sort() : proprias;
+};
 
 /** De onde o evento vem: o `origem` dele (o espelho grava `google`), ou o tipo da agenda. */
 export function origemDe(fm: Record<string, unknown>, ag: Agenda | undefined): string {
@@ -248,7 +259,7 @@ export function eventoParaApi(ev: EventoLido, agendas: Map<string, Agenda>, fuso
   const fm = ev.fm;
   const tb = tempoDe(fm, fuso);
   const t: Tempo = ocorrencia ? { ...tb, data: ocorrencia } : tb;
-  const rep = repDe(fm);
+  const rep = repDe(fm, fuso);
   const ag = agendas.get(String(fm.agenda));
   const comHora = !t.diaTodo && t.hora;
   const t0 = comHora ? instanteDe(t.data, t.hora!, fuso) : null;
@@ -278,7 +289,7 @@ export function eventoParaApi(ev: EventoLido, agendas: Map<string, Agenda>, fuso
     repete: rep,
     rep: repParaFront(rep),
     rrule: (fm.rrule as string | null | undefined) ?? null,
-    excecoes: excecoesDe(fm),
+    excecoes: excecoesDe(fm, fuso),
     serie: !!rep,
     serie_inicio: rep ? tb.data : null,
     ocorrencia: ocorrencia ?? null,
@@ -304,9 +315,9 @@ export type EventoApi = ReturnType<typeof eventoParaApi>;
 export function datasNaJanela(ev: EventoLido, de: string, ate: string, fuso: string): string[] {
   const t = tempoDe(ev.fm, fuso);
   const extra = t.diaTodo ? t.durDias - 1 : Math.max(0, diasEntre(t.data, partes(instanteDe(t.data, t.hora!, fuso) + t.durMin * 60000 - 1, fuso).data));
-  const rep = repDe(ev.fm);
+  const rep = repDe(ev.fm, fuso);
   if (!rep) return t.data <= ate && somarDias(t.data, extra) >= de ? [t.data] : [];
-  return ocorrencias(rep, t.data, somarDias(de, -extra), ate, excecoesDe(ev.fm));
+  return ocorrencias(rep, t.data, somarDias(de, -extra), ate, excecoesDe(ev.fm, fuso));
 }
 
 // ------------------------------------------------------------------ o serviço
@@ -468,7 +479,7 @@ export function criarServicoAgenda(ctx: Contexto) {
     Object.assign(n, fmDoTempo(tempo, fuso()));
     const rep = e.repete !== undefined ? e.repete : e.rep;
     if (rep !== undefined) {
-      n.repete = repeticaoDeEntrada(rep);
+      n.repete = repeticaoDeEntrada(rep, fuso());
       if (n.repete === null) n.excecoes = undefined;
       n.rrule = undefined;
     }
@@ -510,8 +521,8 @@ export function criarServicoAgenda(ctx: Contexto) {
   }
   function conferirOcorrencia(fm: Record<string, unknown>, ocorrencia: string | undefined): string {
     if (!ocorrencia) throw invalido("Diga qual ocorrência da série (ocorrencia: AAAA-MM-DD).");
-    const rep = repDe(fm)!;
-    if (!ocorreEm(rep, tempoDe(fm, fuso()).data, ocorrencia, excecoesDe(fm))) throw invalido("A série não acontece nesse dia.");
+    const rep = repDe(fm, fuso())!;
+    if (!ocorreEm(rep, tempoDe(fm, fuso()).data, ocorrencia, excecoesDe(fm, fuso()))) throw invalido("A série não acontece nesse dia.");
     return ocorrencia;
   }
 
@@ -529,7 +540,7 @@ export function criarServicoAgenda(ctx: Contexto) {
    */
   async function excluirDestacados(c: ServicoCofre, serie: string, aPartirDe: string | null, autor: Autor) {
     for (const ev of await lerLocais(c)) {
-      if (ev.fm.serie_de !== serie || repDe(ev.fm) || !ev.caminho) continue;
+      if (ev.fm.serie_de !== serie || repDe(ev.fm, fuso()) || !ev.caminho) continue;
       const dia = String(ev.fm.ocorrencia ?? "") || tempoDe(ev.fm, fuso()).data;
       if (aPartirDe && dia < aPartirDe) continue;
       const { idLixeira } = await c.excluir(ev.caminho, autor);
@@ -617,7 +628,7 @@ export function criarServicoAgenda(ctx: Contexto) {
           continue; // evento com data quebrada: fica para a Memória mostrar como "para rever"
         }
         if (!datas.length) continue;
-        if (op.expandir === false || !repDe(ev.fm)) r.push(eventoParaApi(ev, mapa, fuso()));
+        if (op.expandir === false || !repDe(ev.fm, fuso())) r.push(eventoParaApi(ev, mapa, fuso()));
         else for (const d of datas) r.push(eventoParaApi(ev, mapa, fuso(), d));
       }
       return r.sort((a, b) => a.inicio.localeCompare(b.inicio) || a.titulo.localeCompare(b.titulo, "pt-BR"));
@@ -686,7 +697,7 @@ export function criarServicoAgenda(ctx: Contexto) {
           if ((destino.tipo === "local") !== !ehExterno(atual, agAtual))
             throw invalido("Não dá para levar um evento entre uma agenda local e uma do Google.");
         }
-        const rep = repDe(atual.fm);
+        const rep = repDe(atual.fm, fuso());
         let escopo = rep ? (e.escopo ?? "todos") : "todos";
         // "este e os seguintes" a partir do primeiro dia é a série inteira
         if (rep && escopo === "seguintes" && e.ocorrencia === tempoDe(atual.fm, fuso()).data) escopo = "todos";
@@ -711,7 +722,7 @@ export function criarServicoAgenda(ctx: Contexto) {
             fm = fmDoEvento(atual.fm, e, tempo);
             if (e.repete === undefined && e.rep === undefined && delta) {
               fm.repete = deslocarRegra(rep, delta);
-              if (excecoesDe(atual.fm).length) fm.excecoes = excecoesDe(atual.fm).map((d) => somarDias(d, delta));
+              if (excecoesDe(atual.fm, fuso()).length) fm.excecoes = excecoesDe(atual.fm, fuso()).map((d) => somarDias(d, delta));
               if (fm.rrule && e.rrule === undefined) fm.rrule = undefined; // a regra do Google andou junto em `repete`
             }
           } else {
@@ -745,7 +756,7 @@ export function criarServicoAgenda(ctx: Contexto) {
             fm = fmDoEvento(atual.fm, e, tempo);
             if (e.repete === undefined && e.rep === undefined) {
               fm.repete = deslocarRegra(rep, delta);
-              if (delta) fm.excecoes = excecoesDe(atual.fm).map((d) => somarDias(d, delta));
+              if (delta) fm.excecoes = excecoesDe(atual.fm, fuso()).map((d) => somarDias(d, delta));
               if (fm.rrule) fm.rrule = undefined;
             }
           } else {
@@ -763,7 +774,7 @@ export function criarServicoAgenda(ctx: Contexto) {
 
         if (escopo === "este") {
           // a ocorrência sai da série e vira um evento solto, com a mudança
-          const fmSerie = { ...atual.fm, excecoes: [...new Set([...excecoesDe(atual.fm), ocorrencia])].sort() };
+          const fmSerie = { ...atual.fm, excecoes: [...new Set([...excecoesDe(atual.fm, fuso()), ocorrencia])].sort() };
           const serie = await gravarLocal(c, fmSerie, atual.corpo, autor);
           const tempo = novoTempo(tempoDaOcorrencia(atual.fm, ocorrencia), e, fuso());
           const novoId = idAleatorio("e-");
@@ -780,14 +791,14 @@ export function criarServicoAgenda(ctx: Contexto) {
         const k = contarAntes(rep, tSerie.data, ocorrencia);
         const repVelha: Repeticao = { ...rep, ate: somarDias(ocorrencia, -1) };
         if (rep.vezes) repVelha.vezes = k;
-        const excVelhas = excecoesDe(atual.fm).filter((d) => d < ocorrencia);
+        const excVelhas = excecoesDe(atual.fm, fuso()).filter((d) => d < ocorrencia);
         const fmVelha = { ...atual.fm, repete: repVelha, rrule: undefined, excecoes: excVelhas.length ? excVelhas : undefined };
         const velha = await gravarLocal(c, fmVelha, atual.corpo, autor);
 
         const { tNovo, delta } = moverSerie(atual.fm, e, ocorrencia);
         const novoId = idAleatorio("e-");
         const repNova = deslocarRegra({ ...rep, ...(rep.vezes ? { vezes: Math.max(1, rep.vezes - k) } : {}) }, delta);
-        const excNovas = excecoesDe(atual.fm)
+        const excNovas = excecoesDe(atual.fm, fuso())
           .filter((d) => d >= ocorrencia)
           .map((d) => somarDias(d, delta));
         const base = { ...atual.fm, id: novoId, repete: repNova, rrule: undefined, excecoes: excNovas.length ? excNovas : undefined, serie_de: id };
@@ -808,7 +819,7 @@ export function criarServicoAgenda(ctx: Contexto) {
         const atual = await acharEvento(c, id);
         const mapa = mapaDe(await lerAgendas(c));
         const ag = mapa.get(String(atual.fm.agenda));
-        const rep = repDe(atual.fm);
+        const rep = repDe(atual.fm, fuso());
         const escopo = rep ? (escopoPedido ?? "todos") : "todos";
         if (ehExterno(atual, ag)) {
           const ocorr = rep && escopo !== "todos" ? conferirOcorrencia(atual.fm, op.ocorrencia) : null;
@@ -827,7 +838,7 @@ export function criarServicoAgenda(ctx: Contexto) {
         const ocorrencia = conferirOcorrencia(atual.fm, op.ocorrencia);
         if (escopo === "seguintes") await excluirDestacados(c, id, ocorrencia, autor);
         let fm: Record<string, unknown>;
-        if (escopo === "este") fm = { ...atual.fm, excecoes: [...new Set([...excecoesDe(atual.fm), ocorrencia])].sort() };
+        if (escopo === "este") fm = { ...atual.fm, excecoes: [...new Set([...excecoesDe(atual.fm, fuso()), ocorrencia])].sort() };
         else {
           const tSerie = tempoDe(atual.fm, fuso());
           const r2: Repeticao = { ...rep, ate: somarDias(ocorrencia, -1) };

@@ -1,7 +1,7 @@
 import { Repeticao as SchemaRepeticao } from "../contrato/notas.ts";
 import type { z } from "zod";
 import { invalido } from "./comum.ts";
-import { SIGLAS, dataValida, diaDaSemana, diasEntre, indiceDoFrontDaSigla, siglaDoIndiceDoFront, somarDias, type Sigla } from "./tempo.ts";
+import { SIGLAS, dataValida, diaDaSemana, diasEntre, indiceDoFrontDaSigla, partes, siglaDoIndiceDoFront, somarDias, type Sigla } from "./tempo.ts";
 
 /**
  * Repetição: a forma do cofre (`repete:` no schema, `freq: diaria | semanal | mensal | anual`) e as duas que o front usa:
@@ -17,7 +17,7 @@ const UTEIS: Sigla[] = ["seg", "ter", "qua", "qui", "sex"];
 const LIMITE_DIAS = 366 * 30; // 30 anos: o bastante para uma série sem fim
 
 /** Aceita qualquer forma (cofre, evento do front, simples, RRULE). `null`/`''` = não repete; `undefined` = não mexe. */
-export function repeticaoDeEntrada(v: unknown): Repeticao | null | undefined {
+export function repeticaoDeEntrada(v: unknown, fuso?: string): Repeticao | null | undefined {
   if (v === undefined) return undefined;
   if (v === null || v === "" || v === false) return null;
   if (typeof v === "string") {
@@ -26,7 +26,7 @@ export function repeticaoDeEntrada(v: unknown): Repeticao | null | undefined {
     if (v === "semana") return { freq: "semanal", intervalo: 1 };
     if (v === "mes") return { freq: "mensal", intervalo: 1 };
     if (v === "ano") return { freq: "anual", intervalo: 1 };
-    const r = deRrule(v);
+    const r = deRrule(v, fuso);
     if (r) return r;
     throw invalido(`Repetição desconhecida: ${v}.`);
   }
@@ -45,22 +45,78 @@ export function repeticaoDeEntrada(v: unknown): Repeticao | null | undefined {
   return r.data;
 }
 
-/** `RRULE:FREQ=WEEKLY;INTERVAL=2;BYDAY=TU,TH;UNTIL=20261230T000000Z;COUNT=10` → repetição. */
-export function deRrule(s: string): Repeticao | null {
-  const corpo = s.replace(/^RRULE:/i, "").trim();
-  if (!/FREQ=/i.test(corpo)) return null;
-  const p = Object.fromEntries(corpo.split(";").map((x) => x.split("=").map((y) => y.trim().toUpperCase()) as [string, string]));
-  const freq = ({ DAILY: "diaria", WEEKLY: "semanal", MONTHLY: "mensal", YEARLY: "anual" } as const)[p.FREQ as "DAILY"];
+/** As partes da regra que o LifeOS sabe expandir; qualquer outra (`BYMONTHDAY`, `BYSETPOS`, `BYMONTH`…) muda o sentido. */
+const PARTES_SUPORTADAS = new Set(["FREQ", "INTERVAL", "BYDAY", "UNTIL", "COUNT", "WKST"]);
+
+/** A linha `RRULE:` (ou a regra sem prefixo) de um texto que pode trazer também `DTSTART` e `EXDATE`. */
+function linhaDaRegra(s: string): string | null {
+  const linhas = s.split(/\r?\n|\\n/).map((l) => l.trim()).filter(Boolean);
+  const l = linhas.find((x) => /^RRULE:/i.test(x)) ?? linhas.find((x) => !/^[A-Z-]+[;:]/i.test(x) || /^FREQ=/i.test(x));
+  return l ? l.replace(/^RRULE:/i, "").trim() : null;
+}
+
+/** Uma data-hora do iCalendar (`20261230`, `20261230T020000Z`, `20261230T090000`) como o dia no fuso. */
+function diaDoICal(v: string, fuso?: string): string | null {
+  const m = /^(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2})(\d{2})?(Z)?)?$/i.exec(v.trim());
+  if (!m) return null;
+  const data = `${m[1]}-${m[2]}-${m[3]}`;
+  if (!dataValida(data)) return null;
+  // em UTC (`Z`): o dia no fuso da pessoa; sem `Z`, a hora já é local
+  if (m[7] && m[4] && fuso) return partes(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4]), Number(m[5]), Number(m[6] ?? 0)), fuso).data;
+  return data;
+}
+
+/**
+ * `RRULE:FREQ=WEEKLY;INTERVAL=2;BYDAY=TU,TH;UNTIL=20261230T000000Z;COUNT=10` → repetição. Devolve `null` para o que o
+ * LifeOS não sabe expandir sem perder o sentido: `BYDAY` com número (`1MO`, `-1FR`), `BYDAY` fora da semanal,
+ * `BYMONTHDAY`, `BYSETPOS` e as outras partes. Quem lê trata o evento como instância. O `UNTIL` em UTC vira o dia no
+ * `fuso`.
+ */
+export function deRrule(s: string, fuso?: string): Repeticao | null {
+  const corpo = linhaDaRegra(s);
+  if (!corpo || !/FREQ=/i.test(corpo)) return null;
+  const p = Object.fromEntries(
+    corpo
+      .split(";")
+      .filter((x) => x.trim())
+      .map((x) => {
+        const i = x.indexOf("=");
+        return [x.slice(0, i).trim().toUpperCase(), x.slice(i + 1).trim().toUpperCase()] as [string, string];
+      }),
+  );
+  if (Object.keys(p).some((k) => !PARTES_SUPORTADAS.has(k))) return null;
+  const freqs: Record<string, Repeticao["freq"]> = { DAILY: "diaria", WEEKLY: "semanal", MONTHLY: "mensal", YEARLY: "anual" };
+  const freq = freqs[p.FREQ ?? ""];
   if (!freq) return null;
   const r: Repeticao = { freq, intervalo: Math.max(1, Number(p.INTERVAL) || 1) };
   if (p.BYDAY) {
+    if (freq !== "semanal") return null;
     const mapa: Record<string, Sigla> = { SU: "dom", MO: "seg", TU: "ter", WE: "qua", TH: "qui", FR: "sex", SA: "sab" };
-    const dias = p.BYDAY.split(",").map((d) => mapa[d.slice(-2)]).filter((d): d is Sigla => !!d);
-    if (dias.length) r.dias = dias;
+    const partesDoDia = p.BYDAY.split(",").map((d) => d.trim());
+    if (partesDoDia.some((d) => !/^(SU|MO|TU|WE|TH|FR|SA)$/.test(d))) return null; // `1MO`, `-1FR`
+    r.dias = partesDoDia.map((d) => mapa[d]!);
   }
-  if (p.UNTIL) r.ate = `${p.UNTIL.slice(0, 4)}-${p.UNTIL.slice(4, 6)}-${p.UNTIL.slice(6, 8)}`;
+  if (p.UNTIL) {
+    const ate = diaDoICal(p.UNTIL, fuso);
+    if (!ate) return null;
+    r.ate = ate;
+  }
   if (p.COUNT) r.vezes = Math.max(1, Number(p.COUNT) || 1);
   return r;
+}
+
+/** Os dias do `EXDATE` (uma ou mais linhas, `EXDATE:…` ou `EXDATE;TZID=…:…`), no fuso. */
+export function excecoesDaRrule(s: string, fuso?: string): string[] {
+  const r = new Set<string>();
+  for (const l of s.split(/\r?\n|\\n/)) {
+    const m = /^\s*EXDATE(?:;[^:]*)?:(.+)$/i.exec(l);
+    if (!m) continue;
+    for (const v of m[1]!.split(",")) {
+      const d = diaDoICal(v, fuso);
+      if (d) r.add(d);
+    }
+  }
+  return [...r].sort();
 }
 
 /** A forma `rep` do evento no front, com `ate` como data. */
