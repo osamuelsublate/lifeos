@@ -119,12 +119,19 @@ export const Entrega = NotaComum.extend({
 
 export const Artefato = NotaComum.extend({
   tipo: z.literal("artefato"),
-  tipo_artefato: z.string(),
   titulo: z.string(),
+  /** pagina | grafico | calculadora | linha-do-tempo | 3d | imagem (ver `cofre-modelo/artefatos/CLAUDE.md`). */
+  formato: z.string(),
   vivo: z.boolean().default(false),
+  /** A data do retrato, quando `vivo: false`. */
+  retrato_de: z.union([dataISO, z.null()]).optional(),
   versao: z.number().int().positive().default(1),
   de: lista(z.string()),
-  publicado: z.object({ url: z.string().url(), versao: z.number().int(), em: z.string() }).nullable().optional(),
+  /** `false` ou o link publicado (gist secreto), depois da revisão aprovada. */
+  publicado: z.union([z.literal(false), z.string().url(), z.null()]).default(false),
+  publicado_versao: z.number().int().nullable().optional(),
+  feito_por: z.string().optional(),
+  dominio: z.string().nullable().optional(),
 });
 
 /** Um evento de agenda `local` (`agenda/eventos/*.md`), ou o espelho de um evento do Google. */

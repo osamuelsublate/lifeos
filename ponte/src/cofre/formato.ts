@@ -12,12 +12,28 @@ export interface NotaBruta {
 
 export function analisarNota(texto: string): NotaBruta {
   try {
-    const m = matter(texto);
-    return { fm: (m.data ?? {}) as Record<string, unknown>, corpo: m.content.replace(/^\n/, "") };
+    // `{}` desliga o cache do gray-matter: com ele, um frontmatter quebrado lido pela segunda vez volta "válido" e vazio
+    const m = matter(texto, {});
+    return { fm: datasComoTexto((m.data ?? {}) as Record<string, unknown>), corpo: m.content.replace(/^\n/, "") };
   } catch {
     // frontmatter quebrado: a nota aparece com o aviso, e o texto inteiro vira corpo
     return { fm: { __frontmatter_invalido: true }, corpo: texto };
   }
+}
+
+/**
+ * O YAML transforma `data: 2026-11-24` (sem aspas) num `Date`. Os schemas esperam texto: uma data pura volta a
+ * `AAAA-MM-DD` e um instante vira ISO. Vale em qualquer profundidade (listas e objetos).
+ */
+function datasComoTexto<T>(v: T): T {
+  if (v instanceof Date) {
+    if (Number.isNaN(v.getTime())) return v;
+    const iso = v.toISOString();
+    return (iso.endsWith("T00:00:00.000Z") ? iso.slice(0, 10) : iso) as T;
+  }
+  if (Array.isArray(v)) return v.map(datasComoTexto) as T;
+  if (v && typeof v === "object") return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, datasComoTexto(x)])) as T;
+  return v;
 }
 
 export function escreverNota(n: NotaBruta): string {

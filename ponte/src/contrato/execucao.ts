@@ -71,6 +71,8 @@ export interface Execucao {
   /** A pergunta pendente do Claude (§6.7), enquanto espera a resposta. */
   pergunta?: { id: string; perguntas: unknown } | null;
   dominio?: string | null;
+  /** A data do disparo (`AAAA-MM-DD`) de uma rotina, que pode ter rodado atrasada. */
+  dataDoDisparo?: string | null;
 }
 
 /** A entrega como a `loja` do front a guarda dentro da execução (`r.entrega.titulo`). */
@@ -90,6 +92,19 @@ export interface EntregaDaLoja {
 
 /** A forma que a API e o SSE devolvem: a `Execucao`, com `entrega` já resolvida para o objeto (como `montar()`). */
 export type ExecucaoDaLoja = Omit<Execucao, "entrega"> & { entrega: EntregaDaLoja | null };
+
+/**
+ * Skills de manutenção do LifeOS: não viram entrega (nem a `resposta` automática), não avisam, e a Atividade as mostra
+ * recolhidas. São disparadas pela ponte, nunca escolhidas pelo modelo (`disable-model-invocation: true`).
+ */
+export const SKILLS_DE_MANUTENCAO = new Set(["/aplicar-acoes", "/espelhar-agenda", "/espelhar-email"]);
+export const ehManutencao = (fluxoOuPedido: string) => SKILLS_DE_MANUTENCAO.has(fluxoOuPedido.trim().split(/\s+/)[0] ?? "");
+
+/**
+ * Ferramentas de apagar de um conector (descobertas no `system/init`): vão em `disallowedTools` de toda execução que
+ * não seja `/aplicar-acoes` (lá, só quando a pessoa apagou na tela). O Claude nunca apaga por conta própria.
+ */
+export const ehFerramentaDeApagar = (nome: string) => /^mcp__.+__(delete|remove|trash|destroy|apagar|excluir)[a-z_]*$/i.test(nome);
 
 /** O corpo de `POST /api/execucoes`. */
 export const PedidoDeExecucao = z.object({
@@ -140,8 +155,8 @@ export interface ExecucaoEmCurso {
   pedido: PedidoDeExecucao;
   /** A coluna de permissões que vale para esta execução (da skill, da rotina, de Permissões). */
   colunas: ColunasDePermissao;
-  /** O que quem abriu pediu além do pedido (`ServicoExecucoes.abrir(pedido, extra)`). */
-  opcoes?: { maxTurnos?: number; allowedTools?: string[] };
+  /** O que quem abriu pediu além do pedido (`ServicoExecucoes.abrir(pedido, extra)`), para o motor. */
+  opcoes?: { maxTurnos?: number; teto?: number; ferramentas?: string[]; semFerramentas?: string[]; dataDoDisparo?: string };
 }
 
 export interface ColunasDePermissao {
