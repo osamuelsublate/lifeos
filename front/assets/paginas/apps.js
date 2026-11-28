@@ -1,47 +1,49 @@
 // Apps: só o que é personalizado. O que todo mundo tem (Agenda, Diário, E-mail, Memória) é nativo do LifeOS e tem aba
-// própria; app é uma tela feita sob medida para uma parte da SUA vida. Aqui ficam o índice, os sugeridos e o "Novo app".
-// As páginas de cada app (Finanças, Treino) ficam em apps-vida.js.
+// própria; app é uma tela feita sob medida para uma parte da SUA vida. Aqui ficam o índice, a ajuda "?" e a entrevista
+// do "Novo app". A tela de cada app (o manifesto desenhado pelos blocos) fica em apps-novos.js.
 import { APPS, fixados, fixar } from './_apps.js';
-import { INSTALADOS, SUGERIDOS } from '../dados/apps.js';
-import { ARQUIVOS } from '../dados/memoria.js';
+import { INVALIDOS, dominioDe } from '../clientes/apps.js';
 import { pilulaDominio } from '../dados/dominios.js';
+import { ponte } from '../ponte.js';
 
 const feitoPasso = (k) => document.dispatchEvent(new CustomEvent('lifeos:feito', { detail: k }));
+const sem = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').trim();
 
 // ====================================================================================================== novo app
-const ETAPAS_APP = [
-  { id: 'ctx', nome: 'Ler contexto', dur: 2, deps: [], log: ['$ claude -p "/criar-app" --model sonnet', `CLAUDE.md + apps existentes (${APPS.length})`] },
-  { id: 'pasta', nome: 'Criar a pasta de notas', dur: 3, deps: ['ctx'], log: ['CLAUDE.md da área: o que guardar e como', 'propriedades de cada nota definidas', 'importando o que já existe em outras notas'] },
-  { id: 'pagina', nome: 'Desenhar a tela', dur: 6, deps: ['ctx'], log: ['componentes do design system do LifeOS', 'lista, detalhe e um resumo no topo'] },
-  { id: 'skill', nome: 'Escrever a skill', dur: 5, deps: ['ctx'], log: ['SKILL.md: quando rodar, o que ler, o que escrever', 'modelo sugerido: Haiku · esforço baixo'] },
-  { id: 'escreve', nome: 'Publicar o app', dur: 3, deps: ['pagina', 'pasta', 'skill'], log: ['+ apps/novo/index.html', '+ novo/CLAUDE.md', '+ .claude/skills/novo/SKILL.md', 'app disponível em Apps'] },
+// A entrevista é a execução real de `/criar-app` (prompt §6.7): a janela é a interface das perguntas que o Claude faz
+// com `AskUserQuestion` (o evento `pergunta` da execução), e cada resposta volta por `POST /api/execucoes/:id/responder`.
+// A primeira pergunta (o assunto) é o próprio pedido: a janela pergunta e abre a execução `/criar-app <assunto>`; a
+// partir daí quem pergunta é o Claude. As convenções que a janela lê estão na skill (`cofre-modelo/.claude/skills/criar-app`):
+// o `header` diz qual pergunta é (Guarda, Fontes, Tela, Sozinho, Frequência, Ok, Nome, Resumo), a opção cuja descrição
+// começa com "Sugestão" é a sugestão do Claude (vem marcada e é o "Você decide"), e o resumo tem a opção "Criar o app".
+const ASSUNTO = 'Que parte da sua vida esse app vai cuidar? Pode responder em uma frase.';
+const IDEIAS = [
+  ['Leituras', 'book', 'Leituras: a fila de livros, notas por livro e o que ler em seguida'],
+  ['Viagens', 'plane', 'Viagens: roteiro, documentos, reservas e preço das passagens'],
+  ['Casa', 'home', 'Casa: contas fixas, manutenção, compras do mês e o contrato do apartamento'],
+  ['Estúdio', 'image', 'Estúdio: criar imagens e vídeos a partir de um pedido, com galeria e variações lado a lado'],
 ];
+const NADA = /^nada por enquanto/i;
+const SUGESTAO = /^sugest/i;
+const PRIMEIRA = { question: ASSUNTO, header: 'Assunto', h: 'assunto', tipo: 'texto', ideias: IDEIAS, local: true, lugar: 'Ex.: Leituras: a fila de livros, notas por livro e o que ler em seguida' };
+const LUGAR = { guarda: 'Outras propriedades, separadas por vírgula', fontes: 'Outra fonte', tela: 'Ou descreva a tela do seu jeito', sozinho: 'Outra coisa que eu deva fazer',
+  frequencia: 'Outro horário ou frequência', ok: 'Outra regra', nome: 'O nome do app' };
 
-// A entrevista: o Claude pergunta uma coisa por vez (o assunto, o que cada nota guarda, de onde vêm os dados, a tela, o que
-// ele faz sozinho, quando roda, o que pede o seu ok, o nome) e só depois cria. Cada pergunta traz opções prontas, aceita
-// resposta escrita e tem "Você decide" (fica a sugestão dele). No fim, um resumo do que será criado, para conferir.
-const NADA = 'Nada por enquanto: só guardar';
-const FONTES_COMUNS = ['Eu mesmo escrevo', 'O que eu capturar na caixa de entrada', 'Meus e-mails', 'Minha agenda'];
-const TELAS = ['Lista com filtros', 'Quadro por status', 'Calendário', 'Galeria', 'Números e gráfico no topo'];
-const PERFIS = [
-  { re: /leitur|livro|\bler\b/i, nome: 'Leituras', ic: 'book', item: 'um livro', props: ['autor', 'status (fila, lendo, lido)', 'nota de 1 a 5', 'quando terminei', 'trechos marcados'],
-    fontes: ['Os livros que cito no diário'], tela: 'Quadro por status', autos: ['Sugerir o próximo livro', 'Resumir os trechos quando eu terminar um livro', 'Avisar se um livro ficar parado 2 semanas'] },
-  { re: /viage|passag|roteiro/i, nome: 'Viagens', ic: 'plane', item: 'uma viagem', props: ['destino', 'datas', 'orçamento', 'reservas', 'documentos'],
-    fontes: ['A Vigia de passagens', 'E-mails de reserva'], tela: 'Calendário', autos: ['Acompanhar o preço das passagens', 'Montar o roteiro dia a dia', 'Lembrar documentos e prazos'] },
-  { re: /\bcasa\b|condom|aluguel|manuten|compras/i, nome: 'Casa', ic: 'home', item: 'uma conta, um conserto ou uma compra', props: ['tipo', 'valor', 'vencimento', 'status', 'quem resolve'],
-    fontes: ['E-mails do condomínio e da imobiliária', 'As contas fixas de Finanças'], tela: 'Lista com filtros', autos: ['Avisar o que vence na semana', 'Montar a lista de compras do mês', 'Lembrar as manutenções periódicas'] },
-  { re: /imag|v[ií]deo|est[uú]dio|foto/i, nome: 'Estúdio', ic: 'image', item: 'uma criação (imagem ou vídeo)', props: ['pedido', 'tipo (imagem, vídeo)', 'variações', 'a escolhida', 'custo'],
-    fontes: ['Os pedidos que eu fizer no chat', 'Imagens que eu anexar'], tela: 'Galeria', autos: ['Escrever o prompt a partir do meu pedido', 'Gerar variações lado a lado'],
-    skills: ['/gerar-imagem', '/gerar-video'], aprova: 'Gerar custa por peça: cada geração passa pelo seu ok.' },
-];
-const slugDe = (t) => t.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'novo';
-function perfilDe(ideia) {
-  const p = PERFIS.find((x) => x.re.test(ideia));
-  if (p) return p;
-  const nome = (ideia.includes(':') ? ideia.split(':')[0] : ideia.split(/\s+/).slice(0, 2).join(' ')).trim().replace(/^./, (m) => m.toUpperCase()).slice(0, 28) || 'Novo app';
-  return { nome, ic: 'apps', item: 'um item', props: ['título', 'status', 'data', 'responsável', 'observações'], fontes: [], tela: 'Lista com filtros',
-    autos: ['Resumir o que mudou na semana', 'Avisar o que está parado', 'Organizar o que eu capturar sobre isso'] };
+/** As perguntas do `AskUserQuestion`, na forma da janela. */
+export function perguntasDe(p) {
+  const lista = Array.isArray(p) ? p : Array.isArray(p?.questions) ? p.questions : p?.question ? [p] : [];
+  return lista.map((q) => {
+    const header = String(q.header || ''), h = sem(header), question = String(q.question ?? q.pergunta ?? '');
+    const options = (Array.isArray(q.options) ? q.options : []).map((o) => (typeof o === 'string' ? { label: o, description: '' } : { label: String(o?.label ?? ''), description: String(o?.description ?? '') })).filter((o) => o.label);
+    const resumo = h === 'resumo' || options.some((o) => sem(o.label) === 'criar o app');
+    const tipo = resumo ? 'resumo' : h === 'nome' || h === 'assunto' || !options.length ? 'texto' : q.multiSelect ? 'varios' : 'um';
+    const sugeridas = options.filter((o) => SUGESTAO.test(o.description)).map((o) => o.label);
+    return { question, header, h, tipo, options: tipo === 'texto' || tipo === 'resumo' ? [] : options, marcadas: tipo === 'varios' ? sugeridas : null,
+      sugestao: tipo === 'um' ? sugeridas[0] ?? null : null, valor: tipo === 'texto' ? options[0]?.label ?? '' : '', lugar: LUGAR[h.replace('ê', 'e')] || 'Escreva a sua resposta', resumo: resumo ? options : null };
+  });
 }
+const lista = (v) => (Array.isArray(v) ? v : v ? [v] : []);
+const ICONES_DO_RESUMO = [[/pasta/, 'pasta'], [/onde vem|fonte/, 'database'], [/tela/, 'monitor'], [/skill/, 'zap'], [/quando|roda/, 'clock'], [/ok|aprova/, 'shield'], [/inicio|widget/, 'dash']];
 
 export function novoApp(app, inicial = '') {
   const { loja, svg, esc } = app;
@@ -51,86 +53,116 @@ export function novoApp(app, inicial = '') {
     <div class="ent-resposta" id="ap-resposta"></div>
     <div class="janela-pe" id="ap-pe"></div>`, { classe: 'ent' });
   const conversa = j.el.querySelector('#ap-conversa'), area = j.el.querySelector('#ap-resposta'), pe = j.el.querySelector('#ap-pe'), passo = j.el.querySelector('#ap-passo');
-  const resp = []; // [{ id, v (texto ou lista), dito (o que aparece no balão) }]
-  let perfil = null, pensando = false, rascunho = inicial;
-  const R = (id) => resp.find((x) => x.id === id)?.v;
-  const lista = (v) => (Array.isArray(v) ? v : v ? [v] : []);
+  const hist = [];      // [{ q, v, dito }]: o que já foi respondido, na ordem
+  const refazer = [];   // o que "Voltar" tirou: o de cima é a pergunta mostrada de novo
+  let pend = null;      // a pergunta que o Claude está esperando: { id, qs, k, respostas }
+  let exec = null, pararSse = null, criou = false, parou = null, rascunho = inicial;
+  const tem = () => !!ponte.ligada;
 
-  // as perguntas dependem do que já foi respondido (a de "quando roda" só existe se o Claude for fazer algo sozinho)
-  function perguntas() {
-    const P = perfil || perfilDe(''), slug = slugDe(R('nome') || P.nome);
-    const jaTem = ARQUIVOS.filter((x) => x.c.startsWith(slugDe(P.nome) + '/') && !x.c.endsWith('CLAUDE.md')).length;
-    const autos = lista(R('claude')).filter((x) => x !== NADA);
-    const qs = [
-      { id: 'ideia', tipo: 'texto', texto: 'Que parte da sua vida esse app vai cuidar? Pode responder em uma frase.', lugar: 'Ex.: Leituras: a fila de livros, notas por livro e o que ler em seguida',
-        ideias: SUGERIDOS.map((x) => [x.nome, x.ic, x.pedido]) },
-      { id: 'guardar', tipo: 'varios', texto: `Certo, um app de <b>${esc(P.nome)}</b>. Vou fazer algumas perguntas rápidas para montar do seu jeito.<br>Cada nota do app vai ser ${esc(P.item)}. O que ela guarda? Desmarque o que não serve e escreva o que faltar.`,
-        opcoes: P.props, marcadas: P.props, lugar: 'Outras propriedades, separadas por vírgula' },
-      { id: 'fontes', tipo: 'varios', texto: 'De onde vêm essas informações?', lugar: 'Outra fonte',
-        opcoes: [...(jaTem ? [`As ${jaTem} notas que já estão em ${slugDe(P.nome)}/`] : []), ...P.fontes, ...FONTES_COMUNS],
-        marcadas: [...(jaTem ? [`As ${jaTem} notas que já estão em ${slugDe(P.nome)}/`] : []), ...P.fontes.slice(0, 1), 'Eu mesmo escrevo'] },
-      { id: 'tela', tipo: 'um', texto: 'O que você quer ver primeiro ao abrir o app?', opcoes: TELAS, sugestao: P.tela, lugar: 'Ou descreva a tela do seu jeito' },
-      { id: 'claude', tipo: 'varios', texto: 'O que eu devo fazer sozinho por esse app?', opcoes: [...P.autos, NADA], marcadas: P.autos.slice(0, 2), lugar: 'Outra coisa que eu deva fazer' },
-      ...(autos.length || !resp.some((x) => x.id === 'claude') ? [{ id: 'quando', tipo: 'um', texto: 'E com que frequência isso roda?', opcoes: ['Só quando eu pedir', 'Todo dia, às 08:00', 'Toda semana, domingo às 18:00', 'Quando chegar algo novo'],
-        sugestao: 'Toda semana, domingo às 18:00', lugar: 'Outro horário ou frequência' }] : []),
-      { id: 'aprova', tipo: 'um', texto: `O que precisa do seu ok antes de eu fazer?${P.aprova ? ` <span class="suave">${esc(P.aprova)}</span>` : ''}`,
-        opcoes: ['Só o que sair do LifeOS (e-mail, compra, mensagem)', 'Também qualquer mudança nas minhas notas'], sugestao: 'Só o que sair do LifeOS (e-mail, compra, mensagem)', lugar: 'Outra regra' },
-      { id: 'nome', tipo: 'texto', texto: 'Última: como chamamos o app?', lugar: 'O nome do app', valor: P.nome },
-    ];
-    return { qs, slug };
+  // a execução: aberta com a resposta da primeira pergunta; as perguntas chegam pelo SSE dela
+  function abrir(assunto) {
+    fechar();
+    const r = loja.criar(`/criar-app ${assunto}`, { modelo: 'Sonnet', origem: 'voce', tela: 'Apps › Novo app' });
+    exec = { r, id: null };
+    const meu = exec;
+    Promise.resolve(r.pronto ?? r).then((x) => {
+      if (!x || meu !== exec) return;
+      meu.id = x.id;
+      pararSse = ponte.execucao(x.id, aoEvento);
+    });
   }
-  const atual = () => perguntas().qs.find((q) => !resp.some((x) => x.id === q.id)) || null;
-  const total = () => perguntas().qs.length;
-
-  // o que será criado, a partir das respostas
-  function plano() {
-    const P = perfil, nome = String(R('nome') || P.nome).trim().slice(0, 28), id = slugDe(nome);
-    const autos = lista(R('claude')).filter((x) => x !== NADA);
-    return { nome, id, ic: P.ic, ideia: String(R('ideia')), item: P.item, props: lista(R('guardar')), fontes: lista(R('fontes')), tela: String(R('tela')), autos,
-      quando: autos.length ? String(R('quando') || 'Só quando eu pedir') : 'Só quando você pedir', aprova: String(R('aprova')), skills: P.skills || ['/' + id] };
+  function fechar() {
+    pararSse?.(); pararSse = null;
+    if (exec && !criou) { const id = exec.id || exec.r.id; loja.cancelar(id); }
+    exec = null; pend = null; parou = null;
   }
-  const resumoHtml = (a) => `<div class="ent-resumo" id="ap-resumo">
-      <div class="ent-res-cab">${svg(a.ic)}<b>${esc(a.nome)}</b><span class="suave p">${esc(a.ideia)}</span></div>
-      <dl>
-        <dt>${svg('pasta')}Pasta de notas</dt><dd><code>${esc(a.id)}/</code>: cada nota é ${esc(a.item)}, com ${esc(a.props.join(', ') || 'título e texto')}.</dd>
-        <dt>${svg('database')}De onde vem</dt><dd>${esc(a.fontes.join('; ') || 'Você escreve')}.</dd>
-        <dt>${svg('monitor')}Tela</dt><dd>${esc(a.tela)}, em Apps.</dd>
-        <dt>${svg('zap')}${a.skills.length > 1 ? 'Skills' : 'Skill'}</dt><dd>${a.skills.map((x) => `<code>${esc(x)}</code>`).join(' e ')}${a.autos.length ? ': ' + esc(a.autos.join('; ').toLowerCase()) : ': mantém as notas em dia quando você pedir'}.</dd>
-        <dt>${svg('clock')}Quando roda</dt><dd>${esc(a.quando)}.</dd>
-        <dt>${svg('shield')}Pede o seu ok</dt><dd>${esc(a.aprova)}.</dd>
-        <dt>${svg('dash')}Início</dt><dd>O app ganha um widget.</dd>
-      </dl></div>`;
+  function aoEvento(ev) {
+    if (!ev || !j.el.isConnected) return;
+    if (ev.tipo === 'pergunta') { pend = { id: ev.id, qs: perguntasDe(ev.perguntas), k: 0, respostas: {} }; if (!pend.qs.length) pend = null; parou = null; desenhar(); }
+    else if (ev.tipo === 'estado' && ['erro', 'cancelado', 'interrompida'].includes(ev.estado) && !criou) { pend = null; parou = ev.erro || (ev.estado === 'cancelado' ? 'A execução foi cancelada.' : 'A execução parou.'); desenhar(); }
+    else if (ev.tipo === 'fim' && !criou && !pend) { parou = ev.ok ? 'O Claude terminou sem chegar ao resumo. Veja a execução em Atividade.' : (ev.texto || 'A execução parou.'); desenhar(); }
+  }
 
+  const atual = () => (refazer.length ? refazer.at(-1).q : !hist.length ? PRIMEIRA : pend ? pend.qs[pend.k] : null);
+  const pensando = () => !atual() && !parou;
+  function total() {
+    const semAuto = hist.some((x) => x.q.h === 'sozinho' && lista(x.v).length && lista(x.v).every((v) => NADA.test(v)));
+    return Math.max(semAuto ? 7 : 8, hist.length + 1);
+  }
+
+  const md = (t) => esc(t).replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>').replace(/\*([^*\n]+)\*/g, '<b>$1</b>').replace(/`([^`]+)`/g, '<code>$1</code>').replace(/\n/g, '<br>');
   const balao = (quem, html) => `<div class="ent-msg ${quem}">${quem === 'claude' ? `<span class="ent-av">${svg('sparkle')}</span>` : ''}<div class="ent-txt">${html}</div></div>`;
+  function resumoHtml(q) {
+    // o texto do Claude: o primeiro parágrafo é a fala; as linhas "Rótulo: texto" viram o cartão do que será criado
+    const partes = q.question.split(/\n+/), fala = [], linhas = [];
+    for (const p of partes) { const m = /^\s*[-*]?\s*\**([^:*]{2,40})\**:\s+(.+)$/.exec(p); if (m) linhas.push([m[1].trim(), m[2].trim()]); else if (!linhas.length) fala.push(p); }
+    const nome = hist.find((x) => x.q.h === 'nome')?.v, ideia = hist[0]?.v || '';
+    const ic = IDEIAS.find(([n]) => sem(ideia).startsWith(sem(n)))?.[1] || 'apps';
+    const dl = linhas.length ? `<dl>${linhas.map(([k, v]) => `<dt>${svg(ICONES_DO_RESUMO.find(([re]) => re.test(sem(k)))?.[1] || 'check')}${esc(k)}</dt><dd>${md(v)}</dd>`).join('')}</dl>` : `<p class="p" style="padding:12px 14px">${md(q.question)}</p>`;
+    return { fala: fala.join('\n').trim() || 'Pronto, já tenho o que preciso. Confira o que eu vou criar:', card: `<div class="ent-resumo" id="ap-resumo"><div class="ent-res-cab">${svg(ic)}<b>${esc(nome || 'Novo app')}</b><span class="suave p">${esc(ideia)}</span></div>${dl}</div>` };
+  }
+
   function desenhar() {
-    const { qs } = perguntas(), q = pensando ? null : atual(), fim = !pensando && !q;
-    conversa.innerHTML = qs.filter((x) => resp.some((y) => y.id === x.id)).map((x) => balao('claude', x.texto) + balao('eu', esc(resp.find((y) => y.id === x.id).dito))).join('')
-      + (pensando ? balao('claude', '<span class="ent-pensa"><i></i><i></i><i></i></span>') : q ? balao('claude', q.texto) : balao('claude', 'Pronto, já tenho o que preciso. Confira o que eu vou criar:') + resumoHtml(plano()));
-    passo.textContent = fim ? 'resumo' : `pergunta ${Math.min(resp.length + 1, total())} de ${total()}`;
-    if (fim || pensando) area.innerHTML = '';
+    if (!j.el.isConnected) return;
+    const q = atual(), fim = q?.tipo === 'resumo';
+    const feitos = hist.map((x) => balao('claude', md(x.q.question)) + balao('eu', esc(x.dito))).join('');
+    let agora;
+    if (parou) agora = balao('claude', `${esc(parou)} <a href="#/atividade/${esc(exec?.id || '')}">Ver a execução</a>`);
+    else if (!q) agora = balao('claude', '<span class="ent-pensa"><i></i><i></i><i></i></span>');
+    else if (fim) { const r = resumoHtml(q); agora = balao('claude', md(r.fala)) + r.card; }
+    else agora = balao('claude', md(q.question));
+    conversa.innerHTML = feitos + agora;
+    passo.textContent = fim ? 'resumo' : `pergunta ${Math.min(hist.length + 1, total())} de ${total()}`;
+    if (!q || fim || parou) area.innerHTML = '';
     else {
       const ops = q.ideias ? `<div class="ent-ops"><span class="p suave">Ideias:</span>${q.ideias.map(([n, ic, ped]) => `<button class="ent-op" data-ideia="${esc(ped)}">${svg(ic)}${esc(n)}</button>`).join('')}</div>`
-        : q.opcoes ? `<div class="ent-ops" data-tipo="${q.tipo}">${q.opcoes.map((o) => `<button class="ent-op ${q.tipo === 'varios' && q.marcadas?.includes(o) ? 'on' : ''}" data-op="${esc(o)}" ${q.tipo === 'varios' ? `aria-pressed="${!!q.marcadas?.includes(o)}"` : ''}>${q.tipo === 'varios' ? svg('check') : ''}${esc(o)}</button>`).join('')}
-            ${q.sugestao || q.marcadas ? `<button class="ent-op decide" data-decide title="Fica a sugestão do Claude">${svg('sparkle')}Você decide</button>` : ''}</div>` : '';
+        : q.options?.length ? `<div class="ent-ops" data-tipo="${q.tipo}">${q.options.map((o) => { const on = q.tipo === 'varios' && q.marcadas?.includes(o.label); return `<button class="ent-op ${on ? 'on' : ''}" data-op="${esc(o.label)}" title="${esc(o.description.replace(SUGESTAO, '').replace(/^[:\s·-]+/, ''))}" ${q.tipo === 'varios' ? `aria-pressed="${on}"` : ''}>${q.tipo === 'varios' ? svg('check') : ''}${esc(o.label)}</button>`; }).join('')}
+            ${q.sugestao || q.marcadas?.length ? `<button class="ent-op decide" data-decide title="Fica a sugestão do Claude">${svg('sparkle')}Você decide</button>` : ''}</div>` : '';
       area.innerHTML = `${ops}<div class="ent-linha"><textarea class="entrada" id="ap-desc" rows="1" placeholder="${esc(q.lugar || 'Escreva a sua resposta')}"></textarea><button class="btn pri" id="ap-responder">Responder</button></div>`;
-      const txt = area.querySelector('#ap-desc'); txt.value = q.id === 'ideia' ? rascunho : q.valor || ''; txt.focus(); if (q.valor) txt.select();
+      const txt = area.querySelector('#ap-desc'); txt.value = q.local ? rascunho : refazer.length && q.tipo === 'texto' ? String(refazer.at(-1).v ?? '') : q.valor || ''; txt.focus(); if (q.valor && !q.local) txt.select();
     }
-    pe.innerHTML = `${resp.length ? `<button class="btn" id="ap-voltar" title="Refazer a última resposta">${svg('arrowleft')}Voltar</button>` : ''}<span class="direita"></span>
+    const podeVoltar = (hist.length || (pend && pend.k)) && !parou && (q || pensando() === false);
+    pe.innerHTML = `${podeVoltar && q ? `<button class="btn" id="ap-voltar" title="Refazer a última resposta">${svg('arrowleft')}Voltar</button>` : ''}<span class="direita"></span>
       <button class="btn" data-fechar>Cancelar</button>${fim ? `<button class="btn pri" id="ap-criar">${svg('sparkle')}Criar o app</button>` : ''}`;
     conversa.scrollTop = conversa.scrollHeight;
   }
+
   function responder(q, v, dito) {
-    resp.push({ id: q.id, v, dito });
-    if (q.id === 'ideia') perfil = perfilDe(String(v));
-    pensando = true; desenhar();
-    setTimeout(() => { pensando = false; if (j.el.isConnected) desenhar(); }, matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 420);
+    if (q.local) { // o assunto: abre (ou reabre) a execução com ele
+      hist.splice(0, hist.length, { q, v, dito }); refazer.length = 0; rascunho = String(v);
+      if (!tem()) { parou = 'A entrevista segue com o Claude, e a ponte do LifeOS não está ligada. Abra o LifeOS pela ponte (npm start) para criar o app.'; return desenhar(); }
+      abrir(String(v)); return desenhar();
+    }
+    if (refazer.length) {
+      // voltou para corrigir uma resposta que o Claude já recebeu: a correção vai como resposta da pergunta que ele espera
+      if (!pend) return;
+      const alvo = refazer.at(-1);
+      const texto = lista(v).join(', ');
+      const answers = Object.fromEntries(pend.qs.map((x) => [x.question, `Voltar: ${alvo.q.header || alvo.q.question}`]));
+      enviar({ answers, response: `A pessoa voltou à pergunta "${alvo.q.question}" e mudou a resposta para: ${texto}. As respostas depois dela não valem mais: siga dali, perguntando de novo as seguintes.` });
+      hist.push({ q: alvo.q, v, dito }); refazer.length = 0;
+      return desenhar();
+    }
+    if (!pend) return;
+    hist.push({ q, v, dito });
+    pend.respostas[q.question] = v; pend.k++;
+    if (pend.k >= pend.qs.length) enviar({ answers: pend.respostas });
+    desenhar();
   }
-  function enviar() {
+  function enviar(respostas) {
+    const p = pend; pend = null;
+    const id = exec?.id;
+    ponte.post(`/api/execucoes/${encodeURIComponent(id)}/responder`, { pergunta: p.id, respostas }).catch((e) => {
+      pend = p; if (p.k >= p.qs.length) { p.k = Math.max(0, p.qs.length - 1); hist.pop(); }
+      app.toast(`A resposta não chegou ao Claude: ${esc(e.message)}`, 6000, { erro: true }); desenhar();
+    });
+  }
+  function enviarCaixa() {
     const q = atual(); if (!q) return;
     const txt = area.querySelector('#ap-desc').value.trim();
     if (q.tipo === 'varios') {
       const marc = [...area.querySelectorAll('.ent-op.on')].map((b) => b.dataset.op), extra = txt ? txt.split(/[,;\n]/).map((x) => x.trim()).filter(Boolean) : [];
-      let v = [...marc, ...extra]; if (v.includes(NADA) && v.length > 1) v = v.filter((x) => x !== NADA);
+      let v = [...marc, ...extra]; if (v.some((x) => NADA.test(x)) && v.length > 1) v = v.filter((x) => !NADA.test(x));
       if (!v.length) return app.toast('Marque uma opção ou escreva a resposta.');
       return responder(q, v, v.join(', '));
     }
@@ -145,24 +177,31 @@ export function novoApp(app, inicial = '') {
     if (op && q) {
       if (q.tipo === 'um') return responder(q, op.dataset.op, op.dataset.op);
       const on = !op.classList.contains('on'); op.classList.toggle('on', on); op.setAttribute('aria-pressed', String(on));
-      if (on) area.querySelectorAll('.ent-op.on').forEach((b) => { if ((op.dataset.op === NADA) !== (b.dataset.op === NADA)) { b.classList.remove('on'); b.setAttribute('aria-pressed', 'false'); } });
+      if (on) area.querySelectorAll('.ent-op.on').forEach((b) => { if (NADA.test(op.dataset.op) !== NADA.test(b.dataset.op)) { b.classList.remove('on'); b.setAttribute('aria-pressed', 'false'); } });
       return;
     }
-    if (alvo('#ap-responder')) return enviar();
-    if (alvo('#ap-voltar')) { const u = resp.pop(); if (u?.id === 'ideia') { rascunho = String(u.v); perfil = null; } pensando = false; return desenhar(); }
-    if (!alvo('#ap-criar')) return;
-    const a = plano();
-    const r = loja.criar(`/criar-app ${a.nome}: ${a.ideia.replace(/^[^:]{1,30}:\s*/, '')}`, { modelo: 'Sonnet' });
-    r.fluxo = '/criar-app'; r.custoAlvo = 0.12; r.app = a;
-    const LOGS = { pasta: [`CLAUDE.md de ${a.id}/: cada nota é ${a.item}`, `propriedades: ${a.props.join(', ')}`, `fontes: ${a.fontes.join('; ')}`], pagina: ['componentes do design system do LifeOS', `tela: ${a.tela.toLowerCase()}`],
-      skill: [`SKILL.md de ${a.skills.join(' e ')}: ${a.autos.join('; ').toLowerCase() || 'manter as notas em dia'}`, `quando roda: ${a.quando.toLowerCase()}`, `pede o seu ok: ${a.aprova.charAt(0).toLowerCase() + a.aprova.slice(1)}`] };
-    r.etapas = ETAPAS_APP.map((x) => ({ ...x, log: (LOGS[x.id] || x.log).map((l) => l.replace(/novo/g, a.id)), estado: 'fila', t: 0, linhas: [] }));
-    loja.avisar(); feitoPasso('pedir');
+    if (alvo('#ap-responder')) return enviarCaixa();
+    if (alvo('#ap-voltar')) {
+      if (pend && pend.k > 0 && !refazer.length) { pend.k--; const u = hist.pop(); delete pend.respostas[u.q.question]; return desenhar(); }
+      const u = hist.pop(); if (!u) return;
+      if (u.q.local) { fechar(); rascunho = String(u.v); refazer.length = 0; return desenhar(); } // de volta ao assunto: a execução recomeça quando você responder
+      refazer.push(u); return desenhar();
+    }
+    if (!alvo('#ap-criar') || !q || q.tipo !== 'resumo') return;
+    const sim = q.resumo?.find((o) => sem(o.label) === 'criar o app')?.label || 'Criar o app';
+    criou = true;
+    const id = exec?.id;
+    enviar({ answers: { [q.question]: sim } });
+    feitoPasso('pedir');
     j.fechar();
     app.toast('O Claude está criando o app. Aviso quando estiver pronto.');
-    app.ir('entregas/' + r.id);
+    app.ir('entregas/' + id);
   });
-  j.el.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && e.target.id === 'ap-desc') { e.preventDefault(); enviar(); } });
+  j.el.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && e.target.id === 'ap-desc') { e.preventDefault(); enviarCaixa(); } });
+  // Cancelar, ×, Esc ou clique fora: a entrevista para (a execução é cancelada) e nada fica guardado
+  const veu = j.el.parentElement;
+  const obs = new MutationObserver(() => { if (!veu.isConnected) { obs.disconnect(); if (!criou) fechar(); else pararSse?.(); } });
+  obs.observe(document.body, { childList: true });
   desenhar();
 }
 
@@ -178,7 +217,7 @@ function ajudaApps(app) {
     <div class="janela-corpo pilha g" id="ap-ajuda-corpo">
       <div class="apps-partes g">
         <div>${svg('pasta')}<b>Uma pasta de notas</b><span class="suave">Arquivos de texto seus, com propriedades (<code>financas/</code>, <code>treino/</code>…). É o dado: existe e serve mesmo sem a tela.</span></div>
-        <div>${svg('monitor')}<b>Uma tela</b><span class="suave">É o que você abre aqui. Mostra as notas daquele assunto do jeito mais útil: um gráfico, uma fila, um plano da semana.</span></div>
+        <div>${svg('monitor')}<b>Uma tela</b><span class="suave">É o que você abre aqui: um manifesto com blocos prontos (tabela, números, gráficos, lista, 3D) que mostram as notas daquele assunto do jeito mais útil.</span></div>
         <div>${svg('zap')}<b>Uma ou mais skills</b><span class="suave">O que o Claude roda, a pedido ou por rotina, para ler o mundo lá fora e manter as notas em dia.</span></div>
       </div>
       <div class="apps-escada" aria-label="Da nota ao app">
@@ -192,26 +231,34 @@ function ajudaApps(app) {
     <div class="janela-pe"><button class="btn pri" data-fechar>Entendi</button></div>`, { classe: 'g' });
 }
 
+/** A pílula da categoria: a do domínio quando a categoria é um domínio (Finanças, Saúde…), senão uma neutra. */
+function pilula(a, esc) {
+  if (!a.categoria) return '';
+  const d = dominioDe(a.categoria);
+  return d ? pilulaDominio(d) : `<span class="rotulo">${esc(a.categoria)}</span>`;
+}
+
 function indice(el, app) {
   const { loja, svg, esc } = app;
   let vista = lerVista();
   const desenhar = () => {
-    // o boleto do condomínio acompanha a aprovação #1044; o resto dos números é o que Finanças e Treino mostram
-    const boleto = loja.exec('1044')?.estado, fx = fixados();
-    const vivo = { ...INSTALADOS, financas: { ...INSTALADOS.financas, sub: INSTALADOS.financas.sub + (boleto === 'aguardando' ? ' · 1 boleto espera o seu ok' : boleto === 'feito' ? ' · boleto do condomínio pago' : '') } };
+    const fx = fixados();
     const pino = (a, k) => { const on = fx.includes(a.id); return `<button class="btn-ic nu apps-fixar ${on ? 'on' : ''}"${k === 0 ? ' data-tour="apps.fixar"' : ''} data-fixar="${esc(a.id)}" aria-pressed="${on}" title="${on ? 'Tirar do menu principal' : 'Fixar no menu principal'}">${svg('pin')}</button>`; };
     const item = (a, k) => {
-      const d = vivo[a.id] || {}, href = `#/apps/${esc(a.id)}`, novo = a.novo ? '<span class="rotulo marca">novo</span>' : '', tr = k === 0 ? ' data-tour="apps.cartao"' : '';
+      const href = `#/apps/${esc(a.id)}`, novo = a.novo ? '<span class="rotulo marca">novo</span>' : '', tr = k === 0 ? ' data-tour="apps.cartao"' : '';
+      const vivo = a.notas !== null && a.notas !== undefined ? `${a.notas} ${a.notas === 1 ? 'nota' : 'notas'} em ${a.pasta || a.id + '/'}` : '';
       if (vista === 'icones') return `<div class="apps-item"${tr}><a class="apps-abrir" href="${href}" title="${esc(a.desc)}"><span class="apps-ic g">${svg(a.ic)}</span><b>${esc(a.nome)}</b></a>${pino(a, k)}</div>`;
       if (vista === 'lista') return `<div class="apps-item"${tr}><a class="apps-abrir" href="${href}"><span class="apps-ic">${svg(a.ic)}</span><span class="apps-n"><b>${esc(a.nome)}</b>${novo}</span>
-          <span class="apps-d suave">${esc(a.desc)}</span><span class="apps-v">${esc(d.vivo || '')}</span><span class="apps-s p fraco">${(d.skills || []).map((x) => `<code>${esc(x)}</code>`).join(' ')}</span>${pilulaDominio(d.dominio)}</a>${pino(a, k)}</div>`;
+          <span class="apps-d suave">${esc(a.desc)}</span><span class="apps-v">${esc(vivo)}</span><span class="apps-s p fraco">${(a.skills || []).map((x) => `<code>${esc(x)}</code>`).join(' ')}</span>${pilula(a, esc)}</a>${pino(a, k)}</div>`;
       return `<div class="apps-item"${tr}><a class="apps-abrir" href="${href}"><span class="apps-topo"><span class="apps-ic">${svg(a.ic)}</span><b>${esc(a.nome)}</b>${novo}</span>
-          <span class="apps-cat">${pilulaDominio(d.dominio)}</span><span class="apps-desc suave">${esc(a.desc)}</span></a>${pino(a, k)}</div>`;
+          <span class="apps-cat">${pilula(a, esc)}</span><span class="apps-desc suave">${esc(a.desc)}</span></a>${pino(a, k)}</div>`;
     };
     const novoItem = vista === 'icones' ? `<button class="apps-item apps-novo" data-tour="apps.novo-cartao" data-novo title="Novo app"><span class="apps-ic g">${svg('plus')}</span><b>Novo app</b></button>`
       : `<button class="apps-item apps-novo" data-tour="apps.novo-cartao" data-novo>${svg('plus')}<b>Novo app</b>${vista === 'lista' ? '<span class="p suave">O Claude faz uma entrevista rápida e cria a pasta, a tela e a skill.</span>' : ''}</button>`;
     const g = el.querySelector('#ap-grade'); g.className = 'apps-lista v-' + vista; g.innerHTML = APPS.map(item).join('') + novoItem;
     el.querySelector('#ap-conta').textContent = APPS.length;
+    el.querySelector('#ap-invalidos').innerHTML = INVALIDOS.length ? `<div class="aviso atencao" style="margin-top:12px">${svg('info', 'st atencao')}<div><b>${INVALIDOS.length === 1 ? 'Um manifesto não abriu' : `${INVALIDOS.length} manifestos não abriram`}</b>
+      ${INVALIDOS.map((x) => `<div class="p suave"><code>.lifeos/apps/${esc(x.slug)}/app.yaml</code>: ${esc(x.motivos.slice(0, 3).join('; '))}</div>`).join('')}</div></div>` : '';
     el.querySelectorAll('#ap-vista button').forEach((b) => { const on = b.dataset.v === vista; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); });
   };
   el.innerHTML = `
@@ -224,7 +271,7 @@ function indice(el, app) {
     <div class="pilha g">
       <section data-tour="apps.instalados">
         <div class="sec-tit">Seus apps <span class="contador" id="ap-conta"></span></div>
-        <div id="ap-grade"></div>
+        <div id="ap-grade"></div><div id="ap-invalidos"></div>
       </section>
     </div>`;
   desenhar();
@@ -234,28 +281,35 @@ function indice(el, app) {
     if (alvo('#ap-ajuda')) return ajudaApps(app);
     const v = alvo('#ap-vista button'); if (v) { vista = v.dataset.v; try { localStorage.setItem('lifeos-apps-vista', vista); } catch { /* vale só nesta visita */ } return desenhar(); }
     const f = alvo('[data-fixar]');
-    if (f) { const sim = !fixados().includes(f.dataset.fixar); fixar(f.dataset.fixar, sim); desenhar();
-      return app.toast(sim ? `${esc(APPS.find((a) => a.id === f.dataset.fixar)?.nome || 'App')} agora fica no menu principal.` : 'Tirado do menu principal. O app continua aqui em Apps.'); }
+    if (f) {
+      const id = f.dataset.fixar, sim = !fixados().includes(id);
+      fixar(id, sim, { aoFalhar: (err) => { desenhar(); app.toast(`Não deu para guardar os apps fixados: ${esc(err.message)}`, 5000, { erro: true }); } });
+      desenhar();
+      return app.toast(sim ? `${esc(APPS.find((a) => a.id === id)?.nome || 'App')} agora fica no menu principal.` : 'Tirado do menu principal. O app continua aqui em Apps.');
+    }
   });
-  let sinal = loja.exec('1044')?.estado, quantos = APPS.length;
-  return loja.em('muda', () => { const s = loja.exec('1044')?.estado; if (s !== sinal || APPS.length !== quantos) { sinal = s; quantos = APPS.length; desenhar(); } });
+  const ouvir = (ev) => { const m = ev?.detail; if (!m || m.recurso === 'apps' || m.recurso === 'preferencias') desenhar(); };
+  const p1 = loja.em('muda', ouvir);
+  const fx = () => desenhar();
+  document.addEventListener('lifeos:apps-fixados', fx);
+  return () => { p1(); document.removeEventListener('lifeos:apps-fixados', fx); };
 }
 
 export const paginas = [
   { classe: 'tela-cheia', rota: 'apps', area: 'apps', titulo: null, render: indice,
     tour: {
       nome: 'Apps',
-      resumo: 'Os apps são só o que é personalizado: telas feitas sob medida para uma parte da sua vida, como Finanças e Treino. Cada app é uma pasta de notas, uma tela e uma ou mais skills. O que todo mundo tem (Agenda, Diário, E-mail, Memória) já vem no LifeOS, cada um na sua aba.',
+      resumo: 'Os apps são só o que é personalizado: telas feitas sob medida para uma parte da sua vida, como Finanças e Treino. Cada app é uma pasta de notas, uma tela (um manifesto com blocos prontos) e uma ou mais skills. O que todo mundo tem (Agenda, Diário, E-mail, Memória) já vem no LifeOS, cada um na sua aba.',
       regioes: [
         { sel: '[data-tour="apps.titulo"]', titulo: 'O que é um app', tipo: ['A'], voce: 'Lê a regra da página: app é para o que é seu, uma parte da sua vida que merece uma tela sob medida. Agenda, Diário, E-mail e Memória não aparecem aqui: são nativos e têm aba própria.', claude: 'Nada: é só o título.' },
-        { sel: '[data-tour="apps.vista"]', titulo: 'Formato da lista', tipo: ['A'], voce: 'Escolhe como ver os apps, em três botões: **Só ícone e nome** (a descrição aparece ao parar o mouse no ícone), **Lista** (uma linha por app: descrição, o número do momento, as skills e a categoria) ou **Cartões** (ícone, nome, categoria e uma descrição de até duas linhas; é o formato inicial). A escolha fica guardada neste navegador.', claude: 'Nada: é só o jeito de ver.', como: 'chave `lifeos-apps-vista` do navegador: `icones`, `lista` ou `cartoes`', experimente: 'Clique no botão do meio e veja a lista; depois volte para os cartões.' },
-        { sel: '[data-tour="apps.anatomia"]', titulo: 'Do que um app é feito', tipo: ['A'], voce: 'Clica no "?" para abrir a ajuda: as três peças (uma pasta de notas, uma tela, uma ou mais skills), a escada **Nota → Artefato → App** e quando vale criar um app (as notas se repetem no mesmo formato e você olha para elas com frequência). Fecha em "Entendi", no ×, com Esc ou clicando fora.', claude: 'Só mexe na pasta de notas. A tela lê o que ele escreveu.', como: 'cada skill é um arquivo SKILL.md; as notas são arquivos de texto com propriedades' },
-        { sel: '[data-tour="apps.novo"]', titulo: 'Novo app: a entrevista', tipo: ['B'], voce: 'Clica para abrir a entrevista: o Claude pergunta uma coisa por vez, em 8 perguntas (o assunto, o que cada nota guarda, de onde vêm os dados, a tela, o que ele faz sozinho, com que frequência, o que pede o seu ok e o nome). No fim você confere o resumo do que será criado e clica em **Criar o app**. A mesma entrevista abre pelo "Novo app" do menu "+" do cabeçalho, de qualquer tela.', claude: 'Depois do "Criar o app": lê o contexto, cria a pasta de notas, desenha a tela e escreve a skill (os três em paralelo) e publica. O resultado chega em Entregas como "App novo pronto", com o que ficou combinado; o app entra nesta lista e ganha um widget no Início.', como: '`claude -p "/criar-app …" --model sonnet`. No protótipo o roteiro da entrevista é fixo: só as sugestões mudam conforme o assunto da primeira resposta.', experimente: 'Clique em "Novo app", escolha a ideia "Leituras" e vá respondendo com "Você decide".' },
-        { sel: '[data-tour="apps.instalados"]', titulo: 'Seus apps', tipo: ['A', 'C'], voce: 'Vê todos os seus apps e, no fim, o cartão tracejado "Novo app". O número ao lado do título conta os apps. Um app recém-criado entra aqui sozinho, com a etiqueta "novo".', claude: 'Mantém os dados de cada app em dia: as skills rodam a pedido ou por rotina e escrevem nas notas que a tela lê. Quando termina de criar um app, ele aparece aqui sem recarregar a página.' },
-        { sel: '[data-tour="apps.cartao"]', titulo: 'O cartão de um app', tipo: ['A'], voce: 'Clica em qualquer ponto do cartão para abrir o app. No formato Cartões ele mostra o ícone, o título, a categoria (a pílula colorida) e a descrição. No formato Lista entram também o número do momento e as skills; no formato de ícones ficam só o ícone e o nome.', claude: 'Nada no cartão: ele só leva à tela do app.', experimente: 'Abra o Finanças e volte pela aba Apps.' },
-        { sel: '[data-tour="apps.fixar"]', titulo: 'Fixar no menu principal', tipo: ['A'], voce: 'Passa o mouse no cartão e clica no alfinete do canto: o app vira uma aba do menu principal, logo antes da aba Apps. Fixado, o alfinete fica laranja e sempre à vista; clicando de novo, o app sai do menu (e continua aqui). Em telas de toque o alfinete aparece sempre.', claude: 'Nada: é um atalho seu.', como: 'chave `lifeos-apps-fixados` do navegador (a lista dos apps fixados, na ordem em que você fixou)', experimente: 'Fixe o Treino e veja a aba nova no menu.' },
+        { sel: '[data-tour="apps.vista"]', titulo: 'Formato da lista', tipo: ['A'], voce: 'Escolhe como ver os apps, em três botões: **Só ícone e nome** (a descrição aparece ao parar o mouse no ícone), **Lista** (uma linha por app: descrição, quantas notas a pasta tem, as skills e a categoria) ou **Cartões** (ícone, nome, categoria e uma descrição de até duas linhas; é o formato inicial). A escolha fica guardada neste navegador.', claude: 'Nada: é só o jeito de ver.', como: 'chave `lifeos-apps-vista` do navegador: `icones`, `lista` ou `cartoes`', experimente: 'Clique no botão do meio e veja a lista; depois volte para os cartões.' },
+        { sel: '[data-tour="apps.anatomia"]', titulo: 'Do que um app é feito', tipo: ['A'], voce: 'Clica no "?" para abrir a ajuda: as três peças (uma pasta de notas, uma tela, uma ou mais skills), a escada **Nota → Artefato → App** e quando vale criar um app (as notas se repetem no mesmo formato e você olha para elas com frequência). Fecha em "Entendi", no ×, com Esc ou clicando fora.', claude: 'Só mexe na pasta de notas. A tela lê o que ele escreveu.', como: 'cada app é um manifesto `.lifeos/apps/<app>/app.yaml`: a tela é uma lista de blocos de uma biblioteca fixa, nunca código' },
+        { sel: '[data-tour="apps.novo"]', titulo: 'Novo app: a entrevista', tipo: ['B'], voce: 'Clica para abrir a entrevista: você diz que parte da sua vida o app vai cuidar e o Claude pergunta o resto, uma coisa por vez (o que cada nota guarda, de onde vêm os dados, a tela, o que ele faz sozinho, com que frequência, o que pede o seu ok e o nome). No fim você confere o resumo do que será criado e clica em **Criar o app**. A mesma entrevista abre pelo "Novo app" do menu "+" do cabeçalho, de qualquer tela.', claude: 'Faz as perguntas de verdade, com sugestões para o assunto, e depois do "Criar o app" cria a pasta com o CLAUDE.md dela, a skill, as rotinas (pausadas) e o manifesto. O resultado chega em Entregas como "App novo pronto", com o que ficou combinado; o app entra nesta lista e ganha um widget no Início.', como: 'a execução `/criar-app`: cada pergunta é o evento `pergunta` dela, e a resposta vai por `POST /api/execucoes/<id>/responder`; o manifesto entra por `mcp__lifeos__app_registrar`', experimente: 'Clique em "Novo app", escolha a ideia "Leituras" e vá respondendo com "Você decide".' },
+        { sel: '[data-tour="apps.instalados"]', titulo: 'Seus apps', tipo: ['A', 'C'], voce: 'Vê todos os seus apps e, no fim, o cartão tracejado "Novo app". O número ao lado do título conta os apps. Um app recém-criado entra aqui sozinho, com a etiqueta "novo", e continua aqui depois de recarregar. Um manifesto com problema aparece embaixo, com o motivo.', claude: 'Mantém os dados de cada app em dia: as skills rodam a pedido ou por rotina e escrevem nas notas que a tela lê. Quando termina de criar um app, ele aparece aqui sem recarregar a página.', como: '`GET /api/apps` lê os manifestos de `.lifeos/apps/*/app.yaml`' },
+        { sel: '[data-tour="apps.cartao"]', titulo: 'O cartão de um app', tipo: ['A'], voce: 'Clica em qualquer ponto do cartão para abrir o app. No formato Cartões ele mostra o ícone, o título, a categoria (a pílula) e a descrição. No formato Lista entram também quantas notas a pasta tem e as skills; no formato de ícones ficam só o ícone e o nome.', claude: 'Nada no cartão: ele só leva à tela do app.', experimente: 'Abra o Finanças e volte pela aba Apps.' },
+        { sel: '[data-tour="apps.fixar"]', titulo: 'Fixar no menu principal', tipo: ['A'], voce: 'Passa o mouse no cartão e clica no alfinete do canto: o app vira uma aba do menu principal, logo antes da aba Apps. Fixado, o alfinete fica laranja e sempre à vista; clicando de novo, o app sai do menu (e continua aqui). Em telas de toque o alfinete aparece sempre.', claude: 'Nada: é um atalho seu.', como: '`PATCH /api/apps/<app>` grava a lista em `.lifeos/preferencias.json`, na chave `apps_fixados`, na ordem em que você fixou: vale em qualquer navegador', experimente: 'Fixe o Treino e veja a aba nova no menu.' },
         { sel: '#abas [data-fixado]', titulo: 'O app fixado no menu', tipo: ['A'], voce: 'Clica na aba para abrir o app direto, de qualquer tela. Dentro dele, é a aba do app que fica acesa, e não a aba Apps. Para tirar, volte a Apps e clique no alfinete.', claude: 'Nada: é navegação.' },
-        { sel: '[data-tour="apps.novo-cartao"]', titulo: 'Como responder à entrevista', tipo: ['B'], voce: 'Este cartão tracejado abre a mesma entrevista do botão "Novo app". Em cada pergunta você clica numa opção pronta (nas de múltipla escolha, marca e desmarca e depois clica em "Responder"; as sugestões já vêm marcadas), ou escreve na caixa (Enter envia), ou clica em **Você decide** para ficar com a sugestão. **Voltar** refaz a última resposta. Marcando "Nada por enquanto: só guardar", a pergunta da frequência some. "Cancelar", ×, Esc ou um clique fora descartam tudo.', claude: 'Faz as perguntas com sugestões que mudam conforme o assunto: leituras, viagens, casa, estúdio ou outro.' },
+        { sel: '[data-tour="apps.novo-cartao"]', titulo: 'Como responder à entrevista', tipo: ['B'], voce: 'Este cartão tracejado abre a mesma entrevista do botão "Novo app". Em cada pergunta você clica numa opção pronta (nas de múltipla escolha, marca e desmarca e depois clica em "Responder"; as sugestões já vêm marcadas), ou escreve na caixa (Enter envia), ou clica em **Você decide** para ficar com a sugestão. **Voltar** refaz a última resposta: o Claude recebe a correção e pergunta de novo a partir dali. Marcando "Nada por enquanto: só guardar", a pergunta da frequência some. "Cancelar", ×, Esc ou um clique fora param a entrevista e nada é criado.', claude: 'Faz as perguntas com sugestões para o assunto da sua primeira resposta.' },
       ],
     } },
 ];

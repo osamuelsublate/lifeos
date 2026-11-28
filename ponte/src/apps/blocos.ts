@@ -165,7 +165,8 @@ const ListaPendencias = z
     /** Uma faixa do Claude dentro da caixa (ex.: o ajuste do dia), lida de um campo da nota. */
     aviso: z.object({ titulo: z.string().max(60), campo: Campo }).strict().optional(),
     estilo: z.enum(["lista", "semana"]).optional(),
-    progresso: z.boolean().optional(),
+    /** A contagem "N de T <itens>" e a barra no cabeçalho; um texto troca a palavra "itens" (ex.: "exercícios"). */
+    progresso: z.union([z.boolean(), z.string().max(30)]).optional(),
     vazio: z.string().max(200).optional(),
   })
   .strict();

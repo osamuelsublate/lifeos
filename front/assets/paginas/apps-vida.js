@@ -1,291 +1,429 @@
-// Apps personalizados: Finanças (painel + lançamentos) e Treino (plano da semana, cargas, Skyline 3D do volume e os anéis
-// de recuperação em 3D). O Diário saiu daqui: é parte nativa do LifeOS (assets/paginas/diario.js).
-import * as D from '../dados/apps-vida.js';
+// A biblioteca de blocos da tela de um app (prompt §8.9): um desenhista para cada tipo de bloco do manifesto. A ponte
+// resolve a consulta de cada bloco (`ponte/src/apps/resolver.ts`) e manda os dados prontos; aqui só se desenha e se
+// liga o gesto. Finanças e Treino (que eram telas próprias no protótipo) são manifestos desenhados por estes mesmos
+// blocos. Bloco novo entra aqui e em `ponte/src/apps/blocos.ts`, com teste; um app nunca traz JavaScript.
+//
+// Todo texto que vem do cofre passa por `esc`.
 
 const DIAS = ['seg', 'ter', 'qua', 'qui', 'sex', 'sáb', 'dom'];
-const horas = (h) => { const m = Math.round(h * 60); return `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')}`; };
-const pedir = (app, texto, modelo) => { const r = app.loja.criar(texto, { modelo }); app.toast(`Pedido enviado ao Claude. Aviso quando estiver pronto.`); app.ir('entregas/' + r.id); };
+const SEM = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];
+const MES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
+const MES_LONGO = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
 
-// ================================================================== FINANÇAS
-function financas(el, app) {
-  const { loja, svg, esc } = app;
-  const f = D.fin, gasto = f.categorias.reduce((s, c) => s + c[1], 0);
-  let filtro = { q: '', sem: false };
-  const maxSem = Math.max(...f.semanas.flatMap((s) => [s[1], s[2]]));
-  el.innerHTML = `
-    <div class="titulo-pag"><h1>Finanças <span class="n">${f.mes}</span></h1>
-      <div class="acoes"><button class="btn" data-a="rodar" data-tour="fin.rodar">${svg('zap')}<span class="some-m">Rodar </span>/check-financas</button>
-        <button class="btn pri" data-a="perguntar" data-tour="fin.perguntar">${svg('sparkle')}<span class="some-m">Perguntar ao Claude</span></button></div></div>
-    <div id="fi-aviso" data-tour="fin.aviso"></div>
-    <section class="fi-cartoes" data-tour="fin.resumo">
-      <div class="cartao"><span class="p suave">Gasto no mês</span><b class="fi-num">${D.brl0(gasto)}</b>
-        <div class="barra"><i style="width:${Math.round(gasto / f.orcamento * 100)}%"></i></div><span class="p suave">${Math.round(gasto / f.orcamento * 100)}% do orçamento, com 83% do mês passado</span></div>
-      <div class="cartao"><span class="p suave">Orçamento</span><b class="fi-num">${D.brl0(f.orcamento)}</b><span class="p suave">9 categorias · definido em <code>financas/CLAUDE.md</code></span></div>
-      <div class="cartao"><span class="p suave">Ainda sobra</span><b class="fi-num" style="color:var(--sucesso)">${D.brl0(f.orcamento - gasto)}</b><span class="p suave">${D.brl0(f.orcamento - gasto - 742)} depois do condomínio · 4 dias para o fim do mês</span></div>
-      <div class="cartao"><span class="p suave">Contra outubro, até o dia 25</span><b class="fi-num">−${Math.round((1 - gasto / f.gastoOutubro) * 100)}%</b><span class="p suave">${D.brl0(f.gastoOutubro - gasto)} a menos · Restaurantes foi o que mais caiu</span></div>
-    </section>
-    <div class="colunas" style="margin-top:24px">
-      <div class="pilha g">
-        <section class="caixa" data-tour="fin.categorias">
-          <div class="caixa-cab">Gastos por categoria <span class="suave p direita" style="font-weight:400">gasto de orçamento</span></div>
-          <div class="caixa-corpo fi-cats">${f.categorias.map(([n, g, o]) => { const p = g / o; return `
-            <div class="fi-cat"><span class="fi-cat-n">${esc(n)}${p >= 0.9 ? ` <span class="rotulo atencao">${Math.round(p * 100)}%</span>` : ''}</span>
-              <div class="barra ${p >= 0.9 ? 'fi-alerta' : ''}"><i style="width:${Math.min(100, p * 100)}%"></i></div>
-              <span class="mono fi-cat-v">${D.brl0(g)} <span class="suave">de ${D.brl0(o)}</span></span></div>`; }).join('')}</div>
-        </section>
-        <section class="caixa" data-tour="fin.lancamentos">
-          <div class="caixa-cab fi-cab"><span id="fi-n"></span>
-            <div class="seg direita" id="fi-seg" data-tour="fin.filtro"><button class="on" data-s="">Todos</button><button data-s="1">Sem categoria <span class="contador" id="fi-pend"></span></button></div></div>
-          <div class="fi-busca" data-tour="fin.busca"><label class="campo">${svg('search')}<input id="fi-q" placeholder="Filtrar lançamentos" autocomplete="off"></label></div>
-          <div id="fi-lista"></div>
-          <div class="fi-pe p suave" data-tour="fin.pe">Mostrando os lançamentos de 14 a 25 de novembro, ${D.lancamentos.length} de ${f.lancamentosMes} do mês. Última sincronização: ${f.ultimaSinc}.</div>
-        </section>
-      </div>
-      <aside class="lateral">
-        <section data-tour="fin.contas"><h3>Contas a pagar</h3><ul class="fi-contas" id="fi-contas"></ul></section>
-        <section data-tour="fin.semanas"><h3>Gasto por semana</h3>
-          <div class="fi-sem">${f.semanas.map(([r, n, o]) => `<div class="fi-sem-col" title="${r} nov: ${D.brl0(n)} · outubro: ${D.brl0(o)}">
-            <div class="fi-sem-b"><i class="out" style="height:${o / maxSem * 100}%"></i><i style="height:${n / maxSem * 100}%"></i></div><span class="mono">${(n / 1000).toFixed(1).replace('.', ',')}k</span><small>${r}</small></div>`).join('')}</div>
-          <div class="prop-leg"><span><i class="bolinha" style="width:8px;height:8px;background:var(--marca)"></i> novembro</span><span><i class="bolinha" style="width:8px;height:8px;background:var(--neutro)"></i> outubro</span></div>
-          <p class="p suave" style="margin-top:8px">A primeira semana é a mais alta todo mês: é quando sai o aluguel.</p></section>
-        <section data-tour="fin.meta"><h3>${svg('plane')}${esc(f.meta.nome)}</h3>
-          <div class="barra sucesso"><i style="width:${f.meta.tem / f.meta.alvo * 100}%"></i></div>
-          <p class="p" style="margin-top:8px"><b>${D.brl0(f.meta.tem)}</b> <span class="suave">de ${D.brl0(f.meta.alvo)} · ${Math.round(f.meta.tem / f.meta.alvo * 100)}%</span></p>
-          <p class="p suave">Guardando ${D.brl0(f.meta.porMes)} por mês, fecha em ${f.meta.quando}. Passagem: teto de R$ 3.600; a <a href="#/atividade/1039">Vigia de passagens</a> achou por R$ 3.480.</p></section>
-      </aside>
-    </div>`;
-
-  const ESTADO_CONTA = { aprovar: ['relc', 'feito'], aberta: ['pontoc', 'neutro'], agendada: ['clock', 'neutro'], paga: ['okc', 'sucesso'], pagando: ['giro', 'atencao gira'], recusada: ['xc', 'perigo'] };
-  const desenhar = () => {
-    // o aviso do banco some se uma execução do /check-financas terminar bem (depois de reconectar)
-    const sincOk = loja.execucoes.some((r) => r.fluxo === '/check-financas' && r.estado === 'feito' && !r.gerada && Date.now() - r.inicio < 864e5); // só vale uma execução de hoje (o histórico antigo não conta)
-    el.querySelector('#fi-aviso').innerHTML = sincOk
-      ? `<div class="aviso fi-av">${svg('okc', 'st sucesso')}<div><b>Extrato sincronizado</b><div class="p suave">O conector do Banco voltou a responder. Fechamento da semana atualizado.</div></div></div>`
-      : `<div class="aviso atencao fi-av">${svg('info', 'st atencao')}<div><b>O extrato não sincroniza desde ontem, 08:12</b>
-          <div class="p suave">O token do conector do Banco expirou e o /check-financas falhou (<a href="#/atividade/1037">execução #1037</a>). Os números abaixo vão até 25 de novembro.</div></div>
-          <div class="acoes"><a class="btn p" href="#/config/conectores">${svg('link')}Reconectar</a></div></div>`;
-    // o boleto do condomínio acompanha a aprovação #1044
-    const ap = loja.exec('1044');
-    el.querySelector('#fi-contas').innerHTML = f.contas.map((c) => {
-      let est = c.estado, nota = c.nota, acao = '';
-      if (c.estado === 'aprovar') {
-        if (!ap || ap.estado === 'aguardando') { nota = 'aguardando sua aprovação'; acao = `<a class="btn p" data-tour="fin.revisar" href="#/${c.rota}">Revisar</a>`; }
-        else if (ap.estado === 'rodando') { est = 'pagando'; nota = 'aprovado: o Claude está pagando'; }
-        else if (ap.estado === 'feito') { est = 'paga'; nota = 'paga com a sua aprovação'; }
-        else { est = 'recusada'; nota = 'você recusou: nada foi pago'; acao = `<a class="btn p" data-tour="fin.revisar" href="#/${c.rota}">Ver</a>`; }
-      }
-      const [ic, cls] = ESTADO_CONTA[est];
-      return `<li>${svg(ic, 'st ' + cls)}<div class="corpo"><b>${esc(c.nome)}</b><div class="p ${est === 'aprovar' ? '' : 'suave'}" ${est === 'aprovar' ? 'style="color:var(--feito)"' : ''}>${est === 'paga' || est === 'aprovar' || est === 'pagando' || est === 'recusada' ? '' : `vence ${c.vence} · `}${esc(nota)}${est === 'aprovar' ? ` · vence ${c.vence}` : ''}</div></div>
-        <div class="fi-conta-f"><span class="mono">${D.brl(c.valor)}</span>${acao}</div></li>`;
-    }).join('');
-    const pend = D.lancamentos.filter((l) => !l.cat).length;
-    el.querySelector('#fi-pend').textContent = pend; el.querySelector('#fi-pend').hidden = !pend;
-    const vis = D.lancamentos.filter((l) => (!filtro.sem || !l.cat) && (!filtro.q || (l.desc + ' ' + (l.cat || '') + ' ' + l.conta).toLowerCase().includes(filtro.q)));
-    el.querySelector('#fi-n').textContent = `${vis.length} ${vis.length === 1 ? 'lançamento' : 'lançamentos'}`;
-    const semCat = vis.find((l) => !l.cat)?.id; // só para o tour: o primeiro lançamento e a primeira sugestão ganham a âncora
-    el.querySelector('#fi-lista').innerHTML = vis.map((l, k) => `
-      <div class="item compacto fi-lanc"${k === 0 ? ' data-tour="fin.lancamento"' : ''}><span class="fi-dia suave">${l.data}</span>
-        <div class="corpo"><span class="tit">${esc(l.desc)}</span>
-          <div class="meta">${l.cat ? `<span class="rotulo ${l.aceito ? 'marca' : ''}">${esc(l.cat)}</span>` : `<span class="rotulo atencao">sem categoria</span>`}<span>${esc(l.conta)}</span>
-            ${l.cat ? '' : `<span class="fi-sug">${svg('sparkle')} Claude sugere <b>${esc(l.sug)}</b>: ${esc(l.porque)}</span>`}</div></div>
-        <div class="fim">${l.cat ? '' : `<span class="fi-acoes"${l.id === semCat ? ' data-tour="fin.sugestao"' : ''}><button class="btn p" data-aceitar="${l.id}">${svg('check')}Aceitar</button><button class="btn-ic nu" id="fi-tr-${l.id}" data-trocar="${l.id}" title="Escolher outra categoria">${svg('chevdown')}</button></span>`}
-          <span class="mono fi-val ${l.valor > 0 ? 'entra' : ''}">${D.brl(l.valor, true)}</span></div></div>`).join('')
-      || `<div class="vazio">${svg('okc')}<h3>${filtro.sem ? 'Tudo categorizado' : 'Nenhum lançamento'}</h3><p>${filtro.sem ? 'O Claude usa as suas escolhas para categorizar os próximos sozinho.' : 'Nada bate com esse filtro.'}</p></div>`;
-  };
-  desenhar();
-  const categorizar = (id, cat) => {
-    const l = D.lancamentos.find((x) => x.id === id); if (!l) return;
-    l.cat = cat; l.aceito = true; desenhar();
-    app.toast(`<b>${esc(l.desc)}</b> → ${esc(cat)}. O Claude anotou a regra em <code>financas/CLAUDE.md</code>.`);
-  };
-  el.addEventListener('click', (e) => {
-    const a = e.target.closest('[data-a]')?.dataset.a;
-    if (a === 'rodar') pedir(app, '/check-financas', 'Sonnet');
-    else if (a === 'perguntar') app.abrirPaleta('Sobre minhas finanças de novembro: ');
-    const ac = e.target.closest('[data-aceitar]'); if (ac) { const l = D.lancamentos.find((x) => x.id === +ac.dataset.aceitar); categorizar(l.id, l.sug); return; }
-    const tr = e.target.closest('[data-trocar]');
-    if (tr) {
-      const id = +tr.dataset.trocar;
-      const m = app.menu(tr, `<h4>Categoria</h4>` + [...f.categorias.map((c) => c[0]), 'Reembolso'].map((c) => `<button data-cat="${esc(c)}">${esc(c)}</button>`).join(''));
-      m?.addEventListener('click', (ev) => { const b = ev.target.closest('[data-cat]'); if (b) categorizar(id, b.dataset.cat); });
-      return;
-    }
-    const s = e.target.closest('#fi-seg button');
-    if (s) { filtro.sem = !!s.dataset.s; el.querySelectorAll('#fi-seg button').forEach((b) => b.classList.toggle('on', b === s)); desenhar(); }
-  });
-  el.querySelector('#fi-q').addEventListener('input', (e) => { filtro.q = e.target.value.trim().toLowerCase(); desenhar(); });
-  return loja.em('muda', desenhar);
-}
-
-// ================================================================== TREINO
-function graficoCargas(W = 640) {
-  const { semanas, series } = D.treino.cargas;
-  const estreito = W < 480, H = estreito ? 200 : 240, E = 30, Dr = 62, T = 12, B = 26, min = 35, max = 85;
-  const x = (k) => E + (k / (semanas.length - 1)) * (W - E - Dr), y = (v) => T + (1 - (v - min) / (max - min)) * (H - T - B);
-  const kg = (v) => String(v).replace('.', ',');
-  const grade = [40, 50, 60, 70, 80].map((v) => `<line x1="${E}" x2="${W - Dr}" y1="${y(v)}" y2="${y(v)}" class="g"/><text x="${E - 8}" y="${y(v) + 4}" text-anchor="end">${v}</text>`).join('');
-  const eixo = semanas.map((s, k) => (estreito && k % 2 ? '' : `<text x="${x(k)}" y="${H - 6}" text-anchor="middle">${s}</text>`)).join('');
-  const linhas = series.map((s) => `
-    <polyline points="${s.v.map((v, k) => `${x(k).toFixed(1)},${y(v).toFixed(1)}`).join(' ')}" style="stroke:var(--${s.cor})"/>
-    ${s.v.map((v, k) => `<circle cx="${x(k).toFixed(1)}" cy="${y(v).toFixed(1)}" r="${k === s.v.length - 1 ? 4.5 : 3}" style="fill:var(--${s.cor})"><title>${s.nome}: ${kg(v)} kg · semana de ${semanas[k]}</title></circle>`).join('')}
-    <text x="${x(s.v.length - 1) + 10}" y="${y(s.v.at(-1)) + 4}" class="fim" style="fill:var(--${s.cor})">${kg(s.v.at(-1))} kg</text>`).join('');
-  return `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" class="tr-graf" role="img" aria-label="Evolução das cargas em 8 semanas">${grade}${eixo}${linhas}</svg>`;
-}
-
-function treinoPag(el, app) {
-  const { svg, esc } = app;
-  const T = D.treino;
-  const nivel = (v) => (v <= 0.02 ? 0 : v < 0.3 ? 1 : v < 0.5 ? 2 : v < 0.7 ? 3 : 4);
-  const sessoes = D.volume.flat().filter((v) => v > 0.02).length;
-  el.innerHTML = `
-    <div class="titulo-pag"><h1>Treino <span class="n">semana de 23 a 29 de novembro</span></h1>
-      <div class="acoes"><button class="btn pri" data-a="ajustar" data-tour="treino.ajustar">${svg('sparkle')}Ajustar o plano</button></div></div>
-    <section class="tr-semana" id="tr-semana" data-tour="treino.semana"></section>
-    <div class="colunas" style="margin-top:24px">
-      <div class="pilha g">
-        <section class="caixa" data-tour="treino.hoje">
-          <div class="caixa-cab tr-cab" data-tour="treino.progresso">${svg('dumbbell')}Hoje · Força C <span class="suave" style="font-weight:400" id="tr-prog"></span>
-            <div class="barra direita" style="width:120px"><i id="tr-barra"></i></div></div>
-          <div class="aviso marca tr-nota" data-tour="treino.nota">${svg('sparkle', 'st')}<div><b>Ajuste do Claude</b><div class="p">${esc(T.nota)}</div></div></div>
-          <div id="tr-lista" data-tour="treino.exercicios"></div>
-        </section>
-        <section class="caixa" data-tour="treino.cargas">
-          <div class="caixa-cab">Evolução das cargas <span class="suave p direita" style="font-weight:400">kg · 8 semanas</span></div>
-          <div class="caixa-corpo"><div id="tr-cargas" class="tr-cargas"></div>
-            <div class="prop-leg">${T.cargas.series.map((s) => `<span><i class="bolinha" style="width:8px;height:8px;background:var(--${s.cor})"></i> <b>${s.nome}</b> <span class="suave">+${String(s.v.at(-1) - s.v[0]).replace('.', ',')} kg</span></span>`).join('')}</div></div>
-        </section>
-        <section class="caixa" data-tour="treino.volume">
-          <div class="caixa-cab tr-cab"><span>${sessoes} sessões no último ano</span>
-            <div class="seg direita" id="tr-modo" data-tour="treino.modo"><button class="on" data-m="grafico">Gráfico</button><button data-m="skyline">${svg('cubo3')}Skyline 3D</button></div></div>
-          <div class="caixa-corpo">
-            <div id="tr-grafico" data-tour="treino.heat">
-              <div class="heat">${D.volume.map((sem, s) => sem.map((v, d) => `<i data-n="${nivel(v)}" title="${v > 0.02 ? `volume ${Math.round(v * 100)}%` : 'descanso'} · ${DIAS[d]}, há ${51 - s} ${51 - s === 1 ? 'semana' : 'semanas'}"></i>`).join('')).join('')}</div>
-              <div class="linha-flex quebra" style="margin-top:12px"><span class="p suave">Volume por dia (séries × carga, e quilômetros na corrida). Duas pausas no ano: férias em março e a gripe de julho.</span>
-                <span class="heat-leg direita">Menos ${[0, 1, 2, 3, 4].map((n) => `<i style="background:var(--heat${n})"></i>`).join('')} Mais</span></div>
-            </div>
-            <div class="cena skyline" id="tr-skyline" hidden></div>
-            <div class="dica-3d" id="tr-dica" hidden></div>
-          </div>
-        </section>
-      </div>
-      <aside class="lateral">
-        <section data-tour="treino.aneis"><h3>Recuperação <span class="rotulo direita" title="Arraste para girar">${svg('cubo3')}3D</span></h3>
-          <div class="cena tr-aneis" id="tr-aneis" title="Arraste para girar"></div>
-          <ul class="tr-aneis-leg" id="tr-aneis-leg" data-tour="treino.aneis-leg"></ul></section>
-        <section data-tour="treino.sono"><h3>Sono × treino</h3>
-          <div class="tr-sono"><span class="tr-meta" style="bottom:${T.metaSono / 9 * 100}%"><em>meta 7 h 30</em></span>
-            ${T.sono.map(([d, h]) => `<i class="${h < 6.5 ? 'baixo' : ''}" style="height:${h / 9 * 100}%" title="${d}: ${horas(h)}"></i>`).join('')}</div>
-          <div class="tr-sono-leg">${T.sono.map(([d, , tr]) => `<span title="${tr ? 'treinou' : tr === false ? 'descanso' : 'hoje'}">${d}${tr ? svg('dumbbell') : '<i class="ic"></i>'}</span>`).join('')}</div>
-          <p class="p suave" style="margin-top:8px">Duas noites abaixo de 6 h 30 esta semana. É por isso que o treino de hoje veio menor.</p></section>
-        <section data-tour="treino.recordes"><h3>Recordes recentes</h3>
-          <ul class="tr-rec">${T.recordes.map((r) => `<li>${svg(r.ic)}<div><b>${esc(r.nome)}</b><div class="p suave">${r.quando}</div></div><span class="mono">${esc(r.val)}</span></li>`).join('')}</ul></section>
-      </aside>
-    </div>`;
-
-  const ESTADO = { feito: ['okc', 'sucesso', 'feito'], hoje: ['pontoc', 'atencao', 'hoje'], pendente: ['pontoc', 'neutro', 'a fazer'], descanso: ['bed', 'neutro', 'descanso'] };
-  let cenaAneis = null, sky = null, vivo = true;
-  const aneisAgora = () => { const feitas = T.semana.filter((d) => d.estado === 'feito').length; return T.aneis.map((a) => (a.id === 'carga' ? { ...a, valor: feitas / 6, txt: `${feitas} de 6 sessões` } : a)); };
-  const desenhar = () => {
-    const n = T.hoje.filter((x) => x.feito).length, tudo = n === T.hoje.length;
-    T.semana[3].estado = tudo ? 'feito' : 'hoje';
-    el.querySelector('#tr-semana').innerHTML = T.semana.map((d) => { const [ic, cls, nome] = ESTADO[d.estado]; return `
-      <div class="tr-dia ${d.estado}"><div class="tr-dia-cab"><span>${d.d} <b>${d.n}</b></span>${svg(ic, 'st ' + cls)}</div>
-        <div class="tr-dia-corpo"><b>${esc(d.nome)}</b><div class="p suave">${esc(d.det || '—')}</div></div><span class="p tr-dia-est">${nome}</span></div>`; }).join('');
-    el.querySelector('#tr-prog').textContent = `${n} de ${T.hoje.length} exercícios`;
-    el.querySelector('#tr-barra').style.width = (n / T.hoje.length) * 100 + '%';
-    el.querySelector('#tr-lista').innerHTML = T.hoje.map((x) => `
-      <label class="item compacto tr-ex ${x.feito ? 'feito' : ''}"><input type="checkbox" data-ex="${x.id}" ${x.feito ? 'checked' : ''}>
-        <div class="corpo"><span class="tit">${esc(x.nome)}</span>${x.antes ? `<div class="meta"><span class="rotulo marca">reduzido</span><span>era ${x.antes}</span></div>` : ''}</div>
-        <div class="fim"><span class="mono">${x.serie}</span><span class="mono tr-carga">${x.carga}</span></div></label>`).join('');
-    const an = aneisAgora();
-    el.querySelector('#tr-aneis-leg').innerHTML = an.map((a) => `<li data-anel="${a.id}"><i class="bolinha" style="background:var(--${a.cor})"></i><div><b>${esc(a.nome)}</b><div class="p suave">${esc(a.txt)}</div></div><span class="mono">${Math.round(a.valor * 100)}%</span></li>`).join('');
-    cenaAneis?.atualizar(an);
-  };
-  desenhar();
-  const cx = el.querySelector('#tr-cargas');
-  let largura = 0;
-  const ro = new ResizeObserver(() => { const w = Math.floor(cx.clientWidth); if (w && w !== largura) { largura = w; cx.innerHTML = graficoCargas(w); } });
-  ro.observe(cx);
-
-  import('../tres-vida.js').then((t) => {
-    if (!vivo) return;
-    cenaAneis = t.aneis(el.querySelector('#tr-aneis'), { aneis: aneisAgora(), aoPassar(id) { el.querySelectorAll('[data-anel]').forEach((li) => li.classList.toggle('on', li.dataset.anel === id)); } });
-  }).catch(() => el.querySelector('#tr-aneis').classList.add('sem-3d'));
-
-  function alternar(modo) {
-    el.querySelectorAll('#tr-modo button').forEach((b) => b.classList.toggle('on', b.dataset.m === modo));
-    el.querySelector('#tr-grafico').hidden = modo !== 'grafico';
-    const cena = el.querySelector('#tr-skyline'), dica = el.querySelector('#tr-dica');
-    cena.hidden = modo !== 'skyline'; dica.hidden = true;
-    if (modo === 'skyline' && !sky) {
-      app.tres().then((t) => {
-        if (!vivo) return;
-        sky = t.skyline(cena, { semanas: D.volume, aoPassar(p) {
-          dica.hidden = !p;
-          if (p) { dica.textContent = `${p.valor > 0.02 ? 'volume ' + Math.round(p.valor * 100) + '%' : 'descanso'} · ${DIAS[p.dia]}`; dica.style.left = cena.offsetLeft + p.x + 'px'; dica.style.top = cena.offsetTop + p.y + 'px'; }
-        } });
-      }).catch(() => cena.classList.add('sem-3d'));
-    }
+export const num = (v) => { const n = typeof v === 'number' ? v : Number(String(v ?? '').replace(',', '.')); return Number.isFinite(n) ? n : 0; };
+export const brl0 = (v) => (num(v) < 0 ? '−' : '') + 'R$ ' + Math.round(Math.abs(num(v))).toLocaleString('pt-BR');
+export const brl = (v, sinal = false) => (sinal && num(v) > 0 ? '+' : num(v) < 0 ? '−' : '') + 'R$ ' + Math.abs(num(v)).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const horas = (h) => { const m = Math.round(num(h) * 60); return `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')}`; };
+export function fmt(v, formato, sinal = false) {
+  if (v === null || v === undefined || v === '') return '—';
+  switch (formato) {
+    case 'reais': return brl0(v);
+    case 'reais2': return brl(v, sinal);
+    case 'pct': return Math.round(num(v) * 100) + '%';
+    case 'horas': return horas(v);
+    case 'kg': return String(v).replace('.', ',') + ' kg';
+    case 'numero': return num(v).toLocaleString('pt-BR', { maximumFractionDigits: 1 });
+    case 'data': return dataCurta(v);
+    default: return String(v);
   }
-  el.addEventListener('change', (e) => {
-    const c = e.target.closest('[data-ex]'); if (!c) return;
-    const x = T.hoje.find((y) => y.id === c.dataset.ex); x.feito = c.checked; desenhar();
-    if (T.hoje.every((y) => y.feito)) app.toast('Treino de hoje completo. <b>4 de 6</b> sessões na semana; o Claude anota em <code>treino/2026-11.md</code>.');
-  });
-  el.addEventListener('click', (e) => {
-    const m = e.target.closest('#tr-modo button'); if (m) { alternar(m.dataset.m); return; }
-    if (e.target.closest('[data-a="ajustar"]')) {
-      const j = app.janela(`
-        <div class="janela-cab">${svg('sparkle')}Ajustar o plano de treino<button class="btn-ic nu direita" data-fechar title="Fechar">${svg('x')}</button></div>
-        <div class="janela-corpo pilha"><p class="suave">Diga o que mudar. O Claude reescreve <code>treino/plano.md</code> levando em conta o sono, a agenda e as cargas atuais.</p>
-          <div class="di-temas">${['Deixar a semana mais leve', 'Trocar a corrida de sábado por bicicleta', 'Subir a carga do supino', 'Viajo na semana que vem: treinos de hotel'].map((s) => `<button class="rotulo" data-sug>${s}</button>`).join('')}</div>
-          <textarea class="entrada" id="tr-pedido" rows="3" placeholder="Ex.: tirar o treino de sexta e compensar no domingo"></textarea></div>
-        <div class="janela-pe"><button class="btn" data-fechar>Cancelar</button><button class="btn pri" id="tr-enviar">${svg('sparkle')}Pedir ao Claude</button></div>`);
-      const txt = j.el.querySelector('#tr-pedido'); txt.focus();
-      j.el.addEventListener('click', (ev) => {
-        const s = ev.target.closest('[data-sug]'); if (s) { txt.value = s.textContent; txt.focus(); }
-        if (ev.target.closest('#tr-enviar')) { const v = txt.value.trim(); if (!v) { txt.focus(); return; } j.fechar(); pedir(app, '/treino ' + v, 'Sonnet'); }
-      });
-    }
-  });
-  return () => { vivo = false; ro.disconnect(); cenaAneis?.destruir(); sky?.destruir(); };
+}
+export const dataCurta = (iso) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || '')); return m ? `${+m[3]} ${MES[+m[2] - 1]}` : String(iso ?? ''); };
+const diaSem = (iso) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || '')); return m ? SEM[new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).getUTCDay()] : ''; };
+
+/** Os `{mes}` e `{semana}` dos textos do manifesto, com a data de hoje (`loja.hoje()`). */
+export function textoDoDia(t, hoje) {
+  if (!t) return '';
+  const [a, m, d] = String(hoje).split('-').map(Number);
+  const seg = new Date(Date.UTC(a, m - 1, d)); seg.setUTCDate(seg.getUTCDate() - ((seg.getUTCDay() + 6) % 7));
+  const dom = new Date(seg); dom.setUTCDate(dom.getUTCDate() + 6);
+  const semana = seg.getUTCMonth() === dom.getUTCMonth() ? `semana de ${seg.getUTCDate()} a ${dom.getUTCDate()} de ${MES_LONGO[dom.getUTCMonth()]}`
+    : `semana de ${seg.getUTCDate()} de ${MES_LONGO[seg.getUTCMonth()]} a ${dom.getUTCDate()} de ${MES_LONGO[dom.getUTCMonth()]}`;
+  return String(t).replace(/\{mes\}/g, `${MES_LONGO[m - 1]} de ${a}`).replace(/\{semana\}/g, semana);
 }
 
-// ================================================================== rotas e tours
-export const paginas = [
-  { classe: 'tela-cheia', rota: 'apps/financas', area: 'apps', titulo: 'Finanças', render: financas,
-    tour: { nome: 'Finanças', resumo: 'O mês em uma página: quanto saiu, em quê, o que falta pagar e o que o Claude não soube categorizar. Ele lê e organiza; pagar sempre passa por você.', regioes: [
-      { sel: '[data-tour="fin.rodar"]', titulo: 'Rodar /check-financas', tipo: ['B'], voce: 'Clica para pedir o fechamento agora, sem esperar a rotina de sexta. Um aviso confirma o pedido e você é levado à entrega dele para acompanhar.', claude: 'Lê o extrato pelo conector do Banco, categoriza o que chegou e atualiza o fechamento. O resultado chega em Entregas.', como: '`claude -p "/check-financas" --model sonnet`. Enquanto o Banco está com o token vencido, o pedido para na etapa do extrato e a entrega explica o problema; depois de reconectar o Banco em Configurações → Conectores, rodar de novo passa.' },
-      { sel: '[data-tour="fin.perguntar"]', titulo: 'Perguntar ao Claude', tipo: ['B'], voce: 'Clica para abrir o chat flutuante já com "Sobre minhas finanças de novembro: " escrito. Completa a pergunta e envia com Enter. No celular o botão mostra só o ícone.', claude: 'Responde no chat, vendo esta tela. Se a mensagem for um pedido de trabalho, o resultado chega em Entregas e o chat avisa.', experimente: 'Clique e pergunte quanto falta para estourar Restaurantes.' },
-      { sel: '[data-tour="fin.aviso"]', titulo: 'Estado do extrato', tipo: ['A', 'C'], voce: 'Vê se os números estão em dia. Quando o conector do Banco cai, a faixa fica amarela: diz desde quando o extrato não sincroniza, aponta a execução que falhou e traz o botão "Reconectar", que leva a Configurações → Conectores. Com o extrato em dia, a faixa só confirma: "Extrato sincronizado".', claude: 'Avisa quando não consegue ler o extrato e mostra em qual execução falhou. Quando um /check-financas termina bem hoje, troca o aviso por "Extrato sincronizado", sem recarregar.', experimente: 'Clique em "Reconectar", reconecte o Banco em Conectores e rode o /check-financas de novo.' },
-      { sel: '[data-tour="fin.resumo"]', titulo: 'Resumo do mês', tipo: ['C'], voce: 'Lê quatro cartões: o gasto no mês (com a barra do quanto do orçamento já foi), o orçamento, quanto ainda sobra e a comparação com o mês passado até o mesmo dia.', claude: 'Soma os lançamentos a cada sincronização e no fechamento de sexta.', como: 'rotina `/check-financas`, sex 18:00; o orçamento fica em `financas/CLAUDE.md`' },
-      { sel: '[data-tour="fin.categorias"]', titulo: 'Por categoria', tipo: ['A', 'C'], voce: 'Vê, por categoria, o gasto e o orçamento. A partir de 90% a barra muda de cor e aparece a etiqueta com a porcentagem.', claude: 'Categoriza cada lançamento com as regras de `financas/CLAUDE.md`.' },
-      { sel: '[data-tour="fin.lancamentos"]', titulo: 'Lançamentos', tipo: ['A', 'C'], voce: 'Vê os lançamentos do período, filtra, busca e resolve os "sem categoria". O título conta quantos estão na tela.', claude: 'Sugere a categoria e diz por quê. Cada escolha sua vira uma regra para os próximos.', experimente: 'Clique em "Sem categoria" e aceite uma sugestão.' },
-      { sel: '[data-tour="fin.filtro"]', titulo: 'Todos ou sem categoria', tipo: ['A'], voce: 'Alterna entre todos os lançamentos e só os que estão sem categoria. O número ao lado mostra quantos faltam e some quando chega a zero; aí o filtro mostra "Tudo categorizado".', claude: 'Nada: é um filtro.' },
-      { sel: '[data-tour="fin.busca"]', titulo: 'Filtrar lançamentos', tipo: ['A'], voce: 'Digita um trecho e a lista filtra na hora pela descrição, pela categoria ou pela conta. Vale junto com o filtro "Sem categoria". Sem resultado, a lista mostra "Nenhum lançamento".', claude: 'Nada: a busca é no front.', experimente: 'Digite "mercado".' },
-      { sel: '[data-tour="fin.lancamento"]', titulo: 'Um lançamento', tipo: ['A', 'C'], voce: 'Lê a data, a descrição, a categoria (ou "sem categoria", em amarelo), a conta ou o cartão e o valor: saída com sinal de menos, entrada em verde com sinal de mais. A categoria que você mesmo escolheu fica em laranja.', claude: 'Traz os lançamentos do banco e categoriza os que as regras cobrem.' },
-      { sel: '[data-tour="fin.sugestao"]', titulo: 'Aceitar ou trocar a categoria', tipo: ['A', 'C'], voce: 'Clica em "Aceitar" para ficar com a categoria que o Claude sugeriu (ela e o motivo aparecem na linha). Para outra, clica na setinha e escolhe na lista "Categoria": as categorias do orçamento e "Reembolso". Vale na hora, sem passar por Aprovações.', claude: 'Sugeriu a categoria e o motivo. A sua escolha vira uma regra em `financas/CLAUDE.md` para os próximos lançamentos parecidos.', como: 'no protótipo a regra é simulada: a escolha vale até recarregar a página' },
-      { sel: '[data-tour="fin.pe"]', titulo: 'Período e sincronização', tipo: ['C'], voce: 'Confere de que dias são os lançamentos mostrados, quantos são do total do mês e quando foi a última sincronização.', claude: 'Atualiza esta linha a cada leitura do extrato.' },
-      { sel: '[data-tour="fin.contas"]', titulo: 'Contas a pagar', tipo: ['A', 'C'], voce: 'Vê cada conta com o estado (esperando o seu ok, em aberto, agendada, paga, pagando ou recusada), o vencimento e o valor.', claude: 'Acha os boletos no e-mail, confere o valor e para: pagar exige a sua aprovação, sempre. A linha acompanha a decisão em Aprovações.', como: 'rotina `/pagar-contas`; a permissão "Pagar" do conector do Banco é "sempre aprovação"' },
-      { sel: '[data-tour="fin.revisar"]', titulo: 'Revisar o que o Claude preparou', tipo: ['A'], voce: 'Clica em "Revisar" para abrir a aprovação do boleto: é lá que você decide. Aprovada, a linha vira "o Claude está pagando" e depois "paga com a sua aprovação"; recusada, "nada foi pago", com o botão "Ver".', claude: 'Só paga depois do seu ok, dado em Aprovações.', experimente: 'Clique em "Revisar" no condomínio.' },
-      { sel: '[data-tour="fin.semanas"]', titulo: 'Gasto por semana', tipo: ['A'], voce: 'Compara cada semana do mês com a mesma semana do mês passado. Pare o mouse numa coluna para ver os dois valores.', claude: 'Nada: é um gráfico dos lançamentos.' },
-      { sel: '[data-tour="fin.meta"]', titulo: 'Meta', tipo: ['C'], voce: 'Acompanha quanto já guardou, quanto falta e quando a meta fecha. O link "Vigia de passagens" abre a execução da rotina que achou o preço.', claude: 'Atualiza o valor no fechamento e a Vigia de passagens procura preço abaixo do teto.' },
-    ] } },
-  { classe: 'tela-cheia', rota: 'apps/treino', area: 'apps', titulo: 'Treino', render: treinoPag,
-    tour: { nome: 'Treino', resumo: 'O plano da semana, o treino de hoje e a sua evolução. O Claude ajusta o volume conforme o sono e a agenda; você treina e marca.', regioes: [
-      { sel: '[data-tour="treino.ajustar"]', titulo: 'Ajustar o plano', tipo: ['B'], voce: 'Clica para abrir a janela "Ajustar o plano de treino". Escolhe uma das quatro sugestões (ela vai para a caixa de texto) ou escreve o que mudar, e clica em "Pedir ao Claude". Com a caixa vazia nada é enviado. "Cancelar", ×, Esc ou um clique fora fecham sem pedir.', claude: 'Reescreve `treino/plano.md` levando em conta o sono, a agenda e as cargas atuais. O plano ajustado chega em Entregas.', como: '`claude -p "/treino …" --model sonnet`', experimente: 'Clique e escolha "Deixar a semana mais leve".' },
-      { sel: '[data-tour="treino.semana"]', titulo: 'A semana', tipo: ['A', 'C'], voce: 'Vê os sete dias: o treino de cada um, um detalhe e o estado (feito, hoje, a fazer ou descanso). O dia de hoje vem destacado e vira "feito" quando você marca todos os exercícios. No celular os dias viram uma lista.', claude: 'Monta o plano no domingo, junto com o /planejar-semana.', como: 'arquivo `treino/plano.md`' },
-      { sel: '[data-tour="treino.hoje"]', titulo: 'O treino de hoje', tipo: ['A', 'C'], voce: 'Vê a lista de exercícios do dia, o ajuste que o Claude fez e marca cada exercício conforme faz.', claude: 'Reduz ou aumenta o volume antes de você acordar e explica o motivo na faixa laranja.', experimente: 'Marque um exercício e veja a barra andar.' },
-      { sel: '[data-tour="treino.progresso"]', titulo: 'Quanto do treino já foi', tipo: ['A'], voce: 'Acompanha a contagem "N de 6 exercícios" e a barra, que andam a cada exercício marcado.', claude: 'Nada: é a conta das suas marcações.' },
-      { sel: '[data-tour="treino.nota"]', titulo: 'Ajuste do Claude', tipo: ['C'], voce: 'Lê o que mudou no treino de hoje e por quê.', claude: 'Compara o sono das últimas noites com a meta e mexe no volume (séries), sem mexer nas cargas.' },
-      { sel: '[data-tour="treino.exercicios"]', titulo: 'Os exercícios', tipo: ['A'], voce: 'Clica em qualquer ponto da linha para marcar ou desmarcar. Cada linha traz o exercício, as séries e repetições e a carga; "reduzido" mostra como era antes do ajuste. Com todos marcados, o dia vira "feito" na semana e o anel "Carga da semana" sobe.', claude: 'Anota a sessão completa em `treino/2026-11.md`.', como: 'no protótipo a marcação vale até recarregar a página' },
-      { sel: '[data-tour="treino.cargas"]', titulo: 'Evolução das cargas', tipo: ['A', 'C'], voce: 'Acompanha a carga dos três exercícios principais em 8 semanas. Pare o mouse num ponto para ver o valor daquela semana; a legenda mostra o ganho no período.', claude: 'Lê as cargas que você registra e propõe a próxima progressão.' },
-      { sel: '[data-tour="treino.volume"]', titulo: 'Volume do ano', tipo: ['A'], voce: 'Vê a constância no último ano, com o total de sessões no título, como gráfico ou em 3D.', claude: 'Nada: é um desenho dos seus registros.' },
-      { sel: '[data-tour="treino.modo"]', titulo: 'Gráfico ou Skyline 3D', tipo: ['A'], voce: 'Troca entre o gráfico de quadradinhos e o Skyline 3D, em que cada dia é um prédio. No Skyline, arraste para os lados para girar e pare o mouse num prédio para ver o volume e o dia.', claude: 'Nada: é só o jeito de ver.', experimente: 'Clique em "Skyline 3D" e arraste.' },
-      { sel: '[data-tour="treino.heat"]', titulo: 'Um quadradinho por dia', tipo: ['A'], voce: 'Lê 52 semanas em colunas, de segunda a domingo: quanto mais escuro, maior o volume do dia. Pare o mouse num quadradinho para ver o volume, o dia e há quantas semanas foi.', claude: 'Nada: é um desenho dos seus registros.' },
-      { sel: '[data-tour="treino.aneis"]', titulo: 'Recuperação em 3D', tipo: ['C'], voce: 'Vê três anéis: recuperação, sono dos últimos 7 dias e quanto da semana já foi feito. Arraste para girar; ao parar o mouse num anel, a linha dele acende na legenda.', claude: 'Calcula a recuperação a partir do sono e da carga recente e usa esse número para ajustar o treino.', como: 'com o Movimento desligado em Configurações → Aparência, os anéis não se mexem sozinhos (arrastar continua valendo)' },
-      { sel: '[data-tour="treino.aneis-leg"]', titulo: 'Os números dos anéis', tipo: ['A', 'C'], voce: 'Lê o nome, a explicação e a porcentagem de cada anel. "Carga da semana" sobe quando você completa o treino de hoje.', claude: 'Calcula a recuperação e a média de sono a partir dos seus registros.' },
-      { sel: '[data-tour="treino.sono"]', titulo: 'Sono × treino', tipo: ['A'], voce: 'Compara as horas de sono dos últimos 7 dias com a linha da meta. As noites curtas vêm em outra cor e o halter embaixo marca os dias em que você treinou. Pare o mouse numa barra para ver as horas.', claude: 'Usa a meta de 7 h 30 como referência para reduzir o volume.' },
-      { sel: '[data-tour="treino.recordes"]', titulo: 'Recordes', tipo: ['C'], voce: 'Confere as últimas marcas pessoais, com a data.', claude: 'Detecta o recorde quando você registra e guarda em `treino/recordes.md`.' },
-    ] } },
-];
+/** Markdown curto e seguro: escapa tudo, depois **negrito**, `código` e parágrafos. Nada de HTML cru. */
+export function md(esc, t) {
+  return String(t || '').split(/\n{2,}/).map((p) => `<p>${esc(p).replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>').replace(/`([^`]+)`/g, '<code>$1</code>').replace(/\n/g, '<br>')}</p>`).join('');
+}
+
+export const tourDe = (b) => `app.${b.config.id || 'b' + b.i}`;
+const tit = (b, c) => c.esc(b.config.titulo ? b.dados?.titulo || b.config.titulo : '');
+
+/** A moldura de um bloco: na lateral, uma seção com título; na coluna, uma caixa com cabeçalho. */
+function moldura(b, c, corpo, { cab = null, semCorpo = false, classe = '' } = {}) {
+  const { esc } = c, t = cab ?? tit(b, c), sub = b.config.subtitulo ? `<span class="suave p direita" style="font-weight:400">${esc(b.config.subtitulo)}</span>` : '';
+  if (b.onde === 'lateral') return `<section class="ap-bloco ${classe}" data-b="${b.i}" data-tour="${tourDe(b)}">${t ? `<h3>${t}</h3>` : ''}${corpo}</section>`;
+  return `<section class="caixa ap-bloco ${classe}" data-b="${b.i}" data-tour="${tourDe(b)}">${t || sub ? `<div class="caixa-cab">${t}${sub}</div>` : ''}${semCorpo ? corpo : `<div class="caixa-corpo">${corpo}</div>`}</section>`;
+}
+
+// ====================================================================================================== botao-skill
+function rotuloDoBotao(cfg, esc) {
+  const r = String(cfg.rotulo || '');
+  if (cfg.perguntar) return `<span class="some-m">${esc(r)}</span>`;
+  const m = /^(Rodar )(.+)$/.exec(r);
+  return m ? `<span class="some-m">${esc(m[1])}</span>${esc(m[2])}` : esc(r);
+}
+const botao = {
+  html(b, c) {
+    const cfg = b.config, { svg, esc } = c;
+    const bt = `<button class="btn ${cfg.principal ? 'pri' : ''}" data-b="${b.i}" data-a="skill" ${b.onde === 'titulo' ? `data-tour="${tourDe(b)}"` : ''} title="${esc(cfg.perguntar ? 'Abre o chat com o começo da pergunta' : cfg.skill)}">${svg(cfg.icone || (cfg.perguntar ? 'sparkle' : 'zap'))}${rotuloDoBotao(cfg, esc)}</button>`;
+    return b.onde === 'titulo' ? bt : moldura(b, c, `<div class="linha-flex">${bt}</div>`);
+  },
+  clique(alvo, b, c) {
+    const cfg = b.config, { app, esc, svg } = c;
+    if (cfg.perguntar) return app.abrirPaleta(textoDoDia(cfg.perguntar, c.hoje));
+    if (!cfg.argumento) return pedir(c, cfg.skill, cfg.modelo);
+    const a = cfg.argumento;
+    const j = app.janela(`
+      <div class="janela-cab">${svg(cfg.icone || 'sparkle')}${esc(a.titulo)}<button class="btn-ic nu direita" data-fechar title="Fechar">${svg('x')}</button></div>
+      <div class="janela-corpo pilha">${a.texto ? `<p class="suave">${md(esc, a.texto).replace(/^<p>|<\/p>$/g, '')}</p>` : ''}
+        ${a.sugestoes?.length ? `<div class="di-temas">${a.sugestoes.map((s) => `<button class="rotulo" data-sug>${esc(s)}</button>`).join('')}</div>` : ''}
+        <textarea class="entrada" id="ap-arg" rows="3" placeholder="${esc(a.lugar || 'O que mudar')}"></textarea></div>
+      <div class="janela-pe"><button class="btn" data-fechar>Cancelar</button><button class="btn pri" id="ap-arg-enviar">${svg('sparkle')}Pedir ao Claude</button></div>`);
+    const txt = j.el.querySelector('#ap-arg'); txt.focus();
+    j.el.addEventListener('click', (ev) => {
+      const s = ev.target.closest('[data-sug]'); if (s) { txt.value = s.textContent; txt.focus(); }
+      if (ev.target.closest('#ap-arg-enviar')) { const v = txt.value.trim(); if (!v) { txt.focus(); return; } j.fechar(); pedir(c, `${cfg.skill} ${v}`, cfg.modelo); }
+    });
+  },
+};
+function pedir(c, texto, modelo = 'sonnet') {
+  const r = c.app.loja.criar(texto, { modelo: modelo[0].toUpperCase() + modelo.slice(1), origem: 'voce', tela: `Apps › ${c.manifesto.nome}` });
+  c.app.toast('Pedido enviado ao Claude. Aviso quando estiver pronto.');
+  c.app.ir('entregas/' + r.id);
+}
+
+// ====================================================================================================== importar
+const importar = {
+  html(b, c) {
+    const { svg, esc } = c, d = b.dados || {};
+    const bt = `<button class="btn p" data-b="${b.i}" data-a="importar">${svg('fileup')}Importar extrato</button><input type="file" hidden accept=".csv,.ofx,.txt,text/csv" data-b="${b.i}" data-importar>`;
+    const ok = !d.atrasado && d.ultima_data;
+    const titulo = !d.ultima_data ? 'Nenhum extrato importado ainda' : ok ? `Extrato em dia até ${dataCurta(d.ultima_data)}` : `O extrato não chega desde ${dataCurta(d.ultima_data)}`;
+    const sub = !d.ultima_data ? 'Exporte o extrato do banco (CSV ou OFX) e importe aqui: os lançamentos entram na hora.'
+      : `${d.linhas} ${d.linhas === 1 ? 'lançamento' : 'lançamentos'} de ${dataCurta(d.primeira_data)} a ${dataCurta(d.ultima_data)}, em ${esc((d.arquivos || []).map((x) => x.split('/').pop()).join(', '))}.${ok ? '' : ` Os números abaixo vão até ${dataCurta(d.ultima_data)}: importe o extrato novo do banco.`}`;
+    return `<div class="aviso ${ok ? '' : 'atencao'} fi-av ap-bloco" data-b="${b.i}" data-tour="${tourDe(b)}">${svg(ok ? 'okc' : 'info', 'st ' + (ok ? 'sucesso' : 'atencao'))}<div><b>${esc(titulo)}</b><div class="p suave">${sub}</div></div><div class="acoes">${bt}</div></div>`;
+  },
+  clique(alvo, b, c) { c.raiz.querySelector(`[data-importar][data-b="${b.i}"]`)?.click(); },
+  async mudou(input, b, c) {
+    const f = input.files?.[0]; if (!f) return;
+    input.value = '';
+    const { importarExtrato } = await import('../clientes/apps.js');
+    try {
+      const r = await importarExtrato(c.manifesto.slug, f);
+      c.app.toast(r.importados ? `${r.importados} ${r.importados === 1 ? 'lançamento importado' : 'lançamentos importados'}${r.repetidos ? ` (${r.repetidos} já estavam e ficaram de fora)` : ''}.` : 'Nada novo: todos os lançamentos do arquivo já estavam aqui.');
+    } catch (e) { c.app.toast(`O extrato não entrou: ${c.esc(e.message)}`, 6000, { erro: true }); }
+  },
+};
+
+// ====================================================================================================== cartoes-numero
+function valorDoCartao(k) {
+  if (k.valor === null || k.valor === undefined) return '—';
+  if (k.variacao !== null && k.variacao !== undefined) return `${k.variacao < 0 ? '−' : '+'}${Math.abs(Math.round(k.variacao * 100))}%`;
+  return fmt(k.valor, k.formato);
+}
+const cartoes = {
+  html(b, c) {
+    const { svg, esc } = c, ks = b.dados?.cartoes || [];
+    const cor = (k) => (k.cor ? ` style="color:var(--${esc(k.cor)})"` : '');
+    if (b.onde === 'lateral') {
+      return ks.map((k, n) => `<section class="ap-bloco" data-b="${b.i}"${n === 0 ? ` data-tour="${tourDe(b)}"` : ''}><h3>${k.icone ? svg(k.icone) : ''}${esc(k.rotulo)}</h3>
+        ${k.total ? `<div class="barra ${esc(k.cor || '')}"><i style="width:${Math.min(100, (k.pct || 0) * 100)}%"></i></div>
+          <p class="p" style="margin-top:8px"><b>${esc(fmt(k.valor, k.formato))}</b> <span class="suave">de ${esc(fmt(k.total, k.formato))} · ${Math.round((k.pct || 0) * 100)}%</span></p>`
+          : `<p class="fi-num"${cor(k)}>${esc(valorDoCartao(k))}</p>`}
+        ${k.nota ? `<p class="p suave">${esc(k.nota)}</p>` : ''}${k.ligacao ? `<p class="p"><a href="#/${esc(k.ligacao.rota)}">${esc(k.ligacao.rotulo)}</a></p>` : ''}</section>`).join('');
+    }
+    return `<section class="fi-cartoes ap-bloco" data-b="${b.i}" data-tour="${tourDe(b)}">${ks.map((k) => `<div class="cartao"><span class="p suave">${esc(k.rotulo)}</span><b class="fi-num"${cor(k)}>${esc(valorDoCartao(k))}</b>
+      ${k.total ? `<div class="barra"><i style="width:${Math.min(100, Math.round((k.pct || 0) * 100))}%"></i></div>` : ''}<span class="p suave">${esc(k.nota || '')}</span>${k.ligacao ? `<a class="p" href="#/${esc(k.ligacao.rota)}">${esc(k.ligacao.rotulo)}</a>` : ''}</div>`).join('')}</section>`;
+  },
+};
+
+// ====================================================================================================== grafico-barras
+const barras = {
+  html(b, c) {
+    const { esc, svg } = c, cfg = b.config, d = b.dados || {}, bs = d.barras || [], f = cfg.formato;
+    if (!bs.length) return moldura(b, c, `<p class="p suave">Ainda não há dados para este gráfico.</p>`);
+    if ((cfg.orientacao || 'horizontal') === 'horizontal') {
+      const max = Math.max(1, ...bs.map((x) => x.de || x.valor));
+      const alerta = cfg.alerta ?? 0.9;
+      return moldura(b, c, `<div class="fi-cats">${bs.map((x) => {
+        const p = x.de ? x.valor / x.de : x.valor / max, alto = x.de && p >= alerta;
+        return `<div class="fi-cat"><span class="fi-cat-n">${esc(x.rotulo)}${alto ? ` <span class="rotulo atencao">${Math.round(p * 100)}%</span>` : ''}</span>
+          <div class="barra ${alto ? 'fi-alerta' : ''}"><i style="width:${Math.min(100, p * 100)}%"></i></div>
+          <span class="mono fi-cat-v">${esc(fmt(x.valor, f))}${x.de ? ` <span class="suave">de ${esc(fmt(x.de, f))}</span>` : ''}</span></div>`;
+      }).join('')}</div>`, { semCorpo: false });
+    }
+    // vertical com meta (o sono): barras com a linha tracejada da meta e a marca embaixo
+    if (d.meta !== null && d.meta !== undefined || cfg.escala) {
+      const esc9 = cfg.escala || Math.max(d.meta || 0, ...bs.map((x) => x.valor)) * 1.1 || 1;
+      const leg = cfg.marca ? `<div class="tr-sono-leg">${bs.map((x) => `<span title="${x.marca === true ? 'treinou' : x.marca === false ? 'descanso' : 'hoje'}">${esc(x.rotulo)}${x.marca === true ? svg('dumbbell') : '<i class="ic"></i>'}</span>`).join('')}</div>` : '';
+      return moldura(b, c, `<div class="tr-sono">${d.meta ? `<span class="tr-meta" style="bottom:${(d.meta / esc9) * 100}%"><em>meta ${esc(fmt(d.meta, f))}</em></span>` : ''}
+        ${bs.map((x) => `<i class="${cfg.abaixo !== undefined && x.valor < cfg.abaixo ? 'baixo' : ''}" style="height:${Math.min(100, (x.valor / esc9) * 100)}%" title="${esc(x.rotulo)}: ${esc(fmt(x.valor, f))}"></i>`).join('')}</div>${leg}
+        ${d.nota ? `<p class="p suave" style="margin-top:8px">${esc(d.nota)}</p>` : ''}`);
+    }
+    // vertical: colunas, com a série de comparação ao lado (o mês passado)
+    const max = Math.max(1, ...bs.flatMap((x) => [x.valor, x.comparar || 0]));
+    const leg = cfg.legenda || [];
+    const curto = (v) => (f === 'reais' || f === 'reais2' ? (Math.abs(v) >= 1000 ? (v / 1000).toFixed(1).replace('.', ',') + 'k' : String(Math.round(v))) : fmt(v, f));
+    return moldura(b, c, `<div class="fi-sem">${bs.map((x) => `<div class="fi-sem-col" title="${esc(x.rotulo)}: ${esc(fmt(x.valor, f))}${x.comparar !== null ? ` · ${esc(leg[1] || 'antes')}: ${esc(fmt(x.comparar, f))}` : ''}">
+        <div class="fi-sem-b">${x.comparar !== null ? `<i class="out" style="height:${(x.comparar / max) * 100}%"></i>` : ''}<i style="height:${(x.valor / max) * 100}%"></i></div><span class="mono">${esc(curto(x.valor))}</span><small>${esc(x.rotulo)}</small></div>`).join('')}</div>
+      ${leg.length ? `<div class="prop-leg"><span><i class="bolinha" style="width:8px;height:8px;background:var(--marca)"></i> ${esc(leg[0])}</span>${leg[1] ? `<span><i class="bolinha" style="width:8px;height:8px;background:var(--neutro)"></i> ${esc(leg[1])}</span>` : ''}</div>` : ''}
+      ${d.nota ? `<p class="p suave" style="margin-top:8px">${esc(d.nota)}</p>` : ''}`);
+  },
+};
+
+// ====================================================================================================== grafico-linha
+const CORES = ['feito', 'marca', 'link', 'sucesso', 'atencao'];
+function svgLinha(d, W, esc) {
+  const xs = d.xs || [], series = (d.series || []).filter((s) => s.valores.some((v) => v !== null));
+  const todos = series.flatMap((s) => s.valores.filter((v) => v !== null));
+  if (!xs.length || !todos.length) return '<p class="p suave">Ainda não há dados para este gráfico.</p>';
+  const estreito = W < 480, H = estreito ? 200 : 240, E = 30, Dr = 62, T = 12, B = 26;
+  let min = Math.min(...todos), max = Math.max(...todos); const folga = (max - min) * 0.15 || Math.max(1, max * 0.1); min = Math.max(0, min - folga); max += folga;
+  const x = (k) => E + (xs.length === 1 ? (W - E - Dr) / 2 : (k / (xs.length - 1)) * (W - E - Dr)), y = (v) => T + (1 - (v - min) / (max - min)) * (H - T - B);
+  const un = d.unidade ? ' ' + d.unidade : '', vt = (v) => String(Math.round(v * 10) / 10).replace('.', ',');
+  const passo = (max - min) / 4, grade = [0, 1, 2, 3, 4].map((k) => min + passo * k).map((v) => `<line x1="${E}" x2="${W - Dr}" y1="${y(v)}" y2="${y(v)}" class="g"/><text x="${E - 8}" y="${y(v) + 4}" text-anchor="end">${Math.round(v)}</text>`).join('');
+  const eixo = xs.map((s, k) => (estreito && k % 2 ? '' : `<text x="${x(k)}" y="${H - 6}" text-anchor="middle">${esc(s)}</text>`)).join('');
+  const linhas = series.map((s, n) => {
+    const cor = CORES[n % CORES.length], pts = s.valores.map((v, k) => (v === null ? null : [x(k), y(v), v, k])).filter(Boolean), ult = pts.at(-1);
+    return `<polyline points="${pts.map(([a, b2]) => `${a.toFixed(1)},${b2.toFixed(1)}`).join(' ')}" style="stroke:var(--${cor})"/>
+      ${pts.map(([a, b2, v, k]) => `<circle cx="${a.toFixed(1)}" cy="${b2.toFixed(1)}" r="${pts.at(-1)[3] === k ? 4.5 : 3}" style="fill:var(--${cor})"><title>${esc(s.nome)}: ${vt(v)}${un} · semana de ${esc(xs[k])}</title></circle>`).join('')}
+      <text x="${ult[0] + 10}" y="${ult[1] + 4}" class="fim" style="fill:var(--${cor})">${vt(ult[2])}${un}</text>`;
+  }).join('');
+  return `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" class="tr-graf" role="img" aria-label="${esc(series.map((s) => s.nome).join(', '))}">${grade}${eixo}${linhas}</svg>`;
+}
+const linha = {
+  html(b, c) {
+    const { esc } = c, d = b.dados || {}, un = d.unidade ? ' ' + d.unidade : '';
+    const leg = (d.series || []).map((s, n) => { const vs = s.valores.filter((v) => v !== null), ganho = vs.length > 1 ? vs.at(-1) - vs[0] : 0;
+      return `<span><i class="bolinha" style="width:8px;height:8px;background:var(--${CORES[n % CORES.length]})"></i> <b>${esc(s.nome)}</b>${vs.length > 1 ? ` <span class="suave">${ganho >= 0 ? '+' : '−'}${String(Math.abs(Math.round(ganho * 10) / 10)).replace('.', ',')}${esc(un)}</span>` : ''}</span>`; }).join('');
+    return moldura(b, c, `<div class="tr-cargas" data-linha="${b.i}"></div><div class="prop-leg">${leg}</div>`);
+  },
+  depois(el, b, c) {
+    const cx = el.querySelector(`[data-linha="${b.i}"]`); if (!cx) return null;
+    let largura = 0;
+    const ro = new ResizeObserver(() => { const w = Math.floor(cx.clientWidth); if (w && w !== largura) { largura = w; cx.innerHTML = svgLinha(b.dados || {}, w, c.esc); } });
+    ro.observe(cx);
+    return () => ro.disconnect();
+  },
+};
+
+// ====================================================================================================== tabela-notas
+const tabela = {
+  html(b, c) {
+    const { svg, esc } = c, cfg = b.config, d = b.dados || {}, est = c.estado(b);
+    if ((cfg.estilo || 'tabela') === 'lista') return listaDeRegistros(b, c, est);
+    const linhas = d.linhas || [], cols = d.colunas || [];
+    const pasta = String(c.manifesto.pasta || '').replace(/\/$/, '');
+    const val = (l, col) => { const v = l[col.campo]; return Array.isArray(v) ? v.map((x) => fmt(x, col.formato)).join(', ') : fmt(v, col.formato); };
+    const cab = `${svg('pasta')}<code>${esc(cfg.titulo || pasta + '/')}</code><span class="suave p" style="font-weight:400">${linhas.length} ${linhas.length === 1 ? 'nota' : 'notas'}</span>
+      <a class="direita p" href="#/memoria/${esc(pasta)}" style="font-weight:400">Abrir na Memória</a>`;
+    const corpo = linhas.length ? `<div class="mem-rolagem"><table class="mem-base-t"><thead><tr><th>Nota</th>${cols.map((k) => `<th>${esc(k.rotulo)}</th>`).join('')}</tr></thead><tbody>
+        ${linhas.map((l) => `<tr><td class="nome">${String(l._caminho || '').endsWith('.md') ? `<a href="#/memoria/${esc(l._caminho)}">${svg('file')}${esc(l._nome)}</a>` : esc(l._nome || '')}</td>${cols.map((k) => `<td>${esc(val(l, k))}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`
+      : `<div class="vazio">${svg('pasta')}<h3>A pasta está pronta e vazia</h3><p>${esc(cfg.vazio || `O que você capturar sobre isso, e o que a skill ${c.manifesto.skill} trouxer, cai aqui.`)}</p></div>`;
+    return `<section class="caixa ap-bloco" data-b="${b.i}" data-tour="${tourDe(b)}"><div class="caixa-cab">${cab}</div>${corpo}</section>`;
+  },
+};
+function listaDeRegistros(b, c, est) {
+  const { svg, esc } = c, cfg = b.config, d = b.dados || {}, L = cfg.lista || {}, ed = cfg.editar, pend = cfg.pendentes;
+  const todos = d.linhas || [];
+  const semValor = (l) => !String(l[pend?.campo] ?? '').trim();
+  const nPend = pend ? todos.filter(semValor).length : 0;
+  const q = (est.q || '').toLowerCase();
+  const vis = todos.filter((l) => (!est.sem || semValor(l)) && (!q || [L.titulo, L.etiqueta, ...(L.meta || [])].map((k) => String(l[k] ?? '')).join(' ').toLowerCase().includes(q)));
+  const primeiroSem = vis.find((l) => ed && !String(l[ed.campo] ?? '').trim());
+  const lin = (l, k) => {
+    const cat = String(l[ed?.campo ?? L.etiqueta] ?? '').trim(), v = L.valor ? num(l[L.valor]) : null, idL = l.id ?? l._linha;
+    const sug = ed?.sugestao ? String(l[ed.sugestao] ?? '') : '', porque = ed?.porque ? String(l[ed.porque] ?? '') : '';
+    return `<div class="item compacto fi-lanc"${k === 0 ? ` data-tour="${tourDe(b)}.um"` : ''}><span class="fi-dia suave">${esc(dataCurta(l[L.data]))}</span>
+      <div class="corpo"><span class="tit">${esc(l[L.titulo] ?? l._nome ?? '')}</span>
+        <div class="meta">${cat ? `<span class="rotulo ${l._aceito ? 'marca' : ''}">${esc(cat)}</span>` : ed ? `<span class="rotulo atencao">sem categoria</span>` : ''}${(L.meta || []).map((m) => `<span>${esc(l[m] ?? '')}</span>`).join('')}
+          ${!cat && sug ? `<span class="fi-sug">${svg('sparkle')} Claude sugere <b>${esc(sug)}</b>${porque ? `: ${esc(porque)}` : ''}</span>` : ''}</div></div>
+      <div class="fim">${ed && !cat ? `<span class="fi-acoes"${l === primeiroSem ? ` data-tour="${tourDe(b)}.sug"` : ''}>${sug ? `<button class="btn p" data-b="${b.i}" data-a="aceitar" data-l="${esc(idL)}">${svg('check')}Aceitar</button>` : ''}<button class="btn-ic nu" data-b="${b.i}" data-a="trocar" data-l="${esc(idL)}" title="Escolher outra categoria">${svg('chevdown')}</button></span>` : ''}
+        ${v !== null ? `<span class="mono fi-val ${v > 0 ? 'entra' : ''}">${esc(fmt(v, L.formato || 'reais2', true))}</span>` : ''}</div></div>`;
+  };
+  const nome = cfg.titulo || 'registros', um = nome.replace(/s$/, '');
+  return `<section class="caixa ap-bloco" data-b="${b.i}" data-tour="${tourDe(b)}">
+    <div class="caixa-cab fi-cab"><span data-n>${vis.length} ${esc(vis.length === 1 ? um : nome)}</span>
+      ${pend ? `<div class="seg direita"><button class="${est.sem ? '' : 'on'}" data-b="${b.i}" data-a="todos">Todos</button><button class="${est.sem ? 'on' : ''}" data-b="${b.i}" data-a="pendentes">${esc(pend.rotulo)} ${nPend ? `<span class="contador">${nPend}</span>` : ''}</button></div>` : ''}</div>
+    ${cfg.busca ? `<div class="fi-busca"><label class="campo">${svg('search')}<input data-b="${b.i}" data-busca placeholder="Filtrar ${esc(nome)}" autocomplete="off" value="${esc(est.q || '')}"></label></div>` : ''}
+    <div data-lista>${vis.map(lin).join('') || `<div class="vazio">${svg('okc')}<h3>${est.sem ? 'Tudo categorizado' : `Nenhum ${esc(um)}`}</h3><p>${est.sem ? 'O Claude usa as suas escolhas para categorizar os próximos sozinho.' : esc(cfg.vazio || 'Nada bate com esse filtro.')}</p></div>`}</div>
+    ${d.rodape ? `<div class="fi-pe p suave">${esc(d.rodape)}</div>` : ''}</section>`;
+}
+Object.assign(tabela, {
+  clique(alvo, b, c) {
+    const a = alvo.dataset.a, est = c.estado(b);
+    if (a === 'todos' || a === 'pendentes') { est.sem = a === 'pendentes'; return c.redesenhar(b); }
+    const ed = b.config.editar; if (!ed) return;
+    const l = (b.dados?.linhas || []).find((x) => String(x.id ?? x._linha) === alvo.dataset.l); if (!l) return;
+    if (a === 'aceitar') return categorizar(b, c, l, String(l[ed.sugestao] ?? ''));
+    if (a === 'trocar') {
+      const ops = b.dados?.opcoes || ed.opcoes || [];
+      const m = c.app.menu(alvo, `<h4>Categoria</h4>` + ops.map((o) => `<button data-cat="${c.esc(o)}">${c.esc(o)}</button>`).join(''));
+      m?.addEventListener('click', (ev) => { const bt = ev.target.closest('[data-cat]'); if (bt) categorizar(b, c, l, bt.dataset.cat); });
+    }
+  },
+  digitou(input, b, c) {
+    c.estado(b).q = input.value.trim();
+    c.redesenhar(b, { foco: true });
+  },
+});
+// tipo A, otimista: a etiqueta muda na hora; se a ponte recusar, volta e avisa
+async function categorizar(b, c, l, cat) {
+  const ed = b.config.editar; if (!cat) return;
+  const antes = { v: l[ed.campo], aceito: l._aceito };
+  l[ed.campo] = cat; l._aceito = true; c.redesenhar(b);
+  const { mudarRegistro } = await import('../clientes/apps.js');
+  try {
+    const r = await mudarRegistro(c.manifesto.slug, { bloco: b.i, caminho: l._caminho, ...(l.id !== undefined ? { id: String(l.id) } : { linha: l._linha }), valor: cat });
+    const desc = c.esc(l[b.config.lista?.titulo] ?? '');
+    c.app.toast(`<b>${desc}</b> → ${c.esc(cat)}.${r?.regra ? ` A regra ficou em <code>${c.esc(r.regra)}</code>.` : ''}`);
+  } catch (e) {
+    l[ed.campo] = antes.v; l._aceito = antes.aceito; c.redesenhar(b);
+    c.app.toast(`A categoria não foi gravada: ${c.esc(e.message)}`, 5000, { erro: true });
+  }
+}
+
+// ====================================================================================================== lista-pendencias
+const ICONE_DO_ESTADO = { feito: ['okc', 'sucesso'], hoje: ['pontoc', 'atencao'], 'a-fazer': ['pontoc', 'neutro'], descanso: ['bed', 'neutro'] };
+function estadoVivo(it, cfg, loja) {
+  // a linha que espera uma aprovação acompanha a decisão ao vivo (aguardando → pagando → paga, ou recusada)
+  let e = it._estado;
+  if (it._aprovacao && e === 'aprovar') {
+    const r = loja.exec(String(it._aprovacao));
+    if (r && r.estado === 'rodando') e = 'pagando';
+    else if (r && r.estado === 'feito') e = 'paga_ok';
+    else if (r && (r.estado === 'cancelado' || r.decisao?.tipo === 'recusado')) e = 'recusada';
+  }
+  return e;
+}
+const lista = {
+  html(b, c) {
+    const { svg, esc, loja } = c, cfg = b.config, d = b.dados || {}, its = d.itens || [];
+    if (cfg.estilo === 'semana') {
+      return `<section class="tr-semana ap-bloco" data-b="${b.i}" data-tour="${tourDe(b)}">${its.length ? its.map((x) => {
+        const e = x._estado || '', [ic, cls] = cfg.estados?.[e] ? [cfg.estados[e].icone, cfg.estados[e].cor || 'neutro'] : ICONE_DO_ESTADO[e] || ['pontoc', 'neutro'];
+        const dia = /^\d{4}-\d{2}-\d{2}/.test(String(x.data || '')) ? `${diaSem(x.data)} <b>${+String(x.data).slice(8, 10)}</b>` : '';
+        return `<div class="tr-dia ${esc(e === 'a-fazer' ? 'pendente' : e)}"><div class="tr-dia-cab"><span>${dia}</span>${svg(ic, 'st ' + cls)}</div>
+          <div class="tr-dia-corpo"><b>${esc(x._titulo)}</b><div class="p suave">${esc(x._detalhe || '—')}</div></div><span class="p tr-dia-est">${esc(cfg.estados?.[e]?.texto || e)}</span></div>`;
+      }).join('') : `<div class="vazio">${svg('calcheck')}<p>${esc(cfg.vazio || 'Nada aqui ainda.')}</p></div>`}</section>`;
+    }
+    if (cfg.marcar) {
+      const n = its.filter((x) => x._marcado).length;
+      const cab = `${svg(c.manifesto.icone || 'check')}${esc(d.titulo || cfg.titulo || '')} ${cfg.progresso && its.length ? `<span class="suave" style="font-weight:400">${n} de ${its.length} ${esc(typeof cfg.progresso === 'string' ? cfg.progresso : its.length === 1 ? 'item' : 'itens')}</span>
+        <div class="barra direita" style="width:120px"><i style="width:${(n / its.length) * 100}%"></i></div>` : ''}`;
+      const aviso = d.aviso ? `<div class="aviso marca tr-nota">${svg('sparkle', 'st')}<div><b>${esc(d.aviso.titulo)}</b><div class="p">${esc(d.aviso.texto)}</div></div></div>` : '';
+      const corpo = its.length ? its.map((x) => `<label class="item compacto tr-ex ${x._marcado ? 'feito' : ''}"><input type="checkbox" data-b="${b.i}" data-marcar="${x._indice ?? ''}" data-c="${esc(x._caminho)}" ${x._marcado ? 'checked' : ''}>
+          <div class="corpo"><span class="tit">${esc(x._titulo)}</span>${x._etiqueta || x._detalhe ? `<div class="meta">${x._etiqueta ? `<span class="rotulo marca">${esc(x._etiqueta)}</span>` : ''}${x._detalhe ? `<span>${esc(x._detalhe)}</span>` : ''}</div>` : ''}</div>
+          <div class="fim">${(x._fim || []).map((t, k) => `<span class="mono${k ? ' tr-carga' : ''}">${esc(t)}</span>`).join('')}</div></label>`).join('')
+        : `<div class="vazio">${svg('okc')}<p>${esc(cfg.vazio || 'Nada para marcar.')}</p></div>`;
+      return `<section class="caixa ap-bloco" data-b="${b.i}" data-tour="${tourDe(b)}"><div class="caixa-cab tr-cab">${cab}</div>${aviso}<div>${corpo}</div></section>`;
+    }
+    const corpo = its.length ? `<ul class="fi-contas">${its.map((x) => {
+      const e = estadoVivo(x, cfg, loja), def = cfg.estados?.[e === 'paga_ok' ? 'paga' : e] || null;
+      const [ic, cls] = e === 'paga_ok' ? ['okc', 'sucesso'] : def ? [def.icone, def.cor || 'neutro'] : [cfg.icone || 'pontoc', 'neutro'];
+      const det = e === 'paga_ok' ? 'paga com a sua aprovação' : e === 'pagando' && !x._estado?.startsWith('pag') ? 'aprovado: o Claude está pagando' : e === 'recusada' && x._estado === 'aprovar' ? 'você recusou: nada foi pago' : x._detalhe;
+      const acao = x._aprovacao && (e === 'aprovar' || e === 'recusada') ? `<a class="btn p" href="#/aprovacoes/${esc(x._aprovacao)}">${e === 'aprovar' ? 'Revisar' : 'Ver'}</a>` : '';
+      const fim = [...(x._valor !== null && x._valor !== undefined ? [fmt(x._valor, cfg.formato)] : []), ...(x._fim || [])];
+      return `<li>${svg(ic, 'st ' + cls + (ic === 'giro' ? ' gira' : ''))}<div class="corpo"><b>${esc(x._titulo)}</b>${det ? `<div class="p ${e === 'aprovar' ? '' : 'suave'}"${e === 'aprovar' ? ' style="color:var(--feito)"' : ''}>${esc(det)}</div>` : ''}</div>
+        <div class="fi-conta-f">${fim.map((t) => `<span class="mono">${esc(t)}</span>`).join('')}${acao}</div></li>`;
+    }).join('')}</ul>` : `<p class="p suave">${esc(cfg.vazio || 'Nada aqui ainda.')}</p>`;
+    return moldura(b, c, corpo, { semCorpo: b.onde !== 'lateral' });
+  },
+  async marcou(input, b, c) {
+    const it = (b.dados?.itens || []).find((x) => String(x._indice ?? '') === input.dataset.marcar && x._caminho === input.dataset.c); if (!it) return;
+    const antes = it._marcado; it._marcado = input.checked; c.redesenhar(b);
+    const { mudarRegistro } = await import('../clientes/apps.js');
+    try {
+      const r = await mudarRegistro(c.manifesto.slug, { bloco: b.i, caminho: it._caminho, ...(it._indice !== undefined ? { indice: it._indice } : {}), valor: !!input.checked });
+      if (r?.completo && b.config.ao_completar) c.app.toast(`<b>${c.esc(b.dados?.titulo || 'Tudo')}</b>: tudo marcado. Ficou anotado em <code>${c.esc(it._caminho)}</code>.`);
+    } catch (e) {
+      it._marcado = antes; c.redesenhar(b);
+      c.app.toast(`Não deu para marcar: ${c.esc(e.message)}`, 5000, { erro: true });
+    }
+  },
+};
+
+// ====================================================================================================== skyline-3d
+const nivel = (v) => (v <= 0.02 ? 0 : v < 0.3 ? 1 : v < 0.5 ? 2 : v < 0.7 ? 3 : 4);
+const skyline = {
+  html(b, c) {
+    const { svg, esc } = c, d = b.dados || {}, sems = d.semanas || [], est = c.estado(b), n = sems.length;
+    const heat = `<div class="heat">${sems.map((sem, s) => sem.map((v, k) => `<i data-n="${nivel(v)}" title="${v > 0.02 ? `volume ${Math.round(v * 100)}%` : 'descanso'} · ${DIAS[k]}, há ${n - 1 - s} ${n - 1 - s === 1 ? 'semana' : 'semanas'}"></i>`).join('')).join('')}</div>`;
+    const modo = est.modo || 'grafico';
+    return `<section class="caixa ap-bloco" data-b="${b.i}" data-tour="${tourDe(b)}">
+      <div class="caixa-cab tr-cab"><span>${esc(d.titulo || b.config.titulo || '')}</span>
+        <div class="seg direita"><button class="${modo === 'grafico' ? 'on' : ''}" data-b="${b.i}" data-a="grafico">Gráfico</button><button class="${modo === 'skyline' ? 'on' : ''}" data-b="${b.i}" data-a="skyline">${svg('cubo3')}Skyline 3D</button></div></div>
+      <div class="caixa-corpo">
+        <div data-heat ${modo === 'grafico' ? '' : 'hidden'}>${heat}
+          <div class="linha-flex quebra" style="margin-top:12px"><span class="p suave">${esc(d.nota || '')}</span>
+            <span class="heat-leg direita">Menos ${[0, 1, 2, 3, 4].map((k) => `<i style="background:var(--heat${k})"></i>`).join('')} Mais</span></div></div>
+        <div class="cena skyline" data-sky ${modo === 'skyline' ? '' : 'hidden'}></div>
+        <div class="dica-3d" data-dica hidden></div>
+      </div></section>`;
+  },
+  clique(alvo, b, c) { const est = c.estado(b); est.modo = alvo.dataset.a; c.redesenhar(b); },
+  depois(el, b, c) {
+    const est = c.estado(b), cena = el.querySelector(`[data-b="${b.i}"] [data-sky]`), dica = el.querySelector(`[data-b="${b.i}"] [data-dica]`);
+    if (!cena || est.modo !== 'skyline') return null;
+    let vivo = true, sky = null;
+    c.app.tres().then((t) => {
+      if (!vivo) return;
+      sky = t.skyline(cena, { semanas: b.dados?.semanas || [], aoPassar(p) {
+        dica.hidden = !p;
+        if (p) { dica.textContent = `${p.valor > 0.02 ? 'volume ' + Math.round(p.valor * 100) + '%' : 'descanso'} · ${DIAS[p.dia]}`; dica.style.left = cena.offsetLeft + p.x + 'px'; dica.style.top = cena.offsetTop + p.y + 'px'; }
+      } });
+    }).catch(() => cena.classList.add('sem-3d'));
+    return () => { vivo = false; sky?.destruir(); };
+  },
+};
+
+// ====================================================================================================== aneis-3d
+const aneis = {
+  html(b, c) {
+    const { svg, esc } = c, d = b.dados || {}, an = d.aneis || [];
+    const cab = `${esc(b.config.titulo || '')} <span class="rotulo direita" title="Arraste para girar">${svg('cubo3')}3D</span>`;
+    return moldura(b, c, `<div class="cena tr-aneis" data-aneis title="Arraste para girar"></div>
+      <ul class="tr-aneis-leg">${an.map((a) => `<li data-anel="${esc(a.id)}"><i class="bolinha" style="background:var(--${esc(a.cor)})"></i><div><b>${esc(a.nome)}</b><div class="p suave">${esc(a.txt)}</div></div><span class="mono">${Math.round(a.valor * 100)}%</span></li>`).join('')}</ul>`, { cab });
+  },
+  depois(el, b) {
+    const cena = el.querySelector(`[data-b="${b.i}"] [data-aneis]`); if (!cena) return null;
+    let vivo = true, c3 = null;
+    import('../tres-vida.js').then((t) => {
+      if (!vivo) return;
+      c3 = t.aneis(cena, { aneis: b.dados?.aneis || [], aoPassar(id) { el.querySelectorAll(`[data-b="${b.i}"] [data-anel]`).forEach((li) => li.classList.toggle('on', li.dataset.anel === id)); } });
+    }).catch(() => cena.classList.add('sem-3d'));
+    return () => { vivo = false; c3?.destruir(); };
+  },
+};
+
+// ====================================================================================================== texto
+const texto = {
+  html(b, c) {
+    const { svg, esc } = c, cfg = b.config, t = b.dados?.texto ?? cfg.texto ?? '';
+    if (cfg.estilo && cfg.estilo !== 'normal') return `<div class="aviso ${cfg.estilo === 'aviso' ? '' : esc(cfg.estilo)} ap-bloco" data-b="${b.i}" data-tour="${tourDe(b)}">${svg(cfg.icone || 'sparkle', 'st')}<div>${cfg.titulo ? `<b>${esc(cfg.titulo)}</b>` : ''}<div class="p">${md(esc, t)}</div></div></div>`;
+    return moldura(b, c, `<div class="ap-texto">${md(esc, t)}</div>`);
+  },
+};
+
+export const DESENHISTAS = {
+  'botao-skill': botao, importar, 'cartoes-numero': cartoes, 'grafico-barras': barras, 'grafico-linha': linha,
+  'tabela-notas': tabela, 'lista-pendencias': lista, 'skyline-3d': skyline, 'aneis-3d': aneis, texto,
+};
+
+/** O que cada tipo de bloco faz, para o tour de um app que não escreveu a `ajuda` do bloco. */
+export const AJUDA_PADRAO = {
+  'botao-skill': (b) => ({ titulo: b.config.rotulo, tipo: ['B'], voce: b.config.perguntar ? 'Clica para abrir o chat flutuante já com o começo da pergunta.' : `Clica para pedir ao Claude que rode ${b.config.skill} agora. Um aviso confirma o pedido e você vai para a entrega dele.`, claude: 'Roda a skill e o resultado chega em Entregas.' }),
+  importar: () => ({ titulo: 'Importar', tipo: ['A'], voce: 'Importa o arquivo do banco (CSV ou OFX): os registros novos entram na pasta do app, sem repetir os que já estavam.', claude: 'Nada na importação: ela é sua.' }),
+  'cartoes-numero': () => ({ titulo: 'Os números', tipo: ['C'], voce: 'Lê os números do momento, somados das notas da pasta do app.', claude: 'Mantém as notas em dia; os números vêm delas.' }),
+  'grafico-barras': (b) => ({ titulo: b.config.titulo || 'Gráfico de barras', tipo: ['A'], voce: 'Compara os valores; pare o mouse numa barra para ver o número.', claude: 'Nada: é um desenho das notas.' }),
+  'grafico-linha': (b) => ({ titulo: b.config.titulo || 'Gráfico de linha', tipo: ['A'], voce: 'Acompanha a evolução; pare o mouse num ponto para ver o valor.', claude: 'Nada: é um desenho das notas.' }),
+  'tabela-notas': (b) => ({ titulo: b.config.titulo || 'As notas do app', tipo: ['A', 'C'], voce: 'Vê as notas da pasta do app numa tabela; clique no nome de uma nota para abri-la na Memória. "Abrir na Memória" abre a pasta inteira.', claude: 'Escreve aqui o que a skill do app traz. É o dado: existe mesmo sem a tela.' }),
+  'lista-pendencias': (b) => ({ titulo: b.config.titulo?.replace(/\{[^}]+\}/g, '').replace(/[·\s]+$/, '') || 'A lista', tipo: b.config.marcar ? ['A', 'C'] : ['C'], voce: b.config.marcar ? 'Marca cada item conforme faz: clique em qualquer ponto da linha.' : 'Vê cada item com o estado e o valor.', claude: 'Mantém a lista em dia pela skill do app.' }),
+  'skyline-3d': () => ({ titulo: 'O ano', tipo: ['A'], voce: 'Vê um quadradinho por dia, das últimas semanas; "Skyline 3D" mostra o mesmo em 3D: arraste para girar.', claude: 'Nada: é um desenho das notas.' }),
+  'aneis-3d': (b) => ({ titulo: b.config.titulo || 'Os anéis', tipo: ['C'], voce: 'Vê os anéis em 3D (arraste para girar) e a legenda com a porcentagem de cada um.', claude: 'Calcula os números nas notas da pasta.' }),
+  texto: (b) => ({ titulo: b.config.titulo || 'Texto', tipo: ['C'], voce: 'Lê o texto do app.', claude: 'Escreve o texto quando a skill roda.' }),
+};
+
+// Os blocos são desenhados pela tela de um app (apps-novos.js): este módulo não tem rota própria.
+export const paginas = [];
