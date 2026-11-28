@@ -62,6 +62,19 @@ export interface Execucao {
   erro?: string | null;
 }
 
+/**
+ * Skills de manutenção do LifeOS: não viram entrega (nem a `resposta` automática), não avisam, e a Atividade as mostra
+ * recolhidas. São disparadas pela ponte, nunca escolhidas pelo modelo (`disable-model-invocation: true`).
+ */
+export const SKILLS_DE_MANUTENCAO = new Set(["/aplicar-acoes", "/espelhar-agenda", "/espelhar-email"]);
+export const ehManutencao = (fluxoOuPedido: string) => SKILLS_DE_MANUTENCAO.has(fluxoOuPedido.trim().split(/\s+/)[0] ?? "");
+
+/**
+ * Ferramentas de apagar de um conector (descobertas no `system/init`): vão em `disallowedTools` de toda execução que
+ * não seja `/aplicar-acoes` (lá, só quando a pessoa apagou na tela). O Claude nunca apaga por conta própria.
+ */
+export const ehFerramentaDeApagar = (nome: string) => /^mcp__.+__(delete|remove|trash|destroy|apagar|excluir)[a-z_]*$/i.test(nome);
+
 /** O corpo de `POST /api/execucoes`. */
 export const PedidoDeExecucao = z.object({
   pedido: z.string().min(1, "escreva o pedido"),

@@ -13,7 +13,7 @@ do protótipo (lido pelo `gh api`, nunca clonado), com as decisões abaixo valen
 | Cofre | `~/lifeos`, novo. Sem adotar Obsidian. |
 | Endereço | **Só `127.0.0.1`**. A ponte recusa `Host: localhost` (421). Links, OAuth, testes e o navegador usam `http://127.0.0.1:<porta>`. |
 | Integrações | **Pelo Claude.** Google Agenda, Gmail, Telegram e outros são conectores do próprio Claude (`mcp__claude_ai_<servidor>__<ferramenta>`, carregados pelo Agent SDK com o login claude.ai). A ponte não tem cliente OAuth do Google. Ver §4. |
-| Publicar artefato | Pelo Claude: a skill `/publicar-artefato` publica com `gh gist create` e **sempre** para na revisão de privacidade em Aprovações. (A ferramenta `Artifact` do Claude Code vem desligada no Agent SDK.) |
+| Publicar artefato | Pelo Claude: a skill `/publicar-artefato` prepara o retrato e a revisão de privacidade e chama `mcp__lifeos__publicar_artefato`, que **sempre** para em Aprovações; aprovado, o handler da ponte roda `gh gist create --secret` (por `execFile`, nunca pelo `Bash` do Claude). (A ferramenta `Artifact` do Claude Code vem desligada no Agent SDK.) |
 | Telegram | Pelo plugin de canais do próprio Claude Code. O app não constrói integração própria. |
 | Áudio do chat | Obrigatório na primeira versão. Transcrição local com Whisper (transformers.js na ponte). |
 | Anexos | Arquivos no cofre, ligados ao objeto. |
@@ -81,7 +81,23 @@ Detalhe em `ponte/src/contrato/acoes.ts`. Em resumo:
 - **Demonstração**: sem conector, a agenda `local` "Demonstração" e uma caixa falsa servida pela ponte.
 - Esta é a exceção registrada à regra "tipo A nunca chama o modelo": para integrações, a ação é A na tela e B por baixo.
 
-## 5. Regras de trabalho de toda frente
+## 5. Segurança do Claude (revisão de 28/11)
+
+- **Trava de caminho** em `contrato/aprovacao.ts` (`decidirCom`): ferramenta de arquivo fora do cofre é negada para
+  qualquer origem; escrita em `.git/`, `.lixeira/`, `.lifeos/`, `.claude/settings*.json`, `.mcp.json` e em qualquer
+  `CLAUDE.md` é negada; leitura de `.env*` é negada. O motor passa `entrada` e `{ raizDoCofre }`, e resolve links
+  simbólicos (`realpath`) antes de chamar.
+- **`Bash` nunca**: o LifeOS não dá shell ao Claude. O que precisa de comando (git, gist) é ferramenta da ponte.
+- Regras com argumento (`Edit(/diario/**)`) casam pelo argumento.
+- Rotinas novas só por `mcp__lifeos__rotina_criar` (a ponte força `ligada: false` e confere as colunas). Regras
+  ensinadas (`email/CLAUDE.md` e afins) só por `mcp__lifeos__regra_ensinar` (pede aprovação numa rotina). O
+  `CLAUDE.md` da pasta de um app novo vai no `mcp__lifeos__app_registrar`.
+- Ferramentas de apagar dos conectores (`ehFerramentaDeApagar`) vão em `disallowedTools` de toda execução, menos no
+  lote `/aplicar-acoes` que leva uma ação de apagar da pessoa.
+- O lote `/aplicar-acoes` restringe com `extra.ferramentas` (a opção `tools`), e não com `allowedTools`.
+- Skills de manutenção (`SKILLS_DE_MANUTENCAO`) não viram entrega.
+
+## 6. Regras de trabalho de toda frente
 
 - Português do Brasil em tudo: interface, skills, commits, docs. Identificadores seguem o protótipo.
 - Commits pequenos, terminando com `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`. O pre-commit de segredos

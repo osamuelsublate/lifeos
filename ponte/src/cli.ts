@@ -14,6 +14,11 @@ function abrirNavegador(url: string) {
   tentar(0);
 }
 
+if (process.argv[2] === "reindexar") {
+  const { reindexarPelaLinhaDeComando } = await import("./indice/linha-de-comando.ts");
+  process.exit(await reindexarPelaLinhaDeComando(lerConfig()));
+}
+
 async function principal() {
   const config = lerConfig();
   const app = await iniciar(config);
