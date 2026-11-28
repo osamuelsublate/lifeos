@@ -4,7 +4,10 @@ O mês em notas: quanto saiu, em quê, o que falta pagar e o que ainda não tem 
 **pagar sempre passa pela pessoa**.
 
 - **Dona:** a skill `/check-financas` (categorias sugeridas, o mês e os fechamentos). A importação do extrato (CSV/OFX)
-  e aceitar uma categoria são da tela de Finanças (tipo A). Preparar pagamentos é de outra skill, sempre com aprovação.
+  e aceitar uma categoria são da tela de Finanças (tipo A).
+- **Co-dona de `financas/contas/`:** a skill `/pagar-contas`, que confere os boletos e prepara os pagamentos (sempre
+  com o ok da pessoa). Ela cria uma conta nova e corrige `valor`, `vence` e `nota`; nunca muda o `estado` para
+  `pagando` ou `paga`. Fora de `contas/`, ela só lê.
 - **Gaveta:** Registros (é o dado do app Finanças). Na Memória, as notas abrem só para leitura.
 - O app é o manifesto `.lifeos/apps/financas/app.yaml`.
 
@@ -31,7 +34,7 @@ Total: **R$ 9.200**. (Valores de exemplo do cofre de demonstração.)
 | `financas/lancamentos/AAAA-MM.csv` | os lançamentos do mês, como vieram do extrato | a importação (tipo A); `/check-financas` só preenche `sugestao` e `porque` |
 | `financas/AAAA-MM.md` | o mês: totais por categoria | `/check-financas` |
 | `financas/fechamento-AAAA-NN.md` | o fechamento da semana NN | `/check-financas` |
-| `financas/contas/<slug>.md` | uma conta a pagar | `/check-financas` (cria e confere); o estado de pagamento é da ponte |
+| `financas/contas/<slug>.md` | uma conta a pagar | `/check-financas` e `/pagar-contas` (criam e conferem); o estado de pagamento é da ponte |
 | `financas/metas/<slug>.md` | uma meta | a pessoa; `/check-financas` atualiza `tem` |
 
 ## Formato dos lançamentos (`lancamentos/AAAA-MM.csv`)

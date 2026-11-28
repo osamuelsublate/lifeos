@@ -21,7 +21,7 @@ lugar nem pode ser excluída; as notas dentro dela podem.
 ---
 tipo: captura
 criada: 2026-11-26T08:41:00-03:00
-origem: captura rápida     # chat | captura rápida | e-mail | celular | navegador
+origem: captura           # chat | captura (a captura rápida) | email | outro (celular, navegador…)
 formato: texto             # texto | link | áudio | foto
 tags: [captura]
 estagio: rabisco

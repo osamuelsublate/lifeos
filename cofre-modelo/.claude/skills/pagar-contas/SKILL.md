@@ -25,7 +25,8 @@ Confere e prepara os pagamentos. Pagar sempre passa pela pessoa, e por enquanto 
 ## Escreve
 
 - `financas/contas/<slug>.md` (uma conta nova, com `estado: aberta`; os campos `valor`, `vence` e `nota` de uma conta
-  conferida)
+  conferida). A `/pagar-contas` é co-dona de `financas/contas/` (está no `financas/CLAUDE.md`); o resto de `financas/`
+  ela só lê
 
 ## Passos
 

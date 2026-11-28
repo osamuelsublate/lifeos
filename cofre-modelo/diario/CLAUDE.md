@@ -2,8 +2,10 @@
 
 Uma nota por dia, e só uma. Ela é o diário e o ponto de encontro do dia.
 
-- **Dona:** a skill `/diario` (o resumo, o dia e os padrões). A **reflexão** e o **humor** são da pessoa, escritos pela
-  tela do Diário (tipo A).
+- **Dona:** a skill `/diario` (o "Resumo do Claude", "O dia", a `pergunta` e os padrões). A **reflexão** e o **humor**
+  são da pessoa, escritos pela tela do Diário (tipo A). Nenhuma outra skill escreve aqui (o `/resumo-do-dia` só entrega).
+- **A exceção da Reflexão:** quando a pessoa pede `/diario` com um texto ("/diario hoje foi puxado"), o texto é dela, e a
+  `/diario` o **acrescenta** no fim da Reflexão, como veio, com a hora. Só acrescentar: nunca mudar o que já estava lá.
 - **Gaveta:** Registros. Na Memória, as notas abrem só para leitura.
 
 ## Arquivos
@@ -50,7 +52,7 @@ O espaço livre da pessoa.
 ## Regras
 
 - **Nunca reescreva, corrija ou resuma por cima da Reflexão nem das Anotações.** Elas são da pessoa. O que é seu fica
-  em "Resumo do Claude" e em "O dia".
+  em "Resumo do Claude" e em "O dia". (A única escrita na Reflexão é a exceção acima: acrescentar o texto do pedido.)
 - Não marque humor: você só lê o que a pessoa marcou.
 - Uma pergunta por dia, aberta. Nenhuma genérica: ela sai do dia da pessoa. Não dirija a escrita.
 - Um padrão só entra em `padroes.md` depois de aparecer 3 vezes. Cite as datas.
