@@ -43,7 +43,50 @@ export class Licencas {
   }
 }
 
-export function criarAprovador(ex: ExecucaoEmCurso, raiz: string, servicos: ServicosDoMotor, avisos: AvisosDoAprovador, licencas: Licencas): CanUseTool {
+/** Pede a aprovação de uma chamada (avisos, Aprovações, licença de publicar) e devolve o resultado para o SDK. */
+export type PedirAprovacaoDaChamada = (ferramenta: string, entrada: Record<string, unknown>, toolUseID: string, sinal: AbortSignal) => Promise<PermissionResult>;
+
+/**
+ * As decisões que o gancho `PreToolUse` já tomou, por `tool_use_id`. Se o `canUseTool` ainda for chamado para a mesma
+ * chamada (uma regra `ask` do settings, o `permission_policy: "always_ask"` de publicar), ele devolve a mesma decisão
+ * em vez de abrir uma segunda aprovação.
+ */
+export class DecisoesDaChamada {
+  private m = new Map<string, PermissionResult>();
+  guardar(toolUseID: string, r: PermissionResult) {
+    this.m.set(toolUseID, r);
+  }
+  tirar(toolUseID: string): PermissionResult | undefined {
+    const r = this.m.get(toolUseID);
+    this.m.delete(toolUseID);
+    return r;
+  }
+}
+
+export function criarPedidoDeAprovacao(servicos: ServicosDoMotor, avisos: AvisosDoAprovador, licencas: Licencas, decididas?: DecisoesDaChamada): PedirAprovacaoDaChamada {
+  return async (ferramenta, entrada, toolUseID, signal) => {
+    const resumo = resumoDaAcao(ferramenta, entrada);
+    avisos.aoPedirAprovacao(toolUseID, ferramenta, entrada, resumo);
+    const d = await servicos.pedirAprovacao(ferramenta, entrada, signal);
+    avisos.aoDecidir(toolUseID, d.aprovado, d.nota);
+    const r: PermissionResult = d.aprovado
+      ? { behavior: "allow", updatedInput: d.entradaEditada ?? entrada } // "aprovar com edição": a versão editada é a que roda
+      : { behavior: "deny", message: d.nota ? `Recusado pela pessoa: ${d.nota}` : "Recusado pela pessoa. Nada foi feito." };
+    if (d.aprovado && FERRAMENTAS_DE_PUBLICAR.has(ferramenta)) licencas.conceder(ferramenta);
+    decididas?.guardar(toolUseID, r);
+    return r;
+  };
+}
+
+export function criarAprovador(
+  ex: ExecucaoEmCurso,
+  raiz: string,
+  servicos: ServicosDoMotor,
+  avisos: AvisosDoAprovador,
+  licencas: Licencas,
+  decididas?: DecisoesDaChamada,
+): CanUseTool {
+  const pedir = criarPedidoDeAprovacao(servicos, avisos, licencas, decididas);
   return async (ferramenta, entrada, opcoes): Promise<PermissionResult> => {
     const { signal, toolUseID } = opcoes;
 
@@ -58,16 +101,11 @@ export function criarAprovador(ex: ExecucaoEmCurso, raiz: string, servicos: Serv
 
     const d0 = decidirNaExecucao(ex, ferramenta, entrada, raiz);
     if (d0.veredito === "negar") return { behavior: "deny", message: d0.motivo ?? "Bloqueado para esta execução." };
+    // o gancho já perguntou por esta chamada: a mesma decisão, sem uma segunda aprovação
+    const ja = decididas?.tirar(toolUseID);
+    if (ja) return ja;
     if (d0.veredito === "liberar") return { behavior: "allow", updatedInput: entrada };
-
-    const resumo = resumoDaAcao(ferramenta, entrada);
-    avisos.aoPedirAprovacao(toolUseID, ferramenta, entrada, resumo);
-    const d = await servicos.pedirAprovacao(ferramenta, entrada, signal);
-    avisos.aoDecidir(toolUseID, d.aprovado, d.nota);
-    if (!d.aprovado) return { behavior: "deny", message: d.nota ? `Recusado pela pessoa: ${d.nota}` : "Recusado pela pessoa. Nada foi feito." };
-    if (FERRAMENTAS_DE_PUBLICAR.has(ferramenta)) licencas.conceder(ferramenta);
-    // "aprovar com edição": a versão editada é a que roda
-    return { behavior: "allow", updatedInput: d.entradaEditada ?? entrada };
+    return pedir(ferramenta, entrada, toolUseID, signal);
   };
 }
 
