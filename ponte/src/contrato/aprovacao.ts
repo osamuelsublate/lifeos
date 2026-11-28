@@ -70,7 +70,14 @@ const ESCREVE = new Set(["Write", "Edit", "MultiEdit", "NotebookEdit"]);
  * conectores e os `CLAUDE.md` (as regras ensinadas entram por `mcp__lifeos__regra_ensinar`; o de um app novo, por
  * `mcp__lifeos__app_registrar`).
  */
-const ESCRITA_PROTEGIDA = [/^\.git(\/|$)/, /^\.lixeira(\/|$)/, /^\.lifeos(\/|$)/, /^\.claude\/settings[^/]*\.json$/, /^\.mcp\.json$/, /(^|\/)CLAUDE\.md$/];
+// `.claude/` inteiro, menos `.claude/skills/` (o /criar-skill escreve lá; as execuções que leem conteúdo de fora
+// recebem `colunas.escrita` e não chegam lá)
+const ESCRITA_PROTEGIDA = [/^\.git(\/|$)/, /^\.lixeira(\/|$)/, /^\.lifeos(\/|$)/, /^\.claude(\/(?!skills\/)|$)/, /^\.mcp\.json$/, /(^|\/)CLAUDE\.md$/];
+
+/** A escrita em `rel` cai num caminho protegido? (exportado para o aceite de propostas, que grava pelo cofre) */
+export function caminhoProtegidoParaEscrita(rel: string): boolean {
+  return ESCRITA_PROTEGIDA.some((r) => r.test(rel));
+}
 const LEITURA_PROTEGIDA = [/^\.git\//, /(^|\/)\.env[^/]*$/];
 
 /** O caminho relativo ao cofre (com `/`), ou `null` se fica fora dele. */
@@ -149,6 +156,17 @@ export function colunaDe(ferramenta: string, c: ColunasDePermissao, entrada?: Re
   return "aprovacao";
 }
 
+/** Com `colunas.escrita`, escrita fora dos globs é negada. */
+function escritaForaDoPermitido(ferramenta: string, entrada: Record<string, unknown> | undefined, c: ColunasDePermissao, amb: Ambiente): string | null {
+  if (!c.escrita || !ESCREVE.has(ferramenta)) return null;
+  const valor = entrada?.[CAMPO_DO_CAMINHO[ferramenta]!];
+  if (typeof valor !== "string" || !amb.raizDoCofre) return "Esta execução não escreve arquivos.";
+  const rel = relativoAoCofre(valor, amb.raizDoCofre);
+  if (rel === null || !c.escrita.some((g) => globParaRegex(g.replace(/^\/+/, "")).test(rel)))
+    return `Esta execução só escreve em ${c.escrita.length ? c.escrita.join(", ") : "nenhum lugar"}.`;
+  return null;
+}
+
 /** A decisão completa, com o motivo. */
 export function decidirCom(
   origem: Origem,
@@ -159,6 +177,8 @@ export function decidirCom(
 ): Decisao {
   const trava = travaDeCaminho(ferramenta, entrada, amb);
   if (trava) return { veredito: "negar", motivo: trava };
+  const foraDaEscrita = escritaForaDoPermitido(ferramenta, entrada, c, amb);
+  if (foraDaEscrita) return { veredito: "negar", motivo: foraDaEscrita };
   const col = colunaDe(ferramenta, c, entrada, amb);
   if (col === "nunca") return { veredito: "negar", motivo: "Bloqueado para esta skill." };
   if (col === "livre") return { veredito: "liberar" };

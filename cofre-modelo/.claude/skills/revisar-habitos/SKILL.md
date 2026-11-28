@@ -29,14 +29,15 @@ Faz a revisão da semana dos hábitos: o que foi feito, as sequências, os padr�
 ## Passos
 
 1. Leia `habitos/CLAUDE.md`, inclusive as "Regras ensinadas".
-2. Liste os hábitos ativos (`pausado: false`) e, para cada um, os dias em que ele caía na semana (pelo `repete` e pelos
-   `dias`).
-3. Leia o registro. Para cada linha, a última linha do mesmo hábito e da mesma data vale (um desfazer é uma linha com
-   `"feito": false`). Conte os feitos, a sequência atual e a da semana passada.
+2. Liste os hábitos ativos (`arquivado: false`) e, para cada um, os dias em que ele caía na semana (pelos `dias`; sem
+   `dias`, todo dia). Um hábito `semanal: true` conta uma vez por semana, e não por dia.
+3. Leia o registro. Para cada hábito e data, vale a última linha (um desfazer é uma linha com `"valor": 0`). Um dia
+   conta como feito quando o `valor` chega à `meta` (sem `meta`, qualquer `valor` acima de 0). Conte os feitos, a
+   sequência atual e a da semana passada.
 4. Cruze com o sono e o humor da semana, das notas do diário. Um padrão precisa de pelo menos 3 ocorrências; diga
    quais.
-5. Escolha **no máximo 2 ajustes**, cada um com o motivo. Nunca proponha remover um hábito: proponha pausar ou mudar o
-   horário. Não cobre: mostre.
+5. Escolha **no máximo 2 ajustes**, cada um com o motivo. Nunca proponha remover um hábito: proponha arquivar
+   (`arquivado: true`) ou mudar o horário. Não cobre: mostre.
 6. Grave `habitos/revisao-AAAA-NN.md` no formato de `habitos/CLAUDE.md`. Não mude as definições dos hábitos nem o
    registro.
 7. Termine chamando `mcp__lifeos__entregar` com `tipo: relatorio`, `titulo` liderando pelo resultado ("Semana 48 nos

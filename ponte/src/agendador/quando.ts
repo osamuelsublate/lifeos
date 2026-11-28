@@ -5,12 +5,13 @@ import { z } from "zod";
  * O horário de uma rotina, do jeito que a tela edita (`quando`), e o que se deriva dele: o `cron`, a frase em
  * português, o `ag` que as páginas do protótipo já usam e a próxima vez no fuso do usuário. Tudo puro.
  *
- * `quando: { frequencia: diaria | dias_uteis | semanal | mensal | horas, dias, hora, cada }`
- * - `semanal`: `dias` são dias da semana (`seg`…`dom`); `mensal`: `dias` são dias do mês (1–31);
- * - `horas` (a "A cada N horas" da tela): `cada` (1, 2, 3, 4, 6, 8 ou 12) e, opcional, `inicio` (a primeira hora).
+ * `quando: { frequencia: diaria | dias_uteis | semanal | mensal | horas | manual, dias, dia_do_mes, hora, cada }`
+ * - `semanal`: `dias` são dias da semana (`seg`…`dom`); `mensal`: `dia_do_mes` (1–31) ou `dias` (vários dias do mês);
+ * - `horas` (a "A cada N horas" da tela): `cada` (1, 2, 3, 4, 6, 8 ou 12) e, opcional, `inicio` (a primeira hora);
+ * - `manual` ("Só quando eu pedir"): sem agendamento. O `cron` é `""` e não há próxima vez; roda só pelo "Rodar agora".
  */
 
-export const FREQUENCIAS = ["diaria", "dias_uteis", "semanal", "mensal", "horas"] as const;
+export const FREQUENCIAS = ["diaria", "dias_uteis", "semanal", "mensal", "horas", "manual"] as const;
 export type Frequencia = (typeof FREQUENCIAS)[number];
 
 /** Domingo = 0, como no cron. */
@@ -44,13 +45,15 @@ export function normalizarHora(h: unknown): string | null {
 
 export const Quando = z
   .object({
-    frequencia: z.enum(FREQUENCIAS, { message: "frequência: diaria, dias_uteis, semanal, mensal ou horas" }),
+    frequencia: z.enum(FREQUENCIAS, { message: "frequência: diaria, dias_uteis, semanal, mensal, horas ou manual" }),
     dias: z.array(z.union([z.string(), z.number()])).optional(),
+    dia_do_mes: z.number({ message: "dia do mês: um número de 1 a 31" }).int("dia do mês: um número de 1 a 31").min(1, "dia do mês: de 1 a 31").max(31, "dia do mês: de 1 a 31").optional(),
     hora: z.union([z.string(), z.number()]).optional(),
     cada: z.number().int().optional(),
     inicio: z.number().int().min(0).max(23).optional(),
   })
   .superRefine((q, c) => {
+    if (q.frequencia === "manual") return;
     if (q.frequencia === "horas") {
       if (!q.cada || !INTERVALOS.includes(q.cada)) c.addIssue({ code: "custom", path: ["cada"], message: "a cada 1, 2, 3, 4, 6, 8 ou 12 horas" });
       return;
@@ -79,7 +82,8 @@ const diasDaSemana = (q: Quando): number[] => {
 };
 
 const diasDoMes = (q: Quando): number[] => {
-  const ds = [...new Set((q.dias ?? []).map(Number).filter((d) => Number.isInteger(d) && d >= 1 && d <= 31))].sort((a, b) => a - b);
+  const todos = [...(q.dias ?? []), ...(q.dia_do_mes !== undefined ? [q.dia_do_mes] : [])];
+  const ds = [...new Set(todos.map(Number).filter((d) => Number.isInteger(d) && d >= 1 && d <= 31))].sort((a, b) => a - b);
   return ds.length ? ds : [1];
 };
 
@@ -91,8 +95,9 @@ const horasDoIntervalo = (q: Quando): number[] | null => {
   return hs;
 };
 
-/** O cron de 5 campos (minuto hora dia-do-mês mês dia-da-semana). */
+/** O cron de 5 campos (minuto hora dia-do-mês mês dia-da-semana). `manual` não tem agendamento: `""`. */
 export function quandoParaCron(q: Quando): string {
+  if (q.frequencia === "manual") return "";
   if (q.frequencia === "horas") {
     const hs = horasDoIntervalo(q);
     return hs ? `0 ${hs.join(",")} * * *` : `0 */${q.cada ?? 6} * * *`;
@@ -114,6 +119,7 @@ const juntar = (xs: string[]) => (xs.length <= 1 ? (xs[0] ?? "") : `${xs.slice(0
 
 /** A frase da tela: "todo dia às 07:00", "dias úteis às 08:30", "toda sexta às 18:00", "a cada 6 h". */
 export function fraseDoQuando(q: Quando): string {
+  if (q.frequencia === "manual") return "só quando você pedir";
   if (q.frequencia === "horas") return `a cada ${q.cada ?? 6} h`;
   const hora = normalizarHora(q.hora ?? "09:00") ?? "09:00";
   switch (q.frequencia) {
@@ -137,7 +143,7 @@ export function fraseDoQuando(q: Quando): string {
  * `dia` com segunda = 0, `hora`, `cada`, `inicio`.
  */
 export interface Ag {
-  freq: "dia" | "uteis" | "semana" | "horas" | "mes";
+  freq: "dia" | "uteis" | "semana" | "horas" | "mes" | "manual";
   hora?: string;
   dia?: number;
   dias?: number[];
@@ -146,6 +152,7 @@ export interface Ag {
 }
 
 export function quandoParaAg(q: Quando): Ag {
+  if (q.frequencia === "manual") return { freq: "manual" };
   const hora = normalizarHora(q.hora ?? "09:00") ?? "09:00";
   switch (q.frequencia) {
     case "diaria":
@@ -180,6 +187,8 @@ export function agParaQuando(ag: Ag): Quando {
       return { frequencia: "mensal", dias: ag.dias?.length ? ag.dias : [ag.dia ?? 1], hora: ag.hora ?? "09:00" };
     case "horas":
       return ag.inicio !== undefined ? { frequencia: "horas", cada: ag.cada ?? 6, inicio: ag.inicio } : { frequencia: "horas", cada: ag.cada ?? 6 };
+    case "manual":
+      return { frequencia: "manual" };
   }
 }
 
@@ -190,20 +199,28 @@ export function normalizarQuando(q: Quando): Quando {
       return q.inicio !== undefined ? { frequencia: "horas", cada: q.cada ?? 6, inicio: q.inicio } : { frequencia: "horas", cada: q.cada ?? 6 };
     case "semanal":
       return { frequencia: "semanal", dias: diasDaSemana(q).map((d) => SIGLAS[d]!), hora: normalizarHora(q.hora ?? "09:00")! };
-    case "mensal":
-      return { frequencia: "mensal", dias: diasDoMes(q), hora: normalizarHora(q.hora ?? "09:00")! };
+    case "mensal": {
+      const dias = diasDoMes(q);
+      const hora = normalizarHora(q.hora ?? "09:00")!;
+      // um dia só, escrito como `dia_do_mes`, fica como veio
+      return !q.dias?.length && dias.length === 1 ? { frequencia: "mensal", dia_do_mes: dias[0]!, hora } : { frequencia: "mensal", dias, hora };
+    }
+    case "manual":
+      return { frequencia: "manual" };
     default:
       return { frequencia: q.frequencia, hora: normalizarHora(q.hora ?? "09:00")! };
   }
 }
 
-/** A próxima vez em que o cron cai, depois de `depois`, no fuso dado. */
+/** A próxima vez em que o cron cai, depois de `depois`, no fuso dado. Sem cron (`manual`): `null`. */
 export function proximaExecucao(cron: string, fuso: string, depois: Date | number = Date.now()): Date | null {
+  if (!cron) return null;
   return new Cron(cron, { timezone: fuso, paused: true }).nextRun(new Date(depois));
 }
 
 /** A última vez em que o cron caiu antes de `antes` (para achar o horário perdido). */
 export function ultimaPrevista(cron: string, fuso: string, antes: Date | number = Date.now()): Date | null {
+  if (!cron) return null;
   return new Cron(cron, { timezone: fuso, paused: true }).previousRuns(1, new Date(antes))[0] ?? null;
 }
 

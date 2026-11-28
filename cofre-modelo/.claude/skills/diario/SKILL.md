@@ -27,6 +27,8 @@ Fecha o dia: resume o que a pessoa escreveu, sem reescrever nada, mantém "O dia
 ## Escreve
 
 - `diario/AAAA-MM-DD.md` (só as seções "Resumo do Claude" e "O dia", e a `pergunta` de amanhã)
+- `diario/AAAA-MM-DD.md`, seção "Reflexão": só quando o pedido traz um texto da pessoa ("/diario hoje foi puxado"),
+  e só para **acrescentar** esse texto no fim, como veio, com a hora. Nunca mude o que já estava lá
 - `diario/padroes.md`
 
 ## Passos
@@ -35,7 +37,8 @@ Fecha o dia: resume o que a pessoa escreveu, sem reescrever nada, mantém "O dia
 2. Abra a nota de hoje. Se ela não existe, crie-a no formato de `diario/CLAUDE.md`, com `respondido: false` e as
    seções vazias. Nunca invente uma reflexão.
 3. Leia a **Reflexão** e o `humor`. Se o pedido trouxe um texto ("/diario hoje foi puxado"), ele é da pessoa: acrescente-o
-   no fim da Reflexão, exatamente como veio, com a hora (`*(22:31)*`).
+   no fim da Reflexão, exatamente como veio, com a hora (`*(22:31)*`). É a única escrita na Reflexão: só acrescentar,
+   nunca mudar, e nunca numa rotina (lá não há texto da pessoa).
 4. Escreva ou substitua só a seção **Resumo do Claude**: três ou quatro linhas, citando as palavras da pessoa entre
    aspas. Se a Reflexão está em branco, escreva "Hoje ficou em branco." e nada mais. **Não mude uma vírgula da
    Reflexão nem das Anotações.** Se precisar editar a nota, use `Edit` só nas suas seções.

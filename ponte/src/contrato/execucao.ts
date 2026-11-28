@@ -187,6 +187,12 @@ export interface ColunasDePermissao {
   livre: string[];
   aprovacao: string[];
   nunca: string[];
+  /**
+   * Onde esta execução pode ESCREVER (globs relativos ao cofre, como `email/espelho/**`). Fora disso, toda escrita é
+   * negada, para qualquer origem. Ausente = sem restrição extra (valem a trava de caminho e as colunas). `[]` = não
+   * escreve nada. Usado nas execuções que leem conteúdo de terceiros (espelhos, `/aplicar-acoes`).
+   */
+  escrita?: string[];
 }
 
 /** Os dois motores implementam isto: `MotorClaude` (o SDK) e `MotorSimulado` (o porte de FLUXOS/passo). */

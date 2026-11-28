@@ -313,7 +313,8 @@ export function criarFerramentas(d: DependenciasDasFerramentas): SdkMcpToolDefin
     {
       slug: z.string().min(1),
       versao: z.number().int().positive().optional(),
-      arquivo: z.string().optional().describe("O retrato revisado, ex.: artefatos/<slug>/publico-v2.html"),
+      html: z.string().optional().describe("O HTML inteiro do retrato revisado (a ponte grava como publico-vN.html depois da aprovação)"),
+      arquivo: z.string().optional().describe("Ou: um retrato já gravado, ex.: artefatos/<slug>/publico-v2.html"),
       para: z.string().optional().describe('Para quem; vazio é "quem tiver o link"'),
       validade: z.string().optional().describe("7 dias, 30 dias ou sem prazo"),
       revisao: z.array(z.string()).optional().describe("A revisão de privacidade: o que saiu, o que ficou e por quê"),
@@ -326,7 +327,7 @@ export function criarFerramentas(d: DependenciasDasFerramentas): SdkMcpToolDefin
         }
         const r = await publicarArtefato(
           { raiz: d.raiz, exec: d.exec, ...(talvez<ServicoCofre>(ctx, "cofre") ? { cofre: talvez<ServicoCofre>(ctx, "cofre") } : {}), autor },
-          { slug: a.slug, ...(a.versao ? { versao: a.versao } : {}), ...(a.arquivo ? { arquivo: a.arquivo } : {}) },
+          { slug: a.slug, ...(a.versao ? { versao: a.versao } : {}), ...(a.arquivo ? { arquivo: a.arquivo } : {}), ...(a.html !== undefined ? { html: a.html } : {}) },
         );
         d.emitir([{ tipo: "arquivo", caminho: `artefatos/${a.slug}/artefato.md`, op: "mudou" }]);
         ctx.eventos?.mudou({ recurso: "artefatos", id: a.slug, op: "mudou", dado: { publicado: r.url, publicado_versao: r.versao } });

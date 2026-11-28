@@ -1,4 +1,4 @@
-# Campos: nome · skill (o prompt) · quando (frequencia diaria|dias_uteis|semanal|mensal, dias, hora) · cron (derivado de quando) · modelo (haiku|sonnet|opus|fable) · teto_usd (por execução) · livre/aprovacao/nunca (ferramentas) · avisa (entrega|aprovacao|problema) · ligada · perdida (rodar|pular).
+# Campos: nome · skill (o prompt) · quando (frequencia diaria|dias_uteis|semanal|mensal|manual, dias, dia_do_mes, hora) · cron (derivado de quando; vazio em manual) · modelo (haiku|sonnet|opus|fable) · teto_usd (por execução) · livre/aprovacao/nunca (ferramentas) · avisa (entrega|aprovacao|problema) · ligada · perdida (rodar|pular).
 nome: Triagem do e-mail
 skill: /triagem-email
 quando:
@@ -8,10 +8,10 @@ quando:
 cron: "30 8 * * 1-5"
 modelo: haiku
 teto_usd: 0.10
-# Ler e rascunhar pelo conector do Gmail entram em "livre" e enviar em "aprovacao" quando a ponte descobrir os nomes das ferramentas.
-livre: [Read, Grep, Glob, Edit, Write, mcp__lifeos__entregar, mcp__lifeos__tarefas_criar]
+# Só lê a caixa: os cabeçalhos vêm do espelho local (email/espelho/), e não do conector. Grava a triagem e os rascunhos no cofre; nada vai para o Gmail.
+livre: [Read, Grep, Glob, Edit(/email/triagem-*.md), Write(/email/triagem-*.md), Edit(/email/rascunhos/**), Write(/email/rascunhos/**), mcp__lifeos__entregar, mcp__lifeos__tarefas_criar]
 aprovacao: []
-nunca: [Bash, WebFetch, mcp__lifeos__publicar_artefato]
+nunca: [WebFetch, mcp__claude_ai_*, mcp__lifeos__publicar_artefato]
 avisa: [entrega, aprovacao, problema]
 ligada: false
 perdida: rodar

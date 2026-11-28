@@ -95,6 +95,13 @@ describe("rotas de rotinas", () => {
     expect(r.statusCode).toBe(400);
   });
 
+  it("PUT aceita `ag: { freq: 'manual' }` da tela: sem cron e sem próxima", async () => {
+    await subir();
+    const r = await pedir("PUT", "/api/rotinas/resumo-do-dia", { ag: { freq: "manual" } });
+    expect(r.statusCode).toBe(200);
+    expect(r.json().cron ?? "").toBe("");
+  });
+
   it("POST /api/rotinas cria a rotina pausada, com id do nome", async () => {
     const { ctx } = await subir();
     const r = await pedir("POST", "/api/rotinas", { nome: "Revisão de hábitos", skill: "/revisar-habitos", quando: { frequencia: "semanal", dias: ["dom"], hora: "20:00" }, teto_usd: 0.2 });

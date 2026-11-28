@@ -7,6 +7,7 @@ allowed-tools:
   - Glob
   - Write
   - mcp__lifeos__tarefas_atualizar
+  - mcp__lifeos__propor
   - mcp__lifeos__entregar
 ---
 
@@ -27,7 +28,8 @@ Faz o plano da semana: o que é fixo, onde cabe o foco, o que conflita e o que f
 ## Escreve
 
 - `agenda/semana-AAAA-NN.md`
-- os blocos de foco no calendário, pelo conector do Google Agenda
+- os blocos de foco no calendário, pelo conector do Google Agenda (num pedido da pessoa) ou como eventos propostos,
+  por `mcp__lifeos__propor` com `tipo: evento` (numa rotina)
 - tarefas, só por `mcp__lifeos__tarefas_atualizar` (quando um bloco reserva a hora de uma tarefa)
 
 ## Passos
@@ -42,10 +44,10 @@ Faz o plano da semana: o que é fixo, onde cabe o foco, o que conflita e o que f
 5. Ache os **conflitos** (dois compromissos na mesma hora, uma tarefa com prazo sem tempo livre) e dê uma sugestão para
    cada um. Não mova nenhum evento que a pessoa marcou: sugira.
 6. Grave `agenda/semana-AAAA-NN.md` no formato de `agenda/CLAUDE.md`, com os blocos em `Estado: proposto`.
-7. Crie os blocos no calendário com o conector do Google Agenda (um evento por bloco, com "Foco: <para quê>" no título).
-   Criar evento age fora do LifeOS: num pedido da pessoa, vale na hora; numa rotina, a ponte para em Aprovações e a
-   pessoa aprova todos os blocos de uma vez. Depois, mude o `Estado` de cada bloco para `criado` ou `recusado`. Nunca
-   apague um evento.
+7. Num pedido da pessoa, crie os blocos no calendário com o conector do Google Agenda (um evento por bloco, com "Foco:
+   <para quê>" no título); o pedido é o ok. Numa rotina, não crie: proponha cada bloco com `mcp__lifeos__propor`
+   (`tipo: evento`, com `titulo`, `inicio`, `fim` e o motivo). Ele aparece tracejado na Agenda, e aceitar cria o
+   evento. Depois, mude o `Estado` de cada bloco para `criado` (ou deixe `proposto`). Nunca apague um evento.
 8. Termine chamando `mcp__lifeos__entregar` com `tipo: plano`, `titulo` liderando pelo resultado ("Seu plano da semana
    48 está pronto"), `resumo` com os blocos e os conflitos em uma linha ("3 blocos de foco, quinta mais leve e 3
    conflitos com sugestão"), no `md` as seções Em uma frase, Blocos de foco, Conflitos que achei, Ajustes pelos seus

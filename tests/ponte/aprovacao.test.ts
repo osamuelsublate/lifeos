@@ -88,3 +88,24 @@ describe("trava de caminho e regras com argumento (revisão de 28/11)", () => {
     expect(decidir("voce", "mcp__lifeos__regra_ensinar", vazio)).toBe("liberar");
   });
 });
+
+describe("escrita restrita por execução e .claude/ protegido (revisão de 28/11, achado 6)", () => {
+  const amb = { raizDoCofre: "/home/x/lifeos" };
+  const espelho = { livre: [], aprovacao: [], nunca: [], escrita: ["email/espelho/**"] };
+  it("o espelho só escreve no espelho, mesmo pedido por você", () => {
+    expect(decidir("voce", "Write", espelho, { file_path: "/home/x/lifeos/email/espelho/caixa.json" }, amb)).toBe("liberar");
+    expect(decidir("voce", "Write", espelho, { file_path: "/home/x/lifeos/.claude/skills/aplicar-acoes/SKILL.md" }, amb)).toBe("negar");
+    expect(decidir("voce", "Edit", espelho, { file_path: "/home/x/lifeos/ideias/a.md" }, amb)).toBe("negar");
+  });
+  it("escrita: [] não escreve nada; ler continua livre", () => {
+    const nada = { livre: [], aprovacao: [], nunca: [], escrita: [] };
+    expect(decidir("voce", "Write", nada, { file_path: "/home/x/lifeos/a.md" }, amb)).toBe("negar");
+    expect(decidir("voce", "Read", nada, { file_path: "/home/x/lifeos/a.md" }, amb)).toBe("liberar");
+  });
+  it(".claude/ fora de skills/ é protegido; .claude/skills/ não (o /criar-skill escreve lá)", () => {
+    const c = { livre: [], aprovacao: [], nunca: [] };
+    for (const p of [".claude/agents/x.md", ".claude/commands/x.md", ".claude/hooks.json", ".claude/settings.json"])
+      expect(decidir("voce", "Write", c, { file_path: `/home/x/lifeos/${p}` }, amb), p).toBe("negar");
+    expect(decidir("voce", "Write", c, { file_path: "/home/x/lifeos/.claude/skills/nova/SKILL.md" }, amb)).toBe("liberar");
+  });
+});

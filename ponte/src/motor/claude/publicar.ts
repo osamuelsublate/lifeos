@@ -60,11 +60,20 @@ export function arquivoDoRetrato(raiz: string, slug: string, versao: number, arq
 
 export async function publicarArtefato(
   d: DependenciasDePublicar,
-  p: { slug: string; versao?: number; arquivo?: string },
+  p: { slug: string; versao?: number; arquivo?: string; html?: string },
 ): Promise<{ url: string; versao: number; arquivo: string }> {
   const { caminho, abs, nota } = await lerCompanheira(d, p.slug);
   const versao = p.versao ?? (typeof nota.fm.versao === "number" ? nota.fm.versao : 1);
-  const arquivo = arquivoDoRetrato(d.raiz, p.slug, versao, p.arquivo);
+  // o retrato revisado pode vir dentro do pedido (a skill não escreve em artefatos/): a ponte grava como publico-vN.html,
+  // depois da aprovação, com o HTML exato que a pessoa viu (ou editou) na prévia
+  if (p.html !== undefined) {
+    if (!p.html.trim()) throw new Error("O retrato revisado veio vazio.");
+    if (Buffer.byteLength(p.html, "utf8") > 5 * 1024 * 1024) throw new Error("O retrato passa de 5 MB.");
+    const rel = `artefatos/${p.slug}/publico-v${versao}.html`;
+    if (d.cofre) await d.cofre.gravarTexto(rel, p.html, d.autor);
+    else await writeFile(join(d.raiz, rel), p.html, "utf8");
+  }
+  const arquivo = arquivoDoRetrato(d.raiz, p.slug, versao, p.html !== undefined ? `publico-v${versao}.html` : p.arquivo);
   const titulo = typeof nota.fm.titulo === "string" ? nota.fm.titulo : p.slug;
   const { stdout } = await d.exec("gh", ["gist", "create", join(d.raiz, arquivo), "--desc", `${titulo} (v${versao})`], { cwd: d.raiz });
   const url = stdout.split(/\s+/).find((s) => /^https:\/\/gist\.github\.com\/\S+$/.test(s));
