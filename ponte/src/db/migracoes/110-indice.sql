@@ -62,5 +62,5 @@ CREATE TABLE IF NOT EXISTS indice_componentes (
   slug TEXT NOT NULL,
   nome TEXT NOT NULL,
   descricao TEXT NOT NULL,
-  dados TEXT NOT NULL                   -- JSON com o resto (quando, pastas, tipo_artefato…)
+  dados TEXT NOT NULL                   -- JSON com o resto (quando, pastas, formato…)
 );

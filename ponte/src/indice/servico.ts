@@ -436,7 +436,7 @@ export class IndiceDoCofre implements ServicoIndice {
         return {
           id: RE_ARTEFATO.exec(a.c)![1]!,
           titulo: a.titulo,
-          tipo: (p("tipo_artefato") as string | undefined) ?? "pagina",
+          tipo: (p("formato") as string | undefined) ?? "pagina",
           nota: a.c,
           descricao: (p("descricao") as string | undefined) ?? "",
           vivo: p("vivo") === true,
@@ -669,7 +669,7 @@ export class IndiceDoCofre implements ServicoIndice {
 
     for (const r of this.db
       .prepare(
-        `SELECT caminho, titulo, resumo, json_extract(propriedades, '$.tipo_artefato') AS tipo, json_extract(propriedades, '$.descricao') AS descricao
+        `SELECT caminho, titulo, resumo, json_extract(propriedades, '$.formato') AS tipo, json_extract(propriedades, '$.descricao') AS descricao
          FROM indice_notas WHERE caminho GLOB 'artefatos/*/artefato.md' ORDER BY caminho`,
       )
       .all() as Linha[]) {

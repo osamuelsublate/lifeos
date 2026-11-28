@@ -24,7 +24,7 @@ export const COFRE_DE_TESTE: Record<string, string> = {
   "financas/2026-11.csv": "data,valor,categoria\n2026-11-02,120.50,mercado\n",
   "financas/2026-11.md": "---\ntipo: fechamento\n---\n# Novembro\n\nGastos do mês contra o orçamento da casa.\n",
   "artefatos/gastos/artefato.md":
-    "---\ntipo: artefato\ntipo_artefato: grafico\ntitulo: Gastos de novembro\ndescricao: Quanto foi para cada categoria do mês.\nde: [financas/2026-11.md]\n---\nO gráfico dos gastos.\n",
+    "---\ntipo: artefato\nformato: grafico\ntitulo: Gastos de novembro\ndescricao: Quanto foi para cada categoria do mês.\nde: [financas/2026-11.md]\n---\nO gráfico dos gastos.\n",
   "leituras/CLAUDE.md": "# Leituras\n\nO app Leituras guarda uma nota por livro.\n",
   "leituras/Por que nós dormimos.md": "---\ntipo: leitura\nautor: Matthew Walker\n---\nO sono fixa o que aprendemos durante o dia.\n",
   ".claude/skills/diario/SKILL.md": "---\nname: diario\ndescription: Fecha o dia no diário sem tocar no que a pessoa escreveu.\n---\n# Diário\n",
