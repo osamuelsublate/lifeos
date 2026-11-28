@@ -63,7 +63,10 @@ if (LIGADA) {
       clearTimeout(tGrade); tGrade = setTimeout(() => ponte.get('/api/habitos/grade').then((g) => { C.grade = g; avisar('habitos'); }, () => {}), 400);
     } else if (m.recurso === 'propostas' || (m.recurso === 'nota' && String(m.id || '').startsWith('entrada/'))) { clearTimeout(tContas); tContas = setTimeout(() => contarMemoria(true), 400); }
     else if (m.recurso === 'uso') { if (m.dado && typeof m.dado === 'object') USO.dado = m.dado; else lerUso(true); mudou = true; }
-    else if (m.recurso === 'preferencias') { mudou = true; }
+    else if (m.recurso === 'preferencias') { // a loja também copia, mas este ouvinte pode rodar antes do dela
+      if (m.dado && typeof m.dado === 'object' && loja.estadoDaPonte) loja.estadoDaPonte.preferencias = m.dado;
+      mudou = true;
+    }
     if (mudou) avisar(m.recurso);
   });
 }

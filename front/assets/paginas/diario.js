@@ -178,6 +178,7 @@ function render(el, app) {
   // passar o mouse num ponto do gráfico: o dia e o humor
   el.addEventListener('pointerover', (ev) => {
     const pt = ev.target.closest('[data-ponto]'), dica = $('#dia-dica');
+    if (!dica) return;
     if (!pt) { dica.hidden = true; return; }
     const h = +pt.classList[1].slice(1), iso = pt.dataset.ponto, r = pt.getBoundingClientRect(), base = $('.dia-humor').getBoundingClientRect();
     dica.innerHTML = `${D.carinha(h)}<b>${NOMES[h]}</b><span>${iso === D.HOJE ? 'hoje' : `${diaSem(iso)}, ${+iso.slice(8)}/${iso.slice(5, 7)}`}${D.entrada(iso) ? ' · clique para reler' : ''}</span>`;
