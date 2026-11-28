@@ -1,5 +1,5 @@
 import type { AcaoDeIntegracao, NovaAcao } from "./acoes.ts";
-import type { DecisaoDeAprovacao, Execucao, PedidoDeExecucao } from "./execucao.ts";
+import type { ColunasDePermissao, DecisaoDeAprovacao, Execucao, PedidoDeExecucao } from "./execucao.ts";
 import type { Validacao } from "./notas.ts";
 
 /**
@@ -74,8 +74,20 @@ export interface ServicoIndice {
 /** `ctx.servicos.get("execucoes")` — frente execuções. */
 export interface ServicoExecucoes {
   /** Abre uma execução (entra na fila; no máximo 2 rodando). */
-  abrir(pedido: PedidoDeExecucao, extra?: { rotina?: string; teto?: number; maxTurnos?: number; allowedTools?: string[] }): Execucao;
+  abrir(
+    pedido: PedidoDeExecucao,
+    extra?: {
+      rotina?: string;
+      teto?: number;
+      maxTurnos?: number;
+      allowedTools?: string[];
+      /** As colunas de permissão da rotina (agendador). Sem isto, vale a de Permissões/da skill. */
+      colunas?: ColunasDePermissao;
+    },
+  ): Execucao;
   obter(id: string): Execucao | undefined;
+  /** Opcional: as execuções mais recentes, da mais nova para a mais antiga (histórico de skills e rotinas). */
+  listar?(filtro?: { fluxo?: string; rotina?: string; limite?: number }): Execucao[];
   cancelar(id: string): boolean;
   /** Resolve quando a execução termina (feito, erro, cancelado, interrompida). */
   esperar(id: string): Promise<Execucao>;
