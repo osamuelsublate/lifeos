@@ -57,8 +57,9 @@ test("sugestoes_no_chat", async ({ browser: b }) => {
   await pg.waitForTimeout(500);
   const ag = await pg.evaluate("import('./assets/loja.js').then(m => m.loja.aguardando().some(r => r.titulo === 'Enviar: Teste'))");
   t.checa("enviar um e-mail não cai em Aprovações", !ag);
-  const st = await pg.evaluate<string | undefined>("import('./assets/loja.js').then(m => m.loja.execucoes.find(r => r.titulo === 'Enviar: Teste')?.estado)");
-  t.checa(`o envio já está andando (${st})`, ["rodando", "feito", "fila"].includes(st as string));
+  // com a ponte, o envio é `POST /api/email/enviar` (a fila de ações; na caixa de demonstração, direto em Enviados)
+  const st = await pg.innerText("#toasts");
+  t.checa(`o envio já saiu (${st.replace(/\s+/g, " ").slice(0, 80)})`, /Envia(ndo|do)/.test(st));
   // a aprovação de rotina continua existindo (o boleto do condomínio, da rotina Pagar contas). No protótipo ela vinha
   // pronta nos dados de exemplo da loja; com a ponte, as execuções não moram no cofre: a rotina roda de verdade (pela
   // API, com o token da página) e para em Aprovações, como faria no horário dela.
