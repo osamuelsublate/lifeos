@@ -33,7 +33,7 @@ Executa no Google Agenda e no Gmail o que a pessoa acabou de fazer na tela. O cl
    - `externo_id`: o id no provedor (Google Agenda ou Gmail), ou `null` quando o objeto ainda não existe lá;
    - `dados`: os campos novos. Numa série, `dados.escopo` diz o que muda: `este` (só a ocorrência de
      `dados.ocorrencia`), `seguintes` (essa e as próximas) ou `todos` (a série inteira);
-   - `antes`: o estado de antes, que a ponte usa para desfazer se a ação falhar. Não aplique nada de `antes`.
+   - `antes`: vem sempre vazio (`{}`). O estado anterior fica só na ponte, para desfazer se a ação falhar. Ignore.
 
    Campos que começam com `_` são da ponte e nunca vêm; se vierem, ignore. Exemplo:
 
@@ -41,7 +41,7 @@ Executa no Google Agenda e no Gmail o que a pessoa acabou de fazer na tela. O cl
    [
      { "id": "a-1", "op": "evento.mover", "alvo": "ev-0042", "externo_id": "<id no Google>",
        "dados": { "inicio": "2026-11-26T15:00:00-03:00", "fim": "2026-11-26T16:00:00-03:00", "escopo": "este", "ocorrencia": "2026-11-26" },
-       "antes": { "inicio": "2026-11-26T14:00:00-03:00", "fim": "2026-11-26T15:00:00-03:00" } },
+       "antes": {} },
      { "id": "a-2", "op": "email.arquivar", "alvo": "em-0108", "externo_id": "<id no Gmail>",
        "dados": { "remover": ["INBOX"] }, "antes": {} },
      { "id": "a-3", "op": "evento.criar", "alvo": "ev-0043", "externo_id": null,
