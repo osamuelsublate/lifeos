@@ -317,7 +317,8 @@ export class Execucoes implements ServicoExecucoes {
       console.error("[execuções] não deu para publicar a entrega do fim:", e);
     }
     const git = this.ctx.servicos.get("git") as ServicoGit | undefined;
-    if (git && estado !== "cancelado") await git.commitDaExecucao(ex).catch(() => null);
+    if (git && estado !== "cancelado")
+      await git.commitDaExecucao(ex).catch((e) => console.error("[execuções] commit da execução falhou:", e instanceof Error ? e.message : e));
 
     this.ativos.delete(id);
     for (const r of a.esperando) r(ex);

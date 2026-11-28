@@ -50,6 +50,8 @@ export function rodarGit(cwd: string, args: string[], opcoes: { entrada?: string
     filho.stdout.on("data", (b: Buffer) => out.push(b));
     filho.stderr.on("data", (b: Buffer) => err.push(b));
     filho.on("error", reject);
+    // um git que não lê a entrada (ou sai cedo) fecha o stdin: EPIPE aqui não é erro, o código de saída diz o que houve
+    filho.stdin.on("error", () => {});
     filho.on("close", (codigo) =>
       resolve({ stdout: Buffer.concat(out).toString("utf8"), stderr: Buffer.concat(err).toString("utf8"), codigo: codigo ?? 1 }),
     );
@@ -147,7 +149,10 @@ export class GitDoCofre implements ServicoGit {
       await garantirRepositorio(this.raiz);
       // tudo o que mudou, menos o que o usuário mexeu pelo app e ainda não foi commitado (esse vai como "você")
       const specs = [".", `:(exclude)${PASTA_LIXEIRA}`, ...[...this.pendentes].map((p) => `:(exclude,literal)${p}`)];
-      await git(this.raiz, ["add", "-A", "--pathspec-from-file=-", "--pathspec-file-nul"], { entrada: specs.join("\0") });
+      // `.lixeira` também está no .gitignore: com o `exclude` explícito, o git avisa "ignored" e sai com 1, mesmo
+      // tendo preparado o resto — esse aviso não é erro
+      const add = await rodarGit(this.raiz, ["add", "-A", "--pathspec-from-file=-", "--pathspec-file-nul"], { entrada: specs.join("\0") });
+      if (add.codigo !== 0 && !/ignored by one of your \.gitignore/.test(add.stderr)) throw new Error(`git add: ${add.stderr.trim()}`);
       const nada = await rodarGit(this.raiz, ["diff", "--cached", "--quiet"]);
       if (nada.codigo === 0) return null;
       await git(this.raiz, ["commit", "-q", "--no-verify", "-m", assuntoDaExecucao(ex), "-m", `${TRAILER}: ${ex.id}`]);
