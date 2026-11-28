@@ -1,6 +1,6 @@
 import { existsSync, realpathSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
-import { casa, decidirCom, SEMPRE_NEGADAS, type Decisao } from "../../contrato/aprovacao.ts";
+import { casa, decidirCom, normalizarComoClaudeCode, SEMPRE_NEGADAS, type Decisao } from "../../contrato/aprovacao.ts";
 import { ehFerramentaDeApagar, type ExecucaoEmCurso } from "../../contrato/execucao.ts";
 
 /**
@@ -30,12 +30,25 @@ export function real(p: string): string {
 
 const CAMPOS_DE_CAMINHO = ["file_path", "notebook_path", "path"];
 
+/** Fora de qualquer cofre: o que a normalização recusa (`~usuario`, NUL) vira isto, e a trava nega. */
+const FORA = "/\u0000fora-do-cofre";
+
+/**
+ * O caminho como o Claude Code vai usá-lo (aparado, `~` expandido) e com os links resolvidos. Sem a normalização,
+ * `~/.bashrc` virava `<cofre>/~/.bashrc` e passava como de dentro (revisão de 28/11).
+ */
+export function caminhoReal(v: string, raiz: string): string {
+  const n = normalizarComoClaudeCode(v);
+  if (n === null || n.includes("\u0000")) return FORA;
+  return real(isAbsolute(n) ? n : resolve(raiz, n));
+}
+
 /** A entrada com o caminho trocado pelo caminho real (links simbólicos resolvidos), para a trava conferir. */
 export function comCaminhoReal(entrada: Record<string, unknown>, raiz: string): Record<string, unknown> {
   const saida = { ...entrada };
   for (const k of CAMPOS_DE_CAMINHO) {
     const v = entrada[k];
-    if (typeof v === "string" && v) saida[k] = real(isAbsolute(v) ? v : resolve(raiz, v));
+    if (typeof v === "string" && v) saida[k] = caminhoReal(v, raiz);
   }
   return saida;
 }
