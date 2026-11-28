@@ -1,7 +1,12 @@
 // Dados de exemplo do E-mail (aba nativa): a caixa já triada pelo Claude. Coerentes com a loja: a triagem de hoje leu
 // 23 e-mails (3 precisam de você · 6 pessoais · 9 trabalho · 2 finanças · 3 newsletters) e deixou rascunhos para a
 // Imobiliária Lar (#1041, envio esperando o seu ok) e a Escola Aurora. Cada e-mail carrega o domínio da vida a que pertence.
+//
+// Com a ponte, estes exemplos somem: `clientes/email.js` enche o mesmo array `emails` com a caixa de verdade (o espelho
+// do Gmail, ou a caixa de demonstração do cofre enquanto o Gmail não estiver conectado). Sem a ponte, ficam como no
+// protótipo.
 import { emailsGerados } from './_volume.js';
+import { ligarCaixa, LIGADA } from '../clientes/email.js';
 
 // ------------------------------------------------------------------ grupos da triagem
 export const GRUPOS = [
@@ -116,7 +121,8 @@ const DOMINIO = {
 for (const x of emails) x.dominio = DOMINIO[x.id] || DOMINIO_DO_GRUPO[x.grupo] || null;
 
 // ------------------------------------------------------------------ o que as páginas e a casca perguntam
-emails.push(...emailsGerados(1300)); // o volume (dados/_volume.js): dois anos de e-mails já resolvidos
+if (!LIGADA) emails.push(...emailsGerados(1300)); // o volume (dados/_volume.js): dois anos de e-mails já resolvidos
+ligarCaixa(emails);
 export const naCaixa = (x) => !x.feito && !x.arquivado;
 export const grupoDe = (id) => GRUPOS.find((g) => g.id === id) || GRUPOS[0];
 // quantos e-mails esperam uma resposta ou decisão sua agora (o contador da aba E-mail)
