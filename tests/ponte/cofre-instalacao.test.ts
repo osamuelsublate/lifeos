@@ -77,6 +77,7 @@ describe("instalação", () => {
 
   it("demonstração sem a frente semente responde 501; com ela, gera", async () => {
     m = await montar({ cofre: null });
+    m.ctx.servicos.delete("semente"); // a frente semente registra o serviço de verdade: tira para ver o 501
     const pasta = pastaTemporaria("demo");
     extras.push(pasta);
     const sem = await m.pedir("POST", "/api/instalacao", { pasta, comeco: "demonstracao" });
