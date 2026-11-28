@@ -1,5 +1,5 @@
 import type { AcaoDeIntegracao, NovaAcao } from "./acoes.ts";
-import type { DecisaoDeAprovacao, Execucao, PedidoDeExecucao } from "./execucao.ts";
+import type { ColunasDePermissao, DecisaoDeAprovacao, Execucao, PedidoDeExecucao } from "./execucao.ts";
 import type { Validacao } from "./notas.ts";
 
 /**
@@ -74,7 +74,10 @@ export interface ServicoIndice {
 /** `ctx.servicos.get("execucoes")` — frente execuções. */
 export interface ServicoExecucoes {
   /** Abre uma execução (entra na fila; no máximo 2 rodando). */
-  abrir(pedido: PedidoDeExecucao, extra?: { rotina?: string; teto?: number; maxTurnos?: number; allowedTools?: string[] }): Execucao;
+  abrir(
+    pedido: PedidoDeExecucao,
+    extra?: { rotina?: string; teto?: number; maxTurnos?: number; allowedTools?: string[]; colunas?: ColunasDePermissao },
+  ): Execucao;
   obter(id: string): Execucao | undefined;
   cancelar(id: string): boolean;
   /** Resolve quando a execução termina (feito, erro, cancelado, interrompida). */
@@ -96,6 +99,8 @@ export interface ServicoEntregas {
     md: string;
     onde?: Array<[string, string]>;
     dominio?: string | null;
+    /** O artefato para mostrar embutido (`artefato` de `dados/entregas.js`). */
+    artefato?: string | null;
   }): Promise<{ id: string; caminho: string }>;
 }
 
