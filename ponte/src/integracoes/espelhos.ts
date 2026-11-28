@@ -24,6 +24,8 @@ export const TETO_DO_ESPELHO = 0.03;
 export const MANUAL_MS = 60_000;
 
 const SKILL: Record<RecursoDeConector, string> = { agenda: "/espelhar-agenda", email: "/espelhar-email" };
+/** Onde cada espelho escreve: a execução lê conteúdo de fora, então não escreve em mais nada (`colunas.escrita`). */
+export const ESCRITA_DO_ESPELHO: Record<RecursoDeConector, string[]> = { agenda: [`${PASTA_DA_AGENDA}/**`], email: ["email/espelho/**"] };
 const TURNOS: Record<RecursoDeConector, number> = { agenda: 15, email: 20 };
 
 function intervaloPadrao(): number {
@@ -125,7 +127,12 @@ export class Espelhos implements ServicoEspelhos {
     // nada de `await` entre a checagem e o registro: dois pedidos no mesmo instante não abrem duas execuções
     const ex = execucoes.abrir(
       PedidoDeExecucao.parse({ pedido: SKILL[recurso] + args, modelo: "haiku", origem: "voce", tela: "Integrações" }),
-      { teto: TETO_DO_ESPELHO, maxTurnos: TURNOS[recurso], ferramentas: ["Read", "Write", ...leitura].sort() },
+      {
+        teto: TETO_DO_ESPELHO,
+        maxTurnos: TURNOS[recurso],
+        ferramentas: ["Read", "Write", ...leitura].sort(),
+        colunas: { livre: [], aprovacao: [], nunca: [], escrita: ESCRITA_DO_ESPELHO[recurso] },
+      },
     );
     this.rodando.set(recurso, ex.id);
     this.ctx.db

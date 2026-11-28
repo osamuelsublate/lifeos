@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { isAbsolute, relative, resolve, sep } from "node:path";
 import { analisarNota } from "../../cofre/formato.ts";
-import { travaDeCaminho } from "../../contrato/aprovacao.ts";
+import { escritaForaDoPermitido, travaDeCaminho } from "../../contrato/aprovacao.ts";
 import type { EventoDoMotor, ExecucaoEmCurso } from "../../contrato/execucao.ts";
 import { validarFrontmatter } from "../../contrato/notas.ts";
 import type { ServicoGit } from "../../contrato/servicos.ts";
@@ -117,6 +117,9 @@ export function criarGanchos(d: DependenciasDosGanchos): Partial<Record<HookEven
     const entrada = (input.tool_input ?? {}) as Record<string, unknown>;
     const trava = travaDeCaminho(input.tool_name, comCaminhoReal(entrada, d.raiz), { raizDoCofre: real(d.raiz) });
     if (trava) return negar(trava);
+    // `colunas.escrita` da execução (espelhos, lote): o `settings.json` do cofre libera `Edit(/**)` antes do canUseTool
+    const fora = escritaForaDoPermitido(input.tool_name, comCaminhoReal(entrada, d.raiz), d.ex.colunas, { raizDoCofre: real(d.raiz) });
+    if (fora) return negar(fora);
     if (!ESCREVE.has(input.tool_name)) return {};
     const caminho = caminhoDaEntrada(entrada);
     if (!caminho) return {};

@@ -330,7 +330,8 @@ export class FilaDeAcoes implements ServicoAcoes {
     try {
       const ex = execucoes.abrir(
         PedidoDeExecucao.parse({ pedido: montarPedido(vao), modelo: "haiku", origem: "voce", tela: "Integrações" }),
-        { teto: TETO_DO_LOTE, maxTurnos: TURNOS_DO_LOTE, ferramentas: [...ferramentas].sort() },
+        // o lote não escreve nada no cofre (`escrita: []`): só fala com o conector e confirma
+        { teto: TETO_DO_LOTE, maxTurnos: TURNOS_DO_LOTE, ferramentas: [...ferramentas].sort(), colunas: { livre: [], aprovacao: [], nunca: [], escrita: [] } },
       );
       exId = ex.id;
     } catch (e) {
