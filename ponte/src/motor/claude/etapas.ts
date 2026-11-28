@@ -211,7 +211,9 @@ export class TradutorDoStream {
     // retomada: o result traz o acumulado da sessão; grave a diferença (se o total caiu, a sessão recomeçou a conta)
     const custo = totalCusto >= this.anterior.custo ? totalCusto - this.anterior.custo : totalCusto;
     const tokens = totalTokens >= this.anterior.tokens ? totalTokens - this.anterior.tokens : totalTokens;
-    this.acumulado = { custo: totalCusto, tokens: totalTokens };
+    // um total zerado (o processo voltou de um crash sem a conta) não vira o acumulado: gravá-lo faria a próxima
+    // retomada contar a sessão inteira de novo. O registro também guarda o maior valor (registro.ts)
+    this.acumulado = totalCusto > 0 || totalTokens > 0 ? { custo: totalCusto, tokens: totalTokens } : null;
 
     ev.push({
       tipo: "uso",
