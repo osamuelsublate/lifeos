@@ -155,7 +155,7 @@ describe("motor-claude: do stream para as etapas", () => {
       { tipo: "etapa_abriu", etapa: { id: "e1", nome: "Gmail", deps: [], conector: "Gmail" } },
       { tipo: "etapa_linha", etapa: "e1", linha: "Gmail · send message" },
       { tipo: "etapa_abriu", etapa: { id: "e2", nome: "Aguardar você", deps: ["e1"], aprova: "Gmail · send message: Orçamento" } },
-      { tipo: "etapa_linha", etapa: "e2", linha: "recusado por você: nada foi feito (não agora)" },
+      // a linha da decisão é da ponte (evento `decisao`); o motor só fecha a etapa
       { tipo: "etapa_fechou", etapa: "e2", estado: "erro" },
     ]);
   });

@@ -187,10 +187,11 @@ export class MotorClaude implements Motor {
     const raiz = this.o.ctx.config.pastaDoCofre;
     const licencas = new Licencas();
     const ctxFerramentas = { servicos: this.o.ctx.servicos, ...(this.o.ctx.eventos ? { eventos: this.o.ctx.eventos } : {}), ...(this.o.ctx.db ? { db: this.o.ctx.db } : {}) };
+    // `aprovacao` e `pergunta` são da ponte (Aprovacoes.parar e Execucoes.perguntar), com o id que a tela usa: o motor
+    // só abre e fecha a etapa "Aguardar você" do grafo dele, e a ponte adota essa etapa (forma.ts)
     const avisos: AvisosDoAprovador = {
-      aoPerguntar: (id, perguntas) => emitir([{ tipo: "pergunta", id, perguntas }]),
-      aoPedirAprovacao: (id, ferramenta, entrada, resumo) =>
-        emitir([...tradutor.aprovacaoPedida(id, resumo), { tipo: "aprovacao", id, ferramenta, entrada, resumo }]),
+      aoPerguntar: () => {},
+      aoPedirAprovacao: (id, _ferramenta, _entrada, resumo) => emitir(tradutor.aprovacaoPedida(id, resumo)),
       aoDecidir: (id, aprovado, nota) => emitir(tradutor.aprovacaoDecidida(id, aprovado, nota)),
     };
     // o gancho PreToolUse e o canUseTool pedem a mesma aprovação, e o que um decidiu o outro não pergunta de novo

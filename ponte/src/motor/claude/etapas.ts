@@ -110,13 +110,13 @@ export class TradutorDoStream {
     return ev;
   }
 
-  aprovacaoDecidida(toolUseId: string, aprovado: boolean, nota?: string): EventoDoMotor[] {
+  aprovacaoDecidida(toolUseId: string, aprovado: boolean, _nota?: string): EventoDoMotor[] {
     const id = this.aguardando.get(toolUseId);
     const e = id ? this.etapas.get(id) : undefined;
     if (!e || !e.aberta) return [];
     this.aguardando.delete(toolUseId);
-    const linha = aprovado ? "aprovado por você" : `recusado por você: nada foi feito${nota ? ` (${curto(nota, 80)})` : ""}`;
-    const ev: EventoDoMotor[] = [{ tipo: "etapa_linha", etapa: e.id, linha }];
+    // a linha da decisão ("aprovado por você", a sua nota) é da ponte, no evento `decisao`: aqui só fecha a etapa
+    const ev: EventoDoMotor[] = [];
     e.pendentes.clear();
     if (!aprovado) e.erros = e.membros;
     this.fechar(e, ev);

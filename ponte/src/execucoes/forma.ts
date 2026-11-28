@@ -60,6 +60,18 @@ export function aplicar(ex: Execucao, ev: EventoDaExecucao, agora = Date.now()):
       break;
     }
     case "etapa_abriu": {
+      // a ponte já abriu a "Aguardar você" desta espera (o `aprovacao`/`pergunta` dela chegou antes da etapa do motor):
+      // adota a etapa com o id do motor, em vez de abrir uma segunda
+      if (ev.etapa.nome === "Aguardar você" && !ex.etapas.some((x) => x.id === ev.etapa.id)) {
+        const daPonte = [...ex.etapas].reverse().find((x) => x.estado === "aguardando" && x.id.startsWith("aguardar-"));
+        if (daPonte) {
+          for (const x of ex.etapas) x.deps = x.deps.map((d) => (d === daPonte.id ? ev.etapa.id : d));
+          daPonte.id = ev.etapa.id;
+          if (ev.etapa.deps) daPonte.deps = [...ev.etapa.deps];
+          if (ev.etapa.aprova && !daPonte.aprova) daPonte.aprova = ev.etapa.aprova;
+          break;
+        }
+      }
       const e = etapaDe(ex, ev.etapa.id, ev.etapa.nome);
       e.nome = ev.etapa.nome;
       if (ev.etapa.deps) e.deps = [...ev.etapa.deps];
