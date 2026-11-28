@@ -172,6 +172,25 @@ export interface ResultadoDaAtualizacao {
   proxima: number | null;
 }
 
+/**
+ * `ctx.servicos.get("tarefas")` — frente domínio. O servidor MCP do Claude cria e muda tarefas por aqui (validado pelo
+ * schema `Tarefa`). Os campos aceitam os nomes do cofre (`titulo`, `lista`, `data`, `hora`, `subtarefas`…) ou os do
+ * front (`txt`, `dominio`, `dia`, `inicio`, `sub`…). Devolve a tarefa na forma da API (`GET /api/tarefas`).
+ */
+export interface ServicoTarefas {
+  criar(campos: Record<string, unknown>, autor?: Autor): Promise<Record<string, unknown>>;
+  atualizar(id: string, campos: Record<string, unknown>, autor?: Autor): Promise<Record<string, unknown>>;
+}
+
+/** `ctx.servicos.get("semente")` — gera o cofre de demonstração (frente semente; quem usa é a instalação). */
+export interface ServicoSemente {
+  /** Gera o cofre de demonstração em `destino` (que precisa estar vazio) e faz o commit inicial. */
+  gerar(destino: string, opcoes?: { semVolume?: boolean; hoje?: string }): Promise<{
+    destino: string; hoje: string; deslocamento: number; volume: boolean; arquivos: number; notas: number;
+    porTipo: Record<string, number>; ms: number;
+  }>;
+}
+
 export function servico<T>(ctx: { servicos: Map<string, unknown> }, chave: string): T {
   const s = ctx.servicos.get(chave);
   if (!s) throw new Error(`Serviço "${chave}" não registrado`);

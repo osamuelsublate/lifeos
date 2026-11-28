@@ -1,2 +1,18 @@
-{ "name": "@lifeos/semente", "private": true, "version": "0.1.0", "type": "module",
-  "scripts": { "gerar": "echo 'semente: ainda não implementada (Onda 2)'" } }
+{
+  "name": "@lifeos/semente",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "O gerador do cofre de demonstração: os dados de exemplo do protótipo convertidos em arquivos.",
+  "main": "gerar.ts",
+  "scripts": {
+    "gerar": "tsx --disable-warning=ExperimentalWarning gerar.ts"
+  },
+  "dependencies": {
+    "gray-matter": "^4.0.3",
+    "js-yaml": "^3.14.1",
+    "playwright": "^1.65.1",
+    "tsx": "^4.23.15",
+    "zod": "^4.6.7"
+  }
+}

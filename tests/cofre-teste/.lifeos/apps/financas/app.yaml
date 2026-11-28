@@ -1,0 +1,12 @@
+nome: Finanças
+icone: wallet
+categoria: dinheiro
+descricao: Os gastos do mês contra o orçamento
+pasta: financas/
+skill: /check-financas
+rotinas: []
+tela:
+  - bloco: cartoes
+    consulta: { pasta: financas, tipo: financas-mes, campos: [gasto, orcamento] }
+  - bloco: tabela
+    consulta: { pasta: financas/contas, tipo: conta, campos: [nome, valor, vence, estado] }

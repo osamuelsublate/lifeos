@@ -310,7 +310,7 @@ interface LinhaEnvio {
 
 /** O serviço de tarefas da frente domínio (só o que a ponte usa). */
 interface TarefasMinimas {
-  criar(t: Record<string, unknown>): unknown;
+  criar(t: Record<string, unknown>, autor?: { tipo: "voce" }): unknown;
 }
 
 export class CaixaDeEmail {
@@ -750,7 +750,7 @@ export class CaixaDeEmail {
       dominio: m.dominio ?? null,
       origem: "email",
       email: m.id,
-    })) as { id?: unknown } | string | null;
+    }, { tipo: "voce" })) as { id?: unknown } | string | null;
     const tarefaId = typeof t === "string" ? t : String((t as { id?: unknown } | null)?.id ?? "");
     this.ctx.db.prepare("INSERT INTO email_tarefas (email, tarefa, criada) VALUES (?, ?, ?)").run(id, tarefaId, this.agora());
     this.ctx.eventos.mudou({ recurso: "email", id, op: "mudou", dado: cabecalho(m) });

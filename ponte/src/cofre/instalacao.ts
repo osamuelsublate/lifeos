@@ -198,9 +198,11 @@ export async function instalar(ctx: Contexto, pedido: { pasta: string; comeco: "
   const jaEraRepositorio = existsSync(join(pasta, ".git"));
   await mkdir(pasta, { recursive: true });
 
+  // a demonstração é gerada primeiro, na pasta vazia (o gerador recusa pasta com conteúdo; ele mesmo já põe o
+  // cofre-modelo e faz o commit); a cópia do modelo depois só completa o que faltar
+  if (pedido.comeco === "demonstracao" && semente) await semente.gerar(pasta);
   const criados = await copiarSemSobrescrever(PASTA_DO_MODELO, pasta);
   for (const [rel, texto] of Object.entries(MINIMO)) if (await gravarSeFaltar(pasta, rel, texto)) criados.push(rel);
-  if (pedido.comeco === "demonstracao" && semente) await semente.gerar(pasta);
 
   await garantirRepositorio(pasta);
   criados.push(".gitignore");
