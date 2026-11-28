@@ -184,8 +184,9 @@ export function vistasDoCofre(ctx) {
     return secao('cal', 'calgrid', 'Calendário', null, `<div class="mem-cal"><div class="mem-cal-mes">${['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'][mes - 1]} de ${ano}</div>
       <div class="mem-cal-g">${['s', 't', 'q', 'q', 's', 's', 'd'].map((x) => `<b>${x}</b>`).join('')}${cel.join('')}</div><p class="mem-dica">Os dias em destaque têm nota.</p></div>`);
   }
-  const relacionadasHtml = (a) => { const rs = relacionadas(a.c); return rs.length ? secao('relacionadas', 'refresh', 'Relacionadas sem ligação', rs.length, rs.map((r) => `<div class="mem-bl"><a href="#/memoria/${atr(r.c)}" data-nota="${atr(r.c)}">${svg(icArq(r.c))}${esc(nomeLegivel(r.c))}</a>
-      <p>dividem ${r.tags.map((t) => `#${esc(t)}`).join(' ')}</p><button class="btn p" data-rel="${atr(r.c)}">${svg('link')}Ligar</button></div>`).join('')) : ''; };
+  // numa nota de app (só leitura), "Ligar" não escreve nela: a seção só mostra as relacionadas
+  const relacionadasHtml = (a, soLeitura = false) => { const rs = relacionadas(a.c); return rs.length ? secao('relacionadas', 'refresh', 'Relacionadas sem ligação', rs.length, rs.map((r) => `<div class="mem-bl"><a href="#/memoria/${atr(r.c)}" data-nota="${atr(r.c)}">${svg(icArq(r.c))}${esc(nomeLegivel(r.c))}</a>
+      <p>dividem ${r.tags.map((t) => `#${esc(t)}`).join(' ')}</p>${soLeitura ? '' : `<button class="btn p" data-rel="${atr(r.c)}">${svg('link')}Ligar</button>`}</div>`).join('')) : ''; };
 
   // ---------------------------------------------------------------- painéis da direita e barra de status destas telas
   function dir(vista) {

@@ -762,6 +762,8 @@ function render(el, app) {
     const hs = [...txt.matchAll(/^(#{2,3})\s+(.*)$/gm)].map((m) => [m[1].length, m[2]]);
     const hist = (COFRE.ligado ? commits(arq.c) : commits().filter((k) => k.arqs.some((a) => a.c === arq.c))).slice(0, 5);
     const lendoLig = COFRE.ligado && !COFRE.ligacoes.has(arq.c), lendo = '<p class="mem-dica">Lendo as ligações…</p>';
+    if (lendoLig) C.carregarLigacoes(arq.c).catch(() => {}); // depois de uma mudança, as ligações são lidas de novo
+    if (COFRE.ligado && !COFRE.mencoes.has(arq.c)) C.carregarMencoes(arq.c).catch(() => {});
     // a linha do diff desta nota num commit (com a ponte, o diff chega quando você abre)
     const linhasDe = (k) => { const d = diffDe(k); if (!d) return null; return d.find((a) => a.c === arq.c)?.d || []; };
     d.innerHTML = `<div class="mem-dir-cab">${svg(icArq(arq.c))}<span>${esc(curto(arq.c))}</span></div>`
@@ -771,7 +773,7 @@ function render(el, app) {
         || '<p class="mem-dica">Nenhuma nota aponta para esta ainda.</p>')
       + (men.length ? secao('mencoes', 'at', 'Menções não ligadas', men.length, men.map((m) => `<div class="mem-bl"><a href="#/memoria/${atr(m.a.c)}" data-nota="${atr(m.a.c)}">${svg(icArq(m.a.c))}${esc(curto(m.a.c))}</a><p>${m.html ? marcas(m.linha) : esc(limpa(m.linha)).replace(esc(m.nome), `<mark>${esc(m.nome)}</mark>`)}</p>
           <button class="btn p" data-ligar="${atr(m.a.c)}" data-nome="${atr(m.nome)}">${svg('link')}Ligar</button></div>`).join('')) : '')
-      + V.relacionadasHtml(arq)
+      + V.relacionadasHtml(arq, !!donoDe(arq))
       + secao('saida', 'external', 'Links de saída', lendoLig ? null : sai.length, lendoLig ? lendo : `<div class="mem-lista-p">${sai.map((c) => `<a class="${arquivo(c) ? '' : 'falta'}" href="#/memoria/${atr(c)}" data-nota="${atr(c)}">${svg(arquivo(c) ? icArq(c) : 'plus')}<span>${esc(curto(c))}</span>${arquivo(c) ? '' : '<small>não existe</small>'}</a>`).join('') || '<p class="mem-dica">Esta nota não aponta para nenhuma outra.</p>'}</div>`)
       + secao('tags', 'tag', 'Tags', tags.length, `<div class="mem-pilulas">${tags.map((t) => `<a class="mem-pil tag mem-tag" data-tag="${atr(t)}" href="#/memoria">#${esc(t)}</a>`).join('') || '<span class="mem-dica">Sem tags.</span>'}</div>`)
       + secao('sumario', 'list', 'Sumário', hs.length, `<nav class="mem-sumario">${hs.map(([n, t], k) => `<button data-h="${k}" class="n${n}">${esc(t.replace(/\*\*|`/g, ''))}</button>`).join('') || '<p class="mem-dica">A nota não tem seções.</p>'}</nav>`)

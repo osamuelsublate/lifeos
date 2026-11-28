@@ -95,10 +95,11 @@ export function carregarNota(c, { forcar = false } = {}) {
   return p;
 }
 /** Garante o corpo de várias notas (as incorporadas, os cartões do fundo) e avisa uma vez quando chegam. */
+const falharam = new Set(); // quem não deu para ler não é pedido de novo a cada redesenho (só quando mudar)
 export function garantir(cs) {
-  const faltam = [...new Set(cs)].filter((c) => { const a = arquivo(c); return a?.daPonte && !a.carregada && !lendo.has(c); });
+  const faltam = [...new Set(cs)].filter((c) => { const a = arquivo(c); return a?.daPonte && !a.carregada && !lendo.has(c) && !falharam.has(c); });
   if (!faltam.length) return;
-  Promise.allSettled(faltam.map((c) => carregarNota(c))).then(() => avisar({ op: 'lida' }));
+  Promise.allSettled(faltam.map((c) => carregarNota(c).catch((err) => { falharam.add(c); throw err; }))).then(() => avisar({ op: 'lida' }));
 }
 function tirar(c) {
   const k = ARQUIVOS.findIndex((a) => a.c === c);
@@ -386,6 +387,7 @@ loja.recurso('nota', {
   lote: true,
   aplicar({ op, id, dado }) {
     if (!COFRE.ligado || !ehDoCofre(id)) return;
+    falharam.delete(id);
     if (op === 'removeu') {
       if (tirar(id)) { limparDerivados(); avisar({ op: 'removeu', id }); }
       if (id.startsWith('entrada/')) lerEntrada();

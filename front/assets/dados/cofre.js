@@ -421,7 +421,7 @@ ${x.entregas.map((r) => `- [[${caminhoDaEntrega(r)}]]${r.estado === 'aguardando'
 ${x.feitos.map((f) => `- ${f}`).join('\n') || '- Nada registrado.'}
 
 ## Anotações
-${x.anotacoes.map((l) => `- ${l}`).join('\n') || (x.hoje ? '*Nada ainda. Escreva na caixa abaixo: é o seu espaço livre.*' : '*Nenhuma anotação neste dia.*')}
+${x.anotacoes.map((l) => `- ${l}`).join('\n') || (x.hoje ? '*Nada ainda. Escreva na aba Diário: é o seu espaço livre.*' : '*Nenhuma anotação neste dia.*')}
 ${x.hoje ? '' : '\nVer [[diario/padroes.md]].\n'}`;
 }
 /** Escreve no espaço livre (Anotações) da nota de um dia. */

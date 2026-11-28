@@ -141,3 +141,14 @@ test("uma mudança feita fora do app aparece sem recarregar", async ({ page }) =
   writeFileSync(arquivo("pessoas/nota-de-fora.md"), "---\ntipo: nota\ntags: [pessoas]\n---\n\n# Nota de fora\n\nCriada sem o app.\n");
   await expect(page.locator(`#mem-arvore a.mem-no[href="${nota("pessoas/nota-de-fora.md")}"]`)).toBeVisible({ timeout: 15_000 });
 });
+
+test("uma nota com propriedades inválidas aparece com o aviso e o motivo, e entra em Para rever", async ({ page }) => {
+  const c = "ideias/nota-com-estagio-errado.md";
+  writeFileSync(arquivo(c), "---\ntipo: nota\nestagio: maduro\ntags: [ideias]\n---\n\n# Nota com estágio errado\n\nO estágio não existe.\n");
+  await abrir(page, ponte, "memoria");
+  await expect(page.locator('[data-tour="mem.rever"]')).toContainText("nota-com-estagio-errado", { timeout: 15_000 });
+  await expect(page.locator('[data-tour="mem.rever"]')).toContainText("estagio");
+  await page.evaluate((h) => { location.hash = h; }, nota(c));
+  await expect(page.locator('[data-tour="mem.invalida"]')).toContainText("estagio", { timeout: 15_000 });
+  await expect(page.locator("#mem-md")).toContainText("O estágio não existe.");
+});
