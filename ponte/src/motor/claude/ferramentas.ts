@@ -302,7 +302,8 @@ export function criarFerramentas(d: DependenciasDasFerramentas): SdkMcpToolDefin
       protegido(async () => {
         const s = talvez<ServicoAcoes>(ctx, "acoes");
         if (!s) return semServico("acoes");
-        s.resultado({ id: a.id, ok: a.ok, ...(a.externo_id ? { externo_id: a.externo_id } : {}), ...(a.erro ? { erro: a.erro } : {}) });
+        // a execução que chama vai junto: a ponte só aceita as ações enviadas a ela
+        s.resultado({ id: a.id, ok: a.ok, ...(a.externo_id ? { externo_id: a.externo_id } : {}), ...(a.erro ? { erro: a.erro } : {}) }, ex.execucao.id);
         return ok(`Ação ${a.id}: ${a.ok ? "aplicada" : "falhou"}.`);
       }),
   );

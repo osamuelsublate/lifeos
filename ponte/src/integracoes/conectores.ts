@@ -298,6 +298,15 @@ const VERBOS_DA_OP: Record<OperacaoDeAcao, string[]> = {
   "email.rascunho": ["draft", "drafts"],
   "email.enviar": ["send"],
 };
+/** As operações de e-mail que mandam `remover` (marcadores a tirar). */
+const TIRAM_MARCADOR = new Set<OperacaoDeAcao>(["email.arquivar", "email.marcador", "email.mover", "email.adiar"]);
+const DESTROI = new Set(["delete", "trash", "destroy", "purge", "wipe", "erase", "apagar", "excluir"]);
+/** `remove_label`, `remove_labels_from_thread`: tira marcador, e nada mais. */
+function tiraMarcador(f: FerramentaDoConector): boolean {
+  const t = tokens(f.nome);
+  return t.some((x) => x === "remove" || x === "remover") && t.some((x) => x === "label" || x === "labels") && !t.some((x) => DESTROI.has(x));
+}
+
 /** Verbos que só entram quando a operação pede (enviar e apagar nunca vão "de carona" num lote de arquivar). */
 const PERIGOSOS = new Set(["send", "delete", "remove", "trash", "forward", "reply"]);
 
@@ -311,6 +320,9 @@ export function ferramentasParaOps(c: Conector, ops: OperacaoDeAcao[]): string[]
   const escolhidas = new Set<string>();
   const escrita = c.ferramentas.filter((f) => f.acesso === "escrita");
   for (const op of new Set(ops)) {
+    // tirar um marcador (`remove_label`) não é apagar, mas o nome casa com `ehFerramentaDeApagar` (revisão de 28/11):
+    // entra só nas operações que tiram marcador, e só a que fala de marcador sem nenhum verbo de destruir
+    if (TIRAM_MARCADOR.has(op)) for (const f of escrita.filter(tiraMarcador)) escolhidas.add(f.completo);
     const verbos = VERBOS_DA_OP[op] ?? [];
     const proibida = (f: FerramentaDoConector) =>
       tokens(f.nome).some((x) => PERIGOSOS.has(x) && !verbos.includes(x)) || (ehFerramentaDeApagar(f.completo) && op !== "evento.apagar");

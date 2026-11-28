@@ -137,7 +137,11 @@ export type TipoDeProposta = (typeof TIPOS_DE_PROPOSTA)[number];
 /** `ctx.servicos.get("acoes")` — frente integrações (ver contrato/acoes.ts). */
 export interface ServicoAcoes {
   enfileirar(a: NovaAcao): AcaoDeIntegracao;
-  resultado(r: { id: string; ok: boolean; externo_id?: string; erro?: string }): void;
+  /**
+   * `execucao`: a execução que confirma (a ferramenta `mcp__lifeos__acao_resultado` sempre manda). Com ela, só vale
+   * para uma ação `enviada` naquele lote; sem ela (código da própria ponte), vale para qualquer ação aberta.
+   */
+  resultado(r: { id: string; ok: boolean; externo_id?: string; erro?: string }, execucao?: string): void;
 }
 
 /**

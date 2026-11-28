@@ -10,7 +10,7 @@ import {
 import { PedidoDeExecucao } from "../contrato/execucao.ts";
 import type { ServicoAcoes, ServicoExecucoes, ServicoNotificacoes } from "../contrato/servicos.ts";
 import type { Contexto } from "../nucleo/contexto.ts";
-import { naoAchou } from "../nucleo/erros.ts";
+import { ErroDaPonte, naoAchou } from "../nucleo/erros.ts";
 import { ferramentasParaOps, mensagemSemConector, NOME_DO_RECURSO, type Conectores, type RecursoDeConector } from "./conectores.ts";
 import { relogioDe } from "./relogio.ts";
 
@@ -25,6 +25,18 @@ export const FERRAMENTA_DE_RESULTADO = "mcp__lifeos__acao_resultado";
 export const NAO_CONFIRMOU = "O Claude não confirmou.";
 
 export type Recurso = "evento" | "email" | "agenda";
+
+/** Para pôr texto dentro do HTML de uma notificação. */
+export const escaparHtml = (s: string) =>
+  s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+
+/** O erro que volta do Claude, como texto puro numa linha (sem caracteres de controle), com tamanho limitado. */
+export const textoDoErro = (s: string | undefined) =>
+  (s ?? "")
+    .replace(/[\u0000-\u001f\u007f]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 500);
 
 interface Linha {
   id: string;
@@ -78,20 +90,38 @@ const CAMPOS_DO_EMAIL: Partial<Record<OperacaoDeAcao, string[]>> = {
   "email.enviar": ["para", "cc", "cco", "assunto", "corpo", "conversa", "em_resposta_a", "rascunho_id"],
 };
 
+/**
+ * Os campos que cada operação de evento e de agenda leva ao Claude: os ids, as datas e horas, o escopo e a ocorrência
+ * e os campos que a pessoa muda na tela. O resto do evento (a descrição e os convidados que vieram do Google, os
+ * campos do cofre) não entra no pedido; `dados` já traz só o que mudou.
+ */
+const TEMPO = ["inicio", "fim", "dia_todo", "repete", "rrule", "excecoes"];
+const SERIE = ["escopo", "ocorrencia"];
+const DO_EVENTO = ["titulo", ...TEMPO, "agenda", "local", "link", "pessoas", "descricao", "anexos"];
+const CAMPOS_DO_EVENTO: Partial<Record<OperacaoDeAcao, string[]>> = {
+  "evento.criar": [...DO_EVENTO, "agenda_externo_id"],
+  "evento.mover": [...TEMPO, ...SERIE],
+  "evento.editar": [...DO_EVENTO, ...SERIE],
+  "evento.apagar": SERIE,
+  "agenda.editar": ["nome"],
+};
+
 type AcaoDoPedido = Pick<AcaoDeIntegracao, "id" | "op" | "alvo" | "externo_id" | "dados"> & { antes?: Record<string, unknown> };
 
 /**
  * Uma ação no formato que `/aplicar-acoes` lê, o mesmo de `NovaAcao` com o id: `{ id, op, alvo, externo_id, dados,
- * antes }`. Nas de e-mail, `dados` e `antes` levam só os campos da operação (ids, marcadores, o que a pessoa
- * escreveu ao enviar); campos com `_` são da ponte e nunca vão.
+ * antes }`. `dados` leva só os campos da operação (a lista branca de cada uma: ids, datas, marcadores, o que a pessoa
+ * escreveu); campos com `_` são da ponte e nunca vão. O `antes` vai sempre vazio: ele fica só na ponte, para desfazer
+ * (é o estado do espelho, com conteúdo de fora).
  */
 export function itemDoPedido(a: AcaoDoPedido): Record<string, unknown> {
-  const campos = CAMPOS_DO_EMAIL[a.op];
-  const filtrar = (o: Record<string, unknown> = {}) =>
+  const campos = CAMPOS_DO_EMAIL[a.op] ?? CAMPOS_DO_EVENTO[a.op];
+  const o = a.dados ?? {};
+  const dados =
     campos === undefined
       ? Object.fromEntries(Object.entries(o).filter(([k]) => !k.startsWith("_")))
       : Object.fromEntries(campos.filter((k) => o[k] !== undefined).map((k) => [k, o[k]]));
-  return { id: a.id, op: a.op, alvo: a.alvo, externo_id: a.externo_id ?? null, dados: filtrar(a.dados), antes: filtrar(a.antes) };
+  return { id: a.id, op: a.op, alvo: a.alvo, externo_id: a.externo_id ?? null, dados, antes: {} };
 }
 
 export const ABRE = "<acoes-lifeos>";
@@ -111,9 +141,36 @@ export function montarPedido(acoes: AcaoDoPedido[]): string {
 
 const MOVER_OU_EDITAR = new Set(["evento.mover", "evento.editar"]);
 
+/**
+ * A que parte de uma série a ação se aplica. "todos" é a série inteira (a ocorrência de onde a pessoa arrastou não
+ * muda o alvo); "este" e "seguintes" valem para uma ocorrência. Sem escopo (evento solto, criar) = "todos".
+ */
+function parteDaSerie(d: Record<string, unknown>): string {
+  const escopo = typeof d.escopo === "string" ? d.escopo : "todos";
+  return escopo === "todos" ? "todos" : `${escopo}:${String(d.ocorrencia ?? "")}`;
+}
+
+const lista = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
+const igual = (a: unknown) => (b: unknown) => isDeepStrictEqual(a, b);
+
+/** Junta os campos; `adicionar` e `remover` como conjuntos: o que entrou em um sai do outro. */
+function juntarDados(velhos: Record<string, unknown>, novos: Record<string, unknown>): Record<string, unknown> {
+  const dados = { ...velhos, ...novos };
+  if ("adicionar" in velhos || "remover" in velhos || "adicionar" in novos || "remover" in novos) {
+    const unir = (a: unknown[], b: unknown[]) => [...a, ...b.filter((x) => !a.some(igual(x)))];
+    const novosAd = lista(novos.adicionar);
+    const novosRm = lista(novos.remover);
+    dados.adicionar = unir(lista(velhos.adicionar).filter((x) => !novosRm.some(igual(x))), novosAd);
+    dados.remover = unir(lista(velhos.remover).filter((x) => !novosAd.some(igual(x))), novosRm);
+  }
+  return dados;
+}
+
 /** Funde a ação nova na pendente do mesmo alvo. `null` = não funde (entra como outra ação). */
 function fundir(velha: AcaoGravada, nova: NovaAcao): { op: OperacaoDeAcao; dados: Record<string, unknown>; desfeita?: boolean } | null {
-  const dados = { ...velha.dados, ...nova.dados };
+  // ocorrências diferentes da mesma série (ou "só este" × a série inteira) são ações diferentes
+  if (velha.recurso !== "email" && parteDaSerie(velha.dados) !== parteDaSerie(nova.dados)) return null;
+  const dados = juntarDados(velha.dados, nova.dados);
   if (velha.op === nova.op) return { op: velha.op, dados };
   if (velha.op === "evento.criar" && MOVER_OU_EDITAR.has(nova.op)) return { op: "evento.criar", dados };
   if (velha.op === "evento.criar" && nova.op === "evento.apagar") return { op: "evento.criar", dados: velha.dados, desfeita: true };
@@ -241,7 +298,9 @@ export class FilaDeAcoes implements ServicoAcoes {
 
   /** Abre a execução do lote com tudo o que está pendente. Devolve o id da execução (ou `null`). */
   async descarregar(): Promise<string | null> {
-    const acoes = this.listarPor("estado = 'pendente'");
+    // um alvo com uma ação no ar espera o lote dela terminar (o lote seguinte rearma): nunca dois em paralelo
+    const noAr = new Set(this.listarPor("estado = 'enviada'").map((a) => `${a.recurso}:${a.alvo}`));
+    const acoes = this.listarPor("estado = 'pendente'").filter((a) => !noAr.has(`${a.recurso}:${a.alvo}`));
     if (!acoes.length) return null;
 
     const ferramentas = new Set<string>([FERRAMENTA_DE_RESULTADO]);
@@ -289,18 +348,30 @@ export class FilaDeAcoes implements ServicoAcoes {
 
     const terminou = () => {
       for (const a of this.listarPor("execucao = ? AND estado = 'enviada'", exId)) this.fechar(a.id, "falhou", null, NAO_CONFIRMOU);
+      // o que esperou este lote terminar sai agora
+      if (this.listarPor("estado = 'pendente'").length) this.armarLote();
     };
     execucoes.esperar(exId).then(terminou, terminou);
     return exId;
   }
 
-  /** `mcp__lifeos__acao_resultado`: o Claude confirma (ou não) uma ação. */
-  resultado(r: { id: string; ok: boolean; externo_id?: string; erro?: string }): void {
+  /**
+   * `mcp__lifeos__acao_resultado`: o Claude confirma (ou não) uma ação. Com `execucao` (a ferramenta sempre manda a
+   * da execução que chama), só vale para uma ação `enviada` naquele lote: uma execução não fecha a ação de outra.
+   */
+  resultado(r: { id: string; ok: boolean; externo_id?: string; erro?: string }, execucao?: string): void {
     const res = ResultadoDeAcao.parse(r);
     const a = this.obter(res.id);
     if (!a) throw naoAchou(`Ação ${res.id} não encontrada.`);
+    if (execucao !== undefined) {
+      if (a.execucao !== execucao) throw new ErroDaPonte(403, "outra_execucao", `A ação ${res.id} não é desta execução.`);
+      if (a.estado !== "enviada") {
+        if (a.estado === "pendente") throw new ErroDaPonte(409, "nao_enviada", `A ação ${res.id} não foi enviada a esta execução.`);
+        return; // já fechada: repetir não muda nada
+      }
+    }
     if (a.estado !== "pendente" && a.estado !== "enviada") return; // já fechada: repetir não muda nada
-    this.fechar(a.id, res.ok ? "aplicada" : "falhou", res.externo_id ?? null, res.ok ? null : res.erro?.trim() || "O conector recusou a ação.");
+    this.fechar(a.id, res.ok ? "aplicada" : "falhou", res.externo_id ?? null, res.ok ? null : textoDoErro(res.erro) || "O conector recusou a ação.");
   }
 
   private fechar(id: string, estado: "aplicada" | "falhou", externo: string | null, erro: string | null) {
@@ -314,7 +385,8 @@ export class FilaDeAcoes implements ServicoAcoes {
       const n = this.ctx.servicos.get("notificacoes") as ServicoNotificacoes | undefined;
       const rc = conectorDoRecurso(a.recurso);
       try {
-        n?.criar({ txt: `Não deu para aplicar no ${NOME_DO_RECURSO[rc]}: ${erro ?? NAO_CONFIRMOU} A tela voltou ao que era.`, rota: rc, tipo: "erro" });
+        // o texto da notificação é HTML; o erro é do Claude (ou do conector): vai escapado
+        n?.criar({ txt: `Não deu para aplicar no ${NOME_DO_RECURSO[rc]}: ${escaparHtml(erro ?? NAO_CONFIRMOU)} A tela voltou ao que era.`, rota: rc, tipo: "erro" });
       } catch {
         /* a notificação é extra */
       }
