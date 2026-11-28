@@ -51,10 +51,10 @@ describe("fila de ações: o lote", () => {
       alvo: "ev-1",
       externo_id: "g-ev-1",
       dados: { inicio: "2026-11-26T15:00:00-03:00", fim: "2026-11-26T16:00:00-03:00" },
-      antes: { inicio: "2026-11-26T09:00:00-03:00", fim: "2026-11-26T10:00:00-03:00" },
+      antes: {}, // o `antes` fica só na ponte (revisão de 28/11, item 7)
     });
     expect(itens[1]).toEqual({ id: a2.id, op: "email.arquivar", alvo: "18c1a", externo_id: "18c1a", dados: {}, antes: {} }); // o teste mandou sem `remover`
-    expect(itens[2]).toEqual({ id: a3.id, op: "email.estrela", alvo: "18c1b", externo_id: null, dados: { estrela: true }, antes: { estrela: false } });
+    expect(itens[2]).toEqual({ id: a3.id, op: "email.estrela", alvo: "18c1b", externo_id: null, dados: { estrela: true }, antes: {} });
 
     // `extra.ferramentas` (a opção `tools` do SDK): só as escritas das operações + a confirmação;
     // nada de leitura (conteúdo de e-mail no contexto), nada de enviar nem apagar
@@ -183,6 +183,10 @@ describe("fila de ações: fusão no mesmo alvo", () => {
     await p.relogio.avancar(ESPERA_DO_LOTE_MS);
     const b = p.it.acoes.enfileirar(mover("ev-1", "c", "d"));
     expect(b.id).not.toBe(a.id);
+    // o mesmo alvo espera o lote anterior terminar (revisão de 28/11, item 9)
+    await p.relogio.avancar(ESPERA_DO_LOTE_MS);
+    expect(p.execucoes.abertas).toHaveLength(1);
+    await p.execucoes.abertas[0]!.terminar();
     await p.relogio.avancar(ESPERA_DO_LOTE_MS);
     expect(p.execucoes.abertas).toHaveLength(2);
   });
@@ -277,6 +281,6 @@ describe("o pedido de /aplicar-acoes", () => {
     const itens = acoesDoPedido(
       montarPedido([{ id: "a-1", op: "email.lido", alvo: "m1", externo_id: "g1", dados: { lido: false, assunto: "texto do e-mail" }, antes: { lido: true, trecho: "x" } }]),
     );
-    expect(itens).toEqual([{ id: "a-1", op: "email.lido", alvo: "m1", externo_id: "g1", dados: { lido: false }, antes: { lido: true } }]);
+    expect(itens).toEqual([{ id: "a-1", op: "email.lido", alvo: "m1", externo_id: "g1", dados: { lido: false }, antes: {} }]);
   });
 });

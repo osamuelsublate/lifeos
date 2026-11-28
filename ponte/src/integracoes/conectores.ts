@@ -4,6 +4,7 @@ import type { OperacaoDeAcao } from "../contrato/acoes.ts";
 import { ehFerramentaDeApagar } from "../contrato/execucao.ts";
 import type { ConectoresDescobertos, ServicoCofre } from "../contrato/servicos.ts";
 import type { Contexto } from "../nucleo/contexto.ts";
+import { ErroDaPonte } from "../nucleo/erros.ts";
 
 /**
  * Os conectores, do ponto de vista da ponte. A ponte não fala com o Google: quem fala é o Claude, pelos conectores do
@@ -133,6 +134,8 @@ function permite(fs: FerramentaDoConector[]): string[] {
 /** Normaliza um nome do `.mcp.json` para o prefixo que as ferramentas usam. */
 export const prefixoDoMcpJson = (nome: string) => nome.replace(/[^A-Za-z0-9_-]/g, "_");
 
+const CHAVE_DOS_DENY = "integracoes:deny_do_lifeos";
+
 interface Configuracoes {
   settings: Record<string, unknown>;
   mcp: Record<string, { command?: string; url?: string; type?: string }>;
@@ -181,7 +184,8 @@ export class Conectores {
     if (negados.some((n) => n && (n.serverName === servidor || n.serverName === id))) return true;
     // o que o `/mcp` grava ao desligar um servidor (só lemos; a ponte grava em `deniedMcpServers`)
     if (Array.isArray(s.disabledMcpServers) && (s.disabledMcpServers as unknown[]).includes(servidor)) return true;
-    const deny = ((s.permissions as Record<string, unknown> | undefined)?.deny ?? []) as unknown[];
+    const denyBruto = (s.permissions as Record<string, unknown> | undefined)?.deny;
+    const deny = Array.isArray(denyBruto) ? (denyBruto as unknown[]) : [];
     if (deny.some((r) => r === `mcp__${id}__*` || r === `mcp__${id}`)) return true;
     if (origem === "mcp.json") {
       const off = Array.isArray(s.disabledMcpjsonServers) ? (s.disabledMcpjsonServers as unknown[]) : [];
@@ -234,13 +238,72 @@ export class Conectores {
     return this.listar().find((c) => c.recursos.includes(recurso) && c.ligado && c.ferramentas.length > 0) ?? null;
   }
 
+  /**
+   * O `settings.json` para regravar. Se ele existe e não dá para ler (JSON quebrado, ou `permissions.deny` que não é
+   * lista), 409 e nada se grava: regravar do zero apagaria os `deny` e os ganchos da pessoa.
+   */
+  private settingsParaGravar(): Record<string, unknown> {
+    const arq = join(this.raiz, ".claude", "settings.json");
+    if (!existsSync(arq)) return {};
+    const ilegivel = () =>
+      new ErroDaPonte(
+        409,
+        "settings_ilegivel",
+        "Não consegui ler o .claude/settings.json do cofre (o JSON está quebrado). Corrija o arquivo, ou volte a versão pelo histórico, e tente de novo: nada foi mudado.",
+      );
+    const texto = readFileSync(arq, "utf8");
+    if (!texto.trim()) return {};
+    let v: unknown;
+    try {
+      v = JSON.parse(texto);
+    } catch {
+      throw ilegivel();
+    }
+    if (!v || typeof v !== "object" || Array.isArray(v)) throw ilegivel();
+    const s = v as Record<string, unknown>;
+    const p = s.permissions;
+    if (p !== undefined && (!p || typeof p !== "object" || Array.isArray(p))) throw ilegivel();
+    const deny = (p as Record<string, unknown> | undefined)?.deny;
+    if (deny !== undefined && !Array.isArray(deny)) throw ilegivel();
+    return s;
+  }
+
+  /** As regras `deny` que o LifeOS pôs ao desligar (só essas ele tira ao ligar). Ficam na tabela `meta`. */
+  private postasPeloLifeos(): Set<string> {
+    try {
+      const l = this.ctx.db.prepare("SELECT valor FROM meta WHERE chave = ?").get(CHAVE_DOS_DENY) as { valor: string } | undefined;
+      const v = l ? (JSON.parse(l.valor) as unknown) : [];
+      return new Set(Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
+    } catch {
+      return new Set();
+    }
+  }
+  private guardarPostas(s: Set<string>) {
+    this.ctx.db
+      .prepare("INSERT INTO meta (chave, valor) VALUES (?, ?) ON CONFLICT(chave) DO UPDATE SET valor = excluded.valor")
+      .run(CHAVE_DOS_DENY, JSON.stringify([...s].sort()));
+  }
+
   /** Liga ou desliga, gravando o `.claude/settings.json` do cofre. Devolve o conector atualizado. */
   async ligar(id: string, ligado: boolean): Promise<Conector | null> {
     const atual = this.listar().find((c) => c.id === id);
     if (!atual) return null;
-    const s = this.configuracoes().settings;
+    const s = this.settingsParaGravar();
     const permissoes = (s.permissions && typeof s.permissions === "object" ? s.permissions : {}) as Record<string, unknown>;
-    const deny = (Array.isArray(permissoes.deny) ? permissoes.deny : []).filter((r) => r !== `mcp__${id}__*` && r !== `mcp__${id}`);
+    const regra = `mcp__${id}__*`;
+    const postas = this.postasPeloLifeos();
+    const denyAtual = (Array.isArray(permissoes.deny) ? permissoes.deny : []) as unknown[];
+    if (ligado) {
+      // um `deny` da pessoa para este conector fica: quem desligou à mão liga à mão
+      const daPessoa = denyAtual.filter((r) => (r === regra && !postas.has(regra)) || r === `mcp__${id}`);
+      if (daPessoa.length)
+        throw new ErroDaPonte(
+          409,
+          "desligado_no_settings",
+          `Este conector foi desligado à mão no .claude/settings.json do cofre (${daPessoa.join(", ")} em permissions.deny). Tire essa linha de lá para ligar: o LifeOS não mexe no que você escreveu.`,
+        );
+    }
+    const deny = denyAtual.filter((r) => !(r === regra && postas.has(regra)));
     const negados = (Array.isArray(s.deniedMcpServers) ? (s.deniedMcpServers as Array<Record<string, unknown>>) : []).filter(
       (n) => !(n && (n.serverName === atual.servidor || n.serverName === id)),
     );
@@ -249,7 +312,10 @@ export class Conectores {
     const ligados = semEste(s.enabledMcpjsonServers);
 
     if (!ligado) {
-      deny.push(`mcp__${id}__*`);
+      if (!deny.includes(regra)) {
+        deny.push(regra);
+        postas.add(regra);
+      }
       if (atual.origem === "claude.ai") negados.push({ serverName: atual.servidor });
       else desligados.push(atual.servidor);
     } else if (atual.origem === "mcp.json") {
@@ -265,6 +331,8 @@ export class Conectores {
     por("disabledMcpjsonServers", desligados);
     por("enabledMcpjsonServers", ligados);
     await this.gravarSettings(novo);
+    if (ligado) postas.delete(regra);
+    this.guardarPostas(postas);
     return this.listar().find((c) => c.id === id) ?? null;
   }
 
@@ -298,6 +366,15 @@ const VERBOS_DA_OP: Record<OperacaoDeAcao, string[]> = {
   "email.rascunho": ["draft", "drafts"],
   "email.enviar": ["send"],
 };
+/** As operações de e-mail que mandam `remover` (marcadores a tirar). */
+const TIRAM_MARCADOR = new Set<OperacaoDeAcao>(["email.arquivar", "email.marcador", "email.mover", "email.adiar"]);
+const DESTROI = new Set(["delete", "trash", "destroy", "purge", "wipe", "erase", "apagar", "excluir"]);
+/** `remove_label`, `remove_labels_from_thread`: tira marcador, e nada mais. */
+function tiraMarcador(f: FerramentaDoConector): boolean {
+  const t = tokens(f.nome);
+  return t.some((x) => x === "remove" || x === "remover") && t.some((x) => x === "label" || x === "labels") && !t.some((x) => DESTROI.has(x));
+}
+
 /** Verbos que só entram quando a operação pede (enviar e apagar nunca vão "de carona" num lote de arquivar). */
 const PERIGOSOS = new Set(["send", "delete", "remove", "trash", "forward", "reply"]);
 
@@ -311,6 +388,9 @@ export function ferramentasParaOps(c: Conector, ops: OperacaoDeAcao[]): string[]
   const escolhidas = new Set<string>();
   const escrita = c.ferramentas.filter((f) => f.acesso === "escrita");
   for (const op of new Set(ops)) {
+    // tirar um marcador (`remove_label`) não é apagar, mas o nome casa com `ehFerramentaDeApagar` (revisão de 28/11):
+    // entra só nas operações que tiram marcador, e só a que fala de marcador sem nenhum verbo de destruir
+    if (TIRAM_MARCADOR.has(op)) for (const f of escrita.filter(tiraMarcador)) escolhidas.add(f.completo);
     const verbos = VERBOS_DA_OP[op] ?? [];
     const proibida = (f: FerramentaDoConector) =>
       tokens(f.nome).some((x) => PERIGOSOS.has(x) && !verbos.includes(x)) || (ehFerramentaDeApagar(f.completo) && op !== "evento.apagar");

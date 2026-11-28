@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { Autor } from "../contrato/servicos.ts";
 import type { Contexto } from "../nucleo/contexto.ts";
-import { VOCE, cofreDe, emFila, emitir, invalido, lerTextoSeExiste } from "./comum.ts";
+import { VOCE, cofreDe, conflito, emFila, emitir, invalido, lerTextoSeExiste } from "./comum.ts";
 
 /**
  * Preferências de interface (prompt §3.3): o front guarda no `localStorage` e copia aqui, em `.lifeos/preferencias.json`,
@@ -13,15 +13,20 @@ export const ARQUIVO = ".lifeos/preferencias.json";
 const Corpo = z.record(z.string().min(1).max(200), z.unknown());
 
 export function criarServicoPreferencias(ctx: Contexto) {
-  async function ler(): Promise<Record<string, unknown>> {
+  /** `null` = o arquivo existe e não dá para ler (JSON quebrado, ou não é um objeto). */
+  async function lerOuNulo(): Promise<Record<string, unknown> | null> {
     const t = await lerTextoSeExiste(cofreDe(ctx), ARQUIVO);
     if (!t?.trim()) return {};
     try {
       const v = JSON.parse(t) as unknown;
-      return v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
+      return v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
     } catch {
-      return {};
+      return null;
     }
+  }
+  /** Para mostrar: um arquivo ilegível vale vazio (a tela usa o `localStorage`). */
+  async function ler(): Promise<Record<string, unknown>> {
+    return (await lerOuNulo()) ?? {};
   }
 
   return {
@@ -30,7 +35,9 @@ export function criarServicoPreferencias(ctx: Contexto) {
       if (!campos || typeof campos !== "object" || Array.isArray(campos)) throw invalido("Mande um objeto com as chaves a gravar.");
       const novas = Corpo.parse(campos);
       return emFila("preferencias", async () => {
-        const atual = await ler();
+        const atual = await lerOuNulo();
+        // gravar por cima de um arquivo ilegível apagaria todas as preferências: recusa e deixa o arquivo como está
+        if (!atual) throw conflito(`Não consegui ler ${ARQUIVO} (o JSON está quebrado). Corrija o arquivo, ou volte a versão pelo histórico: nada foi gravado.`);
         for (const [k, v] of Object.entries(novas)) {
           if (v === null) delete atual[k];
           else atual[k] = v;

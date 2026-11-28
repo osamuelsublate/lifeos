@@ -30,6 +30,9 @@ const ConsultaDoEmail = z.object({
 
 const rotas: ModuloDeRotas = (app, ctx) => {
   const it = montarIntegracoes(ctx);
+  // depois de todos os módulos (o motor-claude registra `conectores:descobertos`): os adiados que venceram com a ponte
+  // desligada voltam agora, e o timer do próximo fica armado
+  app.addHook("onReady", async () => it.email.processarAdiados());
 
   // ---------------------------------------------------------------- ações
   app.get("/api/acoes", async (req) => {

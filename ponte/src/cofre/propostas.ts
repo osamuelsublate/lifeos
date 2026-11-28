@@ -1,9 +1,10 @@
 import { randomBytes } from "node:crypto";
+import { caminhoProtegidoParaEscrita } from "../contrato/aprovacao.ts";
 import { TIPOS_DE_PROPOSTA, type ServicoAcoes, type ServicoPropostas, type TipoDeProposta } from "../contrato/servicos.ts";
 import type { Banco } from "../db/index.ts";
 import { ErroDaPonte, conflito, invalido, naoAchou } from "../nucleo/erros.ts";
 import type { Barramento } from "../nucleo/eventos.ts";
-import { normalizar, slug } from "./caminhos.ts";
+import { nomeDe, normalizar, slug } from "./caminhos.ts";
 import type { CofreDoDisco } from "./cofre.ts";
 import { aplicarDestino, partesDaData } from "./entrada.ts";
 
@@ -113,6 +114,29 @@ export class PropostasDoBanco implements ServicoPropostas {
 }
 
 const texto = (v: unknown) => (typeof v === "string" ? v.trim() : "");
+
+/**
+ * A proposta vem do Claude (que pode ter lido um e-mail) e o aceite grava "como você", sem a trava do motor: nada de
+ * escrever, juntar, ligar ou mandar para a lixeira num caminho protegido (`.claude/`, `.lifeos/`, o git, a lixeira,
+ * `.mcp.json`, qualquer `CLAUDE.md`; `caminhoProtegidoParaEscrita` do contrato). Revisão de 28/11, item 21.
+ */
+function conferirEscrita(...caminhos: Array<string | null | undefined>) {
+  for (const c of caminhos) {
+    if (!c) continue;
+    const rel = normalizar(c);
+    if (caminhoProtegidoParaEscrita(rel))
+      throw new ErroDaPonte(403, "caminho_protegido", `A proposta mexe em ${rel}, que só muda pelas ferramentas do LifeOS. Nada foi mudado.`);
+  }
+}
+
+/** O alvo de `juntar`/`registro`, resolvido como `aplicarDestino` resolve (para conferir antes de gravar). */
+async function alvoDoDestino(cofre: CofreDoDisco, alvo: string): Promise<string | null> {
+  if (!alvo) return null;
+  let rel = normalizar(alvo.replace(/^\[\[|\]\]$/g, ""));
+  if (!(await cofre.existe(rel)) && (await cofre.existe(`${rel}.md`))) rel = `${rel}.md`;
+  if (!(await cofre.existe(rel))) rel = (await cofre.resolverLigacao(rel)) ?? rel;
+  return rel;
+}
 const semMd = (c: string) => c.replace(/\.md$/i, "");
 
 /** Escreve `**Ver também:** [[para]]` em `de` (ou acrescenta à linha que já existe). */
@@ -164,6 +188,14 @@ export async function aceitarProposta(
       if (!p.alvo) throw invalido("A proposta não diz qual captura.");
       const destino = texto(dados.destino);
       if (!destino) throw invalido("A proposta não diz o destino.");
+      const alvoDado = texto(dados.alvo) || texto(dados.nota);
+      conferirEscrita(p.alvo);
+      if (destino === "juntar" || destino === "registro") conferirEscrita(await alvoDoDestino(cofre, alvoDado));
+      else if (!["tarefa", "rabisco", "descartar"].includes(destino)) {
+        // uma pasta: a captura vai para lá
+        const pasta = normalizar(destino.replace(/\/+$/, ""));
+        conferirEscrita(pasta, `${pasta}/${nomeDe(normalizar(p.alvo))}`);
+      }
       const r = await aplicarDestino(cofre, ctx.config.fuso, p.alvo, { destino, alvo: texto(dados.alvo) || texto(dados.nota) || null });
       resultado = { captura: r.captura.caminho, destino: r.destino, criada: r.criada ?? null, alvo: r.alvo ?? null };
       break;
@@ -176,6 +208,7 @@ export async function aceitarProposta(
       // a ligação é escrita na nota de Notas; um registro (nota de app) só é apontado
       if ((await cofre.donoApp(de)) && !(await cofre.donoApp(para))) [de, para] = [para, de];
       if (await cofre.donoApp(de)) throw new ErroDaPonte(403, "somente_leitura", "As duas notas são de apps: a ligação não pode ser escrita.");
+      conferirEscrita(de);
       const escreveu = await escreverVerTambem(cofre, de, para);
       resultado = { em: de, para, escreveu };
       break;
@@ -186,6 +219,7 @@ export async function aceitarProposta(
       if (!titulo || !corpoDado) throw invalido("A nota nova precisa de título e texto.");
       const pasta = texto(dados.pasta) || "ideias";
       const caminho = cofre.livre(`${normalizar(pasta)}/${slug(titulo)}.md`);
+      conferirEscrita(caminho);
       const nasceu = (Array.isArray(dados.nasceu_de) ? dados.nasceu_de : [dados.nasceu_de]).map(texto).filter(Boolean);
       const liga = (Array.isArray(dados.liga_com) ? dados.liga_com : [dados.liga_com]).map(texto).filter(Boolean);
       const linhas = [`# ${titulo}`, "", corpoDado];
@@ -218,6 +252,7 @@ export async function aceitarProposta(
       const fica = await existente(cofre, a, "a nota que fica");
       const sai = await existente(cofre, b, "a nota que sai");
       if (fica === sai) throw invalido("As duas notas são a mesma.");
+      conferirEscrita(fica, sai);
       const nf = await cofre.lerNota(fica);
       const ns = await cofre.lerNota(sai);
       await cofre.gravarNota(fica, { fm: nf.fm, corpo: `${nf.corpo.replace(/\s+$/, "")}\n\n**Também anotei:** ${ns.corpo.trim()}\n` });
@@ -247,6 +282,7 @@ export async function aceitarProposta(
         break;
       }
       const caminho = `agenda/eventos/${slug(id, 80)}.md`;
+      conferirEscrita(caminho);
       const { corpo, ...resto } = dados as Record<string, unknown> & { corpo?: unknown };
       await cofre.gravarNota(caminho, {
         fm: { ...resto, tipo: "evento", id, agenda, titulo, inicio, fim, origem: "local", proposto: false },

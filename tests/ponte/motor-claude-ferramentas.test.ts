@@ -94,7 +94,7 @@ describe("motor-claude: o servidor MCP lifeos", () => {
     await chamar("tarefas_atualizar", { id: "t-0142", mudancas: { feita: true } });
     expect(tarefas.atualizar).toHaveBeenCalledWith("t-0142", { feita: true }, expect.objectContaining({ id: "x42" }));
     await chamar("acao_resultado", { id: "a-1", ok: false, erro: "evento não existe" });
-    expect(acoes.resultado).toHaveBeenCalledWith({ id: "a-1", ok: false, erro: "evento não existe" });
+    expect(acoes.resultado).toHaveBeenCalledWith({ id: "a-1", ok: false, erro: "evento não existe" }, "x42"); // com a execução que chama (revisão de 28/11, item 18)
   });
 
   const manifesto = {

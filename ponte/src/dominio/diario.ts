@@ -43,6 +43,14 @@ export function secoes(corpo: string): Secao[] {
   return r;
 }
 const texto = (s?: Secao) => (s ? s.linhas.join("\n").trim() : "");
+
+/**
+ * O texto da pessoa vai para dentro da Reflexão com as linhas `## …` escapadas (`\## …`): sem isso, uma linha dela
+ * que começa com `## ` viraria uma seção nova e partiria a nota. Uma barra que ela mesma escreveu (`\## `) ganha mais
+ * uma, e a leitura tira uma: a ida e volta é exata. Uma nota sem escape (o formato de antes) se lê igual.
+ */
+const escaparTitulos = (t: string) => t.replace(/^(\\*##(?:\s|$))/gm, "\\$1");
+const desescaparTitulos = (t: string) => t.replace(/^\\(\\*##(?:\s|$))/gm, "$1");
 const achar = (ss: Secao[], t: string) => ss.find((s) => s.titulo?.toLowerCase() === t.toLowerCase());
 
 /** O texto da Reflexão (sem os destaques `> [!…]` que o protótipo punha ali dentro). */
@@ -51,9 +59,9 @@ export function reflexaoDe(corpo: string): string {
   const s = achar(ss, REFLEXAO);
   if (!s) {
     // nota escrita à mão, sem seções: o corpo inteiro (menos o título) é a reflexão
-    return ss.length === 1 ? texto(ss[0]).replace(/^#\s+.*\n?/, "").trim() : "";
+    return ss.length === 1 ? desescaparTitulos(texto(ss[0]).replace(/^#\s+.*\n?/, "").trim()) : "";
   }
-  return tirarDestaques(texto(s));
+  return desescaparTitulos(tirarDestaques(texto(s)));
 }
 function tirarDestaques(t: string) {
   const fora: string[] = [];
@@ -76,7 +84,7 @@ function resumoDe(fm: Record<string, unknown>, corpo: string): string {
 
 /** Troca o texto da Reflexão, deixando o resto do corpo (e os destaques que estavam nela) como estava. */
 export function comReflexao(corpo: string, novo: string, titulo?: string): string {
-  const t = novo.replace(/\r\n/g, "\n").trim();
+  const t = escaparTitulos(novo.replace(/\r\n/g, "\n").trim());
   const ss = secoes(corpo);
   const s = achar(ss, REFLEXAO);
   if (s) {
@@ -99,7 +107,8 @@ export function comReflexao(corpo: string, novo: string, titulo?: string): strin
     // corpo solto sem seções: vira a reflexão inteira
     return `## ${REFLEXAO}\n\n${t}\n`;
   }
-  const cabeca = antes || (titulo ? `# ${titulo}` : "");
+  // nota solta só com o título e o texto (`# Título` + texto): o texto ERA a reflexão, e sai; o título fica
+  const cabeca = ss.length === 1 && /^#\s/.test(antes) ? antes.split("\n")[0]! : antes || (titulo ? `# ${titulo}` : "");
   const resto = ss.slice(1);
   return juntar([{ titulo: null, linhas: cabeca ? [cabeca, ""] : [] }, { titulo: REFLEXAO, linhas: ["", ...(t ? [t, ""] : [])] }, ...resto]);
 }

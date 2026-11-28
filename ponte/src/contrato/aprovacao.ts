@@ -183,8 +183,12 @@ export function colunaDe(ferramenta: string, c: ColunasDePermissao, entrada?: Re
   return "aprovacao";
 }
 
-/** Com `colunas.escrita`, escrita fora dos globs é negada. */
-function escritaForaDoPermitido(ferramenta: string, entrada: Record<string, unknown> | undefined, c: ColunasDePermissao, amb: Ambiente): string | null {
+/**
+ * Com `colunas.escrita`, escrita fora dos globs é negada (o motivo), ou `null`. Exportado para o gancho `PreToolUse`
+ * do MotorClaude, que roda antes das regras `allow` do `settings.json` do cofre (e o `canUseTool` não vê o que elas
+ * liberam).
+ */
+export function escritaForaDoPermitido(ferramenta: string, entrada: Record<string, unknown> | undefined, c: ColunasDePermissao, amb: Ambiente): string | null {
   if (!c.escrita || !ESCREVE.has(ferramenta)) return null;
   const valor = entrada?.[CAMPO_DO_CAMINHO[ferramenta]!];
   if (typeof valor !== "string" || !amb.raizDoCofre) return "Esta execução não escreve arquivos.";
