@@ -280,8 +280,8 @@ export function criarFerramentas(d: DependenciasDasFerramentas): SdkMcpToolDefin
       descricao: z.string().optional(),
       skill: z.string().min(1).describe("O prompt: /nome-da-skill e, se quiser, argumentos"),
       quando: z.record(z.string(), z.unknown()).describe('{ frequencia: diaria|dias_uteis|semanal|mensal, dias?, hora: "HH:MM" }'),
-      modelo: z.enum(["haiku", "sonnet", "opus", "fable"]).optional(),
-      teto_usd: z.number().positive().optional(),
+      modelo: z.enum(MODELOS_DE_ROTINA).optional(),
+      teto_usd: z.number().positive().max(TETO_MAXIMO_DA_ROTINA).optional().describe("Até 2.00 por execução"),
       livre: z.array(acaoDaRotina).optional(),
       aprovacao: z.array(acaoDaRotina).optional(),
       nunca: z.array(acaoDaRotina).optional(),
@@ -297,6 +297,19 @@ export function criarFerramentas(d: DependenciasDasFerramentas): SdkMcpToolDefin
               return falha(`Rotina recusada: ${regra} não entra em coluna nenhuma (o LifeOS não dá shell ao Claude).`);
             }
           }
+        }
+        // livre só com a lista branca (lista-branca.ts): nada de curinga, conector, publicar nem escrita fora da pasta
+        const largas = (a.livre ?? []).flatMap((acao) => {
+          const regra = regraDaAcao(acao);
+          const m = regra ? motivoForaDaListaBranca(regra) : null;
+          return m ? [m] : [];
+        });
+        if (largas.length) return falha(`Rotina recusada: em livre, ${largas.join("; ")}.`);
+        if (a.modelo !== undefined && !(MODELOS_DE_ROTINA as readonly string[]).includes(a.modelo)) {
+          return falha(`Rotina recusada: o modelo é um de ${MODELOS_DE_ROTINA.join(", ")}.`);
+        }
+        if (a.teto_usd !== undefined && !(typeof a.teto_usd === "number" && a.teto_usd > 0 && a.teto_usd <= TETO_MAXIMO_DA_ROTINA)) {
+          return falha("Rotina recusada: o teto_usd vai de 0,01 até 2,00 por execução.");
         }
         const { id, ...campos } = a;
         const lida = new RepositorioDeRotinas(d.raiz).criar({ ...campos, ligada: false }, id);
@@ -450,6 +463,10 @@ async function temNotas(abs: string): Promise<boolean> {
   }
   return false;
 }
+
+/** Os modelos de uma rotina (os quatro aliases) e o teto máximo por execução que o Claude pode pôr. */
+export const MODELOS_DE_ROTINA = ["haiku", "sonnet", "opus", "fable"] as const;
+export const TETO_MAXIMO_DA_ROTINA = 2.0;
 
 /** As skills de manutenção da ponte: o Claude nunca as reescreve. */
 export const ehSkillDeManutencao = (nome: string) => nome === "aplicar-acoes" || nome.startsWith("espelhar-");
