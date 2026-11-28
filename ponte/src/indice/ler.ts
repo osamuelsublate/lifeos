@@ -147,17 +147,22 @@ export interface NotaDoIndice {
   ligacoes: LigacaoLida[];
 }
 
-const dataLocal = (t: number) => {
+/** `AAAA-MM-DD` do instante no fuso dado (o da config); sem fuso, o do processo. */
+function dataNoFuso(t: number, fuso?: string): string {
   const d = new Date(t);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-};
+  if (!fuso) return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  const p = Object.fromEntries(
+    new Intl.DateTimeFormat("en-CA", { timeZone: fuso, year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(d).map((x) => [x.type, x.value]),
+  ) as Record<string, string>;
+  return `${p.year}-${p.month}-${p.day}`;
+}
 
-function dataDe(fm: Record<string, unknown>, mtime: number): string {
+function dataDe(fm: Record<string, unknown>, mtime: number, fuso?: string): string {
   for (const k of ["data", "criada", "inicio"]) {
     const v = fm[k];
     if (typeof v === "string" && /^\d{4}-\d{2}-\d{2}/.test(v)) return v.slice(0, 10);
   }
-  return dataLocal(mtime);
+  return dataNoFuso(mtime, fuso);
 }
 
 /** As ligações do corpo (fora de blocos de código), com a primeira linha onde cada uma aparece. */
@@ -189,7 +194,8 @@ function ligacoesDasPropriedades(fm: Record<string, unknown>): LigacaoLida[] {
   return out;
 }
 
-export function lerNota(caminho: string, texto: string, mtime: number): NotaDoIndice {
+/** `fuso`: o da config (`ctx.config.fuso`), para a data de uma nota sem `data:` (pelo `mtime`). */
+export function lerNota(caminho: string, texto: string, mtime: number, fuso?: string): NotaDoIndice {
   const csv = /\.csv$/i.test(caminho);
   const pasta = caminho.includes("/") ? caminho.split("/")[0]! : "";
   const bruta = csv ? { fm: {}, corpo: texto } : analisarNota(texto);
@@ -224,7 +230,7 @@ export function lerNota(caminho: string, texto: string, mtime: number): NotaDoIn
     fm,
     tags,
     dominio,
-    data: dataDe(fm, mtime),
+    data: dataDe(fm, mtime, fuso),
     resumo: csv ? "" : resumoDe(corpo),
     mtime: Math.round(mtime),
     bytes: Buffer.byteLength(texto),

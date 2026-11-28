@@ -220,6 +220,9 @@ export async function instalar(ctx: Contexto, pedido: { pasta: string; comeco: "
     if (r.codigo !== 0) throw new Error(`git commit: ${r.stderr.trim()}`);
   }
 
+  // o commit agrupado do que você mudou no cofre de antes sai lá, antes da troca (depois, a raiz já é a nova e o
+  // lote se perderia, ou cairia no cofre novo)
+  if (resolve(ctx.config.pastaDoCofre) !== pasta) await prepararCofre(ctx).git.descarregar();
   await guardarPastaNaConfig(ctx.config.pastaDeConfig, pasta);
   ctx.config.pastaDoCofre = pasta;
   if (ctx.config.origemDoCofre !== "variavel") ctx.config.origemDoCofre = "arquivo";

@@ -120,6 +120,8 @@ export class IndiceDoCofre implements ServicoIndice {
   constructor(
     private readonly db: Banco,
     raiz: string | (() => string),
+    /** O fuso da config (`ctx.config.fuso`): a data de uma nota sem `data:` sai do `mtime` nele. */
+    private readonly fuso: () => string | undefined = () => undefined,
   ) {
     this.raizDe = typeof raiz === "string" ? () => raiz : raiz;
   }
@@ -392,7 +394,7 @@ export class IndiceDoCofre implements ServicoIndice {
     if (await this.passaPorLink(c)) return null;
     try {
       const [info, texto] = await Promise.all([stat(abs), readFile(abs, "utf8")]);
-      return lerNota(c, texto, info.mtimeMs);
+      return lerNota(c, texto, info.mtimeMs, this.fuso());
     } catch {
       return null;
     }
