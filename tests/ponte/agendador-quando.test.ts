@@ -24,6 +24,9 @@ describe("quando → cron", () => {
     ["semanal sem dia: segunda", { frequencia: "semanal", hora: "09:00" }, "0 9 * * 1", "toda segunda às 09:00"],
     ["mensal", { frequencia: "mensal", dias: [1], hora: "09:00" }, "0 9 1 * *", "todo dia 1 do mês às 09:00"],
     ["mensal, vários dias", { frequencia: "mensal", dias: [15, 5], hora: "12:00" }, "0 12 5,15 * *", "dias 5 e 15 de cada mês às 12:00"],
+    ["mensal, dia_do_mes", { frequencia: "mensal", dia_do_mes: 10, hora: "09:00" }, "0 9 10 * *", "todo dia 10 do mês às 09:00"],
+    ["mensal, dia 31", { frequencia: "mensal", dia_do_mes: 31, hora: "20:00" }, "0 20 31 * *", "todo dia 31 do mês às 20:00"],
+    ["manual (só quando eu pedir)", { frequencia: "manual" }, "", "só quando você pedir"],
     ["a cada 6 h", { frequencia: "horas", cada: 6 }, "0 */6 * * *", "a cada 6 h"],
     ["a cada 12 h a partir das 8", { frequencia: "horas", cada: 12, inicio: 8 }, "0 8,20 * * *", "a cada 12 h"],
   ];
@@ -41,11 +44,17 @@ describe("quando → cron", () => {
     expect(Quando.safeParse({ frequencia: "semanal", dias: ["xyz"], hora: "07:00" }).success).toBe(false);
     expect(Quando.safeParse({ frequencia: "mensal", dias: [32], hora: "07:00" }).success).toBe(false);
     expect(Quando.safeParse({ frequencia: "horas", cada: 5 }).success).toBe(false);
+    expect(Quando.safeParse({ frequencia: "mensal", dia_do_mes: 0, hora: "07:00" }).success).toBe(false);
+    expect(Quando.safeParse({ frequencia: "mensal", dia_do_mes: 32, hora: "07:00" }).success).toBe(false);
+    expect(Quando.safeParse({ frequencia: "mensal", dia_do_mes: 1.5, hora: "07:00" }).success).toBe(false);
   });
 
   it("normaliza para gravar (hora com zero, dias em ordem, sem o que não se usa)", () => {
     expect(normalizarQuando({ frequencia: "semanal", dias: ["sexta", "seg"], hora: "7:00" })).toEqual({ frequencia: "semanal", dias: ["seg", "sex"], hora: "07:00" });
     expect(normalizarQuando({ frequencia: "diaria", dias: ["seg"], hora: "07:00" })).toEqual({ frequencia: "diaria", hora: "07:00" });
+    expect(normalizarQuando({ frequencia: "mensal", dia_do_mes: 5, hora: "8:00" })).toEqual({ frequencia: "mensal", dia_do_mes: 5, hora: "08:00" });
+    expect(normalizarQuando({ frequencia: "mensal", dias: [15, 5], hora: "08:00" })).toEqual({ frequencia: "mensal", dias: [5, 15], hora: "08:00" });
+    expect(normalizarQuando({ frequencia: "manual", hora: "07:00" } as Quando)).toEqual({ frequencia: "manual" });
   });
 
   it("ida e volta com o `ag` das páginas (segunda = 0)", () => {
@@ -58,6 +67,8 @@ describe("quando → cron", () => {
       { frequencia: "semanal", dias: ["dom"], hora: "10:00" },
       { frequencia: "mensal", dias: [1, 15], hora: "09:00" },
       { frequencia: "horas", cada: 6 },
+      { frequencia: "mensal", dia_do_mes: 20, hora: "09:00" },
+      { frequencia: "manual" },
     ] as Quando[]) {
       expect(quandoParaCron(agParaQuando(quandoParaAg(q)))).toBe(quandoParaCron(q));
     }
@@ -102,6 +113,12 @@ describe("próxima execução no fuso de São Paulo", () => {
 
   it("última prevista antes de agora (para o horário perdido)", () => {
     expect(ultimaPrevista("0 7 * * *", FUSO, agora)!.toISOString()).toBe("2026-11-28T10:00:00.000Z");
+  });
+
+  it("manual: sem cron, sem próxima e sem horário perdido", () => {
+    expect(proximaExecucao("", FUSO, agora)).toBeNull();
+    expect(ultimaPrevista("", FUSO, agora)).toBeNull();
+    expect(rotuloDaProxima(null, FUSO, agora)).toBeNull();
   });
 
   it("instante de um dia e hora lidos no fuso", () => {

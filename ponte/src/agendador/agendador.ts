@@ -171,7 +171,7 @@ export class Agendador {
     for (const r of this.rotinas) {
       if (r.erro) this.log.warn({ rotina: r.id, erro: r.erro }, "rotina inválida: não vai rodar");
       this.acompanharLigada(r, agora);
-      if (!r.dado?.ligada || !this.iniciado) continue;
+      if (!r.dado?.ligada || !this.iniciado || !r.dado.cron) continue; // `manual`: sem agendamento
       const id = r.id;
       const cron = r.dado.cron;
       const trabalho = new Cron(cron, { timezone: this.ctx.config.fuso, protect: true, catch: (e) => this.log.error(e, "rotina") }, () =>
