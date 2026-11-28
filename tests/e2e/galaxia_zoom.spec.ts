@@ -1,8 +1,10 @@
 // Só o zoom da galáxia: sem clicar a roda rola a página; depois de clicar dentro dá zoom; clicar fora volta a rolar.
 import { test } from "@playwright/test";
 import { BASE, Teste, caixa } from "./_comum.ts";
+import { arranjoPadrao } from "./inicio-ajuda.ts";
 
 test("galaxia_zoom", async ({ browser: b }) => {
+  await arranjoPadrao(); // o arranjo também vive nas preferências do cofre: começa do padrão
   const t = new Teste("galaxia_zoom");
   const pg = await b.newPage({ viewport: { width: 1440, height: 900 } });
   t.ouvir(pg, false);
