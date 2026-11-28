@@ -14,21 +14,26 @@ let app, veu = null, luz = null, card = null, tour = null, regs = [], passo = 0;
 
 // ------------------------------------------------------------------ o tour completo: um roteiro por TODAS as telas, na ordem do menu
 // Cada capítulo abre uma rota e percorre o tour dela (as regiões que cada página declara). O progresso fica guardado:
-// dá para sair no meio e continuar depois, ou pular para qualquer capítulo pelo mapa. Os dados de exemplo ficam como estão.
+// dá para sair no meio e continuar depois, ou pular para qualquer capítulo pelo mapa. O tour não muda nem limpa nada do
+// cofre: as telas aparecem com o que estiver lá. As datas são as de hoje (`app.hoje()`: a do sistema, com a ponte).
 const CH_GUIA = 'lifeos-tour-completo';
 const primeiro = (lista, fn, reserva) => { try { const x = lista()[0]; return x ? fn(x) : reserva; } catch { return reserva; } };
+const hoje = (d = 0) => app?.hoje?.(d) ?? app?.loja?.hoje?.(d);
+// com a ponte, o item preferido se ele existe no cofre; senão o primeiro que houver (o cofre é seu, não o de exemplo)
+const existeOu = (preferido, lista, chave) => { try { const l = lista() || []; if (!l.length || l.some((x) => chave(x) === preferido)) return preferido; return chave(l[0]); } catch { return preferido; } };
+const notasDoCofre = () => (app?.loja?.estadoDaPonte?.notas?.arquivos || []).filter((x) => String(x.c).endsWith('.md'));
 const ROTEIRO = [
   { id: 'casca', grupo: 'LifeOS', nome: 'O que aparece em todas as telas', rota: () => '', tour: () => TOUR_CASCA },
   { id: 'inicio', grupo: 'Início', nome: 'Os widgets do Início', rota: () => '' },
   { id: 'cal-semana', grupo: 'Agenda', nome: 'Calendário: a semana', rota: () => 'agenda/semana' },
   { id: 'cal-mes', grupo: 'Agenda', nome: 'Calendário: o mês', rota: () => 'agenda/calendario' },
-  { id: 'cal-dia', grupo: 'Agenda', nome: 'Calendário: um dia', rota: () => 'agenda/dia/2026-11-26' },
+  { id: 'cal-dia', grupo: 'Agenda', nome: 'Calendário: um dia', rota: () => 'agenda/dia/' + hoje() },
   { id: 'tarefas', grupo: 'Agenda', nome: 'Tarefas: as listas', rota: () => 'agenda/tarefas' },
   { id: 'tarefa', grupo: 'Agenda', nome: 'Uma tarefa aberta', rota: () => 'agenda/item/' + primeiro(() => app.loja.tarefas.filter((t) => !t.feita), (t) => t.id, 1) },
   { id: 'habitos', grupo: 'Agenda', nome: 'Hábitos', rota: () => 'agenda/habitos' },
   { id: 'foco', grupo: 'Agenda', nome: 'Foco', rota: () => 'agenda/foco' },
   { id: 'diario', grupo: 'Diário', nome: 'Escrever o dia', rota: () => 'diario' },
-  { id: 'diario-dia', grupo: 'Diário', nome: 'Reler um dia', rota: () => 'diario/2026-11-25' },
+  { id: 'diario-dia', grupo: 'Diário', nome: 'Reler um dia', rota: () => 'diario/' + hoje(-1) },
   { id: 'email', grupo: 'E-mail', nome: 'A caixa de entrada', rota: () => 'email' },
   { id: 'email-um', grupo: 'E-mail', nome: 'Um e-mail aberto', rota: () => 'email/imobiliaria-lar' },
   { id: 'entregas', grupo: 'Entregas', nome: 'Os resultados do Claude', rota: () => 'entregas' },
@@ -36,14 +41,14 @@ const ROTEIRO = [
   { id: 'aprovacoes', grupo: 'Aprovações', nome: 'O que espera o seu ok', rota: () => 'aprovacoes' },
   { id: 'aprovacao', grupo: 'Aprovações', nome: 'Uma aprovação aberta', rota: () => 'aprovacoes/' + primeiro(() => app.loja.aguardando(), (r) => r.id, '1044') },
   { id: 'memoria', grupo: 'Memória', nome: 'O cofre', rota: () => 'memoria' },
-  { id: 'nota', grupo: 'Memória', nome: 'Uma nota aberta', rota: () => 'memoria/viagens/lisboa-2027.md' },
+  { id: 'nota', grupo: 'Memória', nome: 'Uma nota aberta', rota: () => 'memoria/' + existeOu('viagens/lisboa-2027.md', notasDoCofre, (x) => x.c) },
   { id: 'pasta', grupo: 'Memória', nome: 'Uma pasta', rota: () => 'memoria/ideias' },
   { id: 'entrada', grupo: 'Memória', nome: 'Caixa de entrada', rota: () => 'memoria/entrada' },
   { id: 'triagem', grupo: 'Memória', nome: 'Triagem', rota: () => 'memoria/triagem' },
   { id: 'perguntar', grupo: 'Memória', nome: 'Perguntar à memória', rota: () => 'memoria/perguntar' },
   { id: 'galeria', grupo: 'Memória', nome: 'Galeria de artefatos', rota: () => 'memoria/artefatos' },
   { id: 'artefato', grupo: 'Memória', nome: 'Um artefato', rota: () => 'memoria/artefatos/Lisboa em 14 dias.md' },
-  { id: 'nota-dia', grupo: 'Memória', nome: 'A nota do dia', rota: () => 'memoria/diario/2026-11-25.md' },
+  { id: 'nota-dia', grupo: 'Memória', nome: 'A nota do dia', rota: () => 'memoria/diario/' + hoje(-1) + '.md' },
   { id: 'grafo', grupo: 'Memória', nome: 'Grafo 3D', rota: () => 'memoria/grafo' },
   { id: 'historico', grupo: 'Memória', nome: 'Histórico', rota: () => 'memoria/historico' },
   { id: 'apps', grupo: 'Apps', nome: 'Os seus apps', rota: () => 'apps' },
@@ -51,9 +56,9 @@ const ROTEIRO = [
   { id: 'treino', grupo: 'Apps', nome: 'Treino', rota: () => 'apps/treino' },
   { id: 'claude', grupo: 'Claude', nome: 'Visão geral', rota: () => 'claude' },
   { id: 'skills', grupo: 'Claude', nome: 'Skills', rota: () => 'skills' },
-  { id: 'skill', grupo: 'Claude', nome: 'Uma skill', rota: () => 'skills/planejar-semana' },
+  { id: 'skill', grupo: 'Claude', nome: 'Uma skill', rota: () => 'skills/' + existeOu('planejar-semana', () => app.loja.skills.filter((x) => x.slug), (x) => x.slug) },
   { id: 'rotinas', grupo: 'Claude', nome: 'Rotinas', rota: () => 'rotinas' },
-  { id: 'rotina', grupo: 'Claude', nome: 'Uma rotina', rota: () => 'rotinas/resumo-do-dia' },
+  { id: 'rotina', grupo: 'Claude', nome: 'Uma rotina', rota: () => 'rotinas/' + existeOu('resumo-do-dia', () => app.loja.rotinas.filter((x) => x.id), (x) => x.id) },
   { id: 'atividade', grupo: 'Claude', nome: 'Atividade', rota: () => 'atividade' },
   { id: 'execucao', grupo: 'Claude', nome: 'Uma execução', rota: () => 'atividade/' + primeiro(() => app.loja.execucoes.filter((r) => r.estado === 'feito' && !r.gerada), (r) => r.id, '1040') },
   { id: 'insights', grupo: 'Claude', nome: 'Insights e uso do plano', rota: () => 'insights' },
@@ -115,6 +120,7 @@ function boasVindas() {
       <p class="bv-lead">Por isso, cada coisa no app é de um destes tipos:</p>
       <div class="bv-tipos">${Object.entries(TIPOS).map(([k, [n, d]]) => `<div><span class="tipo ${k}"><b>${k}</b></span><b>${n}</b><small>${d}</small></div>`).join('')}</div>
       <p class="bv-ouro"><b>O LifeOS é a fonte da verdade:</b> o que o Claude produz (um plano, um resumo, um achado) chega em <b>Entregas</b>, e o aviso é sobre o resultado, e não sobre a skill ter rodado.</p>
+      ${app.loja.motor === 'simulado' ? '<p class="bv-ouro"><b>Modo de demonstração:</b> este LifeOS está com um cofre de demonstração e o motor simulado. Dá para clicar em tudo: as etapas e as entregas são feitas pela própria ponte, e nada é enviado ao Claude.</p>' : ''}
       <p class="bv-ouro"><b>Regra de ouro:</b> quando o Claude trabalha sozinho, numa rotina, ele nunca age fora do LifeOS (enviar, pagar, marcar) sem o seu ok: para e espera em <b>Aprovações</b>. O que você mesmo pede ou clica vale na hora, e uma sugestão se resolve no chat.</p>
     </div>
     <div class="janela-pe"><button class="btn" data-fechar>Explorar sozinho</button><button class="btn" id="bv-tour">Só o tour desta página</button><button class="btn pri" id="bv-completo">Fazer o tour completo (${ROTEIRO.length} telas)</button></div>`, { classe: 'g' });

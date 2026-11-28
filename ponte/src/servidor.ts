@@ -133,7 +133,8 @@ async function servirFront(app: FastifyInstance, ctx: Contexto) {
 function cspDoApp(): string {
   return [
     "default-src 'self'",
-    "script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://unpkg.com https://cdnjs.cloudflare.com",
+    // sem 'unsafe-inline': o tema antes de pintar é assets/tema.js; nenhum script em linha nem handler onclick="…"
+    "script-src 'self' https://cdn.jsdelivr.net https://unpkg.com https://cdnjs.cloudflare.com",
     "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
     "font-src 'self' data: https://fonts.gstatic.com",
     "img-src 'self' data: blob:",

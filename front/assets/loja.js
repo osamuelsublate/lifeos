@@ -1,10 +1,18 @@
-// O estado do protótipo: dados fictícios + a simulação das execuções do Claude Code.
-// No produto real isto é o servidor local (a ponte): lê os arquivos do LifeOS e dispara `claude -p`.
+// A loja: a fachada de dados que as páginas leem (síncrona) e ouvem (`muda`, `entrega`, `notif`, `lente`).
+//
+// - Com a ponte ligada (`ponte.ligada`): o cache é hidratado por `GET /api/estado` antes do primeiro desenho e mantido
+//   fresco pelo SSE global. Os recursos centrais (execuções, entregas, aprovações, notificações, skills, rotinas) são
+//   registrados aqui mesmo, no fim do arquivo; cada área registra os seus com `loja.recurso()` (e o dela vence).
+//   As escritas (`criar`, `aprovar`, `recusar`, `cancelar`, `reexecutar`, `lerEntrega`, `lerTodas`) são otimistas:
+//   a mudança aparece na hora e é desfeita, com o evento `erro` (a casca mostra o toast), se a ponte recusar.
+// - Sem a ponte (a página aberta por outro servidor): os dados de exemplo e a simulação de uma batida por segundo,
+//   como no protótipo. Os testes antigos dependem disso.
 import { entregaDe } from './dados/entregas.js';
 import { DOMINIO_DO_FLUXO } from './dados/dominios.js';
 import { tarefasGeradas, execucoesGeradas } from './dados/_volume.js';
 import { ponte } from './ponte.js';
 
+const LIGADA = ponte.ligada;
 const ENTREGAS_DE_FORA = {}; // fluxo → (run) => entrega, registrado pelas páginas que têm skills próprias
 const alvo = new EventTarget();
 const avisar = (tipo = 'muda', detalhe) => alvo.dispatchEvent(new CustomEvent(tipo, { detail: detalhe }));
@@ -100,9 +108,9 @@ function concluir(run, ate = null) { // marca etapas como feitas (dados de exemp
   return run;
 }
 
-// ------------------------------------------------------------------ execuções de exemplo
+// ------------------------------------------------------------------ execuções de exemplo (só sem a ponte)
 const execucoes = [];
-{
+if (!LIGADA) {
   let r = concluir(montar('/check-financas', { gatilho: 'rotina', inicio: min(260), fim: min(259), estado: 'erro', custo: 0.004, tokens: 3100 }), 'banco');
   Object.assign(r.etapas[1], { estado: 'erro', t: 3, linhas: [...r.etapas[1].log] });
   execucoes.unshift(r);
@@ -144,13 +152,13 @@ const execucoes = [];
   }
 }
 // o volume (dados/_volume.js): o histórico de meses de execuções, já com a entrega lida (ids abaixo de 1000: não colidem com as de cima)
-for (const g of execucoesGeradas(450, ['/triagem-email', '/check-financas', '/diario', 'Resumo do dia', '/revisar-habitos', '/treino', 'Vigia de passagens', '/planejar-semana', '/compras', '/triagem', '/pagar-contas'])) {
+if (!LIGADA) for (const g of execucoesGeradas(450, ['/triagem-email', '/check-financas', '/diario', 'Resumo do dia', '/revisar-habitos', '/treino', 'Vigia de passagens', '/planejar-semana', '/compras', '/triagem', '/pagar-contas'])) {
   const f = FLUXOS[g.fluxo] || FLUXOS.generico; // a mesma forma das execuções de cima: etapas do fluxo, todas feitas (a primeira com erro, se deu erro)
   execucoes.push({ ...g, modelo: f.modelo, esforco: f.esforco, custoAlvo: f.custo, arquivos: [],
     etapas: f.etapas.map((e, k) => ({ ...e, estado: g.estado === 'erro' && k === 1 ? 'erro' : 'feito', t: e.dur, linhas: [...e.log] })) });
 }
 
-// ------------------------------------------------------------------ simulação: uma batida por segundo
+// ------------------------------------------------------------------ simulação: uma batida por segundo (só sem a ponte)
 function passo(run) {
   if (run.estado === 'fila') {
     if (execucoes.filter((r) => r.estado === 'rodando').length >= 2) return false;
@@ -189,7 +197,7 @@ function passo(run) {
   }
   return true;
 }
-setInterval(() => {
+if (!LIGADA) setInterval(() => {
   let mudou = false;
   for (const r of [...execucoes].reverse()) {
     mudou = passo(r) || mudou;
@@ -200,7 +208,7 @@ setInterval(() => {
 }, 1000);
 
 // ------------------------------------------------------------------ notificações, tarefas, hábitos, skills, rotinas, uso
-const notificacoes = [
+const notificacoes = LIGADA ? [] : [
   { txt: '<b>SP–Lisboa caiu para R$ 3.480</b><br>Menor preço em 30 dias, abaixo do seu teto', quando: min(213), lida: false, rota: 'entregas/1039' },
   { txt: '<b>Seu resumo de quinta, 26 de novembro</b><br>4 compromissos e prazo da proposta às 15:00', quando: min(94), lida: false, rota: 'entregas/1040' },
   { txt: 'Teto da <b>Vigia de preços</b> a 80%', quando: min(48), lida: false, rota: 'insights' },
@@ -249,11 +257,160 @@ const uso = { semana: 62, gastoSemana: 6.8, teto: 15, mix: [['Haiku', 46, 'haiku
 const plano = { nome: 'Max', sessao: { pct: 37, reinicia: Date.now() + (2 * 60 + 14) * 60e3 }, semana: { reinicia: 'seg, 08:00' }, opus: { pct: 22, reinicia: 'seg, 08:00' } };
 Object.defineProperty(plano.semana, 'pct', { get: () => Math.round((uso.gastoSemana / uso.teto) * 100), enumerable: true });
 
+// ------------------------------------------------------------------ a ponte: o cache, a forma e as escritas otimistas
+const aprovacoes = []; // `GET /api/estado` → aprovacoes: as pendentes e as últimas resolvidas (a forma da ponte)
+const APELIDOS = new Map(); // id provisório ("novo-1") → id da ponte
+const PROVISORIAS = new Set(); // execuções criadas aqui que a ponte ainda não confirmou
+const PEDIDO = new WeakMap(); // provisória → o título do pedido (para reconhecer a execução quando o SSE chega antes)
+let seqProvisoria = 0;
+/** O "hoje" dos dados de exemplo (só sem a ponte; com ela, a data do sistema no fuso da ponte). */
+const HOJE_DO_PROTOTIPO = '2026-11-26';
+const MODELOS_DA_PONTE = ['haiku', 'sonnet', 'opus', 'fable'];
+const ORIGEM_DO_GATILHO = { 'você': 'voce', voce: 'voce', 'sugestão': 'sugestao', sugestao: 'sugestao', rotina: 'rotina', tarefa: 'tarefa' };
+const GATILHO_DA_ORIGEM = { voce: 'você', sugestao: 'sugestão', rotina: 'rotina', tarefa: 'tarefa' };
+
+/** "Sonnet 5.5", "Opus", "haiku" → o alias que a ponte aceita. */
+const aliasDoModelo = (m) => { const a = String(m || '').trim().split(/\s+/)[0].toLowerCase(); return MODELOS_DA_PONTE.includes(a) ? a : 'sonnet'; };
+const tituloDoPedido = (t) => { const s = String(t).trim().replace(/\s+/g, ' '); return s.length > 60 ? s.slice(0, 58) + '…' : s; };
+const copia = (o) => { try { return structuredClone(o); } catch { return JSON.parse(JSON.stringify(o)); } };
+function restaurar(obj, antes) { for (const k of Object.keys(obj)) if (!(k in antes)) delete obj[k]; Object.assign(obj, antes); }
+/** Troca o conteúdo de um array sem trocar o array: as páginas guardam a referência (`loja.execucoes`). */
+function trocar(arr, novos) { arr.length = 0; for (const x of novos) arr.push(x); }
+const porNumero = (a, b) => (b.provisoria ? 1 : 0) - (a.provisoria ? 1 : 0) || (Number(b.id) || 0) - (Number(a.id) || 0);
+
+/** A execução da ponte na forma que as páginas leem (as etapas têm `log` além de `linhas`; sem entrega, sem o campo). */
+function normalizar(x) {
+  x.id = String(x.id);
+  x.arquivos = Array.isArray(x.arquivos) ? x.arquivos : [];
+  x.etapas = Array.isArray(x.etapas) ? x.etapas : [];
+  for (const e of x.etapas) { e.deps = e.deps || []; e.linhas = e.linhas || []; if (!e.log) e.log = e.linhas; e.dur = e.dur ?? 0; e.t = e.t ?? 0; }
+  x.custo = x.custo ?? 0; x.tokens = x.tokens ?? 0;
+  if (x.custoAlvo === undefined) x.custoAlvo = x.custo;
+  if (!x.entrega) delete x.entrega;
+  return x;
+}
+/** A entrega dentro da execução (`r.entrega`), a partir de uma entrega da API. */
+const daLoja = (e) => ({ id: e.id, tipo: e.tipo, titulo: e.titulo, resumo: e.resumo, md: e.md, onde: e.onde || [], quando: e.quando, lida: !!e.lida, caminho: e.caminho, artefato: e.artefato ?? null, dominio: e.dominio ?? null });
+
+/** Troca o id provisório pelo da ponte no endereço aberto (`#/entregas/novo-1` → `#/entregas/1051`). */
+function corrigirEndereco(de, para) {
+  const partes = location.hash.split('/');
+  const k = partes.findIndex((p) => decodeURIComponent(p.split('?')[0]) === de);
+  if (k < 1) return;
+  partes[k] = partes[k].replace(de, para);
+  location.replace(partes.join('/'));
+}
+
+function adotar(r, n) {
+  const antigo = r.id;
+  PROVISORIAS.delete(r); APELIDOS.set(antigo, n.id); delete r.provisoria;
+  const entrega = n.entrega; Object.assign(r, n); if (!entrega) delete r.entrega;
+  corrigirEndereco(antigo, r.id);
+  return r;
+}
+
+/** Põe no cache a execução que veio da ponte (SSE, resposta de uma escrita). Devolve o objeto do cache. */
+function upsertExec(dado) {
+  const n = normalizar(copia(dado));
+  let r = execucoes.find((x) => x.id === n.id);
+  if (!r) { // o SSE chegou antes da resposta do POST: é a provisória com o mesmo pedido
+    const p = [...PROVISORIAS].find((x) => PEDIDO.get(x) === n.titulo && x.gatilho === n.gatilho);
+    if (p) return adotar(p, n);
+  }
+  if (r) { const entrega = n.entrega; Object.assign(r, n); if (!entrega) delete r.entrega; return r; }
+  const k = execucoes.findIndex((x) => !x.provisoria && (Number(x.id) || 0) < (Number(n.id) || 0));
+  if (k < 0) execucoes.push(n); else execucoes.splice(k, 0, n);
+  return n;
+}
+
+/** A resposta do POST: a provisória vira a execução da ponte (se o SSE ainda não fez isso). */
+function confirmar(r, dado) {
+  if (!r.provisoria) return r;
+  const n = normalizar(copia(dado));
+  const k = execucoes.findIndex((x) => x !== r && x.id === n.id);
+  const ja = k >= 0 ? execucoes.splice(k, 1)[0] : null; // o SSE criou outra entrada: os dados dela são mais novos
+  adotar(r, n);
+  if (ja) { const entrega = ja.entrega; Object.assign(r, ja); if (!entrega) delete r.entrega; }
+  return r;
+}
+
+function falhou(mensagem, e) { avisar('erro', { mensagem: `${mensagem}: ${e?.message || 'a ponte recusou.'}`, erro: e }); }
+
+/**
+ * A escrita otimista: `mudar()` aplica na hora (e avisa), `chamada()` vai à ponte; se ela recusar, os `alvos`
+ * voltam ao que eram e sai o evento `erro` (a casca mostra o toast). Devolve a resposta, ou `null` na falha.
+ */
+async function otimista(alvos, mudar, chamada, mensagem) {
+  const antes = alvos.map((o) => copia(o));
+  mudar(); avisar();
+  try { return await chamada(); } catch (e) {
+    alvos.forEach((o, k) => restaurar(o, antes[k]));
+    avisar(); falhou(mensagem, e);
+    return null;
+  }
+}
+
+/** Busca de novo uma execução (depois de uma decisão, o estado certo é o da ponte). */
+async function atualizar(id) {
+  try { upsertExec(await ponte.get(`/api/execucoes/${encodeURIComponent(id)}`)); agendarMuda({ recurso: 'execucoes', id, op: 'mudou' }); } catch { /* o SSE corrige */ }
+}
+
+function provisoria(titulo, { fluxo, modelo, origem, extra = {} }) {
+  const primeira = String(titulo).trim().split(/\s+/)[0];
+  const alias = aliasDoModelo(modelo);
+  // as etapas do fluxo conhecido, na fila, até a ponte mandar as dela (uma página pode mexer nelas logo depois de criar)
+  const molde = FLUXOS[primeira] || FLUXOS[titulo];
+  const etapas = molde ? molde.etapas.map((e) => ({ ...e, deps: [...e.deps], log: [...e.log], estado: 'fila', t: 0, linhas: [] })) : [];
+  const r = { id: `novo-${++seqProvisoria}`, titulo: tituloDoPedido(titulo), fluxo: fluxo || (primeira.startsWith('/') ? primeira : 'pedido avulso'), gatilho: GATILHO_DA_ORIGEM[origem], origem,
+    modelo: alias[0].toUpperCase() + alias.slice(1), esforco: null, estado: 'fila', inicio: Date.now(), fim: null, custo: 0, custoAlvo: 0, tokens: 0, arquivos: [], etapas, provisoria: true, ...extra };
+  PEDIDO.set(r, r.titulo); PROVISORIAS.add(r);
+  execucoes.unshift(r); avisar();
+  return r;
+}
+function comPronto(r, promessa) {
+  const pronto = promessa.then((dado) => { confirmar(r, dado); avisar(); return r; }, (e) => {
+    const k = execucoes.indexOf(r); if (k >= 0) execucoes.splice(k, 1);
+    PROVISORIAS.delete(r); avisar(); falhou('O pedido não chegou ao Claude', e); return null;
+  });
+  Object.defineProperty(r, 'pronto', { value: pronto, enumerable: false, configurable: true, writable: true });
+  return r;
+}
+
+/** `loja.criar` com a ponte: `POST /api/execucoes`. Devolve na hora a execução provisória; `r.pronto` resolve com a da ponte. */
+function criarNaPonte(titulo, { modelo, gatilho = 'você', origem, tela, contexto = [], anexos = [], sessao = null, esforco } = {}) {
+  const org = origem || ORIGEM_DO_GATILHO[gatilho] || 'voce';
+  const r = provisoria(titulo, { modelo, origem: org });
+  const corpo = { pedido: String(titulo), modelo: aliasDoModelo(modelo), origem: org, contexto, anexos, ...(tela ? { tela } : {}), ...(sessao ? { sessao } : {}), ...(esforco ? { esforco } : {}) };
+  return comPronto(r, ponte.post('/api/execucoes', corpo));
+}
+
+/** A decisão numa execução parada: a etapa "Aguardar você" e a aprovação pendente mudam na hora. */
+function decidirLocal(r, aprovado) {
+  const e = [...r.etapas].reverse().find((x) => x.estado === 'aguardando');
+  if (e) { e.estado = aprovado ? 'feito' : 'erro'; e.linhas.push(aprovado ? 'aprovado por você' : 'recusado por você: nada foi enviado'); }
+  r.decisao = { tipo: aprovado ? 'aprovado' : 'recusado', quando: Date.now() };
+  if (r.estado === 'aguardando') { r.estado = aprovado ? 'rodando' : 'cancelado'; if (!aprovado) r.fim = Date.now(); }
+  const ap = aprovacoes.find((a) => a.execucao === r.id && a.estado === 'pendente');
+  if (ap) { ap.estado = aprovado ? 'aprovada' : 'recusada'; ap.decidida = Date.now(); }
+}
+
+// ------------------------------------------------------------------ a fachada
 export const loja = {
-  execucoes, notificacoes, tarefas, habitos, skills, rotinas, uso, plano, FLUXOS,
+  execucoes, notificacoes, tarefas, habitos, skills, rotinas, uso, plano, FLUXOS, aprovacoes,
+  /** O `GET /api/estado` mais recente (motor, fuso, preferências…), ou `null` sem a ponte. */
+  estadoDaPonte: null,
+  /** `simulado` | `claude` com a ponte; `null` sem ela (o protótipo). */
+  get motor() { return this.estadoDaPonte?.motor ?? null; },
   em(tipo, fn) { alvo.addEventListener(tipo, fn); return () => alvo.removeEventListener(tipo, fn); },
   avisar,
-  exec(id) { return execucoes.find((r) => r.id === String(id)); },
+  exec(id) { const k = APELIDOS.get(String(id)) || String(id); return execucoes.find((r) => r.id === k); },
+  /** A data de hoje (`AAAA-MM-DD`): a do sistema, no fuso da ponte; sem a ponte, a dos dados de exemplo. */
+  hoje(deslocamentoEmDias = 0) {
+    const quando = new Date(Date.now() + deslocamentoEmDias * 864e5);
+    if (!LIGADA) { const d = new Date(`${HOJE_DO_PROTOTIPO}T12:00:00`); d.setDate(d.getDate() + deslocamentoEmDias); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }
+    try { return new Intl.DateTimeFormat('en-CA', { timeZone: this.estadoDaPonte?.fuso || undefined, year: 'numeric', month: '2-digit', day: '2-digit' }).format(quando); }
+    catch { return `${quando.getFullYear()}-${String(quando.getMonth() + 1).padStart(2, '0')}-${String(quando.getDate()).padStart(2, '0')}`; }
+  },
   // entregas: os resultados, do mais novo para o mais antigo
   // a lente: o domínio que o LifeOS inteiro está mostrando (null = tudo)
   lente: (() => { try { localStorage.removeItem('lifeos-lente'); } catch { /* ok */ } return null; })(), // o filtro de domínio de uma tela (não fica salvo)
@@ -263,11 +420,37 @@ export const loja = {
   registrarEntrega(fluxo, fn) { ENTREGAS_DE_FORA[fluxo] = fn; },
   entregas() { return execucoes.filter((r) => r.entrega).sort((a, b) => b.entrega.quando - a.entrega.quando); },
   novas() { return execucoes.filter((r) => r.entrega && !r.entrega.lida); },
-  lerEntrega(id) { const r = this.exec(id); if (r?.entrega && !r.entrega.lida) { r.entrega.lida = true; avisar(); } },
-  lerTodas() { execucoes.forEach((r) => { if (r.entrega) r.entrega.lida = true; }); avisar(); },
-  aguardando() { return execucoes.filter((r) => r.estado === 'aguardando'); },
+  lerEntrega(id) {
+    const r = this.exec(id); if (!r?.entrega || r.entrega.lida) return;
+    if (!LIGADA) { r.entrega.lida = true; avisar(); return; }
+    const en = r.entrega;
+    otimista([en], () => { en.lida = true; }, () => ponte.post(`/api/entregas/${encodeURIComponent(en.id || r.id)}/lida`), 'Não deu para marcar como lida');
+  },
+  lerTodas() {
+    if (!LIGADA) { execucoes.forEach((r) => { if (r.entrega) r.entrega.lida = true; }); avisar(); return; }
+    const alvos = execucoes.filter((r) => r.entrega && !r.entrega.lida).map((r) => r.entrega);
+    if (!alvos.length) return;
+    otimista(alvos, () => alvos.forEach((en) => { en.lida = true; }), () => ponte.post('/api/entregas/lidas', {}), 'Não deu para marcar tudo como lido');
+  },
+  /** Abrir o sino marca todas as notificações como lidas. */
+  lerNotificacoes() {
+    const alvos = notificacoes.filter((n) => !n.lida);
+    if (!alvos.length) return;
+    if (!LIGADA) { alvos.forEach((n) => { n.lida = true; }); avisar(); return; }
+    otimista(alvos, () => alvos.forEach((n) => { n.lida = true; }), () => ponte.post('/api/notificacoes/lidas', {}), 'Não deu para marcar os avisos como lidos');
+  },
+  // o que espera o seu ok; com a ponte, também a execução interrompida (a ponte reiniciou) cuja aprovação segue pendente
+  aguardando() { return execucoes.filter((r) => r.estado === 'aguardando' || (r.estado === 'interrompida' && r.aprovacao)); },
   rodando() { return execucoes.filter((r) => r.estado === 'rodando' || r.estado === 'fila'); },
-  criar(titulo, { modelo, gatilho = 'você' } = {}) {
+  /**
+   * Cria uma execução. Sem a ponte, entra na simulação. Com ela, é `POST /api/execucoes`: a execução provisória
+   * (id `novo-<n>`) aparece na hora e vira a da ponte quando ela responde (`r.pronto`); se a ponte recusar, some.
+   * Opções da ponte: `origem`, `tela` (o chip de contexto), `contexto` (caminhos abertos), `anexos`, `sessao`, `esforco`.
+   */
+  criar(titulo, opcoes = {}) {
+    // antes da primeira hidratação, quem cria é um módulo semeando exemplos ao carregar: fica local (e some na hidratação)
+    if (LIGADA && hidratada) return criarNaPonte(titulo, opcoes);
+    const { modelo, gatilho = 'você' } = opcoes;
     const chave = titulo.trim().split(/\s+/)[0];
     const r = montar(FLUXOS[chave] ? chave : FLUXOS[titulo] ? titulo : 'generico', { gatilho });
     r.titulo = titulo.length > 60 ? titulo.slice(0, 58) + '…' : titulo;
@@ -276,49 +459,195 @@ export const loja = {
     execucoes.unshift(r); avisar();
     return r;
   },
-  aprovar(id) {
-    const r = this.exec(id); if (!r || r.estado !== 'aguardando') return;
-    const e = r.etapas.find((x) => x.estado === 'aguardando'); e.estado = 'feito'; e.linhas.push('aprovado por você');
-    r.decisao = { tipo: 'aprovado', quando: Date.now() }; r.estado = 'rodando'; avisar();
+  /** Aprova o que espera o seu ok. Com a ponte: `POST /api/aprovacoes/:id` (`opcoes`: `entradaEditada`, `nota`). */
+  aprovar(id, opcoes = {}) {
+    const r = this.exec(id); if (!r) return;
+    if (!LIGADA || r.provisoria) {
+      if (r.estado !== 'aguardando') return;
+      const e = r.etapas.find((x) => x.estado === 'aguardando'); e.estado = 'feito'; e.linhas.push('aprovado por você');
+      r.decisao = { tipo: 'aprovado', quando: Date.now() }; r.estado = 'rodando'; avisar();
+      return;
+    }
+    if (!this.aguardando().includes(r)) return;
+    const ap = aprovacoes.find((a) => a.execucao === r.id && a.estado === 'pendente');
+    otimista([r, ...(ap ? [ap] : [])], () => decidirLocal(r, true),
+      () => ponte.post(`/api/aprovacoes/${encodeURIComponent(r.id)}`, { decisao: 'aprovar', ...opcoes }).then((x) => { atualizar(r.id); return x; }), 'A aprovação não foi registrada');
   },
-  recusar(id) {
-    const r = this.exec(id); if (!r || r.estado !== 'aguardando') return;
-    const e = r.etapas.find((x) => x.estado === 'aguardando'); e.estado = 'erro'; e.linhas.push('recusado por você: nada foi enviado');
-    r.decisao = { tipo: 'recusado', quando: Date.now() }; r.estado = 'cancelado'; r.fim = Date.now(); avisar();
+  recusar(id, opcoes = {}) {
+    const r = this.exec(id); if (!r) return;
+    if (!LIGADA || r.provisoria) {
+      if (r.estado !== 'aguardando') return;
+      const e = r.etapas.find((x) => x.estado === 'aguardando'); e.estado = 'erro'; e.linhas.push('recusado por você: nada foi enviado');
+      r.decisao = { tipo: 'recusado', quando: Date.now() }; r.estado = 'cancelado'; r.fim = Date.now(); avisar();
+      return;
+    }
+    if (!this.aguardando().includes(r)) return;
+    const ap = aprovacoes.find((a) => a.execucao === r.id && a.estado === 'pendente');
+    otimista([r, ...(ap ? [ap] : [])], () => decidirLocal(r, false),
+      () => ponte.post(`/api/aprovacoes/${encodeURIComponent(r.id)}`, { decisao: 'recusar', ...opcoes }).then((x) => { atualizar(r.id); return x; }), 'A recusa não foi registrada');
   },
   cancelar(id) {
     const r = this.exec(id); if (!r || !['rodando', 'fila', 'aguardando'].includes(r.estado)) return;
-    r.etapas.forEach((e) => { if (e.estado === 'rodando' || e.estado === 'aguardando') e.estado = 'erro'; });
-    r.estado = 'cancelado'; r.fim = Date.now(); avisar();
+    const mudar = () => { r.etapas.forEach((e) => { if (e.estado === 'rodando' || e.estado === 'aguardando') e.estado = 'erro'; }); r.estado = 'cancelado'; r.fim = Date.now(); };
+    if (!LIGADA) { mudar(); avisar(); return; }
+    if (r.provisoria) { r.pronto?.then((x) => x && this.cancelar(x.id)); mudar(); avisar(); return; }
+    otimista([r], mudar, () => ponte.post(`/api/execucoes/${encodeURIComponent(r.id)}/cancelar`).then((x) => { upsertExec(x); return x; }), 'Não deu para cancelar');
   },
-  reexecutar(id) {
+  /** Roda de novo (mesmo pedido, mesma origem). Com a ponte: `POST /api/execucoes/:id/reexecutar` (`opcoes`: `decisao`, `entradaEditada`, `nota`). */
+  reexecutar(id, opcoes) {
     const v = this.exec(id); if (!v) return null;
+    if (LIGADA) {
+      const r = provisoria(v.titulo, { fluxo: v.fluxo, modelo: v.modelo, origem: v.origem || ORIGEM_DO_GATILHO[v.gatilho] || 'voce' });
+      return comPronto(r, ponte.post(`/api/execucoes/${encodeURIComponent(v.id)}/reexecutar`, opcoes || {}));
+    }
     const r = montar(FLUXOS[v.fluxo] ? v.fluxo : 'generico', { gatilho: v.gatilho }); // rodar de novo mantém a origem: o que era de rotina para de novo em Aprovações
     r.titulo = v.titulo; r.fluxo = v.fluxo; r.modelo = v.modelo;
     r.etapas.forEach((e) => delete e.falha); // "reconectado": desta vez passa
     execucoes.unshift(r); avisar();
     return r;
   },
+  /** Resolve quando o cache já veio da ponte (o chat espera isto antes do primeiro pedido). */
+  hidratada() { return LIGADA ? HIDRATADA : Promise.resolve(); },
+  /** Busca de novo uma execução na ponte e atualiza o cache. */
+  atualizar(id) { return LIGADA ? atualizar(id) : Promise.resolve(); },
   marcarTarefa(id) { const t = tarefas.find((x) => x.id === id); if (t) { t.feita = !t.feita; avisar(); } },
 
   // ── a ponte ──────────────────────────────────────────────────────────────────────────────────────────────
   // Cada área liga os seus dados reais registrando um recurso (em `assets/clientes/<area>.js`):
   //   loja.recurso('tarefas', { carregar(fatia, estado) {…}, aplicar({ op, id, dado }) {…} })
   // `carregar` recebe a fatia de `GET /api/estado`; `aplicar` recebe cada mudança `muda` do SSE com esse recurso.
-  // A loja continua sendo a fachada: as páginas seguem lendo o cache e ouvindo `muda`.
+  // A loja continua sendo a fachada: as páginas seguem lendo o cache e ouvindo `muda`. Um recurso registrado por uma
+  // área substitui o central de mesmo nome (os centrais são registrados aqui, antes das páginas carregarem).
   recurso(nome, r) { RECURSOS.set(nome, r); },
   async carregar() {
     if (!ponte.ligada || !RECURSOS.size) return;
     const estado = await ponte.get('/api/estado');
+    loja.estadoDaPonte = estado;
+    hidratada = true; marcarHidratada();
     for (const [nome, r] of RECURSOS) { try { r.carregar?.(estado[nome], estado); } catch (err) { console.error('[loja] carregar', nome, err); } }
     if (!sseLigado) {
       sseLigado = true;
-      ponte.em('muda', (m) => { const r = RECURSOS.get(m.recurso); if (!r?.aplicar) return; try { r.aplicar(m); } catch (err) { console.error('[loja] aplicar', m.recurso, err); } avisar('muda', m); });
-      ponte.em('entrega', (d) => avisar('entrega', d));
-      ponte.em('notif', (d) => avisar('notif', d));
+      ponte.em('muda', (m) => {
+        if (m?.recurso === 'preferencias' && m.dado && loja.estadoDaPonte) loja.estadoDaPonte.preferencias = m.dado;
+        const r = RECURSOS.get(m.recurso); if (!r?.aplicar) return;
+        try { r.aplicar(m); } catch (err) { console.error('[loja] aplicar', m.recurso, err); }
+        if (r.lote) agendarMuda(m); else avisar('muda', m);
+      });
+      ponte.em('entrega', (d) => {
+        if (!d?.id) return;
+        let r = loja.exec(d.id);
+        if (d.etapas) r = upsertExec(d);
+        else if (r && d.entrega) r.entrega = daLoja(d.entrega);
+        if (r?.entrega) avisar('entrega', r);
+      });
+      ponte.em('notif', (d) => {
+        if (d && d.id !== undefined && !notificacoes.some((n) => n.id === d.id)) notificacoes.unshift(d);
+        avisar('notif', d);
+      });
     }
     avisar();
   },
 };
 const RECURSOS = new Map();
 let sseLigado = false;
+let hidratada = false;
+let marcarHidratada;
+const HIDRATADA = new Promise((ok) => { marcarHidratada = ok; });
+
+// muitas mudanças seguidas (um tique do motor manda várias) viram um `muda` por recurso a cada 120 ms
+const LOTE = new Map();
+let loteAgendado = false;
+function agendarMuda(m) {
+  LOTE.set(m.recurso, m);
+  if (loteAgendado) return;
+  loteAgendado = true;
+  setTimeout(() => { loteAgendado = false; const ms = [...LOTE.values()]; LOTE.clear(); ms.forEach((x) => avisar('muda', x)); }, 120);
+}
+
+// ------------------------------------------------------------------ os recursos centrais (só com a ponte)
+/** Junta as entregas da ponte às execuções; a entrega de uma execução que não veio na lista ganha uma execução mínima. */
+function costurarEntregas(lista) {
+  const principal = new Map();
+  for (const e of lista) { const k = String(e.execucao); if (!principal.has(k) || e.id === k) principal.set(k, e); }
+  let novas = false;
+  for (const [k, e] of principal) {
+    const r = execucoes.find((x) => x.id === k);
+    if (r) { if (!r.entrega) r.entrega = daLoja(e); else if (r.entrega.id === e.id) r.entrega.lida = !!e.lida; continue; }
+    execucoes.push(normalizar({ id: k, titulo: e.titulo, fluxo: e.fluxo || 'pedido avulso', gatilho: e.gatilho || 'você', modelo: '', estado: e.tipo === 'problema' ? 'erro' : 'feito',
+      inicio: e.quando, fim: e.quando, decisao: e.decisao || null, entrega: daLoja(e), parcial: true }));
+    novas = true;
+  }
+  if (novas) execucoes.sort(porNumero);
+}
+function upsertPor(arr, chave, dado) {
+  const k = arr.findIndex((x) => x[chave] === dado[chave]);
+  if (k >= 0) Object.assign(arr[k], dado); else arr.unshift(dado);
+}
+const RECARGA = {
+  execucoes: async () => ponte.get('/api/execucoes?limite=100'),
+  entregas: async () => ponte.get('/api/entregas?limite=200'),
+  aprovacoes: async () => [...await ponte.get('/api/aprovacoes?estado=pendente'), ...await ponte.get('/api/aprovacoes?estado=resolvidas&limite=50')],
+  notificacoes: async () => ponte.get('/api/notificacoes?limite=50'),
+  skills: async () => (await ponte.get('/api/skills')).skills,
+  rotinas: async () => (await ponte.get('/api/rotinas')).rotinas,
+};
+async function recarregar(nome) {
+  try { CENTRAIS[nome].carregar(await RECARGA[nome]()); agendarMuda({ recurso: nome, op: 'recarregar' }); } catch (err) { console.warn('[loja] recarregar', nome, err); }
+}
+const CENTRAIS = {
+  execucoes: {
+    lote: true,
+    carregar(lista) {
+      if (!Array.isArray(lista)) return;
+      const ficam = execucoes.filter((x) => x.provisoria);
+      trocar(execucoes, [...ficam, ...lista.map((x) => normalizar(copia(x)))]);
+      const ent = loja.estadoDaPonte?.entregas; if (Array.isArray(ent)) costurarEntregas(ent);
+    },
+    aplicar({ op, id, dado }) {
+      if (op === 'recarregar') return void recarregar('execucoes');
+      if (op === 'removeu') { const k = execucoes.findIndex((x) => x.id === String(id)); if (k >= 0) execucoes.splice(k, 1); return; }
+      if (dado) upsertExec(dado);
+    },
+  },
+  entregas: {
+    lote: true,
+    carregar(lista) { if (Array.isArray(lista)) costurarEntregas(lista); },
+    aplicar({ op, dado }) {
+      if (op === 'recarregar') return void recarregar('entregas');
+      if (!dado?.execucao) return;
+      const r = execucoes.find((x) => x.id === String(dado.execucao));
+      if (!r) { if (op === 'criou') atualizar(dado.execucao); return; }
+      if (r.entrega?.id === dado.id) Object.assign(r.entrega, daLoja(dado));
+      else if (!r.entrega && dado.id === r.id) r.entrega = daLoja(dado);
+    },
+  },
+  aprovacoes: {
+    lote: true,
+    carregar(lista) { if (Array.isArray(lista)) trocar(aprovacoes, lista); },
+    aplicar({ op, dado }) { if (op === 'recarregar') return void recarregar('aprovacoes'); if (dado?.id) upsertPor(aprovacoes, 'id', dado); },
+  },
+  notificacoes: {
+    lote: true,
+    carregar(lista) { if (Array.isArray(lista)) trocar(notificacoes, lista); },
+    aplicar({ op, dado }) {
+      if (op === 'recarregar') return void recarregar('notificacoes');
+      if (dado && dado.id !== undefined) upsertPor(notificacoes, 'id', dado);
+    },
+  },
+  skills: {
+    lote: true,
+    carregar(lista) { if (Array.isArray(lista)) trocar(skills, lista); },
+    aplicar({ op, dado }) { if (op === 'recarregar') return void recarregar('skills'); if (dado?.nome) upsertPor(skills, 'nome', dado); },
+  },
+  rotinas: {
+    lote: true,
+    carregar(lista) { if (Array.isArray(lista)) trocar(rotinas, lista); },
+    aplicar({ op, id, dado }) {
+      if (op === 'recarregar') return void recarregar('rotinas');
+      if (op === 'removeu') { const k = rotinas.findIndex((x) => x.id === id); if (k >= 0) rotinas.splice(k, 1); return; }
+      if (dado?.id) upsertPor(rotinas, 'id', dado);
+    },
+  },
+  uso: { lote: true, carregar(f) { if (f && typeof f === 'object' && !Array.isArray(f)) Object.assign(uso, f); }, aplicar({ dado }) { if (dado && typeof dado === 'object') Object.assign(uso, dado); } },
+};
+if (LIGADA) for (const [nome, r] of Object.entries(CENTRAIS)) RECURSOS.set(nome, r);

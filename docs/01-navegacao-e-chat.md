@@ -699,3 +699,23 @@ Coisas que o código faz hoje e que podem surpreender:
 - **Anexos:** arquivos, imagens, notas da Memória e áudio.
 - **Uma skill**, escolhida com `/`, e o **modelo** do pedido.
 - **Uma sugestão de uma tela**, trazida por `app.discutir` com os seus botões.
+
+## 17. Com a ponte ligada
+
+Tudo acima descreve também o modo sem ponte (a página aberta por outro servidor), que segue igual ao protótipo. Com a
+ponte (o `index.html` servido por ela, com a `meta lifeos-token`), muda o seguinte:
+
+| Parte | Com a ponte |
+|---|---|
+| Abas e contadores | Vêm do cache da `loja`, hidratado por `GET /api/estado` e mantido pelo SSE `/api/eventos`. |
+| Sino | Os avisos reais (`notificacoes`). Abrir marca como lidos (`POST /api/notificacoes/lidas`). O texto só aceita `<b>` e `<br>`; o resto é escapado. O pé oferece "Avisar também fora da aba" (Web Notifications). |
+| Aviso do sistema | Com permissão, "entrega pronta" e "falta o seu ok" (tipos `entrega`, `problema`, `aprovacao`) aparecem fora da aba quando ela não está à vista, menos no horário de silêncio (`notificacoes.silencio` nas preferências: `{ inicio: "22:00", fim: "07:00" }`, `"22:00-07:00"` ou `["22:00", "07:00"]`; sem a chave, não há silêncio). |
+| Captura | `POST /api/captura` (o aviso sai na hora; se a ponte recusar, um aviso de erro traz o texto de volta). |
+| Apps fixados | Da chave `apps_fixados` de `.lifeos/preferencias.json`; quando a tela Apps fixa um app, a casca grava lá. |
+| Demonstração | Com o motor `simulado`, o cabeçalho mostra "Demonstração · motor simulado". |
+| Fora do ar | Se a ponte não responde, um véu diz o comando (`npm run dev`) e tenta `GET /api/saude` a cada 3 s; quando ela volta, o cache é recarregado. |
+| Chat | Cada envio é uma execução (`POST /api/execucoes`) com `tela`, `contexto` (os caminhos abertos), `anexos` (`POST /api/anexos`, em `entrada/anexos/AAAA-MM-DD/`, até 20 MB por arquivo) e `sessao`. O texto chega aos poucos pelo SSE da execução; as etapas aparecem resumidas; **Parar** cancela; o "Pronto" leva à entrega. A sessão é a da conversa: "Nova conversa" a descarta. A conversa fica em `localStorage` (`lifeos-chat-conversa`) e volta ao recarregar. Não há mais `VERBO` nem resposta montada no navegador. |
+| Perguntas do Claude | O evento `pergunta` vira botões na conversa; a resposta vai por `POST /api/execucoes/:id/responder` (`{ answers: { [pergunta]: rótulo } }`). Escrever na barra e apertar Enter também responde. |
+| Modelo | Os apelidos `sonnet`, `opus`, `haiku`, `fable` (o botão mostra Sonnet, Opus, Haiku, Fable). |
+| Microfone | `assets/clientes/voz.js`: sem permissão (riscado), baixando o modelo (a % no botão e na faixa), gravando (o tempo e a onda com o nível), transcrevendo, erro. O texto transcrito entra na barra para revisar; nada é enviado sozinho. Esc descarta. |
+| `app.discutir` | Cada ação é `{ rotulo, fn }` (tipo A: `fn` age direto e devolve o HTML da resposta, ou uma promessa dele) ou `{ rotulo, pedir: true \| 'texto' }` (tipo B: manda "Pode aplicar" ao Claude com `origem: 'sugestao'`, na sessão `sessao` da sugestão, ou com a sugestão junto no pedido). |

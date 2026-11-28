@@ -386,6 +386,25 @@ Uma **execução**:
 | `dominioDe(execucao)` | O domínio de uma execução: o dela, ou o do fluxo (`DOMINIO_DO_FLUXO`). |
 | `registrarEntrega(fluxo, fn)` | Registra quem escreve a entrega de um fluxo (8.5). |
 
+### 8.2.1 Com a ponte
+
+- `loja.carregar()` hidrata pelo `GET /api/estado` e liga o SSE. Os recursos centrais (`execucoes`, `entregas`,
+  `aprovacoes`, `notificacoes`, `skills`, `rotinas`, `uso`) são registrados pela própria `loja`; uma área que registra
+  um recurso com o mesmo nome (`loja.recurso`) substitui o central. As mudanças centrais chegam em lote: um `muda` por
+  recurso a cada 120 ms.
+- `criar(titulo, { modelo, gatilho, origem, tela, contexto, anexos, sessao, esforco })` devolve na hora uma execução
+  provisória (id `novo-<n>`, com as etapas do fluxo na fila) e faz `POST /api/execucoes`; `r.pronto` resolve com ela já
+  com o id da ponte (o endereço aberto com o id provisório é corrigido). Antes da primeira hidratação, `criar` é local
+  (é um módulo semeando exemplos ao carregar) e o que ele cria some na hidratação.
+- `aprovar(id, { entradaEditada, nota })`, `recusar(id, { nota })`, `cancelar`, `reexecutar(id, { decisao, … })`,
+  `lerEntrega`, `lerTodas` e `lerNotificacoes` são otimistas: desfazem e disparam `erro` (`{ mensagem }`, a casca
+  mostra o toast) se a ponte recusar.
+- Novos: `loja.aprovacoes` (a forma da ponte), `loja.estadoDaPonte` (o último `GET /api/estado`), `loja.motor`,
+  `loja.hoje(deslocamento)` (a data de hoje no fuso da ponte; sem ela, a dos dados de exemplo), `loja.hidratada()`,
+  `loja.atualizar(id)`. `aguardando()` inclui a execução `interrompida` com aprovação pendente.
+- No `app`: `app.aberto(caminhos)` (a página diz o que está aberto; vai no `contexto` do próximo pedido do chat),
+  `app.hoje()` e `app.ponte`.
+
 ### 8.3 Eventos da loja
 
 São eventos de um `EventTarget` interno, ouvidos com `loja.em`. Não confundir com os eventos de documento (seção 9).
@@ -396,6 +415,7 @@ São eventos de um `EventTarget` interno, ouvidos com `loja.em`. Não confundir 
 | `entrega` | Uma entrega acabou de ser publicada. | a execução |
 | `notif` | Entrou uma notificação. | — |
 | `lente` | A lente mudou (`verPor`). | — |
+| `erro` | Uma escrita otimista foi recusada pela ponte (e já desfeita). | `{ mensagem, erro }` |
 
 Quem ouve na casca: `muda` e `notif` redesenham as abas e o número do sino; `entrega` mostra o toast do resultado e, se o pedido veio do chat, o "Pronto" na conversa.
 

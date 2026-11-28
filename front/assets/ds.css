@@ -442,3 +442,59 @@ kbd { display: inline-block; padding: 1px 5px; font-size: 11px; line-height: 16p
 .abas .aba-direita + a { margin-left: 0; }
 .chat-sug-t small { margin-left: 8px; font-weight: 400; text-transform: none; letter-spacing: 0; }
 .chat-sug button { grid-template-columns: 18px minmax(0, 1fr); }
+
+/* ================================================================== a casca ligada à ponte */
+/* avisos de erro (uma escrita que a ponte recusou) */
+.toast.erro { border-color: var(--perigo); }
+.toast.erro .ic { color: var(--perigo); }
+.toast .btn { margin-left: 4px; }
+/* modo de demonstração: o motor simulado */
+.topo-demo { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border: 1px dashed var(--atencao); border-radius: 13px; color: var(--atencao); background: var(--atencao-sutil); font-size: 12px; white-space: nowrap; }
+.topo-demo[hidden] { display: none; }
+.topo-demo .ic { width: 13px; height: 13px; }
+@media (max-width: 1012px) { .topo-demo { font-size: 0; gap: 0; padding: 0 7px; } .topo-demo .ic { width: 14px; height: 14px; } }
+/* a ponte fora do ar: um véu claro, acima de tudo menos dos avisos */
+.fora-do-ar { position: fixed; inset: 0; z-index: 75; display: grid; place-items: center; padding: 16px; background: color-mix(in srgb, var(--bg) 78%, transparent); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+.fora-do-ar[hidden] { display: none; }
+.fora-caixa { width: min(560px, 100%); background: var(--bg-sobre); box-shadow: var(--sombra-g); }
+.fora-caixa .vazio > .ic { color: var(--perigo); }
+.fora-cmd { display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 14px; border: 1px solid var(--borda); border-radius: var(--r); background: var(--bg-inset); }
+.fora-cmd code { font-size: 15px; color: var(--fg); }
+body.sem-ponte .chat, body.sem-ponte .chat-bolinha { opacity: .5; pointer-events: none; }
+/* a resposta do Claude no chat: o texto aos poucos, as etapas, a pergunta, parar */
+.chat-texto p { margin: 0 0 6px; }
+.chat-texto p:last-child { margin-bottom: 0; }
+.chat-texto ul { margin: 4px 0 6px; padding-left: 18px; }
+.chat-texto code { font-size: 12.5px; padding: 1px 5px; border-radius: 5px; background: var(--bg-sutil); }
+.chat-texto .chat-tit { display: block; margin: 6px 0 2px; }
+.chat-etapas { display: flex; flex-wrap: wrap; gap: 4px 10px; margin-top: 8px; font-size: 12px; color: var(--fg-fraco); }
+.chat-etapa { display: inline-flex; align-items: center; gap: 4px; }
+.chat-etapa .ic { width: 12px; height: 12px; }
+.chat-etapa.feito .ic { color: var(--sucesso); }
+.chat-etapa.erro .ic { color: var(--perigo); }
+.chat-etapa.rodando { color: var(--fg-suave); }
+.chat-etapa.aguardando .ic { color: var(--feito); }
+.chat-pergunta { display: grid; gap: 10px; margin-top: 8px; padding: 10px 12px; border: 1px solid var(--marca-borda); border-radius: 12px; background: var(--marca-sutil); }
+.chat-perg { display: grid; gap: 6px; }
+.chat-perg > small { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--fg-fraco); }
+.chat-opcoes { display: flex; flex-wrap: wrap; gap: 6px; }
+.chat-opcoes .btn.on { border-color: var(--marca); background: var(--marca); color: var(--marca-fg); }
+.chat-pergunta > .btn { justify-self: start; }
+.chat-respondeu, .chat-parou, .chat-erro { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 6px 0 0; font-size: 13px; color: var(--fg-suave); }
+.chat-respondeu .ic { color: var(--sucesso); width: 13px; height: 13px; }
+.chat-parou .ic { color: var(--feito); width: 13px; height: 13px; }
+.chat-erro { color: var(--perigo); }
+.chat-erro .ic { width: 13px; height: 13px; }
+.chat-rodape { display: flex; align-items: center; gap: 10px; margin-top: 8px; font-size: 12px; }
+.chat-rodape a { color: var(--fg-fraco); }
+.chat-parar[hidden], .chat-env[hidden] { display: none; }
+.chat-parar { background: var(--fg); color: var(--bg); }
+.chat-parar:hover { background: var(--fg); filter: brightness(1.15); }
+/* o microfone de verdade: bloqueado (riscado), baixando o modelo (a %), transcrevendo */
+.chat-mic { position: relative; }
+.chat-mic.bloqueado { color: var(--fg-fraco); }
+.chat-mic.bloqueado::after { content: ''; position: absolute; left: 7px; right: 7px; top: 50%; height: 2px; border-radius: 1px; background: var(--perigo); transform: rotate(-45deg); }
+.chat-mic.erro { color: var(--perigo); }
+.chat-mic[data-pct]:not([data-pct=""])::after { content: attr(data-pct); position: absolute; right: -6px; top: -4px; padding: 0 4px; border-radius: 7px; font-size: 9px; line-height: 14px; background: var(--marca); color: var(--marca-fg); }
+.chat-grava[data-voz="gravando"] .chat-onda em { animation: none; transition: height .08s linear; height: 3px; }
+.chat-grava[data-voz="transcrevendo"] > i, .chat-grava[data-voz="transcrevendo"] .chat-onda, .chat-grava[data-voz="transcrevendo"] b { display: none; }
