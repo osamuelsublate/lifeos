@@ -1,5 +1,5 @@
 import type { FastifyInstance, FastifyRequest } from "fastify";
-import { mkdir, stat, writeFile } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import type { Autor } from "../contrato/servicos.ts";
 import type { Contexto } from "../nucleo/contexto.ts";
@@ -60,17 +60,49 @@ export async function arquivosDoPedido(req: FastifyRequest): Promise<ArquivoRece
   });
 }
 
-/** Um nome de arquivo seguro: sem pasta, sem `..`, sem caractere de controle. */
+/** O nome de um arquivo cabe em 255 bytes (ext4, APFS, NTFS). */
+export const MAX_BYTES_DO_NOME = 255;
+
+/** Corta `s` em até `max` bytes de UTF-8, sem partir um caractere (nem um emoji, que são dois `char` em JS). */
+export function cortarBytes(s: string, max: number): string {
+  let n = 0;
+  let r = "";
+  for (const ch of s) {
+    const b = Buffer.byteLength(ch, "utf8");
+    if (n + b > max) break;
+    r += ch;
+    n += b;
+  }
+  return r;
+}
+
+/** Um nome de arquivo seguro: sem pasta, sem `..`, sem caractere de controle, com até 120 caracteres. */
 export function nomeSeguro(nome: string): string {
   const base = nome.split(/[\\/]/).pop() ?? "arquivo";
-  const limpo = base
-    .normalize("NFC")
-    .replace(/[\u0000-\u001f<>:"|?*]/g, "")
-    .replace(/^\.+/, "")
-    .replace(/\s+/g, " ")
-    .trim()
-    .slice(0, 120);
+  const tudo = Array.from(
+    base
+      .normalize("NFC")
+      .replace(/[\u0000-\u001f<>:"|?*]/g, "")
+      .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, "") // meio emoji
+      .replace(/^\.+/, "")
+      .replace(/\s+/g, " ")
+      .trim(),
+  );
+  // a extensão fica (até 20 caracteres); o que sobra de 120 é da raiz
+  const ponto = tudo.lastIndexOf(".");
+  const ext = ponto > 0 && tudo.length - ponto <= 20 ? tudo.slice(ponto) : [];
+  const raiz = ext.length ? tudo.slice(0, ponto) : tudo;
+  const limpo = (raiz.slice(0, 120 - ext.length).join("").trim() + ext.join("")).trim();
   return limpo || "arquivo";
+}
+
+/** `<prefixo>-<raiz>[-k]<ext>` em até 255 bytes: corta a raiz (e uma extensão comprida), nunca o prefixo. */
+function nomeDoArquivo(prefixo: string, raiz: string, ext: string, k: number): string {
+  const e = cortarBytes(ext, 20);
+  const sufixo = k > 1 ? `-${k}` : "";
+  const fixo = Buffer.byteLength(`${prefixo}-${sufixo}${e}`, "utf8");
+  const r = cortarBytes(raiz, Math.max(1, MAX_BYTES_DO_NOME - fixo)).trim() || "arquivo";
+  return `${prefixo}-${r}${sufixo}${e}`;
 }
 
 /** Grava cada arquivo em `<pasta>/<prefixo>-<nome>` (sem sobrescrever) e devolve os caminhos no cofre. */
@@ -81,18 +113,21 @@ export async function gravarAnexos(ctx: Contexto, pasta: string, prefixo: string
     const nome = nomeSeguro(a.nome);
     const ponto = nome.lastIndexOf(".");
     const [raiz, ext] = ponto > 0 ? [nome.slice(0, ponto), nome.slice(ponto)] : [nome, ""];
-    let caminho = `${pasta}/${prefixo}-${nome}`;
-    for (let k = 2; await existe(cofre.resolver(caminho)); k++) caminho = `${pasta}/${prefixo}-${raiz}-${k}${ext}`;
-    const abs = cofre.resolver(caminho);
-    await mkdir(dirname(abs), { recursive: true });
-    await writeFile(abs, a.dados);
+    await mkdir(dirname(cofre.resolver(`${pasta}/x`)), { recursive: true });
+    // `wx`: cria, e falha se já existe; assim dois anexos de mesmo nome ao mesmo tempo nunca se sobrescrevem
+    let caminho = "";
+    for (let k = 1; ; k++) {
+      caminho = `${pasta}/${nomeDoArquivo(prefixo, raiz, ext, k)}`;
+      try {
+        await writeFile(cofre.resolver(caminho), a.dados, { flag: "wx" });
+        break;
+      } catch (e) {
+        if ((e as NodeJS.ErrnoException).code !== "EEXIST" || k >= 1000) throw e;
+      }
+    }
     gitDe(ctx)?.marcarMudancaDoUsuario(caminho, autor?.tipo === "execucao" ? `anexo de ${autor.titulo}` : `anexei ${nome}`);
     r.push({ caminho, nome, tamanho: a.dados.length, tipo: a.tipo });
   }
   return r;
 }
 
-const existe = (abs: string) => stat(abs).then(
-  () => true,
-  () => false,
-);

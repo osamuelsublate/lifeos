@@ -104,7 +104,9 @@ export const ehManutencao = (fluxoOuPedido: string) => SKILLS_DE_MANUTENCAO.has(
  * Ferramentas de apagar de um conector (descobertas no `system/init`): vão em `disallowedTools` de toda execução que
  * não seja `/aplicar-acoes` (lá, só quando a pessoa apagou na tela). O Claude nunca apaga por conta própria.
  */
-export const ehFerramentaDeApagar = (nome: string) => /^mcp__.+__(delete|remove|trash|destroy|apagar|excluir)[a-z_]*$/i.test(nome);
+export const ehFerramentaDeApagar = (nome: string) =>
+  nome === "mcp__lifeos__despublicar_artefato" ||
+  /^mcp__.+__(?:.*_)?(delete|remove|trash|destroy|purge|wipe|erase|unpublish|apagar|excluir|remover|despublicar)(?:_|$)/i.test(nome);
 
 /** O corpo de `POST /api/execucoes`. */
 export const PedidoDeExecucao = z.object({
@@ -187,6 +189,12 @@ export interface ColunasDePermissao {
   livre: string[];
   aprovacao: string[];
   nunca: string[];
+  /**
+   * Onde esta execução pode ESCREVER (globs relativos ao cofre, como `email/espelho/**`). Fora disso, toda escrita é
+   * negada, para qualquer origem. Ausente = sem restrição extra (valem a trava de caminho e as colunas). `[]` = não
+   * escreve nada. Usado nas execuções que leem conteúdo de terceiros (espelhos, `/aplicar-acoes`).
+   */
+  escrita?: string[];
 }
 
 /** Os dois motores implementam isto: `MotorClaude` (o SDK) e `MotorSimulado` (o porte de FLUXOS/passo). */

@@ -102,6 +102,8 @@ describe("preferências", () => {
     expect((await m.pedir("PUT", "/api/preferencias", [1, 2])).status).toBe(400);
     await escreverArquivo(m.raiz, ".lifeos/preferencias.json", "{ quebrado");
     expect((await m.pedir("GET", "/api/preferencias")).corpo).toEqual({});
-    expect((await m.pedir("PUT", "/api/preferencias", { a: 1 })).corpo).toEqual({ a: 1 });
+    // gravar por cima apagaria tudo: 409, e o arquivo fica (revisão de 28/11, item 17)
+    expect((await m.pedir("PUT", "/api/preferencias", { a: 1 })).status).toBe(409);
+    expect(await lerArquivo(m.raiz, ".lifeos/preferencias.json")).toBe("{ quebrado");
   });
 });

@@ -88,3 +88,62 @@ describe("trava de caminho e regras com argumento (revisão de 28/11)", () => {
     expect(decidir("voce", "mcp__lifeos__regra_ensinar", vazio)).toBe("liberar");
   });
 });
+
+describe("escrita restrita por execução e .claude/ protegido (revisão de 28/11, achado 6)", () => {
+  const amb = { raizDoCofre: "/home/x/lifeos" };
+  const espelho = { livre: [], aprovacao: [], nunca: [], escrita: ["email/espelho/**"] };
+  it("o espelho só escreve no espelho, mesmo pedido por você", () => {
+    expect(decidir("voce", "Write", espelho, { file_path: "/home/x/lifeos/email/espelho/caixa.json" }, amb)).toBe("liberar");
+    expect(decidir("voce", "Write", espelho, { file_path: "/home/x/lifeos/.claude/skills/aplicar-acoes/SKILL.md" }, amb)).toBe("negar");
+    expect(decidir("voce", "Edit", espelho, { file_path: "/home/x/lifeos/ideias/a.md" }, amb)).toBe("negar");
+  });
+  it("escrita: [] não escreve nada; ler continua livre", () => {
+    const nada = { livre: [], aprovacao: [], nunca: [], escrita: [] };
+    expect(decidir("voce", "Write", nada, { file_path: "/home/x/lifeos/a.md" }, amb)).toBe("negar");
+    expect(decidir("voce", "Read", nada, { file_path: "/home/x/lifeos/a.md" }, amb)).toBe("liberar");
+  });
+  it(".claude/ inteiro é protegido, inclusive skills/ (skill nova entra por mcp__lifeos__skill_gravar)", () => {
+    const c = { livre: [], aprovacao: [], nunca: [] };
+    for (const p of [".claude/agents/x.md", ".claude/commands/x.md", ".claude/rules/x.md", ".claude/hooks.json", ".claude/settings.json", ".claude/skills/nova/SKILL.md", "CLAUDE.local.md"])
+      expect(decidir("voce", "Write", c, { file_path: `/home/x/lifeos/${p}` }, amb), p).toBe("negar");
+  });
+});
+
+describe("trava de caminho como o Claude Code resolve (revisão do motor, 28/11)", () => {
+  const amb = { raizDoCofre: "/home/x/lifeos" };
+  const c = { livre: [], aprovacao: [], nunca: [] };
+  it("~ e ~/ são a pasta pessoal, fora do cofre; ~usuario é recusado", () => {
+    for (const p of ["~/.bashrc", "~/.claude/settings.json", "~", "~root/.ssh/id_rsa", "  ~/.ssh/id_rsa"]) {
+      expect(decidir("voce", "Write", c, { file_path: p }, amb), p).toBe("negar");
+      expect(decidir("rotina", "Read", c, { file_path: p }, amb), p).toBe("negar");
+    }
+  });
+  it("espaço no começo não torna um caminho absoluto relativo", () => {
+    expect(decidir("voce", "Write", c, { file_path: " /etc/passwd" }, amb)).toBe("negar");
+    expect(decidir("voce", "Read", c, { file_path: "\t/home/x/.ssh/id_rsa" }, amb)).toBe("negar");
+  });
+  it("espaço em volta de um caminho de dentro continua de dentro", () => {
+    expect(decidir("voce", "Read", c, { file_path: " ideias/a.md " }, amb)).toBe("liberar");
+  });
+  it("Glob com padrão absoluto, ~ ou .. é negado; relativo passa", () => {
+    for (const p of ["/home/**/.ssh/*", "~/**", "../**/*.md", "ideias/../../x", "C:/Users/*"]) expect(decidir("voce", "Glob", c, { pattern: p }, amb), p).toBe("negar");
+    expect(decidir("voce", "Glob", c, { pattern: "ideias/**/*.md" }, amb)).toBe("liberar");
+    expect(decidir("voce", "Grep", c, { pattern: "x", glob: "/etc/*" }, amb)).toBe("negar");
+  });
+  it("proteção sem diferenciar maiúsculas", () => {
+    for (const p of ["claude.md", "email/Claude.MD", ".LIFEOS/rotinas/x.yaml", ".Git/config", ".CLAUDE/settings.json"])
+      expect(decidir("voce", "Write", c, { file_path: `/home/x/lifeos/${p}` }, amb), p).toBe("negar");
+  });
+});
+
+import { ehFerramentaDeApagar } from "../../ponte/src/contrato/execucao.ts";
+describe("ehFerramentaDeApagar acha o verbo em qualquer parte do nome", () => {
+  it("pega", () => {
+    for (const n of ["mcp__claude_ai_Gmail__delete_message", "mcp__claude_ai_Gmail__batch_delete", "mcp__x__move_to_trash", "mcp__x__gmail_delete_x", "mcp__lifeos__despublicar_artefato", "mcp__x__trash_thread"])
+      expect(ehFerramentaDeApagar(n), n).toBe(true);
+  });
+  it("não pega o que não apaga", () => {
+    for (const n of ["mcp__claude_ai_Google_Calendar__list_events", "mcp__claude_ai_Gmail__send_message", "mcp__x__update_event", "Read"])
+      expect(ehFerramentaDeApagar(n), n).toBe(false);
+  });
+});

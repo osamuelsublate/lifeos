@@ -6,6 +6,8 @@ Uma nota por dia, e só uma. Ela é o diário e o ponto de encontro do dia.
   são da pessoa, escritos pela tela do Diário (tipo A). Nenhuma outra skill escreve aqui (o `/resumo-do-dia` só entrega).
 - **A exceção da Reflexão:** quando a pessoa pede `/diario` com um texto ("/diario hoje foi puxado"), o texto é dela, e a
   `/diario` o **acrescenta** no fim da Reflexão, como veio, com a hora. Só acrescentar: nunca mudar o que já estava lá.
+- **Linhas `## ` da pessoa:** dentro da Reflexão, uma linha do texto dela que começa com `## ` vai escapada, `\## …`
+  (senão viraria uma seção). A tela escapa e desfaz o escape ao mostrar; ao acrescentar, faça o mesmo.
 - **Gaveta:** Registros. Na Memória, as notas abrem só para leitura.
 
 ## Arquivos

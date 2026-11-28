@@ -3,13 +3,13 @@ import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { isAbsolute, relative, resolve, sep } from "node:path";
 import { analisarNota } from "../../cofre/formato.ts";
-import { travaDeCaminho } from "../../contrato/aprovacao.ts";
+import { escritaForaDoPermitido, travaDeCaminho } from "../../contrato/aprovacao.ts";
 import type { EventoDoMotor, ExecucaoEmCurso } from "../../contrato/execucao.ts";
 import { validarFrontmatter } from "../../contrato/notas.ts";
 import type { ServicoGit } from "../../contrato/servicos.ts";
 import { lerDonos, type DonoDeApp } from "./manifesto.ts";
 import { talvez } from "./servicos.ts";
-import { comCaminhoReal, real, restricaoDaExecucao } from "./trava.ts";
+import { caminhoReal, comCaminhoReal, real, restricaoDaExecucao } from "./trava.ts";
 
 /**
  * Os ganchos em código (`options.hooks`), conferidos em https://code.claude.com/docs/en/agent-sdk/hooks.md e nos
@@ -53,7 +53,7 @@ export interface Alvo {
 /** O caminho dentro do cofre, ou `null` se sai dele (com `..` ou por link simbólico). */
 export function dentroDoCofre(raiz: string, caminho: string): Alvo | null {
   const raizReal = real(resolve(raiz));
-  const abs = real(isAbsolute(caminho) ? resolve(caminho) : resolve(raiz, caminho));
+  const abs = caminhoReal(caminho, raiz);
   const rel = relative(raizReal, abs);
   if (rel === "" || rel.startsWith("..") || isAbsolute(rel)) return null;
   return { absoluto: abs, relativo: rel.split(sep).join("/") };
@@ -117,6 +117,9 @@ export function criarGanchos(d: DependenciasDosGanchos): Partial<Record<HookEven
     const entrada = (input.tool_input ?? {}) as Record<string, unknown>;
     const trava = travaDeCaminho(input.tool_name, comCaminhoReal(entrada, d.raiz), { raizDoCofre: real(d.raiz) });
     if (trava) return negar(trava);
+    // `colunas.escrita` da execução (espelhos, lote): o `settings.json` do cofre libera `Edit(/**)` antes do canUseTool
+    const fora = escritaForaDoPermitido(input.tool_name, comCaminhoReal(entrada, d.raiz), d.ex.colunas, { raizDoCofre: real(d.raiz) });
+    if (fora) return negar(fora);
     if (!ESCREVE.has(input.tool_name)) return {};
     const caminho = caminhoDaEntrada(entrada);
     if (!caminho) return {};

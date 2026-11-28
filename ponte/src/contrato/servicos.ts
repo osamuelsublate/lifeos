@@ -46,7 +46,8 @@ export interface NotaLida {
 /** `ctx.servicos.get("git")` — frente cofre. */
 export interface ServicoGit {
   /** Commit de uma execução: assunto "<skill ou pedido> · execução #<n>" + trailer `LifeOS-Execucao: <id>`. */
-  commitDaExecucao(ex: Pick<Execucao, "id" | "titulo" | "fluxo">): Promise<string | null>;
+  /** Com `estado: "cancelado"`, o assunto ganha "(cancelada)": o que a execução escreveu antes de parar também entra. */
+  commitDaExecucao(ex: Pick<Execucao, "id" | "titulo" | "fluxo"> & Partial<Pick<Execucao, "estado">>): Promise<string | null>;
   /** Commits agrupados do usuário: um a cada 30 s de silêncio, assunto "você: <resumo>". */
   marcarMudancaDoUsuario(caminho: string, resumo: string): void;
   log(caminho?: string, limite?: number): Promise<CommitResumo[]>;
@@ -137,7 +138,11 @@ export type TipoDeProposta = (typeof TIPOS_DE_PROPOSTA)[number];
 /** `ctx.servicos.get("acoes")` — frente integrações (ver contrato/acoes.ts). */
 export interface ServicoAcoes {
   enfileirar(a: NovaAcao): AcaoDeIntegracao;
-  resultado(r: { id: string; ok: boolean; externo_id?: string; erro?: string }): void;
+  /**
+   * `execucao`: a execução que confirma (a ferramenta `mcp__lifeos__acao_resultado` sempre manda). Com ela, só vale
+   * para uma ação `enviada` naquele lote; sem ela (código da própria ponte), vale para qualquer ação aberta.
+   */
+  resultado(r: { id: string; ok: boolean; externo_id?: string; erro?: string }, execucao?: string): void;
 }
 
 /**

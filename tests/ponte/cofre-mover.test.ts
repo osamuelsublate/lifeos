@@ -89,12 +89,12 @@ describe("lixeira", () => {
   });
   afterEach(() => m.fechar());
 
-  it("excluir manda para .lixeira/<id>/ com indice.json, e restaurar devolve", async () => {
+  it("excluir manda para .lixeira/<id>/item/ com indice.json, e restaurar devolve", async () => {
     const r = await m.pedir("POST", "/api/excluir", { c: "ideias/a.md" });
     expect(r.status).toBe(200);
     const id = r.corpo.idLixeira as string;
     expect(existsSync(join(m.cofre, "ideias/a.md"))).toBe(false);
-    expect(existsSync(join(m.cofre, ".lixeira", id, "a.md"))).toBe(true);
+    expect(existsSync(join(m.cofre, ".lixeira", id, "item", "a.md"))).toBe(true);
     const indice = JSON.parse(readFileSync(join(m.cofre, ".lixeira", id, "indice.json"), "utf8"));
     expect(indice).toMatchObject({ caminho: "ideias/a.md", tipo: "nota", notas: 1 });
 

@@ -112,16 +112,18 @@ function lerRegistros(saida: string): CommitResumo[] {
 }
 
 /** O assunto do commit de uma execução: a skill (`/planejar-semana`) ou, no pedido avulso, o próprio pedido. */
-export function assuntoDaExecucao(ex: Pick<Execucao, "id" | "titulo" | "fluxo">): string {
+export function assuntoDaExecucao(ex: Pick<Execucao, "id" | "titulo" | "fluxo"> & Partial<Pick<Execucao, "estado">>): string {
   const fluxo = (ex.fluxo ?? "").trim();
   const base = !fluxo || fluxo === "pedido avulso" ? (ex.titulo ?? "").trim() || "pedido avulso" : fluxo;
   const curto = base.replace(/\s+/g, " ").slice(0, 72);
-  return `${curto} · execução #${ex.id}`;
+  return `${curto} · execução #${ex.id}${ex.estado === "cancelado" ? " (cancelada)" : ""}`;
 }
 
 export class GitDoCofre implements ServicoGit {
   private fila: Promise<unknown> = Promise.resolve();
   private pendentes = new Set<string>();
+  /** O lote que o `descarregar` tirou de `pendentes` e ainda não commitou: o commit da execução também deixa de fora. */
+  private emVoo = new Set<string>();
   private resumos: string[] = [];
   private timer: NodeJS.Timeout | null = null;
   private readonly esperaMs: number;
@@ -143,12 +145,13 @@ export class GitDoCofre implements ServicoGit {
     return p;
   }
 
-  async commitDaExecucao(ex: Pick<Execucao, "id" | "titulo" | "fluxo">): Promise<string | null> {
+  async commitDaExecucao(ex: Pick<Execucao, "id" | "titulo" | "fluxo"> & Partial<Pick<Execucao, "estado">>): Promise<string | null> {
     return this.enfileirar(async () => {
       if (!existsSync(this.raiz)) return null;
       await garantirRepositorio(this.raiz);
       // tudo o que mudou, menos o que o usuário mexeu pelo app e ainda não foi commitado (esse vai como "você")
-      const specs = [".", `:(exclude)${PASTA_LIXEIRA}`, ...[...this.pendentes].map((p) => `:(exclude,literal)${p}`)];
+      const doUsuario = new Set([...this.pendentes, ...this.emVoo]);
+      const specs = [".", `:(exclude)${PASTA_LIXEIRA}`, ...[...doUsuario].map((p) => `:(exclude,literal)${p}`)];
       // `.lixeira` também está no .gitignore: com o `exclude` explícito, o git avisa "ignored" e sai com 1, mesmo
       // tendo preparado o resto — esse aviso não é erro
       const add = await rodarGit(this.raiz, ["add", "-A", "--pathspec-from-file=-", "--pathspec-file-nul"], { entrada: specs.join("\0") });
@@ -179,41 +182,64 @@ export class GitDoCofre implements ServicoGit {
       this.timer = null;
     }
     const lote = new Set(this.pendentes);
+    const doLote = [...lote];
     const resumos = this.resumos;
     this.pendentes.clear();
     this.resumos = [];
     if (!lote.size) return this.enfileirar(async () => null);
-    return this.enfileirar(async () => {
-      if (!existsSync(this.raiz)) return null;
-      const repo = await garantirRepositorio(this.raiz);
-      if (repo.gitignore) lote.add(".gitignore");
-      const caminhos = [...lote.keys()].filter((c) => c && !c.startsWith(`${PASTA_LIXEIRA}/`) && c !== PASTA_LIXEIRA);
-      if (!caminhos.length) return null;
-      // só o que existe no disco ou o git já conhece (um arquivo criado e apagado no mesmo lote não conta)
-      const conhecidos = (await git(this.raiz, ["ls-files", "-z"])).split("\0").filter(Boolean);
-      const cobre = (c: string, k: string) => k === c || k.startsWith(c + "/");
-      const validos = caminhos.filter(
-        (c) => existsSync(join(this.raiz, c)) || conhecidos.some((k) => cobre(c, k)),
-      );
-      if (!validos.length) return null;
-      const literal = { GIT_LITERAL_PATHSPECS: "1" };
-      const add = await rodarGit(this.raiz, ["add", "-A", "--pathspec-from-file=-", "--pathspec-file-nul"], {
-        entrada: validos.join("\0"),
-        env: literal,
-      });
-      if (add.codigo !== 0 && !/ignored by one of your \.gitignore/.test(add.stderr)) throw new Error(`git add: ${add.stderr.trim()}`);
-      const mudados = (await git(this.raiz, ["diff", "--cached", "--name-only", "--no-renames", "-z"]))
-        .split("\0")
-        .filter((k) => k && validos.some((c) => cobre(c, k)));
-      if (!mudados.length) return null;
-      const primeiro = resumos[0] ?? "mudanças no cofre";
-      const assunto = `você: ${primeiro}${resumos.length > 1 ? ` (e mais ${resumos.length - 1})` : ""}`;
-      const args = ["commit", "-q", "--no-verify", "-m", assunto];
-      if (resumos.length > 1) args.push("-m", resumos.map((r) => `- ${r}`).join("\n"));
-      args.push("--only", "--pathspec-from-file=-", "--pathspec-file-nul");
-      await git(this.raiz, args, { entrada: mudados.join("\0"), env: literal });
-      return this.depoisDoCommit();
+    for (const c of doLote) this.emVoo.add(c);
+    const devolver = () => {
+      // o git falhou: o lote volta para os pendentes (vai no próximo commit agrupado), com os resumos na frente
+      for (const c of doLote) this.pendentes.add(c);
+      this.resumos = [...resumos, ...this.resumos.filter((r) => !resumos.includes(r))];
+    };
+    const soltar = () => {
+      for (const c of doLote) this.emVoo.delete(c);
+    };
+    return this.enfileirar(() => this.commitDoLote(lote, resumos)).then(
+      (hash) => {
+        soltar();
+        return hash;
+      },
+      (e: unknown) => {
+        devolver();
+        soltar();
+        throw e;
+      },
+    );
+  }
+
+  /** O commit agrupado de um lote (dentro da fila). */
+  private async commitDoLote(lote: Set<string>, resumos: string[]): Promise<string | null> {
+    if (!existsSync(this.raiz)) return null;
+    const repo = await garantirRepositorio(this.raiz);
+    if (repo.gitignore) lote.add(".gitignore");
+    const caminhos = [...lote.keys()].filter((c) => c && !c.startsWith(`${PASTA_LIXEIRA}/`) && c !== PASTA_LIXEIRA);
+    if (!caminhos.length) return null;
+    // só o que existe no disco ou o git já conhece (um arquivo criado e apagado no mesmo lote não conta)
+    const conhecidos = (await git(this.raiz, ["ls-files", "-z"])).split("\0").filter(Boolean);
+    const cobre = (c: string, k: string) => k === c || k.startsWith(c + "/");
+    const validos = caminhos.filter(
+      (c) => existsSync(join(this.raiz, c)) || conhecidos.some((k) => cobre(c, k)),
+    );
+    if (!validos.length) return null;
+    const literal = { GIT_LITERAL_PATHSPECS: "1" };
+    const add = await rodarGit(this.raiz, ["add", "-A", "--pathspec-from-file=-", "--pathspec-file-nul"], {
+      entrada: validos.join("\0"),
+      env: literal,
     });
+    if (add.codigo !== 0 && !/ignored by one of your \.gitignore/.test(add.stderr)) throw new Error(`git add: ${add.stderr.trim()}`);
+    const mudados = (await git(this.raiz, ["diff", "--cached", "--name-only", "--no-renames", "-z"]))
+      .split("\0")
+      .filter((k) => k && validos.some((c) => cobre(c, k)));
+    if (!mudados.length) return null;
+    const primeiro = resumos[0] ?? "mudanças no cofre";
+    const assunto = `você: ${primeiro}${resumos.length > 1 ? ` (e mais ${resumos.length - 1})` : ""}`;
+    const args = ["commit", "-q", "--no-verify", "-m", assunto];
+    if (resumos.length > 1) args.push("-m", resumos.map((r) => `- ${r}`).join("\n"));
+    args.push("--only", "--pathspec-from-file=-", "--pathspec-file-nul");
+    await git(this.raiz, args, { entrada: mudados.join("\0"), env: literal });
+    return this.depoisDoCommit();
   }
 
   private async depoisDoCommit(): Promise<string> {

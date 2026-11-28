@@ -3,7 +3,9 @@
  * de uma nota (as mesmas regras de `tituloDe` e `resumoDe` do front, em `paginas/_widgets.js`).
  */
 
-const LETRA = /[\p{L}\p{N}]/u;
+import { substituirLigacoes } from "../cofre/formato.ts";
+
+const LETRA =/[\p{L}\p{N}]/u;
 
 /** Sem acento e em minúsculas: "Coração" → "coracao". */
 export function normalizar(s: string): string {
@@ -96,12 +98,27 @@ export function tituloDoCorpo(corpo: string, caminho: string): string {
   return (/^#\s+(.+)$/m.exec(corpo)?.[1] ?? nomeCurto(caminho)).trim();
 }
 
+/**
+ * `[[pasta/nota|rótulo]]` → `rótulo`; `[[pasta/nota.md]]` → `nota`. Pelo varredor linear de `formato.ts` (a regex
+ * de antes era cúbica numa linha com `[[a` repetido).
+ */
+function ligacoesComoTexto(linha: string): string {
+  return substituirLigacoes(
+    linha,
+    (l) => {
+      const barra = l.dentro.indexOf("|");
+      const x = barra < 0 ? l.dentro : l.dentro.slice(0, barra);
+      const y = barra < 0 ? "" : l.dentro.slice(barra + 1);
+      return y || x.split("/").pop()!.replace(/\.md$/, "");
+    },
+    (primeiro) => primeiro !== "|",
+  );
+}
+
 /** A primeira linha com pelo menos quatro palavras que não é "chave: valor", sem Markdown, até 120 caracteres. */
 export function resumoDe(corpo: string): string {
   for (const l of corpo.split("\n")) {
-    const t = l
-      .replace(/^[#>\-*\d.\s]+/, "")
-      .replace(/!?\[\[([^\]|]+)\|?([^\]]*)\]\]/g, (_, x: string, y: string) => y || x.split("/").pop()!.replace(/\.md$/, ""))
+    const t = ligacoesComoTexto(l.replace(/^[#>\-*\d.\s]+/, ""))
       .replace(/[*_`]/g, "")
       .trim();
     if (t.split(/\s+/).length >= 4 && !/^\w+:\s/.test(t)) return t.length > 120 ? t.slice(0, 117).trimEnd() + "…" : t;

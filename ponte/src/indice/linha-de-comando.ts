@@ -7,7 +7,7 @@ import { IndiceDoCofre } from "./servico.ts";
 export async function reindexarPelaLinhaDeComando(config: Config): Promise<number> {
   const db = abrirBanco(join(config.pastaDeDados, "lifeos.db"));
   try {
-    const { notas, ms } = await new IndiceDoCofre(db, config.pastaDoCofre).reindexar();
+    const { notas, ms } = await new IndiceDoCofre(db, config.pastaDoCofre, () => config.fuso).reindexar();
     console.log(`Índice refeito: ${notas} ${notas === 1 ? "nota" : "notas"} de ${config.pastaDoCofre} em ${ms} ms.`);
     return 0;
   } catch (e) {

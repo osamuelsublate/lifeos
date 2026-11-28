@@ -53,31 +53,47 @@ export function deslocamento(instante: number, fuso: string): number {
   return Math.round((local - Math.floor(instante / 1000) * 1000) / 60000);
 }
 
-/** O instante de uma data e hora locais no fuso. */
+/**
+ * O instante de uma data e hora locais no fuso. Na hora repetida (fim do horário de verão), a primeira; no buraco
+ * (começo do horário de verão: 02:30 que não existe), empurra para a frente, como as agendas fazem (02:30 → 03:30).
+ */
 export function instanteDe(data: string, hora: string, fuso: string): number {
   const [a, m, d] = data.split("-").map(Number) as [number, number, number];
   const [hh, mm] = hora.split(":").map(Number) as [number, number];
   const chute = Date.UTC(a, m - 1, d, hh, mm);
-  const d1 = deslocamento(chute, fuso);
-  let t = chute - d1 * 60000;
-  const d2 = deslocamento(t, fuso);
-  if (d2 !== d1) t = chute - d2 * 60000;
-  return t;
+  const t1 = chute - deslocamento(chute, fuso) * 60000;
+  const t2 = chute - deslocamento(t1, fuso) * 60000;
+  const cai = (t: number) => {
+    const p = partes(t, fuso);
+    return p.data === data && p.hora === hora;
+  };
+  const validos = [t1, t2].filter(cai);
+  if (validos.length) return Math.min(...validos);
+  // no buraco: o deslocamento de antes da mudança dá a hora empurrada para a frente
+  return Math.max(t1, t2);
 }
 
 const dois = (n: number) => String(Math.abs(n)).padStart(2, "0");
 
-/** `2026-11-28T10:00:00-03:00`: a forma com que os eventos são gravados. */
-export function isoLocal(data: string, hora: string, fuso: string): string {
-  const off = deslocamento(instanteDe(data, hora, fuso), fuso);
+/** O instante como `AAAA-MM-DDTHH:MM:00±HH:MM`, com a data, a hora e o deslocamento daquele instante. */
+function isoDe(instante: number, fuso: string): string {
+  const p = partes(instante, fuso);
+  const off = deslocamento(instante, fuso);
   const sinal = off < 0 ? "-" : "+";
-  return `${data}T${hora}:00${sinal}${dois(Math.trunc(off / 60))}:${dois(off % 60)}`;
+  return `${p.data}T${p.hora}:00${sinal}${dois(Math.trunc(off / 60))}:${dois(off % 60)}`;
+}
+
+/**
+ * `2026-11-28T10:00:00-03:00`: a forma com que os eventos são gravados. Sai de `instanteDe`, então os dois concordam
+ * até no buraco do horário de verão (a hora que não existe sai já empurrada).
+ */
+export function isoLocal(data: string, hora: string, fuso: string): string {
+  return isoDe(instanteDe(data, hora, fuso), fuso);
 }
 
 /** Um instante qualquer como ISO com o deslocamento do fuso (com os segundos, quando há). */
 export function isoDoInstante(instante: number, fuso: string): string {
-  const p = partes(instante, fuso);
-  const iso = isoLocal(p.data, p.hora, fuso);
+  const iso = isoDe(instante, fuso);
   const seg = Math.floor(instante / 1000) % 60;
   return seg ? iso.replace(/:00([+-])/, `:${dois(seg)}$1`) : iso;
 }

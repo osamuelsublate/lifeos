@@ -29,7 +29,7 @@ const ConsultaDeNota = z.object({ c: z.string().min(1, "diga a nota em ?c=").max
 const ConsultaDoGrafo = z.object({ estrutura: z.enum(["0", "1", "true", "false"]).default("1") });
 
 const rotas: ModuloDeRotas = async (app, ctx) => {
-  const indice = new IndiceDoCofre(ctx.db, () => ctx.config.pastaDoCofre);
+  const indice = new IndiceDoCofre(ctx.db, () => ctx.config.pastaDoCofre, () => ctx.config.fuso);
   ctx.servicos.set("indice", indice);
   registrarFatia(ctx, "notas", () => indice.arvore());
 

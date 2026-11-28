@@ -1,4 +1,4 @@
-import { readdir, readFile, stat } from "node:fs/promises";
+import { lstat, readdir, readFile, stat } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve } from "node:path";
 import type { ServicoIndice } from "../contrato/servicos.ts";
 import { transacao, type Banco } from "../db/index.ts";
@@ -120,6 +120,8 @@ export class IndiceDoCofre implements ServicoIndice {
   constructor(
     private readonly db: Banco,
     raiz: string | (() => string),
+    /** O fuso da config (`ctx.config.fuso`): a data de uma nota sem `data:` sai do `mtime` nele. */
+    private readonly fuso: () => string | undefined = () => undefined,
   ) {
     this.raizDe = typeof raiz === "string" ? () => raiz : raiz;
   }
@@ -152,7 +154,9 @@ export class IndiceDoCofre implements ServicoIndice {
     const c = this.relativo(caminho);
     if (c === null) return;
     return this.emFila(async () => {
-      const info = await stat(join(this.raiz, c)).catch(() => null);
+      // um link simbólico no caminho (o próprio arquivo ou uma pasta acima) pode apontar para fora: fica de fora,
+      // como na varredura
+      const info = (await this.passaPorLink(c)) ? null : await lstat(join(this.raiz, c)).catch(() => null);
       if (!info) return this.removerJa(c);
       if (info.isDirectory()) {
         const achados = await this.varrer(c);
@@ -373,11 +377,24 @@ export class IndiceDoCofre implements ServicoIndice {
     return { notas: notas.sort(), componentes: componentes.sort() };
   }
 
+  /** Algum pedaço de `c` (abaixo da raiz) é um link simbólico? Lido com `lstat`, que não segue o link. */
+  private async passaPorLink(c: string): Promise<boolean> {
+    let atual = this.raiz;
+    for (const parte of c.split("/")) {
+      atual = join(atual, parte);
+      const st = await lstat(atual).catch(() => null);
+      if (!st) return false;
+      if (st.isSymbolicLink()) return true;
+    }
+    return false;
+  }
+
   private async lerNotaDoDisco(c: string): Promise<NotaDoIndice | null> {
     const abs = join(this.raiz, c);
+    if (await this.passaPorLink(c)) return null;
     try {
       const [info, texto] = await Promise.all([stat(abs), readFile(abs, "utf8")]);
-      return lerNota(c, texto, info.mtimeMs);
+      return lerNota(c, texto, info.mtimeMs, this.fuso());
     } catch {
       return null;
     }
@@ -385,7 +402,7 @@ export class IndiceDoCofre implements ServicoIndice {
 
   private async lerComponenteDoDisco(c: string): Promise<ComponenteDoIndice | null> {
     const k = componenteDe(c);
-    if (!k) return null;
+    if (!k || (await this.passaPorLink(c))) return null;
     try {
       return lerComponente(c, k.tipo, k.slug, await readFile(join(this.raiz, c), "utf8"));
     } catch {

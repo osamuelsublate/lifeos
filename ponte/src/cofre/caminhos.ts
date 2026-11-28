@@ -1,5 +1,5 @@
-import { existsSync, realpathSync } from "node:fs";
-import { dirname, join, relative, sep } from "node:path";
+import { existsSync, lstatSync, readlinkSync, realpathSync } from "node:fs";
+import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { ErroDaPonte } from "../nucleo/erros.ts";
 
 /**
@@ -33,13 +33,38 @@ export function normalizar(caminho: string, opcoes: { lixeira?: boolean } = {}):
   return partes.join("/");
 }
 
-/** `realpath` da parte mais funda que existe (o próprio caminho, se existe; senão o pai, o avô…). */
-function realDoQueExiste(abs: string): string {
+const lstatOuNulo = (c: string) => {
+  try {
+    return lstatSync(c);
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * Onde o caminho cai de verdade no disco: o `realpath` da parte mais funda que existe (o próprio caminho, se existe;
+ * senão o pai, o avô…), mais o resto. Pelo `lstat`, que não segue o link: um link simbólico pendurado (o alvo ainda
+ * não existe) não some como "não existe" — ele é seguido à mão até o alvo, e uma escrita por ele cairia lá.
+ */
+function realDoQueExiste(abs: string, saltos = 0): string {
+  if (saltos > 40) throw proibido("Esse caminho tem links simbólicos demais.");
   let atual = abs;
+  const resto: string[] = [];
   for (;;) {
-    if (existsSync(atual)) return realpathSync(atual);
+    const st = lstatOuNulo(atual);
+    if (st) {
+      if (!st.isSymbolicLink()) return join(realpathSync(atual), ...resto);
+      try {
+        return join(realpathSync(atual), ...resto);
+      } catch {
+        // link pendurado: o alvo, a partir da pasta real do link
+        const alvo = resolve(realpathSync(dirname(atual)), readlinkSync(atual));
+        return join(realDoQueExiste(alvo, saltos + 1), ...resto);
+      }
+    }
     const pai = dirname(atual);
-    if (pai === atual) return atual;
+    if (pai === atual) return abs;
+    resto.unshift(basename(atual));
     atual = pai;
   }
 }
