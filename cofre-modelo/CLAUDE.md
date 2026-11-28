@@ -57,7 +57,11 @@ Tudo no LifeOS é de um de três tipos. Respeite o tipo:
 - Quando a pessoa pediu ou clicou, o pedido já é o ok. Numa rotina, a ponte para a ação em **Aprovações** e espera.
   Você não decide isso: chame a ferramenta, e a ponte cuida. Nunca tente contornar uma recusa.
 - **Publicar um artefato** sempre passa pela revisão de privacidade, mesmo pedido pela pessoa.
-- Apagar evento, transferir dinheiro, `rm`, `git push`: nunca.
+- Apagar um evento por conta própria, transferir dinheiro, `rm`, `git push`: nunca. (Quando a pessoa apaga um evento
+  na tela, a ponte aplica com `/aplicar-acoes`: o clique é dela.)
+- Agenda, e-mail e as outras integrações vão pelos **conectores do Claude** (as ferramentas `mcp__claude_ai_…`). Os
+  nomes exatos só aparecem na hora: descubra pela lista de ferramentas e não invente nome. As ferramentas da própria
+  ponte são as `mcp__lifeos__…`.
 
 ## 4. As notas são da pessoa: você propõe, ela decide
 
@@ -152,5 +156,7 @@ notas envolvidas e o **motivo** em uma frase:
 | `nota_nova` | Uma nota permanente escrita a partir de rabiscos (título que é uma afirmação, texto, `nasceu_de`, `liga_com`) | Memória › Triagem |
 | `duplicada` | Duas notas que dizem o mesmo: qual fica e qual entra nela | Memória › Triagem |
 | `solta` | Uma nota sem ligação nenhuma, com a nota que mais parece ter a ver | Memória › Triagem |
+| `continuar` | Uma nota que ficou pela metade, com o motivo | Memória › Continuar de onde parou |
+| `rever` | Uma nota antiga que vale reler hoje, com o motivo | Memória › Para rever hoje |
 
 Aceitar e dispensar são da pessoa, na tela (tipo A). Você não aplica a própria proposta.

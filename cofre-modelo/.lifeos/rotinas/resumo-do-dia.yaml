@@ -8,7 +8,7 @@ quando:
 cron: "0 7 * * *"
 modelo: sonnet
 teto_usd: 0.10
-# As ferramentas de agenda e de tempo entram aqui quando os nomes dos conectores forem decididos.
+# A leitura da agenda vai pelo conector do Google Agenda; a tela de Permissões põe a ferramenta em "livre" quando a ponte descobrir o nome.
 livre: [Read, Grep, Glob, mcp__lifeos__entregar]
 aprovacao: []
 nunca: [Bash, mcp__lifeos__publicar_artefato]

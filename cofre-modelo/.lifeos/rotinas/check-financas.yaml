@@ -8,7 +8,7 @@ quando:
 cron: "0 18 * * 5"
 modelo: sonnet
 teto_usd: 0.15
-# Pagar ou transferir vai para "nunca" quando o nome da ferramenta do banco for decidido.
+# Não há conector de banco: a skill só lê o extrato importado. Pagar ou transferir nunca é desta rotina.
 livre: [Read, Grep, Glob, Edit, Write, mcp__lifeos__entregar, mcp__lifeos__notificar]
 aprovacao: []
 nunca: [Bash, WebFetch, mcp__lifeos__publicar_artefato]

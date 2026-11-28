@@ -8,7 +8,7 @@ quando:
 cron: "30 8 * * 1-5"
 modelo: haiku
 teto_usd: 0.10
-# Ler, classificar e rascunhar (livre) e enviar (aprovação) entram quando os nomes das ferramentas de e-mail forem decididos.
+# Ler e rascunhar pelo conector do Gmail entram em "livre" e enviar em "aprovacao" quando a ponte descobrir os nomes das ferramentas.
 livre: [Read, Grep, Glob, Edit, Write, mcp__lifeos__entregar, mcp__lifeos__tarefas_criar]
 aprovacao: []
 nunca: [Bash, WebFetch, mcp__lifeos__publicar_artefato]
