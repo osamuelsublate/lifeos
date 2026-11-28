@@ -70,8 +70,8 @@ export function versaoDoGit(): Promise<string | null> {
   });
 }
 
-/** `git init` se a pasta ainda não é um repositório, e a lixeira fora do git. Devolve true se criou. */
-export async function garantirRepositorio(raiz: string): Promise<boolean> {
+/** `git init` se a pasta ainda não é um repositório, e a lixeira fora do git. Diz se criou o repositório e se mexeu no `.gitignore`. */
+export async function garantirRepositorio(raiz: string): Promise<{ criou: boolean; gitignore: boolean }> {
   let criou = false;
   if (!existsSync(join(raiz, ".git"))) {
     await git(raiz, ["init", "-q", "-b", "main"]);
@@ -86,7 +86,7 @@ export async function garantirRepositorio(raiz: string): Promise<boolean> {
     const cabecalho = atual ? "" : "# o LifeOS: a lixeira e os temporários ficam fora do histórico\n";
     writeFileSync(arq, atual + prefixo + cabecalho + faltam.join("\n") + "\n");
   }
-  return criou;
+  return { criou, gitignore: faltam.length > 0 };
 }
 
 const SEP_REG = "\x1e";
@@ -176,20 +176,15 @@ export class GitDoCofre implements ServicoGit {
     if (!lote.size) return this.enfileirar(async () => null);
     return this.enfileirar(async () => {
       if (!existsSync(this.raiz)) return null;
-      await garantirRepositorio(this.raiz);
+      const repo = await garantirRepositorio(this.raiz);
+      if (repo.gitignore) lote.set(".gitignore", "");
       const caminhos = [...lote.keys()].filter((c) => c && !c.startsWith(`${PASTA_LIXEIRA}/`) && c !== PASTA_LIXEIRA);
       if (!caminhos.length) return null;
       // só o que existe no disco ou o git já conhece (um arquivo criado e apagado no mesmo lote não conta)
-      const conhecidos = (
-        await git(this.raiz, ["ls-files", "-z", "--pathspec-from-file=-", "--pathspec-file-nul"], {
-          entrada: caminhos.join("\0"),
-          env: { GIT_LITERAL_PATHSPECS: "1" },
-        })
-      )
-        .split("\0")
-        .filter(Boolean);
+      const conhecidos = (await git(this.raiz, ["ls-files", "-z"])).split("\0").filter(Boolean);
+      const cobre = (c: string, k: string) => k === c || k.startsWith(c + "/");
       const validos = caminhos.filter(
-        (c) => existsSync(join(this.raiz, c)) || conhecidos.some((k) => k === c || k.startsWith(c + "/")),
+        (c) => existsSync(join(this.raiz, c)) || conhecidos.some((k) => cobre(c, k)),
       );
       if (!validos.length) return null;
       const literal = { GIT_LITERAL_PATHSPECS: "1" };
@@ -198,14 +193,9 @@ export class GitDoCofre implements ServicoGit {
         env: literal,
       });
       if (add.codigo !== 0 && !/ignored by one of your \.gitignore/.test(add.stderr)) throw new Error(`git add: ${add.stderr.trim()}`);
-      const mudados = (
-        await git(this.raiz, ["diff", "--cached", "--name-only", "-z", "--pathspec-from-file=-", "--pathspec-file-nul"], {
-          entrada: validos.join("\0"),
-          env: literal,
-        })
-      )
+      const mudados = (await git(this.raiz, ["diff", "--cached", "--name-only", "--no-renames", "-z"]))
         .split("\0")
-        .filter(Boolean);
+        .filter((k) => k && validos.some((c) => cobre(c, k)));
       if (!mudados.length) return null;
       const resumos = [...new Set(lote.values())].filter(Boolean);
       const primeiro = resumos[0] ?? "mudanças no cofre";

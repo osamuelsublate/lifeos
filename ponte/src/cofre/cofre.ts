@@ -363,29 +363,7 @@ export class CofreDoDisco implements ServicoCofre {
     }
 
     // quem aponta para o que vai mudar (lido antes de mover, com o mapa de nomes de agora)
-    const todas = await this.listar("", { recursivo: true, extensao: ".md" });
-    const aReescrever: Array<{ caminho: string; fm: Record<string, unknown>; corpo: string }> = [];
-    for (const c of todas) {
-      const texto = await readFile(this.abs(c), "utf8").catch(() => "");
-      if (!texto.includes("[[")) continue;
-      const bruta = analisarNota(texto);
-      if (bruta.fm.__frontmatter_invalido) continue;
-      let corpo = bruta.corpo;
-      let fm = bruta.fm;
-      let mudou = false;
-      const alvos = [...acharLigacoes(corpo), ...acharLigacoes(JSON.stringify(fm))];
-      for (const alvo of new Set(alvos)) {
-        const resolvido = await this.resolverLigacao(alvo);
-        const novo = resolvido ? mapa.get(resolvido) : undefined;
-        if (!resolvido || !novo) continue;
-        const corpoNovo = reescreverLigacoes(corpo, resolvido, novo);
-        const fmNovo = reescreverNoFm(fm, resolvido, novo);
-        if (corpoNovo !== corpo || fmNovo !== fm) mudou = true;
-        corpo = corpoNovo;
-        fm = fmNovo;
-      }
-      if (mudou) aReescrever.push({ caminho: mapa.get(c) ?? c, fm, corpo });
-    }
+    const aReescrever = await this.planejarReescrita(mapa);
 
     await mkdir(dirname(this.abs(destino)), { recursive: true });
     await rename(this.abs(origem), this.abs(destino));
@@ -417,6 +395,47 @@ export class CofreDoDisco implements ServicoCofre {
     for (const c of reescritas) if (![...mapa.values()].includes(c)) this.depoisDeMudar(c, "mudou", autor, resumo);
     if (autor.tipo === "voce") await this.op.git.descarregar();
     return { reescritas };
+  }
+
+  /** As notas com ligações para algum caminho de `mapa` (velho → novo), já com o texto reescrito. */
+  private async planejarReescrita(mapa: Map<string, string>) {
+    const todas = await this.listar("", { recursivo: true, extensao: ".md" });
+    const saida: Array<{ caminho: string; fm: Record<string, unknown>; corpo: string }> = [];
+    for (const c of todas) {
+      const texto = await readFile(this.abs(c), "utf8").catch(() => "");
+      if (!texto.includes("[[")) continue;
+      const bruta = analisarNota(texto);
+      if (bruta.fm.__frontmatter_invalido) continue;
+      let corpo = bruta.corpo;
+      let fm = bruta.fm;
+      let mudou = false;
+      const alvos = [...acharLigacoes(corpo), ...acharLigacoes(JSON.stringify(fm))];
+      for (const alvo of new Set(alvos)) {
+        const resolvido = await this.resolverLigacao(alvo);
+        const novo = resolvido ? mapa.get(resolvido) : undefined;
+        if (!resolvido || !novo) continue;
+        const corpoNovo = reescreverLigacoes(corpo, resolvido, novo);
+        const fmNovo = reescreverNoFm(fm, resolvido, novo);
+        if (corpoNovo !== corpo || fmNovo !== fm) mudou = true;
+        corpo = corpoNovo;
+        fm = fmNovo;
+      }
+      if (mudou) saida.push({ caminho: mapa.get(c) ?? c, fm, corpo });
+    }
+    return saida;
+  }
+
+  /** Faz as ligações para `de` apontarem para `para` (juntar duplicatas). Devolve as notas reescritas. */
+  async redirecionarLigacoes(de: string, para: string, autor: Autor = VOCE): Promise<string[]> {
+    const origem = this.relativo(de);
+    const destino = this.relativo(para);
+    const plano = (await this.planejarReescrita(new Map([[origem, destino]]))).filter((r) => r.caminho !== origem);
+    for (const r of plano) {
+      await this.gravarAtomico(r.caminho, escreverNota({ fm: normalizarDatas(r.fm) as Record<string, unknown>, corpo: r.corpo }));
+      await this.marcarProprio(r.caminho);
+      this.depoisDeMudar(r.caminho, "mudou", autor, `apontei as ligações de ${tira(origem)} para ${tira(destino)}`);
+    }
+    return plano.map((r) => r.caminho);
   }
 
   /** Todos os arquivos de uma pasta (inclusive os que começam com ponto). */
