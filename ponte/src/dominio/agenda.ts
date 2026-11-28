@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { stat } from "node:fs/promises";
 import { z } from "zod";
 import type { NovaAcao, OperacaoDeAcao } from "../contrato/acoes.ts";
 import { Evento as SchemaEvento } from "../contrato/notas.ts";
@@ -236,6 +237,13 @@ const repDe = (fm: Record<string, unknown>): Repeticao | null => {
 };
 const excecoesDe = (fm: Record<string, unknown>) => (Array.isArray(fm.excecoes) ? (fm.excecoes as unknown[]).map(String) : []);
 
+/** De onde o evento vem: o `origem` dele (o espelho grava `google`), ou o tipo da agenda. */
+export function origemDe(fm: Record<string, unknown>, ag: Agenda | undefined): string {
+  if (fm.origem === "google" || fm.origem === "demonstracao") return fm.origem;
+  if (ag && ag.tipo !== "local") return ag.tipo;
+  return typeof fm.origem === "string" && fm.origem ? fm.origem : "local";
+}
+
 export function eventoParaApi(ev: EventoLido, agendas: Map<string, Agenda>, fuso: string, ocorrencia?: string) {
   const fm = ev.fm;
   const tb = tempoDe(fm, fuso);
@@ -250,7 +258,7 @@ export function eventoParaApi(ev: EventoLido, agendas: Map<string, Agenda>, fuso
   const pessoas = (Array.isArray(fm.pessoas) ? fm.pessoas : []).map((p) =>
     typeof p === "string" ? { nome: p } : { nome: String((p as { nome?: string; email?: string }).nome ?? (p as { email?: string }).email ?? "") },
   );
-  const origem = (fm.origem as string | undefined) ?? (ag && ag.tipo !== "local" ? ag.tipo : "local");
+  const origem = origemDe(fm, ag);
   return {
     id: String(fm.id),
     caminho: ev.caminho,
@@ -284,7 +292,7 @@ export function eventoParaApi(ev: EventoLido, agendas: Map<string, Agenda>, fuso
     origem,
     externo_id: (fm.externo_id as string | null | undefined) ?? null,
     proposto: fm.proposto === true,
-    editavel: !ag || ag.tipo === "local",
+    editavel: origem === "local",
     dominio: (fm.dominio as string | null | undefined) ?? null,
     nota: (fm.nota as string | null | undefined) ?? null,
     serie_de: (fm.serie_de as string | undefined) ?? null,
@@ -308,7 +316,17 @@ export function criarServicoAgenda(ctx: Contexto) {
   const cofre = () => cofreDe(ctx);
 
   // ---------------- agendas
+  /**
+   * As agendas para ler: as de `agendas.yaml` e, por cima, as que o espelho do Google trouxe (o `/espelhar-agenda`
+   * grava a lista no espelho, e nada as copia para o `agendas.yaml`). A do arquivo vence (a cor e o "visível" são daqui).
+   */
   async function lerAgendas(c: ServicoCofre = cofre()): Promise<Agenda[]> {
+    const [doArquivo, { agendas: doEspelho }] = await Promise.all([lerAgendasDoArquivo(c), lerEspelho(c)]);
+    const ids = new Set(doArquivo.map((a) => a.id));
+    return [...doArquivo, ...doEspelho.filter((a) => !ids.has(a.id))];
+  }
+  /** Só as de `agendas.yaml`: é o que se regrava. */
+  async function lerAgendasDoArquivo(c: ServicoCofre = cofre()): Promise<Agenda[]> {
     const t = await lerTextoSeExiste(c, ARQ_AGENDAS);
     if (!t?.trim()) return [];
     let bruto: unknown;
@@ -333,6 +351,8 @@ export function criarServicoAgenda(ctx: Contexto) {
     await cofre().gravarTexto(ARQ_AGENDAS, escreverYaml({ agendas: lista.map((a) => limpar({ ...a })) }), autor);
   }
   const mapaDe = (l: Agenda[]) => new Map(l.map((a) => [a.id, a]));
+  /** Mudar este evento passa pela fila? Pela origem do evento (o espelho grava `google`), ou pela agenda não local. */
+  const ehExterno = (ev: EventoLido, ag: Agenda | undefined) => origemDe(ev.fm, ag) !== "local";
 
   function acoes(): ServicoAcoes {
     const a = ctx.servicos.get("acoes") as ServicoAcoes | undefined;
@@ -352,8 +372,12 @@ export function criarServicoAgenda(ctx: Contexto) {
       .filter((n) => n.fm.tipo === "evento")
       .map((n) => ({ fm: { ...n.fm, id: String(n.fm.id ?? n.caminho.split("/").pop()!.replace(/\.md$/, "")) }, corpo: n.corpo, caminho: n.caminho }));
   }
-  async function lerEspelho(c: ServicoCofre): Promise<EventoLido[]> {
-    const r: EventoLido[] = [];
+  /**
+   * O espelho do Google: os eventos e as agendas de todos os `AAAA-MM.json`. Uma série aparece em cada mês em que
+   * acontece: fica uma por `id`, a do arquivo mais novo (pelo `atualizado` do espelho, ou pela data do arquivo).
+   */
+  async function lerEspelho(c: ServicoCofre): Promise<{ eventos: EventoLido[]; agendas: Agenda[] }> {
+    const arquivos: Array<{ v: unknown; quando: number; caminho: string }> = [];
     for (const caminho of await arquivosDe(c, PASTA_ESPELHO, ".json", false)) {
       const t = await lerTextoSeExiste(c, caminho);
       if (!t) continue;
@@ -363,23 +387,53 @@ export function criarServicoAgenda(ctx: Contexto) {
       } catch {
         continue;
       }
-      const lista = Array.isArray(v) ? v : ((v as { eventos?: unknown[] })?.eventos ?? []);
-      for (const x of lista) {
+      const atualizado = Date.parse(String((v as { atualizado?: unknown } | null)?.atualizado ?? ""));
+      const quando = Number.isFinite(atualizado)
+        ? atualizado
+        : await stat(c.resolver(caminho)).then(
+            (s) => s.mtimeMs,
+            () => 0,
+          );
+      arquivos.push({ v, quando, caminho });
+    }
+    // do mais velho para o mais novo: o mais novo sobrescreve
+    arquivos.sort((a, b) => a.quando - b.quando || a.caminho.localeCompare(b.caminho));
+    const eventos = new Map<string, EventoLido>();
+    const agendas = new Map<string, Agenda>();
+    for (const { v } of arquivos) {
+      const lista = Array.isArray(v) ? v : ((v as { eventos?: unknown[] } | null)?.eventos ?? []);
+      for (const x of Array.isArray(lista) ? lista : []) {
         if (!x || typeof x !== "object") continue;
         const fm = normalizarValor({ tipo: "evento", origem: "google", ...(x as Record<string, unknown>) }) as Record<string, unknown>;
         if (!fm.id || !fm.inicio) continue;
         const corpo = String(fm.descricao ?? fm.desc ?? "");
         delete fm.descricao;
         delete fm.desc;
-        r.push({ fm, corpo, caminho: null });
+        eventos.set(String(fm.id), { fm, corpo, caminho: null });
+      }
+      const ags = (v as { agendas?: unknown } | null)?.agendas;
+      for (const x of Array.isArray(ags) ? ags : []) {
+        const o = x && typeof x === "object" ? (x as Record<string, unknown>) : null;
+        if (!o || typeof o.id !== "string" || !o.id) continue;
+        const a = Agenda.safeParse({
+          id: o.id,
+          nome: typeof o.nome === "string" && o.nome.trim() ? o.nome : o.id,
+          ...(typeof o.cor === "string" && o.cor ? { cor: o.cor } : {}),
+          tipo: "google",
+          externo_id: typeof o.externo_id === "string" ? o.externo_id : o.id,
+        });
+        if (a.success) agendas.set(a.data.id, a.data);
       }
     }
-    return r;
+    return { eventos: [...eventos.values()], agendas: [...agendas.values()] };
   }
   async function todos(c: ServicoCofre = cofre()): Promise<EventoLido[]> {
-    const [locais, espelho] = await Promise.all([lerLocais(c), lerEspelho(c)]);
-    const ids = new Set(locais.map((e) => String(e.fm.id)));
-    return [...locais, ...espelho.filter((e) => !ids.has(String(e.fm.id)))];
+    const [locais, { eventos: espelho }] = await Promise.all([lerLocais(c), lerEspelho(c)]);
+    const doEspelho = new Set(espelho.map((e) => String(e.fm.id)));
+    // um `.md` com `origem: google` (gravado antes desta correção) não esconde o espelho
+    const validos = locais.filter((e) => !(e.fm.origem === "google" && doEspelho.has(String(e.fm.id))));
+    const ids = new Set(validos.map((e) => String(e.fm.id)));
+    return [...validos, ...espelho.filter((e) => !ids.has(String(e.fm.id)))];
   }
   async function acharEvento(c: ServicoCofre, id: string): Promise<EventoLido> {
     if (/^[A-Za-z0-9_-]+$/.test(id)) {
@@ -442,6 +496,8 @@ export function criarServicoAgenda(ctx: Contexto) {
 
   async function gravarLocal(c: ServicoCofre, bruto: Record<string, unknown>, corpo: string, autor: Autor): Promise<EventoLido> {
     const fm = limpar(bruto);
+    // um evento do Google é do Google: nunca vira `.md` (mudar passa pela fila de ações)
+    if (fm.origem === "google") throw conflito("Este evento é do Google: a mudança passa pelo Claude, e nada foi gravado no cofre.");
     validarEvento(fm);
     const caminho = `${PASTA_EVENTOS}/${fm.id}.md`;
     const n = await c.gravarNota(caminho, { fm, corpo }, autor);
@@ -465,6 +521,20 @@ export function criarServicoAgenda(ctx: Contexto) {
     const tNovo = novoTempo(tOc, e, fuso());
     const delta = diasEntre(ocorrencia, tNovo.data);
     return { tNovo, delta };
+  }
+
+  /**
+   * As ocorrências que saíram da série com "só este" (`serie_de` = a série, sem repetição) vão para a lixeira junto
+   * com ela; com `aPartirDe`, só as daquele dia em diante ("este e os seguintes").
+   */
+  async function excluirDestacados(c: ServicoCofre, serie: string, aPartirDe: string | null, autor: Autor) {
+    for (const ev of await lerLocais(c)) {
+      if (ev.fm.serie_de !== serie || repDe(ev.fm) || !ev.caminho) continue;
+      const dia = String(ev.fm.ocorrencia ?? "") || tempoDe(ev.fm, fuso()).data;
+      if (aPartirDe && dia < aPartirDe) continue;
+      const { idLixeira } = await c.excluir(ev.caminho, autor);
+      emitir(ctx, "eventos", "removeu", String(ev.fm.id), { id: String(ev.fm.id), removido: true, escopo: "todos", idLixeira });
+    }
   }
 
   async function enfileirar(op: OperacaoDeAcao, alvo: EventoLido | null, dados: Record<string, unknown>, antes: Record<string, unknown>, alvoId: string) {
@@ -491,7 +561,7 @@ export function criarServicoAgenda(ctx: Contexto) {
           if (l.some((a) => a.id === id)) throw conflito("Já existe uma agenda com esse id.");
         } else for (let k = 2, base = id; l.some((a) => a.id === id); k++) id = `${base}-${k}`;
         const a = Agenda.parse({ id, nome: capitalizar(nome), cor: e.cor, visivel: e.visivel ?? e["visível"] ?? true, tipo: e.tipo ?? "local", externo_id: e.externo_id ?? undefined });
-        await gravarAgendas([...l, a], autor);
+        await gravarAgendas([...(await lerAgendasDoArquivo()), a], autor);
         emitir(ctx, "agendas", "criou", a.id, a);
         return a;
       });
@@ -519,8 +589,12 @@ export function criarServicoAgenda(ctx: Contexto) {
         const vis = e.visivel ?? e["visível"];
         if (vis !== undefined) a.visivel = vis;
         if (e.tipo !== undefined && e.tipo !== a.tipo) throw invalido("O tipo de uma agenda não muda.");
-        l[k] = a;
-        await gravarAgendas(l, autor);
+        // grava em `agendas.yaml` (uma agenda que só estava no espelho passa a guardar a cor e o "visível" daqui)
+        const doArquivo = await lerAgendasDoArquivo();
+        const j = doArquivo.findIndex((x) => x.id === id);
+        if (j >= 0) doArquivo[j] = a;
+        else doArquivo.push(a);
+        await gravarAgendas(doArquivo, autor);
         const r = acao ? { ...a, pendente: true, acao } : a;
         emitir(ctx, "agendas", "mudou", a.id, r);
         return r;
@@ -567,7 +641,7 @@ export function criarServicoAgenda(ctx: Contexto) {
             // nenhuma agenda ainda: nasce a "Pessoal", local
             const p = Agenda.parse({ id: ags.some((a) => a.id === "pessoal") ? "pessoal-local" : "pessoal", nome: "Pessoal", cor: "var(--marca)", tipo: "local" });
             ags = [...ags, p];
-            await gravarAgendas(ags, autor);
+            await gravarAgendas([...(await lerAgendasDoArquivo(c)), p], autor);
             emitir(ctx, "agendas", "criou", p.id, p);
             agId = p.id;
           }
@@ -609,7 +683,7 @@ export function criarServicoAgenda(ctx: Contexto) {
         if (agNova !== undefined && agNova !== atual.fm.agenda) {
           const destino = mapa.get(agNova);
           if (!destino) throw invalido(`A agenda "${agNova}" não existe.`);
-          if ((destino.tipo === "local") !== (!agAtual || agAtual.tipo === "local"))
+          if ((destino.tipo === "local") !== !ehExterno(atual, agAtual))
             throw invalido("Não dá para levar um evento entre uma agenda local e uma do Google.");
         }
         const rep = repDe(atual.fm);
@@ -617,14 +691,34 @@ export function criarServicoAgenda(ctx: Contexto) {
         // "este e os seguintes" a partir do primeiro dia é a série inteira
         if (rep && escopo === "seguintes" && e.ocorrencia === tempoDe(atual.fm, fuso()).data) escopo = "todos";
 
-        // agenda do Google (ou de demonstração): a fila de ações, e o objeto otimista
-        if (agAtual && agAtual.tipo !== "local") {
+        // evento do Google (ou de agenda de demonstração): a fila de ações, e o objeto otimista
+        if (ehExterno(atual, agAtual)) {
           const mudou = Object.keys(e).filter((k) => k !== "escopo" && k !== "ocorrencia");
           const soTempo = mudou.length > 0 && mudou.every((k) => CAMPOS_DE_TEMPO.has(k));
-          const ocorr = rep && escopo !== "todos" ? conferirOcorrencia(atual.fm, e.ocorrencia) : e.ocorrencia;
-          const base = rep && ocorr ? tempoDaOcorrencia(atual.fm, ocorr) : tempoDe(atual.fm, fuso());
-          const tempo = novoTempo(base, e, fuso());
-          const fm = fmDoEvento(atual.fm, e, tempo);
+          let ocorr: string | undefined;
+          let tempo: Tempo;
+          let fm: Record<string, unknown>;
+          if (rep && escopo !== "todos") {
+            ocorr = conferirOcorrencia(atual.fm, e.ocorrencia);
+            tempo = novoTempo(tempoDaOcorrencia(atual.fm, ocorr), e, fuso());
+            fm = fmDoEvento(atual.fm, e, tempo);
+          } else if (rep && e.ocorrencia && Object.keys(e).some((k) => CAMPOS_DE_TEMPO.has(k))) {
+            // "todos" arrastando uma ocorrência: a série anda o mesmo tanto (como no caminho local), sem trazer o
+            // começo da série para o dia da ocorrência
+            ocorr = conferirOcorrencia(atual.fm, e.ocorrencia);
+            const { tNovo, delta } = moverSerie(atual.fm, e, ocorr);
+            tempo = { ...tNovo, data: somarDias(tempoDe(atual.fm, fuso()).data, delta) };
+            fm = fmDoEvento(atual.fm, e, tempo);
+            if (e.repete === undefined && e.rep === undefined && delta) {
+              fm.repete = deslocarRegra(rep, delta);
+              if (excecoesDe(atual.fm).length) fm.excecoes = excecoesDe(atual.fm).map((d) => somarDias(d, delta));
+              if (fm.rrule && e.rrule === undefined) fm.rrule = undefined; // a regra do Google andou junto em `repete`
+            }
+          } else {
+            ocorr = e.ocorrencia;
+            tempo = novoTempo(tempoDe(atual.fm, fuso()), e, fuso());
+            fm = fmDoEvento(atual.fm, e, tempo);
+          }
           const corpo = corpoDe(e, atual.corpo);
           const antes = Object.fromEntries(Object.keys(fm).filter((k) => JSON.stringify(fm[k]) !== JSON.stringify(atual.fm[k])).map((k) => [k, atual.fm[k] ?? null]));
           const dados: Record<string, unknown> = Object.fromEntries(Object.keys(antes).map((k) => [k, fm[k]]));
@@ -716,7 +810,7 @@ export function criarServicoAgenda(ctx: Contexto) {
         const ag = mapa.get(String(atual.fm.agenda));
         const rep = repDe(atual.fm);
         const escopo = rep ? (escopoPedido ?? "todos") : "todos";
-        if (ag && ag.tipo !== "local") {
+        if (ehExterno(atual, ag)) {
           const ocorr = rep && escopo !== "todos" ? conferirOcorrencia(atual.fm, op.ocorrencia) : null;
           const acao = await enfileirar("evento.apagar", atual, { escopo, ocorrencia: ocorr }, { ...atual.fm, descricao: atual.corpo }, id);
           const r = { id, removido: escopo === "todos", escopo, ocorrencia: ocorr, pendente: true, acao: acao.id };
@@ -725,11 +819,13 @@ export function criarServicoAgenda(ctx: Contexto) {
         }
         if (!rep || escopo === "todos" || (escopo === "seguintes" && op.ocorrencia === tempoDe(atual.fm, fuso()).data)) {
           const { idLixeira } = await c.excluir(atual.caminho!, autor);
+          if (rep) await excluirDestacados(c, id, null, autor);
           const r = { id, removido: true, escopo: "todos", idLixeira };
           emitir(ctx, "eventos", "removeu", id, r);
           return r;
         }
         const ocorrencia = conferirOcorrencia(atual.fm, op.ocorrencia);
+        if (escopo === "seguintes") await excluirDestacados(c, id, ocorrencia, autor);
         let fm: Record<string, unknown>;
         if (escopo === "este") fm = { ...atual.fm, excecoes: [...new Set([...excecoesDe(atual.fm), ocorrencia])].sort() };
         else {
@@ -753,7 +849,7 @@ export function criarServicoAgenda(ctx: Contexto) {
         const ag = mapa.get(String(atual.fm.agenda));
         const anexos = [...new Set([...((atual.fm.anexos as string[] | undefined) ?? []), ...caminhos])];
         const fm = { ...atual.fm, anexos };
-        if (ag && ag.tipo !== "local") {
+        if (ehExterno(atual, ag)) {
           const acao = await enfileirar("evento.editar", atual, { anexos }, { anexos: atual.fm.anexos ?? [] }, id);
           const otimista = { ...eventoParaApi({ ...atual, fm }, mapa, fuso()), pendente: true, acao: acao.id };
           emitir(ctx, "eventos", "mudou", id, otimista);
@@ -809,6 +905,7 @@ export function criarServicoAgenda(ctx: Contexto) {
           const b = blocos[j]!;
           if (b.t0 >= a.t1) break;
           if (b.t0 >= a.t1 || a.t0 >= b.t1) continue;
+          if (a.tipo === b.tipo && a.id === b.id && a.data === b.data) continue; // o mesmo evento, repetido
           const id = "c-" + createHash("sha1").update(`${a.tipo}:${a.id}:${a.data}|${b.tipo}:${b.id}:${b.data}`).digest("hex").slice(0, 10);
           const comeco = Math.max(a.t0, b.t0);
           const p = partes(comeco, fuso());
