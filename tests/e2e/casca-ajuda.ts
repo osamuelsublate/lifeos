@@ -1,0 +1,107 @@
+import { spawn, type ChildProcess } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import type { Page } from "@playwright/test";
+
+/** Ajuda dos testes de navegador da frente casca (portas 7850–7859): uma ponte isolada com o cofre de demonstração. */
+
+const AQUI = fileURLToPath(new URL(".", import.meta.url));
+
+export interface PonteDeTeste {
+  url: string;
+  token: string;
+  dados: string;
+  cofre: string;
+  api: (metodo: string, caminho: string, corpo?: unknown) => Promise<any>;
+  /** Derruba o processo (a ponte "cai"). */
+  derrubar: () => Promise<void>;
+  /** Sobe de novo, na mesma porta, com as mesmas pastas. */
+  subir: () => Promise<void>;
+  fechar: () => Promise<void>;
+}
+
+async function esperar(url: string, ms = 30000) {
+  const fim = Date.now() + ms;
+  for (;;) {
+    try {
+      const r = await fetch(`${url}/api/saude`);
+      if (r.status === 401 || r.ok) return;
+    } catch {
+      /* ainda não subiu */
+    }
+    if (Date.now() > fim) throw new Error(`a ponte não subiu em ${url}`);
+    await new Promise((ok) => setTimeout(ok, 200));
+  }
+}
+
+export async function subirPonte(porta: number): Promise<PonteDeTeste> {
+  const raiz = mkdtempSync(join(tmpdir(), "lifeos-casca-"));
+  const config = join(raiz, "config");
+  const dados = join(raiz, "dados");
+  const cofre = join(raiz, "cofre");
+  const url = `http://127.0.0.1:${porta}`;
+  let proc: ChildProcess | null = null;
+
+  const subir = async () => {
+    // node direto, com o carregador do tsx: um processo só (matar o processo derruba a porta junto)
+    proc = spawn(process.execPath, ["--import", "tsx", "--disable-warning=ExperimentalWarning", join(AQUI, "casca-servidor.ts")], {
+      cwd: AQUI,
+      env: { ...process.env, LIFEOS_PORTA: String(porta), LIFEOS_CONFIG: config, LIFEOS_DADOS: dados, LIFEOS_MOTOR: "simulado", LIFEOS_TIQUE_MS: "150", LIFEOS_LOG: "warn" },
+      stdio: ["ignore", "ignore", "inherit"],
+    });
+    const morreu = new Promise<never>((_, nao) => proc!.once("exit", (c) => nao(new Error(`a ponte de teste saiu (código ${c}); a porta ${porta} está ocupada?`))));
+    morreu.catch(() => {}); // depois de subir, sair é o derrubar() de propósito
+    await Promise.race([esperar(url), morreu]);
+  };
+  const derrubar = async () => {
+    const p = proc;
+    proc = null;
+    if (!p || p.exitCode !== null) return;
+    await new Promise<void>((ok) => {
+      p.once("exit", () => ok());
+      p.kill("SIGKILL");
+    });
+  };
+
+  await subir();
+  const token = readFileSync(join(config, "token"), "utf8").trim();
+  const api = async (metodo: string, caminho: string, corpo?: unknown) => {
+    const r = await fetch(url + caminho, {
+      method: metodo,
+      headers: { "X-LifeOS-Token": token, ...(corpo !== undefined ? { "Content-Type": "application/json" } : {}) },
+      body: corpo === undefined ? undefined : JSON.stringify(corpo),
+    });
+    const t = await r.text();
+    if (!r.ok) throw new Error(`${metodo} ${caminho}: ${r.status} ${t}`);
+    return t ? JSON.parse(t) : null;
+  };
+  await api("POST", "/api/instalacao", { pasta: cofre, comeco: "demonstracao" });
+  return {
+    url,
+    token,
+    dados,
+    cofre,
+    api,
+    derrubar,
+    subir,
+    async fechar() {
+      await derrubar();
+      rmSync(raiz, { recursive: true, force: true });
+    },
+  };
+}
+
+/** Abre o app sem as boas-vindas e espera a casca hidratar (as abas desenhadas). */
+export async function abrir(page: Page, ponte: PonteDeTeste, rota = "") {
+  await page.goto(`${ponte.url}/?semtour#/${rota}`);
+  await page.locator("#abas a").first().waitFor();
+  await page.waitForFunction(() => !!document.querySelector("#abas a") && document.body.dataset.area !== undefined);
+}
+
+/** O contador de uma aba (0 quando não há). */
+export async function contador(page: Page, area: string): Promise<number> {
+  const t = await page.locator(`#abas a[data-area="${area}"] .contador`).textContent({ timeout: 500 }).catch(() => null);
+  return t ? Number(t) : 0;
+}
