@@ -107,6 +107,15 @@ describe("e-mail da demonstração (sem conector)", () => {
     expect(cx.aviso).toMatch(/Conecte o Gmail no Claude: claude\.ai → Configurações → Conectores/);
   });
 
+  it("aceita o formato da semente: `quando` em ISO vira a hora da linha", async () => {
+    p.gravar("email/demonstracao.json", {
+      sobre: "A caixa de exemplo.",
+      grupos: [],
+      emails: [{ ...DEMONSTRACAO.emails[0], hora: "08:04", dia: "hoje", quando: "2026-11-25T08:04:00-03:00" }],
+    });
+    expect((await p.pedir("GET", "/api/email")).corpo.emails[0]).toMatchObject({ hora: "ontem 08:04", dia: "ontem", quando: Date.parse("2026-11-25T11:04:00Z") });
+  });
+
   it("as ações valem só no arquivo, sem abrir execução", async () => {
     comDemonstracao();
     const r = await p.pedir("POST", "/api/email/acoes", { acao: "arquivar", ids: ["imobiliaria-lar", "pedro-futebol"] });

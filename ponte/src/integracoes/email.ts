@@ -134,7 +134,9 @@ function normalizar(b: Record<string, unknown>, agora: number, fuso: string): Em
 
   const marcadores = strs(b.marcadores) ?? [];
   const pasta = str(b.pasta);
-  const quando = typeof b.quando === "number" ? b.quando : str(b.data) ? Date.parse(str(b.data)!) : NaN;
+  // `quando` (ms ou ISO, como a semente grava na demonstração) ou `data` (ISO, como o espelho do Gmail grava)
+  const quandoTexto = str(b.quando) ?? str(b.data);
+  const quando = typeof b.quando === "number" ? b.quando : quandoTexto ? Date.parse(quandoTexto) : NaN;
   let hora = str(b.hora);
   let dia = (["hoje", "ontem", "antes"] as const).find((d) => d === b.dia);
   if (Number.isFinite(quando)) ({ hora, dia } = horaDaLinha(quando, agora, fuso));
