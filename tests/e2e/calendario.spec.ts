@@ -26,6 +26,8 @@ test("calendario", async ({ browser: b }) => {
   const pg = await ctx.newPage();
   t.ouvir(pg, true);
   await pg.goto(B);
+  // com a ponte, a tela só desenha depois de GET /api/estado (de 1 a 3 s com o cofre de demonstração, mais com a ponte fria)
+  await pg.waitForSelector("#agd-sem-rolo", { timeout: 30000 });
   await pg.waitForTimeout(3000);
   const ev = (id: string) => pg.evaluate<Ev | null>(EV(id));
   const cor = (sel: string, prop: "borderLeftColor" | "backgroundColor") =>
