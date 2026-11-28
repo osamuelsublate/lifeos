@@ -1,14 +1,20 @@
-// O Diário: uma nota por dia. Estes são os dados puros das entradas (perguntas do Claude, respostas, humor, sono, temas),
-// dos padrões e do dia de hoje. A nota de cada dia em si (`diario/AAAA-MM-DD.md`) é montada em dados/cofre.js, juntando
-// isto com o que chegou no dia (capturas, entregas, o que foi feito) e as suas anotações. A aba Diário e a Memória leem
-// do mesmo lugar: não existem duas notas do dia.
+// O Diário: uma nota por dia, `diario/AAAA-MM-DD.md`, a mesma da Memória (não existem duas notas do dia).
+//
+// - Com a ponte: este módulo é o cache que `clientes/diario.js` enche a partir de `GET /api/diario` (a fatia `diario` do
+//   estado, os dias leves) e de `GET /api/diario/:data` (o dia inteiro, sob demanda). As funções exportadas são as
+//   mesmas do protótipo (`entrada`, `entradas`, `diarioHoje`, `HOJE`…), lendo do cache; `DIAS` tem todos os dias que a
+//   ponte mandou (com ou sem texto), para o gráfico de humor.
+// - Sem a ponte: os dados de exemplo do protótipo (as entradas, os padrões, o dia de hoje fixo).
 import { diarioGerado } from './_volume.js';
+import { ponte } from '../ponte.js';
 
 // ------------------------------------------------------------------ datas
 const SEM = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'];
 const MES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
 const dt = (iso) => new Date(iso + 'T12:00:00Z');
-export const HOJE = '2026-11-26';
+/** O dia de hoje (`AAAA-MM-DD`). Com a ponte, a data do sistema no fuso dela (`definirHoje`, chamado pelo cliente). */
+export let HOJE = '2026-11-26';
+export const definirHoje = (iso) => { HOJE = iso; diarioHoje.data = iso; };
 export const dataLonga = (iso) => { const d = dt(iso); return `${SEM[d.getUTCDay()]}, ${d.getUTCDate()} de ${MES[d.getUTCMonth()]}`; };
 export const dataCurta = (iso) => { const d = dt(iso); return `${d.getUTCDate()} ${MES[d.getUTCMonth()].slice(0, 3)}`; };
 export const diaSem = (iso) => SEM[dt(iso).getUTCDay()].slice(0, 3);
@@ -123,15 +129,23 @@ const E = [
     'Decisão do apartamento amadurecendo. Receio financeiro pontual (condomínio).',
     ['apartamento', 'finanças'], []],
 ];
-E.push(...diarioGerado(E[E.length - 1][0])); // os dias antes destes, gerados (o volume de dois anos)
-export const entradas = E.map(([data, humor, sono, treinou, titulo, qa, resumo, temas, lig]) => ({
+if (!ponte.ligada) E.push(...diarioGerado(E[E.length - 1][0])); // os dias antes destes, gerados (o volume de dois anos); com a ponte, vêm do cofre
+export const entradas = (ponte.ligada ? [] : E).map(([data, humor, sono, treinou, titulo, qa, resumo, temas, lig]) => ({
   data, humor, sono, treinou, titulo, resumo, temas,
   qa: qa.map(([p, r]) => ({ p, r })),
   ligacoes: lig.map(([txt, caminho]) => ({ txt, caminho })),
   palavras: qa.reduce((s, [, r]) => s + r.split(/\s+/).length, 0) * 3 + 40,
   exec: data === '2026-11-25' ? '1038' : null,
 }));
-export const entrada = (data) => entradas.find((e) => e.data === data);
+const POR_DATA = new Map();
+/** A entrada (um dia com texto) daquela data, ou `undefined`. */
+export const entrada = (data) => { if (POR_DATA.size !== entradas.length) { POR_DATA.clear(); for (const e of entradas) POR_DATA.set(e.data, e); } return POR_DATA.get(data); };
+/** Com a ponte: todos os dias que ela mandou (`data → dia leve`), com ou sem texto; é de onde vem o humor do gráfico. */
+export const DIAS = new Map();
+/** Com a ponte: os dias inteiros já carregados (`data → { texto, anotacoes, … }`). */
+export const COMPLETOS = new Map();
+/** Troca as entradas pelo que veio da ponte (mantém o mesmo array, que outros módulos importam). */
+export function trocarEntradas(lista) { entradas.splice(0, entradas.length, ...lista); POR_DATA.clear(); }
 
 // mapa de humor: 12 semanas × 7 dias (seg..dom), 0 = sem entrada, 1..4 intensidade; as duas últimas semanas batem com as entradas
 export const humorMapa = (() => {

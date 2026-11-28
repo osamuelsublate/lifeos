@@ -91,7 +91,7 @@ test("uma pergunta do Claude vira botões e a resposta segue pela ponte", async 
 
 test("Parar cancela a execução", async ({ page }) => {
   await abrir(page, ponte);
-  await enviar(page, "/planejar-semana");
+  await enviar(page, "demore bastante");
   await expect(page.locator("#chat-parar")).toBeVisible();
   const id = await ultimaResposta(page).getAttribute("data-exec");
   await page.locator("#chat-parar").click();

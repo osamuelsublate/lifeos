@@ -288,7 +288,8 @@ export class CofreDoDisco implements ServicoCofre {
 
   /** Avisa que algo mudou (por aqui ou de fora): limpa os caches certos. */
   invalidar(rel: string) {
-    this.nomes = null;
+    // o mapa de nomes é só das notas `.md`: gravar um JSON, CSV ou YAML (preferências, extrato, registro) não o muda
+    if (!/\.(json|jsonl|csv|ya?ml)$/i.test(rel)) this.nomes = null;
     if (rel === ".lifeos" || rel.startsWith(".lifeos/apps") || rel === ".lifeos/apps") this.apps = null;
   }
 

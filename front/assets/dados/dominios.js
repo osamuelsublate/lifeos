@@ -18,8 +18,22 @@ const COR_PADRAO = { trabalho: 'var(--link)', saude: 'var(--sucesso)', casa: 'va
 for (const d of DOMINIOS) d.cor ||= COR_PADRAO[d.id] || 'var(--neutro)';
 export const corDe = (id) => dominio(id)?.cor || 'var(--neutro)';
 export const ARQUIVADOS = [];
+/**
+ * Com a ponte, `clientes/agenda.js` troca DOMINIOS pelas listas do cofre (`tarefas/<lista>/_lista.md`) e põe aqui as
+ * funções que gravam: criar, editar e arquivar valem na hora e vão para a ponte (se ela recusar, voltam com o aviso).
+ * Este módulo é lido pela loja, então não importa o cliente: o cliente é que se pendura aqui.
+ */
+export const ganchosDasListas = {};
+/** A cor de uma lista no cofre ("azul", "var(--link)", "#e87ba4") como a variável do tema que a paleta usa. */
+export function corDaPaleta(c) {
+  const n = String(c || '').trim(); if (!n) return 'var(--neutro)';
+  const k = n.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  return CORES.find(([nome]) => nome.normalize('NFD').replace(/[\u0300-\u036f]/g, '') === k)?.[1] || n;
+}
+/** O nome da cor na paleta ("azul"), que é como o cofre guarda; uma cor fora da paleta vai como está. */
+export const nomeDaCor = (c) => CORES.find(([, v]) => v === c)?.[0].normalize('NFD').replace(/[\u0300-\u036f]/g, '') || c;
 // a classe .dom.<id> (pílula) e .lente.<id> da lista nova ganham a cor escolhida
-function pintar(d) {
+export function pintar() {
   let st = document.getElementById('cores-listas');
   if (!st) { st = document.createElement('style'); st.id = 'cores-listas'; document.head.append(st); }
   st.textContent = DOMINIOS.filter((x) => !COR_PADRAO[x.id] || x.cor !== COR_PADRAO[x.id]).map((x) => `.dom.${x.id}, .lente.${x.id} { --dc: ${x.cor}; }`).join('\n');
@@ -30,18 +44,19 @@ export function criarDominio(nome, cor = CORES[0][1]) {
   const n = String(nome || '').trim(); if (!n || DOMINIOS.some((d) => d.nome.toLowerCase() === n.toLowerCase())) return null;
   let id = slug(n), k = 2; while (dominio(id) || ARQUIVADOS.some((d) => d.id === id)) id = slug(n) + '-' + k++;
   const d = { id, nome: n.charAt(0).toUpperCase() + n.slice(1), ic: 'list', cor, sua: true };
-  DOMINIOS.push(d); pintar(d); return d;
+  DOMINIOS.push(d); pintar(); ganchosDasListas.criar?.(d); return d;
 }
 export function editarDominio(id, { nome, cor } = {}) {
   const d = dominio(id); if (!d) return null;
   const n = String(nome ?? d.nome).trim();
   if (n && n.toLowerCase() !== d.nome.toLowerCase() && DOMINIOS.some((x) => x.nome.toLowerCase() === n.toLowerCase())) return null;
-  if (n) d.nome = n.charAt(0).toUpperCase() + n.slice(1); if (cor) d.cor = cor; pintar(d); return d;
+  const antes = { nome: d.nome, cor: d.cor };
+  if (n) d.nome = n.charAt(0).toUpperCase() + n.slice(1); if (cor) d.cor = cor; pintar(); ganchosDasListas.editar?.(d, antes); return d;
 }
 /** Arquiva a lista: ela sai do LifeOS (lente, listas) e as tarefas dela voltam para a Caixa de entrada. Nada é apagado. */
 export function arquivarDominio(id) {
   const k = DOMINIOS.findIndex((d) => d.id === id); if (k < 0) return null;
-  const [d] = DOMINIOS.splice(k, 1); ARQUIVADOS.push(d); return d;
+  const [d] = DOMINIOS.splice(k, 1); ARQUIVADOS.push(d); ganchosDasListas.arquivar?.(d, k); return d;
 }
 // a pílula de um domínio (clicável quando `lente` é verdadeiro: muda a lente do LifeOS)
 export const pilulaDominio = (id, { lente = false } = {}) => { const d = dominio(id); return d ? `<span class="dom ${d.id}" ${lente ? `data-lente="${d.id}" role="button" title="Ver só ${d.nome}"` : ''}>${d.nome}</span>` : ''; };

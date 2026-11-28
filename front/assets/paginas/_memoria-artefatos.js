@@ -1,11 +1,19 @@
 // Os artefatos dentro da Memória: a galeria (a pasta artefatos/ vista como miniaturas), a página de um artefato
 // (o artefato rodando numa caixa isolada, as versões, o painel do lado e as ações) e as janelas de criar, ajustar e publicar.
 // Cada <iframe data-art> que aparecer em qualquer página (nota que incorpora, entrega, aprovação) é montado sozinho.
+//
+// Com a ponte, a caixa é `<iframe sandbox="allow-scripts" src="http://127.0.0.1:<portaArtefatos>/v/<slug>/<n>">`, na
+// origem isolada (sem `allow-same-origin`: o artefato não alcança o app, a API nem as notas fora de `de`). Sem a
+// ponte, como no protótipo, o documento de exemplo vai em `srcdoc`.
+// `<iframe data-art-previa="<aprovação ou execução>">` mostra a prévia exata de uma publicação esperando em Aprovações.
+import '../clientes/artefatos.js';
 import { ARQUIVOS, arquivo, conteudo } from '../dados/memoria.js';
 import { ARTEFATOS, TIPOS_ART, MODOS, artefato, artefatoDaNota, artefatos, ultima, publicando, ajustando, incorporadoEm, docDe, dataCurta,
-  criarArtefato, pedirAjuste, alternarModo, fixar, publicar, revogar, incorporar, pedidoDeApp } from '../dados/artefatos.js';
+  criarArtefato, pedirAjuste, alternarModo, fixar, publicar, revogar, incorporar, pedidoDeApp,
+  origemDosArtefatos, urlDaVersao, urlDaPrevia, carregarDetalhe, exportarDaPonte, ehWidget, alternarWidget } from '../dados/artefatos.js';
 import { pilulaDominio } from '../dados/dominios.js';
 import { loja } from '../loja.js';
+import { ponte } from '../ponte.js';
 
 const atr = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
 const esc0 = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -14,22 +22,47 @@ const tema = () => document.documentElement.dataset.tema || 'escuro';
 const pl = (n, um, muitos) => `${n} ${n === 1 ? um : muitos}`;
 
 // ------------------------------------------------------------------ montar as caixas: <iframe data-art="id" [data-ver] [data-publico]>
+const isolar = (f) => { f.removeAttribute('srcdoc'); f.setAttribute('sandbox', 'allow-scripts'); f.setAttribute('referrerpolicy', 'no-referrer'); };
+function montarPrevia(f, id) {
+  const chave = `previa:${id}:${tema()}`;
+  if (f.dataset.montado === chave) return;
+  f.dataset.montado = chave; isolar(f);
+  urlDaPrevia(id).then((u) => { if (f.dataset.montado !== chave) return; if (u) f.src = `${u}?tema=${tema()}`; else f.removeAttribute('src'); });
+}
 function montar(f) {
+  if (f.dataset.artPrevia) return montarPrevia(f, f.dataset.artPrevia);
   const a = artefato(f.dataset.art); if (!a) return;
+  if (a.ponte && origemDosArtefatos()) {
+    const publico = f.dataset.publico === '1';
+    if (publico && a.esperando) return montarPrevia(f, a.esperando.aprovacao); // em Aprovações: o html exato que vai sair
+    const url = urlDaVersao(a, { versao: f.dataset.ver ? +f.dataset.ver : null, publico, tema: tema() });
+    if (f.dataset.montado === url) return;
+    f.dataset.montado = url; isolar(f); f.src = url;
+    return;
+  }
   const chave = [tema(), f.dataset.ver || '', f.dataset.publico || '', ultima(a).n, a.modo, a.compartilhado ? 1 : 0].join('|');
   if (f.dataset.montado === chave) return;
   f.dataset.montado = chave;
   f.setAttribute('sandbox', 'allow-scripts');
   f.srcdoc = docDe(a, { tema: tema(), versao: f.dataset.ver ? +f.dataset.ver : null, publico: f.dataset.publico === '1' });
 }
-export const montarArtefatos = (raiz = document) => raiz.querySelectorAll?.('iframe[data-art]').forEach(montar);
+export const montarArtefatos = (raiz = document) => raiz.querySelectorAll?.('iframe[data-art], iframe[data-art-previa]').forEach(montar);
 // miniaturas: o documento é desenhado em 1000×700 e reduzido ao tamanho do cartão
 const ro = new ResizeObserver((es) => { for (const e of es) e.target.style.setProperty('--k', (e.contentRect.width / 1000).toFixed(4)); });
-const vigiar = (raiz) => raiz.querySelectorAll?.('.art-thumb:not([data-ro])').forEach((t) => { t.dataset.ro = '1'; ro.observe(t); });
-new MutationObserver((ms) => { for (const m of ms) for (const n of m.addedNodes) if (n.nodeType === 1) { if (n.matches?.('iframe[data-art]')) montar(n); montarArtefatos(n); vigiar(n); if (n.matches?.('.art-thumb')) vigiar(n.parentNode); } })
+// a galeria tem centenas de cartões: a caixa de cada miniatura só nasce quando o cartão chega perto da tela
+const perto = new IntersectionObserver((es) => {
+  for (const e of es) {
+    if (!e.isIntersecting) continue;
+    const t = e.target; perto.unobserve(t);
+    const a = artefato(t.dataset.artMini); if (!a || t.querySelector('iframe')) continue;
+    t.insertAdjacentHTML('beforeend', `<iframe data-art="${atr(a.id)}" title="${atr(a.titulo)}" tabindex="-1" aria-hidden="true"></iframe>`);
+  }
+}, { rootMargin: '600px 0px' });
+const vigiar = (raiz) => raiz.querySelectorAll?.('.art-thumb:not([data-ro])').forEach((t) => { t.dataset.ro = '1'; ro.observe(t); if (t.dataset.artMini) perto.observe(t); });
+new MutationObserver((ms) => { for (const m of ms) for (const n of m.addedNodes) if (n.nodeType === 1) { if (n.matches?.('iframe[data-art], iframe[data-art-previa]')) montar(n); montarArtefatos(n); vigiar(n); if (n.matches?.('.art-thumb')) vigiar(n.parentNode); } })
   .observe(document.body, { childList: true, subtree: true });
 // trocar o tema: as caixas abertas mudam na hora (o documento ouve a mensagem) e as próximas já nascem no tema novo
-new MutationObserver(() => document.querySelectorAll('iframe[data-art]').forEach((f) => { try { f.contentWindow?.postMessage({ tema: tema() }, '*'); } catch { /* sem janela ainda */ } }))
+new MutationObserver(() => document.querySelectorAll('iframe[data-art], iframe[data-art-previa]').forEach((f) => { try { f.contentWindow?.postMessage({ tema: tema() }, '*'); } catch { /* sem janela ainda */ } }))
   .observe(document.documentElement, { attributes: true, attributeFilter: ['data-tema'] });
 
 // ------------------------------------------------------------------ janelas que valem fora da Memória também (a paleta abre a de criar)
@@ -134,7 +167,7 @@ export function artefatosDoCofre(ctx) {
       <div class="art-filtros" data-tour="mem.art-filtros"><div class="seg" id="art-f" data-tour="mem.art-f">${FILTROS.map(([k, n, fn]) => { const q = base.filter(fn).length; return `<button class="${E.art.f === k ? 'on' : ''}" data-art-f="${k}">${n}<sup class="pot ${q ? '' : 'zero'}">${q}</sup></button>`; }).join('')}</div>
         <div class="seg direita" id="art-t" data-tour="mem.art-t"><button class="${E.art.tipo ? '' : 'on'}" data-art-t="" title="Todas as formas">${svg('grid')}</button>${tipos.map((t) => `<button class="${E.art.tipo === t ? 'on' : ''}" data-art-t="${t}" title="${TIPOS_ART[t][0]}">${svg(TIPOS_ART[t][1])}</button>`).join('')}</div></div>
       <div class="art-grade" data-tour="mem.art-galeria">${lista.map((a) => `<a class="art-card" href="#/memoria/${atr(a.nota)}" data-nota="${atr(a.nota)}" data-tour="mem.art-card">
-          <div class="art-thumb"><iframe data-art="${atr(a.id)}" title="${atr(a.titulo)}" tabindex="-1" loading="lazy" aria-hidden="true"></iframe></div>
+          <div class="art-thumb" data-art-mini="${atr(a.id)}"></div>
           <div class="art-card-pe"><b>${svg(TIPOS_ART[a.tipo][1])}<span>${esc(a.titulo)}</span></b>
             <div class="art-card-meta">${chips(a, false)}<span class="suave">${dataCurta(ultima(a).quando)}</span></div></div>
           <button class="btn-ic nu art-fixa ${a.fixado ? 'on' : ''}" data-art-fixa="${atr(a.id)}" title="${a.fixado ? 'Tirar dos fixados' : 'Fixar no topo da galeria'}">${svg('pin')}</button></a>`).join('')
@@ -148,6 +181,7 @@ export function artefatosDoCofre(ctx) {
   const verDe = (a) => { const v = E.art.ver[a.id]; return v && v !== ultima(a).n && a.versoes.some((x) => x.n === v) ? v : null; };
   function pagina(arq, md) {
     const a = artefatoDaNota(arq.c), ver = verDe(a), vx = ver ? a.versoes.find((x) => x.n === ver) : null;
+    carregarDetalhe(a); // com a ponte, o corpo de verdade da nota companheira (a página redesenha quando chega)
     const corpoNota = conteudo(arq, loja).replace(/^#[^\n]*\n+/, '').replace(/^[^\n#][^\n]*\n+/, ''); // sem o título e a descrição, que já estão no topo
     return `<article class="mem-folha larga art-pag">
       <header class="art-cab" data-tour="mem.art-cab"><span class="rotulo art-tipo">${svg(TIPOS_ART[a.tipo][1])}${TIPOS_ART[a.tipo][0]}</span>${chips(a)}${a.dominio ? pilulaDominio(a.dominio, { lente: true }) : ''}
@@ -205,7 +239,7 @@ export function artefatosDoCofre(ctx) {
     return `<span>v${u.n}</span><span>${MODOS[a.modo][0].toLowerCase()}</span><span>${pl(a.fontes.length, 'nota de origem', 'notas de origem')}</span><span class="direita mem-status-quem">v${u.n} por ${u.autor === 'c' ? 'Claude' : 'você'} ${ha(u.quando)}</span>`;
   }
   // o que, mudando, pede redesenho (uma versão nova, uma publicação andando)
-  const assinatura = (arq) => { const a = arq ? artefatoDaNota(arq.c) : null; const xs = a ? [a] : ARTEFATOS; return xs.map((x) => [x.id, ultima(x).n, x.modo, !!x.compartilhado, publicando(x)?.estado || '', ajustando(x) ? 1 : 0, x.fixado ? 1 : 0].join(':')).join() + (a ? '' : ':' + ARTEFATOS.length); };
+  const assinatura = (arq) => { const a = arq ? artefatoDaNota(arq.c) : null; const xs = a ? [a] : ARTEFATOS; return xs.map((x) => [x.id, ultima(x).n, x.modo, !!x.compartilhado, publicando(x)?.estado || '', ajustando(x) ? 1 : 0, x.fixado ? 1 : 0, a ? (typeof x.corpo === 'string' ? x.corpo.length : -1) : ''].join(':')).join() + (a ? '' : ':' + ARTEFATOS.length); };
 
   // ---------------------------------------------------------------- janelas
   function janelaAjuste(a) {
@@ -220,7 +254,7 @@ export function artefatosDoCofre(ctx) {
   function janelaPublicar(a) {
     const j = app.janela(`<div class="janela-cab">${svg('globe')}Publicar ${esc(a.titulo)}</div>
       <div class="janela-corpo pilha">
-        <label class="pilha"><span class="neg">Para quem</span><input class="entrada" id="pb-com" placeholder="Ex.: Ana, a família, o cliente" value="${a.dominio === 'trabalho' ? 'Atlas Engenharia' : 'Ana'}"></label>
+        <label class="pilha"><span class="neg">Para quem</span><input class="entrada" id="pb-com" placeholder="Ex.: Ana, a família, o cliente" value="${ponte.ligada ? '' : a.dominio === 'trabalho' ? 'Atlas Engenharia' : 'Ana'}"></label>
         <label class="pilha"><span class="neg">Por quanto tempo</span><select class="entrada" id="pb-ate"><option value="7 dias">7 dias</option><option value="30 dias" selected>30 dias</option><option value="">sem prazo</option></select></label>
         <ol class="art-passos"><li>O Claude faz a <b>revisão de privacidade</b>: tira caminhos de notas, preços e nomes que não são o assunto.</li><li>Gera um <b>retrato</b>: o link não lê mais as suas notas.</li><li>Para em <b>Aprovações</b> com a prévia exata do que vai sair. Nada sai sem o seu ok.</li></ol>
       </div>
@@ -233,7 +267,7 @@ export function artefatosDoCofre(ctx) {
   }
   function verComoSai(a) {
     app.janela(`<div class="janela-cab">${svg('olho')}Como ${esc(a.titulo)} sai do LifeOS<button class="btn-ic nu direita" data-fechar title="Fechar">${svg('x')}</button></div>
-      <div class="janela-corpo"><p class="p suave" style="margin-bottom:10px">Retrato revisado: sem os caminhos das notas e sem o que a revisão de privacidade tira. É isto que quem tiver o link vê.</p>
+      <div class="janela-corpo"><p class="p suave" style="margin-bottom:10px">${a.ponte && !(a.publicos || []).length && !a.esperando ? 'Ainda sem a revisão de privacidade: esta é a versão de hoje. Ao publicar, o Claude tira caminhos de notas, preços e nomes que não são o assunto, e a prévia exata chega em Aprovações.' : 'Retrato revisado: sem os caminhos das notas e sem o que a revisão de privacidade tira. É isto que quem tiver o link vê.'}</p>
         <iframe class="art-frame publico" data-art="${atr(a.id)}" data-publico="1" title="Versão pública"></iframe></div>`, { classe: 'art-janela' });
   }
 
@@ -253,30 +287,36 @@ export function artefatosDoCofre(ctx) {
     if (alvo('#art-modo')) { app.toast(alternarModo(a)); E.art.ver[a.id] = null; redesenhar.tudo(); return true; }
     if (alvo('#art-publicar')) { janelaPublicar(a); return true; }
     if (alvo('[data-art-publico]')) { verComoSai(a); return true; }
-    if (alvo('[data-art-copia]')) { navigator.clipboard?.writeText('https://' + a.compartilhado.link).catch(() => {}); app.toast(`Link copiado: <code>${esc(a.compartilhado.link)}</code>`); return true; }
+    if (alvo('[data-art-copia]')) { navigator.clipboard?.writeText(a.compartilhado.url || 'https://' + a.compartilhado.link).catch(() => {}); app.toast(`Link copiado: <code>${esc(a.compartilhado.link)}</code>`); return true; }
     if (alvo('[data-art-revoga]')) { revogar(a); app.toast('Link revogado. Quem tinha o link não vê mais nada.'); redesenhar.tudo(); return true; }
     if ((x = alvo('#art-comp'))) {
       const m = app.menu(x, `<h4>${esc(a.compartilhado.link)}</h4><button data-m="copia">${svg('copy')}Copiar o link</button><button data-m="ver">${svg('olho')}Ver como sai</button><hr><button data-m="revoga">${svg('x')}Revogar o link</button>`);
       m?.addEventListener('click', (ev) => { const b = ev.target.closest('[data-m]'); if (!b) return;
-        if (b.dataset.m === 'copia') { navigator.clipboard?.writeText('https://' + a.compartilhado.link).catch(() => {}); app.toast('Link copiado.'); }
+        if (b.dataset.m === 'copia') { navigator.clipboard?.writeText(a.compartilhado.url || 'https://' + a.compartilhado.link).catch(() => {}); app.toast('Link copiado.'); }
         else if (b.dataset.m === 'ver') verComoSai(a); else { revogar(a); app.toast('Link revogado. Quem tinha o link não vê mais nada.'); redesenhar.tudo(); } });
       return true;
     }
     if ((x = alvo('#art-exportar'))) {
       const m = app.menu(x, `<h4>Exportar</h4><button data-m="pub">${svg('shield')}Baixar o retrato revisado<small class="suave">um .html, sem as fontes</small></button><button data-m="priv">${svg('fileup')}Baixar como está<small class="suave">com os caminhos das notas, para você</small></button>`);
       m?.addEventListener('click', (ev) => { const b = ev.target.closest('[data-m]'); if (!b) return; const pub = b.dataset.m === 'pub';
+        if (a.ponte) { // POST /api/artefatos/:slug/exportar: o retrato com as notas embutidas, ou o revisado que a ponte gravou ao publicar
+          exportarDaPonte(a, { revisado: pub }).then((r) => { baixar(r.nome, r.html); app.toast(`Baixado: <code>${esc(r.nome)}</code>. O arquivo é seu: abre em qualquer navegador.`); },
+            (err) => app.toast(esc(err.message), 7000, { erro: true }));
+          return;
+        }
         baixar(`${a.id}-v${ultima(a).n}${pub ? '' : '-completo'}.html`, docDe(a, { tema: tema(), publico: pub })); app.toast(`Baixado: <code>${esc(a.id)}-v${ultima(a).n}${pub ? '' : '-completo'}.html</code>. O arquivo é seu: abre em qualquer navegador.`); });
       return true;
     }
     if ((x = alvo('#art-mais'))) {
       const m = app.menu(x, `<h4>${esc(a.titulo)}</h4>
         <button data-m="incorporar">${svg('link')}Incorporar numa nota</button><button data-m="app">${svg('apps')}Promover a app</button>
-        <button data-m="fixar">${svg('pin')}${a.fixado ? 'Tirar dos fixados' : 'Fixar na galeria'}</button><hr>
+        <button data-m="fixar">${svg('pin')}${a.fixado ? 'Tirar dos fixados' : 'Fixar na galeria'}</button>${ponte.ligada ? `<button data-m="widget">${svg('grid')}${ehWidget(a) ? 'Tirar do Início' : 'Virar widget no Início'}</button>` : ''}<hr>
         <button data-m="editar">${svg('pencil')}Editar a nota companheira<kbd>Ctrl E</kbd></button><a href="#/memoria/historico/${atr(a.nota)}">${svg('clock')}Histórico</a><a href="#/memoria/artefatos">${svg('board')}A galeria</a>`);
       m?.addEventListener('click', (ev) => { const b = ev.target.closest('[data-m]'); if (!b) return;
         if (b.dataset.m === 'incorporar') escolherNota(app, 'Incorporar em qual nota?', (c) => { if (incorporar(a, c)) { app.toast(`Incorporado em <a href="#/memoria/${atr(c)}">${esc(curto(c))}</a>: o artefato aparece dentro da nota.`); redesenhar.tudo(); } else app.toast('Essa nota já mostra este artefato.'); }, (n) => !n.c.startsWith('artefatos/') && !n.c.endsWith('CLAUDE.md'));
         else if (b.dataset.m === 'app') import('./apps.js').then((mod) => mod.novoApp(app, pedidoDeApp(a)));
         else if (b.dataset.m === 'fixar') { app.toast(fixar(a) ? 'Fixado no topo da galeria.' : 'Saiu dos fixados.'); }
+        else if (b.dataset.m === 'widget') alternarWidget(a).then((fica) => app.toast(fica ? 'Virou widget no <a href="#/">Início</a>: ele aparece rodando lá.' : 'Saiu do Início.'));
         else ctx.editar(); });
       return true;
     }

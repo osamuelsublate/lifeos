@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { ZodError } from "zod";
 import { abrirBanco, type Banco } from "./db/index.ts";
-import { HOST, lerConfig, origemDoApp, type Config } from "./nucleo/config.ts";
+import { HOST, lerConfig, origemDoApp, origemDosArtefatos, type Config } from "./nucleo/config.ts";
 import type { Contexto, ModuloDeRotas } from "./nucleo/contexto.ts";
 import { ErroDaPonte, erro } from "./nucleo/erros.ts";
 import { criarBarramento } from "./nucleo/eventos.ts";
@@ -111,7 +111,7 @@ async function servirFront(app: FastifyInstance, ctx: Contexto) {
     res
       .type("text/html; charset=utf-8")
       .header("Cache-Control", "no-store")
-      .header("Content-Security-Policy", cspDoApp())
+      .header("Content-Security-Policy", cspDoApp(ctx.config))
       .send(indice());
 
   app.get("/", mandarIndice);
@@ -129,8 +129,12 @@ async function servirFront(app: FastifyInstance, ctx: Contexto) {
   });
 }
 
-/** O front só fala com a própria ponte; scripts de fora só da CDN do three.js (o 3D do protótipo). */
-function cspDoApp(): string {
+/**
+ * O front só fala com a própria ponte; scripts de fora só da CDN do three.js (o 3D do protótipo). Os artefatos só
+ * entram em iframe vindos da origem isolada exata (`127.0.0.1:<portaArtefatos>`, ver `artefatos/origem.ts`): o
+ * `frame-src` também vale para a navegação de dentro do iframe, então um artefato não sai dela.
+ */
+export function cspDoApp(c: Pick<Config, "portaArtefatos">): string {
   return [
     "default-src 'self'",
     // sem 'unsafe-inline': o tema antes de pintar é assets/tema.js; nenhum script em linha nem handler onclick="…"
@@ -140,7 +144,7 @@ function cspDoApp(): string {
     "img-src 'self' data: blob:",
     "media-src 'self' blob:",
     "connect-src 'self' https://cdn.jsdelivr.net https://unpkg.com",
-    "frame-src http://127.0.0.1:*",
+    `frame-src ${origemDosArtefatos(c)}`,
     "worker-src 'self' blob:",
     "object-src 'none'",
     "base-uri 'self'",
