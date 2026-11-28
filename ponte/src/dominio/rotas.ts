@@ -1,6 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import { registrarFatia, type FatiaDoEstado } from "../api/estado.ts";
 import type { Contexto } from "../nucleo/contexto.ts";
+import { ErroDaPonte } from "../nucleo/erros.ts";
 import { invalido } from "./comum.ts";
 
 /** Uma fatia de `GET /api/estado` que nunca derruba o estado inteiro: se falhar (cofre fora do ar), vem vazia. */
@@ -9,7 +10,9 @@ export function fatia(app: FastifyInstance, ctx: Contexto, recurso: string, f: F
     try {
       return await f(c);
     } catch (e) {
-      app.log.warn({ err: e, recurso }, "fatia do estado falhou");
+      // o erro esperado (cofre ainda não registrado) vai sem a pilha
+      if (e instanceof ErroDaPonte) app.log.warn({ recurso, motivo: e.message }, "fatia do estado vazia");
+      else app.log.warn({ err: e, recurso }, "fatia do estado falhou");
       return vazio;
     }
   });
