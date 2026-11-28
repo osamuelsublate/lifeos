@@ -1,0 +1,7 @@
+agendas:
+  - id: demonstracao
+    nome: Demonstração
+    tipo: local
+    cor: var(--marca)
+    visivel: true
+    pasta: agenda/eventos

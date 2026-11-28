@@ -1,0 +1,7 @@
+{
+  "permissions": {
+    "allow": ["Read", "Grep", "Glob", "mcp__lifeos__entregar"],
+    "ask": ["Edit", "Write"],
+    "deny": ["Bash(rm -rf:*)", "WebFetch"]
+  }
+}
