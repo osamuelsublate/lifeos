@@ -59,7 +59,13 @@ test("sugestoes_no_chat", async ({ browser: b }) => {
   t.checa("enviar um e-mail não cai em Aprovações", !ag);
   const st = await pg.evaluate<string | undefined>("import('./assets/loja.js').then(m => m.loja.execucoes.find(r => r.titulo === 'Enviar: Teste')?.estado)");
   t.checa(`o envio já está andando (${st})`, ["rodando", "feito", "fila"].includes(st as string));
-  // a aprovação de rotina continua existindo (o boleto do condomínio, da rotina Pagar contas)
+  // a aprovação de rotina continua existindo (o boleto do condomínio, da rotina Pagar contas). No protótipo ela vinha
+  // pronta nos dados de exemplo da loja; com a ponte, as execuções não moram no cofre: a rotina roda de verdade (pela
+  // API, com o token da página) e para em Aprovações, como faria no horário dela.
+  await pg.evaluate(`fetch('/api/rotinas/pagar-contas/rodar', { method: 'POST', headers: { 'X-LifeOS-Token': document.querySelector('meta[name="lifeos-token"]').content } })`);
+  await pg
+    .waitForFunction("import('./assets/loja.js').then(m => m.loja.aguardando().some(r => r.fluxo === '/pagar-contas'))", undefined, { timeout: 30000, polling: 250 })
+    .catch(() => undefined);
   await pg.evaluate("location.hash = '#/aprovacoes'");
   await pg.waitForTimeout(1500);
   t.checa(
