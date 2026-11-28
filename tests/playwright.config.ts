@@ -8,7 +8,8 @@
  *   npm run test:e2e -- calendario       # só um (ou alguns: filtro pelo nome do arquivo)
  */
 import { defineConfig } from "@playwright/test";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -25,6 +26,27 @@ if (!process.env.LIFEOS_E2E_TMP) {
   process.on("exit", () => rmSync(raiz, { recursive: true, force: true }));
 }
 const TMP = process.env.LIFEOS_E2E_TMP;
+
+/**
+ * O "hoje" do protótipo (quinta, 26/11/2026, 09:05 em São Paulo). A ponte do teste roda com esse relógio
+ * (`LIFEOS_RELOGIO`, ponte/src/nucleo/relogio.ts) e o cofre de demonstração é gerado nesse dia, então as datas do
+ * cofre são as do protótipo e os testes portados conferem as mesmas telas.
+ */
+export const HOJE_DO_PROTOTIPO = "2026-11-26";
+const RELOGIO = `${HOJE_DO_PROTOTIPO}T09:05:00-03:00`;
+
+/**
+ * O cofre do teste: o de demonstração (padrão), gerado uma vez por bateria; `LIFEOS_E2E_COFRE=vazio` usa uma pasta
+ * vazia (o front cai nos dados de exemplo do protótipo).
+ */
+const COFRE = join(TMP, "cofre");
+if (process.env.LIFEOS_E2E_COFRE !== "vazio" && !existsSync(COFRE)) {
+  execFileSync("npm", ["run", "semente", "--", "--destino", COFRE, "--hoje", HOJE_DO_PROTOTIPO], {
+    cwd: join(AQUI, ".."),
+    stdio: ["ignore", "ignore", "inherit"],
+    timeout: 5 * 60 * 1000,
+  });
+}
 const pasta = (nome: string) => {
   const p = join(TMP, nome);
   mkdirSync(p, { recursive: true });
@@ -73,8 +95,9 @@ export default defineConfig({
       LIFEOS_PORTA_ARTEFATOS: String(PORTA + 1),
       LIFEOS_CONFIG: pasta("config"),
       LIFEOS_DADOS: pasta("dados"),
-      LIFEOS_COFRE: pasta("cofre"),
+      LIFEOS_COFRE: existsSync(COFRE) ? COFRE : pasta("cofre"),
       LIFEOS_MOTOR: "simulado",
+      LIFEOS_RELOGIO: RELOGIO,
       LIFEOS_LOG: "warn",
     },
   },

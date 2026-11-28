@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import "./nucleo/relogio.ts";
 import { execFile } from "node:child_process";
 import { lerConfig, origemDoApp } from "./nucleo/config.ts";
 import { iniciar } from "./servidor.ts";
