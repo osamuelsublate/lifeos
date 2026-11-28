@@ -4,7 +4,7 @@ import type { ServicoAprovacoes } from "../contrato/servicos.ts";
 import { conflito, naoAchou } from "../nucleo/erros.ts";
 import type { Contexto } from "../nucleo/contexto.ts";
 import type { Entregas } from "./entregas.ts";
-import { conectorDe, escapar, rascunhoDe, resumoDaAcao } from "./forma.ts";
+import { conectorDe, escapar, rascunhoDaAcao, resumoDaAcao } from "./forma.ts";
 import type { Notificacoes } from "./notificacoes.ts";
 
 export type TipoDeAprovacao = "acao" | "pergunta" | "publicar";
@@ -133,7 +133,7 @@ export class Aprovacoes implements ServicoAprovacoes {
   ): Promise<DecisaoDeAprovacao & { resposta?: unknown }> {
     if (sinal.aborted) throw abortado();
     const id = `ap-${++this.num}`;
-    const rascunho = tipo === "pergunta" ? null : rascunhoDe(entrada);
+    const rascunho = tipo === "pergunta" ? null : rascunhoDaAcao(ferramenta, entrada);
     this.ctx.db
       .prepare(
         "INSERT INTO aprovacoes (id, num, execucao, tipo, ferramenta, acao, entrada, rascunho, estado, criada) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pendente', ?)",
@@ -187,7 +187,7 @@ export class Aprovacoes implements ServicoAprovacoes {
     const aprovado = p.decisao === "aprovar";
     const quando = Date.now();
     const editado = aprovado && !!p.entradaEditada && JSON.stringify(p.entradaEditada) !== JSON.stringify(ap.entrada);
-    const rascunhoNovo = editado ? rascunhoDe(p.entradaEditada) : null;
+    const rascunhoNovo = editado ? rascunhoDaAcao(ap.ferramenta, p.entradaEditada) : null;
     this.ctx.db
       .prepare("UPDATE aprovacoes SET estado = ?, decidida = ?, entrada_editada = ?, nota = ?, resposta = ?, editado = ? WHERE id = ?")
       .run(
@@ -295,7 +295,7 @@ export class Aprovacoes implements ServicoAprovacoes {
       conector: conectorDe(l.ferramenta),
       acao: l.acao,
       entrada: JSON.parse(l.entrada) as Record<string, unknown>,
-      rascunho: editada ? (rascunhoDe(editada) ?? l.rascunho) : l.rascunho,
+      rascunho: editada ? (rascunhoDaAcao(l.ferramenta, editada) ?? l.rascunho) : l.rascunho,
       estado: l.estado,
       criada: l.criada,
       decidida: l.decidida,

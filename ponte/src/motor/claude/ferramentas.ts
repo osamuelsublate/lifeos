@@ -367,21 +367,21 @@ export function criarFerramentas(d: DependenciasDasFerramentas): SdkMcpToolDefin
     {
       slug: z.string().min(1),
       versao: z.number().int().positive().optional(),
-      html: z.string().optional().describe("O HTML inteiro do retrato revisado (a ponte grava como publico-vN.html depois da aprovação)"),
-      arquivo: z.string().optional().describe("Ou: um retrato já gravado, ex.: artefatos/<slug>/publico-v2.html"),
+      html: z.string().min(1).describe("O HTML inteiro do retrato revisado: é o que a prévia de Aprovações mostra e o que sai (a ponte grava como publico-vN.html depois da aprovação)"),
       para: z.string().optional().describe('Para quem; vazio é "quem tiver o link"'),
       validade: z.string().optional().describe("7 dias, 30 dias ou sem prazo"),
       revisao: z.array(z.string()).optional().describe("A revisão de privacidade: o que saiu, o que ficou e por quê"),
     },
     async (a) =>
       protegido(async () => {
-        // só passa quem foi aprovado em Aprovações nesta execução (o canUseTool concede a licença)
-        if (!d.licencas.gastar("mcp__lifeos__publicar_artefato")) {
-          return falha("Publicar exige a revisão aprovada em Aprovações, e ela não aconteceu. Nada saiu.");
+        // só passa o HTML que foi aprovado em Aprovações nesta execução (a licença é do hash dele, com o slug)
+        if (typeof a.html !== "string" || !a.html.trim()) return falha("Publicar exige o HTML do retrato revisado no campo html. Nada saiu.");
+        if (!d.licencas.gastar("mcp__lifeos__publicar_artefato", { slug: a.slug, html: a.html })) {
+          return falha("Publicar exige a revisão aprovada em Aprovações, com este HTML exato, e ela não aconteceu. Nada saiu.");
         }
         const r = await publicarArtefato(
           { raiz: d.raiz, exec: d.exec, ...(talvez<ServicoCofre>(ctx, "cofre") ? { cofre: talvez<ServicoCofre>(ctx, "cofre") } : {}), autor },
-          { slug: a.slug, ...(a.versao ? { versao: a.versao } : {}), ...(a.arquivo ? { arquivo: a.arquivo } : {}), ...(a.html !== undefined ? { html: a.html } : {}) },
+          { slug: a.slug, ...(a.versao ? { versao: a.versao } : {}), html: a.html },
         );
         d.emitir([{ tipo: "arquivo", caminho: `artefatos/${a.slug}/artefato.md`, op: "mudou" }]);
         ctx.eventos?.mudou({ recurso: "artefatos", id: a.slug, op: "mudou", dado: { publicado: r.url, publicado_versao: r.versao } });

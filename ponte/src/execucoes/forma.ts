@@ -1,3 +1,4 @@
+import { FERRAMENTAS_DE_PUBLICAR } from "../contrato/aprovacao.ts";
 import type { Etapa, EventoDaExecucao, Execucao } from "../contrato/execucao.ts";
 
 /**
@@ -105,7 +106,7 @@ export function aplicar(ex: Execucao, ev: EventoDaExecucao, agora = Date.now()):
       etapaDeEspera(ex, agora, ev.resumo);
       ex.estado = "aguardando";
       ex.aprovacao = ev.id;
-      ex.rascunho = rascunhoDe(ev.entrada) ?? ex.rascunho ?? null;
+      ex.rascunho = rascunhoDaAcao(ev.ferramenta, ev.entrada) ?? ex.rascunho ?? null;
       break;
     }
     case "decisao": {
@@ -168,6 +169,18 @@ export function aplicar(ex: Execucao, ev: EventoDaExecucao, agora = Date.now()):
 }
 
 // ------------------------------------------------------------------ texto
+
+/**
+ * O rascunho de uma aprovação: em publicar, **o HTML exato que vai sair** (a prévia é o retrato revisado, e é o hash
+ * dele que a licença confere); nas outras, `rascunhoDe`.
+ */
+export function rascunhoDaAcao(ferramenta: string, entrada: unknown): string | null {
+  if (FERRAMENTAS_DE_PUBLICAR.has(ferramenta)) {
+    const html = (entrada as { html?: unknown } | null)?.html;
+    return typeof html === "string" ? html : null;
+  }
+  return rascunhoDe(entrada);
+}
 
 /** O texto que a tela de Aprovações mostra a partir da `entrada` da ferramenta (o corpo do e-mail, os pares do evento). */
 export function rascunhoDe(entrada: unknown): string | null {

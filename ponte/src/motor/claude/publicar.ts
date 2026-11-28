@@ -44,36 +44,22 @@ async function gravarCompanheira(d: DependenciasDePublicar, caminho: string, abs
   else await writeFile(abs, escreverNota(nota), "utf8");
 }
 
-/** Qual arquivo sai: o retrato revisado indicado, senão `publico-vN.html`, senão `vN.html`. */
-export function arquivoDoRetrato(raiz: string, slug: string, versao: number, arquivo?: string): string {
-  const pasta = `artefatos/${slug}/`;
-  if (arquivo) {
-    const rel = arquivo.replace(/^\.\//, "").replace(/^\/+/, "");
-    const dentro = rel.startsWith(pasta) ? rel : pasta + rel;
-    if (dentro.split("/").includes("..") || !/\.html?$/.test(dentro)) throw new Error("O retrato precisa ser um .html dentro da pasta do artefato.");
-    if (!existsSync(join(raiz, dentro))) throw new Error(`O retrato ${dentro} não existe.`);
-    return dentro;
-  }
-  for (const nome of [`publico-v${versao}.html`, `v${versao}.html`]) if (existsSync(join(raiz, pasta + nome))) return pasta + nome;
-  throw new Error(`Falta o retrato da v${versao} em ${pasta}.`);
-}
-
+/**
+ * Publica o retrato revisado: **só o HTML que veio no pedido** (o que a pessoa viu e aprovou na prévia), gravado como
+ * `publico-vN.html`. Não há caminho que publique o `vN.html` cru nem um arquivo já gravado sem o conteúdo na prévia
+ * (revisão de 28/11).
+ */
 export async function publicarArtefato(
   d: DependenciasDePublicar,
-  p: { slug: string; versao?: number; arquivo?: string; html?: string },
+  p: { slug: string; versao?: number; html: string },
 ): Promise<{ url: string; versao: number; arquivo: string }> {
+  if (typeof p.html !== "string" || !p.html.trim()) throw new Error("O retrato revisado veio vazio.");
+  if (Buffer.byteLength(p.html, "utf8") > 5 * 1024 * 1024) throw new Error("O retrato passa de 5 MB.");
   const { caminho, abs, nota } = await lerCompanheira(d, p.slug);
   const versao = p.versao ?? (typeof nota.fm.versao === "number" ? nota.fm.versao : 1);
-  // o retrato revisado pode vir dentro do pedido (a skill não escreve em artefatos/): a ponte grava como publico-vN.html,
-  // depois da aprovação, com o HTML exato que a pessoa viu (ou editou) na prévia
-  if (p.html !== undefined) {
-    if (!p.html.trim()) throw new Error("O retrato revisado veio vazio.");
-    if (Buffer.byteLength(p.html, "utf8") > 5 * 1024 * 1024) throw new Error("O retrato passa de 5 MB.");
-    const rel = `artefatos/${p.slug}/publico-v${versao}.html`;
-    if (d.cofre) await d.cofre.gravarTexto(rel, p.html, d.autor);
-    else await writeFile(join(d.raiz, rel), p.html, "utf8");
-  }
-  const arquivo = arquivoDoRetrato(d.raiz, p.slug, versao, p.html !== undefined ? `publico-v${versao}.html` : p.arquivo);
+  const arquivo = `artefatos/${p.slug}/publico-v${versao}.html`;
+  if (d.cofre) await d.cofre.gravarTexto(arquivo, p.html, d.autor);
+  else await writeFile(join(d.raiz, arquivo), p.html, "utf8");
   const titulo = typeof nota.fm.titulo === "string" ? nota.fm.titulo : p.slug;
   const { stdout } = await d.exec("gh", ["gist", "create", join(d.raiz, arquivo), "--desc", `${titulo} (v${versao})`], { cwd: d.raiz });
   const url = stdout.split(/\s+/).find((s) => /^https:\/\/gist\.github\.com\/\S+$/.test(s));

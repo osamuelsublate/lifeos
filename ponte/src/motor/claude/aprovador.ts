@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { CanUseTool, PermissionResult } from "@anthropic-ai/claude-agent-sdk";
 import { FERRAMENTAS_DE_PUBLICAR } from "../../contrato/aprovacao.ts";
 import type { ExecucaoEmCurso, ServicosDoMotor } from "../../contrato/execucao.ts";
@@ -25,20 +26,35 @@ export interface AvisosDoAprovador {
   aoDecidir(toolUseId: string, aprovado: boolean, nota?: string): void;
 }
 
+/** A impressão de uma publicação: o hash do slug e do HTML exato que a pessoa aprovou (ou editou) na prévia. */
+export function impressaoDaPublicacao(entrada: Record<string, unknown> | undefined): string | null {
+  const slug = entrada?.slug;
+  const html = entrada?.html;
+  if (typeof slug !== "string" || typeof html !== "string") return null;
+  return createHash("sha256").update(slug).update("\0").update(html).digest("hex");
+}
+
 /**
- * Licenças de publicar: o `canUseTool` registra uma a cada publicação aprovada em Aprovações, e o handler de
- * `publicar_artefato` gasta uma. Assim, mesmo que uma regra `allow` de um settings pule o `canUseTool`, nada sai sem
- * a revisão (defesa em profundidade; a primeira barreira é o `permission_policy: "always_ask"` da ferramenta).
+ * Licenças de publicar: a aprovação em Aprovações registra uma para o **hash do HTML aprovado** (com o slug), e o
+ * handler de `publicar_artefato` gasta a do HTML que recebeu. Assim, mesmo que uma regra `allow` de um settings pule
+ * a aprovação, nada sai sem a revisão, e só sai o HTML que a pessoa viu na prévia (defesa em profundidade; a primeira
+ * barreira é o `permission_policy: "always_ask"` da ferramenta e o gancho `PreToolUse`).
  */
 export class Licencas {
   private n = new Map<string, number>();
-  conceder(ferramenta: string) {
-    this.n.set(ferramenta, (this.n.get(ferramenta) ?? 0) + 1);
+  conceder(ferramenta: string, entrada: Record<string, unknown> | undefined) {
+    const h = impressaoDaPublicacao(entrada);
+    if (!h) return;
+    const k = `${ferramenta}\0${h}`;
+    this.n.set(k, (this.n.get(k) ?? 0) + 1);
   }
-  gastar(ferramenta: string): boolean {
-    const k = this.n.get(ferramenta) ?? 0;
-    if (k <= 0) return false;
-    this.n.set(ferramenta, k - 1);
+  gastar(ferramenta: string, entrada: Record<string, unknown> | undefined): boolean {
+    const h = impressaoDaPublicacao(entrada);
+    if (!h) return false;
+    const k = `${ferramenta}\0${h}`;
+    const q = this.n.get(k) ?? 0;
+    if (q <= 0) return false;
+    this.n.set(k, q - 1);
     return true;
   }
 }
@@ -72,7 +88,7 @@ export function criarPedidoDeAprovacao(servicos: ServicosDoMotor, avisos: Avisos
     const r: PermissionResult = d.aprovado
       ? { behavior: "allow", updatedInput: d.entradaEditada ?? entrada } // "aprovar com edição": a versão editada é a que roda
       : { behavior: "deny", message: d.nota ? `Recusado pela pessoa: ${d.nota}` : "Recusado pela pessoa. Nada foi feito." };
-    if (d.aprovado && FERRAMENTAS_DE_PUBLICAR.has(ferramenta)) licencas.conceder(ferramenta);
+    if (d.aprovado && FERRAMENTAS_DE_PUBLICAR.has(ferramenta)) licencas.conceder(ferramenta, d.entradaEditada ?? entrada);
     decididas?.guardar(toolUseID, r);
     return r;
   };
