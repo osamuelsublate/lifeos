@@ -3,7 +3,7 @@ import { caminhoProtegidoParaEscrita } from "../contrato/aprovacao.ts";
 import type { NotaLida } from "../contrato/servicos.ts";
 import { ErroDaPonte, invalido, naoAchou } from "../nucleo/erros.ts";
 import { juntar, nomeDe, normalizar, slug } from "./caminhos.ts";
-import { ehClaudeMd, type CofreDoDisco } from "./cofre.ts";
+import type { CofreDoDisco } from "./cofre.ts";
 
 /**
  * A caixa de entrada (docs/07-memoria.md §4.19 e `cofre-modelo/entrada/CLAUDE.md`).
@@ -247,12 +247,11 @@ export async function aplicarDestino(
 
 /**
  * O destino e o alvo de uma captura podem vir do Claude (a proposta de destino): nunca num caminho protegido. A lista
- * é a da trava (`caminhoProtegidoParaEscrita`), sem diferenciar maiúsculas, e mais `.claude/` inteiro (uma captura
- * não vira skill nem agent).
+ * é a da trava (`caminhoProtegidoParaEscrita`: `.git`, `.lixeira`, `.lifeos`, `.claude/` inteiro, `.mcp.json`, qualquer
+ * `CLAUDE.md`, sem diferenciar maiúsculas). Uma captura não vira skill nem agent.
  */
 function conferirEscrita(rel: string) {
-  const baixo = rel.toLowerCase();
-  if (caminhoProtegidoParaEscrita(rel) || caminhoProtegidoParaEscrita(baixo) || ehClaudeMd(rel) || baixo === ".claude" || baixo.startsWith(".claude/")) {
+  if (caminhoProtegidoParaEscrita(rel)) {
     throw new ErroDaPonte(403, "caminho_protegido", `A caixa de entrada não escreve em ${rel}: esse caminho é protegido.`);
   }
 }
