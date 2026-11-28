@@ -199,7 +199,7 @@ function montarRevisao(el, app, inicial) {
   };
 
   const desenhar = () => {
-    const x = atual(), r = x.r, a = x.desc, s = x.sit || 'aprovado', [ic, cls, nome] = SIT[s] || SIT.aprovado;
+    const x = atual(), r = x.r, a = x.desc, s = x.sit || 'aprovado', [ic, cls, nome0] = SIT[s] || SIT.aprovado, nome = pergunta && s === 'aprovado' ? 'Respondida' : nome0;
     const pendente = s === 'pendente' || s === 'interrompida', etapas = r?.etapas || [];
     const e = AP.etapaDa(x), idx = e ? etapas.indexOf(e) : etapas.length;
     por(el, '#ap-tit', esc(x.acao));
@@ -264,7 +264,7 @@ function montarRevisao(el, app, inicial) {
       : '');
 
     // aba "o que vai acontecer"
-    const resto = etapas.slice(idx + 1);
+    const resto = etapas.filter((y, k) => y !== e && (k > idx || ((y.estado === 'fila' || y.estado === 'rodando') && !(pendente && y.estado === 'rodando' && pergunta)))); // a etapa "Aguardar você" de uma pergunta é aberta no fim da lista
     const fora = resto.flatMap((y) => (y.log || y.linhas || []).filter((l) => !l.startsWith('+ ') && !l.startsWith('conector:')));
     const mem = [...new Set([...resto.flatMap((y) => (y.log || y.linhas || []).filter((l) => l.startsWith('+ ')).map((l) => l.slice(2))), ...(a.memoria || []), ...(AP.LIGADA && r?.entrega?.caminho ? [r.entrega.caminho] : [])])];
     const orig = AP.linhasDe(x.entrada), nova = editada ? AP.linhasDe(editada) : null;
@@ -299,7 +299,9 @@ function montarRevisao(el, app, inicial) {
   caixa.addEventListener('input', (ev) => { const c = ev.target.closest('[data-campo]'); if (c) valores[c.dataset.campo] = c.value; });
   caixa.addEventListener('change', (ev) => {
     if (!ev.target.closest('[data-campo]')) return;
-    if (AP.guardarEdicao(atual(), valores)) app.toast('Texto atualizado. É esta versão que vale se você aprovar.');
+    // com o botão do mouse apertado, o aviso espera o clique: aparecer no meio dele roubaria o clique (o aviso cobre o "Aprovar")
+    const avisar = () => { if (atual().sit === 'pendente' || atual().sit === 'interrompida') app.toast('Texto atualizado. É esta versão que vale se você aprovar.'); };
+    if (AP.guardarEdicao(atual(), valores)) { if (apertado) document.addEventListener('click', () => setTimeout(avisar, 0), { once: true }); else avisar(); }
     desenhar();
   });
   // fechar a edição muda a altura da caixa: com o botão do mouse apertado (um clique em "Aprovar"), espera ele soltar,
