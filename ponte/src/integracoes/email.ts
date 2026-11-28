@@ -4,7 +4,7 @@ import type { NovaAcao, OperacaoDeAcao } from "../contrato/acoes.ts";
 import type { ServicoNotificacoes } from "../contrato/servicos.ts";
 import type { Contexto } from "../nucleo/contexto.ts";
 import { conflito, ErroDaPonte, invalido, naoAchou } from "../nucleo/erros.ts";
-import type { AcaoGravada, FilaDeAcoes } from "./acoes.ts";
+import { escaparHtml, type AcaoGravada, type FilaDeAcoes } from "./acoes.ts";
 import { gravarJson, lerJson } from "./arquivos.ts";
 import { mensagemSemConector, type Conectores } from "./conectores.ts";
 import type { Espelhos } from "./espelhos.ts";
@@ -32,6 +32,10 @@ export const MARCADOR_ADIADO = "LifeOS/Adiado";
 const POR_PAGINA = 50;
 /** O timer dos adiados reagenda no máximo a cada 6 h (relógio do computador que dorme, datas longe). */
 const PASSO_DOS_ADIADOS = 6 * 3600_000;
+/** Quando devolver um adiado falha (sem conector, por exemplo), tenta de novo depois disto. */
+export const NOVA_TENTATIVA_DO_ADIADO_MS = 5 * 60_000;
+/** O mais longe que dá para adiar. */
+export const TETO_DO_ADIAR_MS = 365 * 24 * 3600_000;
 
 export const GRUPOS = [
   { id: "precisa", nome: "Precisa de você", ic: "flag", cls: "marca", regra: "pede uma resposta ou decisão sua com prazo" },
@@ -313,10 +317,14 @@ interface LinhaEnvio {
 /** O serviço de tarefas da frente domínio (só o que a ponte usa). */
 interface TarefasMinimas {
   criar(t: Record<string, unknown>, autor?: { tipo: "voce" }): unknown;
+  /** Opcional (o serviço do domínio tem): as listas que existem. */
+  listas?(): Promise<Array<{ id: string }>>;
 }
 
 export class CaixaDeEmail {
   private cancelarAdiados: (() => void) | null = null;
+  /** `email:modo` → quando tentar de novo devolver o adiado que falhou (em memória: ao subir, tenta logo). */
+  private readonly novaTentativa = new Map<string, number>();
 
   constructor(
     private readonly ctx: Contexto,
@@ -545,6 +553,7 @@ export class CaixaDeEmail {
         const volta = p.ate === undefined ? amanhaAs8(agora, this.ctx.config.fuso) : typeof p.ate === "number" ? p.ate : Date.parse(p.ate);
         if (!Number.isFinite(volta)) throw invalido("Data do adiar inválida.");
         if (volta < agora + 30_000) throw invalido("Adie para uma hora no futuro.");
+        if (volta > agora + TETO_DO_ADIAR_MS) throw invalido("Dá para adiar por no máximo um ano.");
         const rotulo = rotuloDaVolta(volta, agora, this.ctx.config.fuso);
         return {
           op: "email.adiar",
@@ -676,10 +685,12 @@ export class CaixaDeEmail {
   armarAdiados() {
     this.cancelarAdiados?.();
     this.cancelarAdiados = null;
-    const r = this.ctx.db.prepare("SELECT MIN(volta) AS v FROM email_adiados").get() as { v: number | null };
-    if (r.v === null) return;
+    const linhas = this.ctx.db.prepare("SELECT email, modo, volta FROM email_adiados").all() as unknown as Array<Pick<LinhaAdiado, "email" | "modo" | "volta">>;
+    if (!linhas.length) return;
+    // o que falhou espera a nova tentativa
+    const proxima = Math.min(...linhas.map((l) => Math.max(l.volta, this.novaTentativa.get(`${l.email}:${l.modo}`) ?? 0)));
     const relogio = relogioDe(this.ctx);
-    const atraso = Math.max(0, r.v - relogio.agora());
+    const atraso = Math.max(0, proxima - relogio.agora());
     this.cancelarAdiados = relogio.depois(Math.min(atraso, PASSO_DOS_ADIADOS), () => {
       this.cancelarAdiados = null;
       this.processarAdiados();
@@ -689,7 +700,9 @@ export class CaixaDeEmail {
   /** Devolve à caixa os adiados cuja hora chegou. */
   processarAdiados() {
     const agora = this.agora();
-    const vencidos = this.ctx.db.prepare("SELECT * FROM email_adiados WHERE volta <= ? ORDER BY volta").all(agora) as unknown as LinhaAdiado[];
+    const vencidos = (this.ctx.db.prepare("SELECT * FROM email_adiados WHERE volta <= ? ORDER BY volta").all(agora) as unknown as LinhaAdiado[]).filter(
+      (l) => (this.novaTentativa.get(`${l.email}:${l.modo}`) ?? 0) <= agora,
+    );
     for (const l of vencidos) {
       try {
         this.voltar(l);
@@ -701,12 +714,17 @@ export class CaixaDeEmail {
   }
 
   private voltar(l: LinhaAdiado) {
-    this.ctx.db.prepare("DELETE FROM email_adiados WHERE email = ? AND modo = ?").run(l.email, l.modo);
+    const chave = `${l.email}:${l.modo}`;
+    const tirar = () => {
+      this.ctx.db.prepare("DELETE FROM email_adiados WHERE email = ? AND modo = ?").run(l.email, l.modo);
+      this.novaTentativa.delete(chave);
+    };
     const notif = this.ctx.servicos.get("notificacoes") as ServicoNotificacoes | undefined;
     const cab = l.cabecalho ? (JSON.parse(l.cabecalho) as Record<string, unknown>) : null;
     let assunto = typeof cab?.assunto === "string" ? cab.assunto : "";
 
     if (l.modo === "demonstracao") {
+      tirar();
       this.mudarDemonstracao((lista) => {
         const b = lista.find((x) => x.id === l.email);
         if (!b) return;
@@ -724,15 +742,25 @@ export class CaixaDeEmail {
         antes: { arquivado: true },
       } satisfies NovaAcao);
       if (a.estado === "falhou") {
-        notif?.criar({ txt: `Não deu para devolver um e-mail adiado à caixa: ${a.erro ?? ""}`.trim(), rota: "email", tipo: "erro" });
+        // a linha fica: tenta de novo daqui a pouco (e avisa só na primeira vez)
+        const primeira = !this.novaTentativa.has(chave);
+        this.novaTentativa.set(chave, this.agora() + NOVA_TENTATIVA_DO_ADIADO_MS);
+        if (primeira)
+          notif?.criar({
+            txt: `Não deu para devolver um e-mail adiado à caixa${a.erro ? `: ${escaparHtml(a.erro)}` : "."} O LifeOS tenta de novo sozinho.`,
+            rota: "email",
+            tipo: "erro",
+          });
         return;
       }
+      tirar();
       this.gravarLocal(l.email, { arquivado: false, adiado: null }, cab ? ({ ...cab, adiado: null, arquivado: false } as EmailDaTela) : null);
     }
     const e = this.carregar().emails.find((x) => x.id === l.email);
     if (e) this.ctx.eventos.mudou({ recurso: "email", id: e.id, op: "mudou", dado: cabecalho(e) });
     try {
-      notif?.criar({ txt: assunto ? `Voltou para a caixa: ${assunto}` : "Um e-mail adiado voltou para a caixa.", rota: `email/${l.email}`, tipo: "email" });
+      // o assunto é do e-mail (texto de fora): vai escapado no HTML da notificação
+      notif?.criar({ txt: assunto ? `Voltou para a caixa: ${escaparHtml(assunto)}` : "Um e-mail adiado voltou para a caixa.", rota: `email/${l.email}`, tipo: "email" });
     } catch {
       /* a notificação é extra */
     }
@@ -746,13 +774,21 @@ export class CaixaDeEmail {
     if (ja) throw conflito("Essa tarefa já existe na Agenda.");
     const tarefas = this.ctx.servicos.get("tarefas") as Partial<TarefasMinimas> | undefined;
     if (typeof tarefas?.criar !== "function") throw new ErroDaPonte(503, "indisponivel", "A Agenda ainda não consegue receber tarefas por aqui.");
-    const t = (await tarefas.criar({
-      titulo: `Responder: ${m.assunto}`,
-      data: null,
-      dominio: m.dominio ?? null,
-      origem: "email",
-      email: m.id,
-    }, { tipo: "voce" })) as { id?: unknown } | string | null;
+    // o domínio da triagem vira a lista só se a lista existir; senão, a Caixa de entrada
+    let dominio = m.dominio ?? null;
+    if (dominio && typeof tarefas.listas === "function") {
+      const listas = await tarefas.listas().catch(() => null);
+      if (listas && !listas.some((l) => l.id === dominio)) dominio = null;
+    }
+    const campos = { titulo: `Responder: ${m.assunto}`, data: null, origem: "email", email: m.id };
+    let t: { id?: unknown } | string | null;
+    try {
+      t = (await tarefas.criar({ ...campos, dominio }, { tipo: "voce" })) as typeof t;
+    } catch (e) {
+      // um serviço sem `listas()` recusa a lista que não existe (400): tenta na Caixa de entrada
+      if (!dominio || !(e instanceof ErroDaPonte) || e.status !== 400) throw e;
+      t = (await tarefas.criar({ ...campos, dominio: null }, { tipo: "voce" })) as typeof t;
+    }
     const tarefaId = typeof t === "string" ? t : String((t as { id?: unknown } | null)?.id ?? "");
     this.ctx.db.prepare("INSERT INTO email_tarefas (email, tarefa, criada) VALUES (?, ?, ?)").run(id, tarefaId, this.agora());
     this.ctx.eventos.mudou({ recurso: "email", id, op: "mudou", dado: cabecalho(m) });

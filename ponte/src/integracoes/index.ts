@@ -37,7 +37,8 @@ export function montarIntegracoes(ctx: Contexto): Integracoes {
   registrarFatia(ctx, "conectores", () => resumoDosConectores(conectores));
 
   acoes.recuperar();
-  email.processarAdiados(); // os que venceram com a ponte desligada voltam agora; arma o próximo
+  // os adiados que venceram com a ponte desligada voltam no `onReady` (api/integracoes.ts): devolver passa pela fila,
+  // que precisa de `conectores:descobertos`, e o motor-claude só o registra depois deste módulo
   ctx.aoFechar.push(() => {
     acoes.fecharTudo();
     email.fecharTudo();
