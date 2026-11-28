@@ -1,0 +1,14 @@
+/* Entregas e Aprovações (prefixos en- e aprov-): só o que o ds.css, o paginas.css e o hoje.css não cobrem. Carregado pelas duas páginas. */
+.en-etapas { margin-top: 10px; font-size: 13px; }
+.en-etapas summary { cursor: pointer; color: var(--fg-suave); }
+.en-etapas .mini-lista { margin-top: 6px; }
+
+.aprov-rasc.editando .caixa-corpo { outline: 2px solid var(--link); outline-offset: -2px; border-radius: var(--r); }
+.aprov-pares dd .entrada { width: 100%; }
+.aprov-corpo textarea.entrada { width: 100%; min-height: 140px; font-family: var(--f); font-size: 14px; line-height: 1.5; padding: 10px 12px; resize: vertical; }
+.aprov-lista { margin: 0; padding-left: 18px; display: grid; gap: 2px; }
+.aprov-perg + .aprov-perg { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--borda-sutil); }
+.aprov-perg p { margin: 0 0 8px; }
+.aprov-opcoes { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.aprov-opcoes .btn.on { border-color: var(--link); box-shadow: 0 0 0 1px var(--link); color: var(--fg); }
+.aprov-html { max-height: 360px; overflow: auto; font-family: var(--m); font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; max-width: none; }
