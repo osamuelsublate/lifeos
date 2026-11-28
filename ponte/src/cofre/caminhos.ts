@@ -1,4 +1,8 @@
-import { existsSync, lstatSync, readlinkSync, realpathSync } from "node:fs";
+import { existsSync, lstatSync, readlinkSync, realpathSync as realpathJs } from "node:fs";
+
+// o `realpath` do sistema (o mesmo resultado, links seguidos até o fim): o de JS faz um `lstat` por pedaço do caminho, e
+// ler as 1.378 tarefas do cofre de demonstração passava a maior parte do tempo nele
+const realpathSync = realpathJs.native;
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { ErroDaPonte } from "../nucleo/erros.ts";
 
