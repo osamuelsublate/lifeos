@@ -13,7 +13,7 @@ do protótipo (lido pelo `gh api`, nunca clonado), com as decisões abaixo valen
 | Cofre | `~/lifeos`, novo. Sem adotar Obsidian. |
 | Endereço | **Só `127.0.0.1`**. A ponte recusa `Host: localhost` (421). Links, OAuth, testes e o navegador usam `http://127.0.0.1:<porta>`. |
 | Integrações | **Pelo Claude.** Google Agenda, Gmail, Telegram e outros são conectores do próprio Claude (`mcp__claude_ai_<servidor>__<ferramenta>`, carregados pelo Agent SDK com o login claude.ai). A ponte não tem cliente OAuth do Google. Ver §4. |
-| Publicar artefato | Pelo Claude: a skill `/publicar-artefato` prepara o retrato e a revisão de privacidade e chama `mcp__lifeos__publicar_artefato`, que **sempre** para em Aprovações; aprovado, o handler da ponte roda `gh gist create --secret` (por `execFile`, nunca pelo `Bash` do Claude). (A ferramenta `Artifact` do Claude Code vem desligada no Agent SDK.) |
+| Publicar artefato | Pelo Claude: a skill `/publicar-artefato` prepara o retrato e a revisão de privacidade e chama `mcp__lifeos__publicar_artefato`, que **sempre** para em Aprovações; aprovado, o handler da ponte roda `gh gist create` (secreto por padrão; nunca `--public`), por `execFile`, nunca pelo `Bash` do Claude. (A ferramenta `Artifact` do Claude Code vem desligada no Agent SDK.) |
 | Telegram | Pelo plugin de canais do próprio Claude Code. O app não constrói integração própria. |
 | Áudio do chat | Obrigatório na primeira versão. Transcrição local com Whisper (transformers.js na ponte). |
 | Anexos | Arquivos no cofre, ligados ao objeto. |
