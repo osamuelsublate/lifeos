@@ -12,7 +12,8 @@ import { z } from "zod";
  * 2. **Fila**: `POST /api/acoes` grava a ação em `acoes_integracao` (SQLite) com estado `pendente`.
  * 3. **Lote**: depois de ~2 s sem ação nova, a ponte abre UMA execução curta da skill `/aplicar-acoes`
  *    (origem `voce`: o clique já é o ok, nada vai para Aprovações; modelo haiku; teto baixo; poucos turnos;
- *    `allowedTools` só com as ferramentas do conector que o lote precisa + `mcp__lifeos__acao_resultado`).
+ *    `extra.ferramentas` (a opção `tools` do SDK, que restringe de verdade) só com as ferramentas do conector que o
+ *    lote precisa + `mcp__lifeos__acao_resultado`; `allowedTools` sozinho só pré-aprova e não restringe).
  * 4. **Confirmação**: o Claude chama `mcp__lifeos__acao_resultado({ id, ok, externo_id?, erro? })` para cada ação.
  * 5. **Desfazer em falha**: ação que falhou (ou que ficou sem resultado no fim da execução) volta ao estado
  *    anterior no cache, com o toast de erro. O SSE avisa `recurso: "acoes"`.
