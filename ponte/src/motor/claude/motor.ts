@@ -186,7 +186,7 @@ export class MotorClaude implements Motor {
 
     const raiz = this.o.ctx.config.pastaDoCofre;
     const licencas = new Licencas();
-    const ctxFerramentas = { servicos: this.o.ctx.servicos, ...(this.o.ctx.eventos ? { eventos: this.o.ctx.eventos } : {}) };
+    const ctxFerramentas = { servicos: this.o.ctx.servicos, ...(this.o.ctx.eventos ? { eventos: this.o.ctx.eventos } : {}), ...(this.o.ctx.db ? { db: this.o.ctx.db } : {}) };
     const avisos: AvisosDoAprovador = {
       aoPerguntar: (id, perguntas) => emitir([{ tipo: "pergunta", id, perguntas }]),
       aoPedirAprovacao: (id, ferramenta, entrada, resumo) =>

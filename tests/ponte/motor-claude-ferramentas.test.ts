@@ -241,18 +241,4 @@ describe("motor-claude: o servidor MCP lifeos", () => {
     expect(r.isError).toBe(true);
     expect(exec).not.toHaveBeenCalled();
   });
-
-  it("despublicar_artefato apaga o gist e volta publicado para false", async () => {
-    artefato();
-    const caminho = join(raiz, "artefatos/gastos/artefato.md");
-    writeFileSync(caminho, readFileSync(caminho, "utf8").replace("publicado: false", "publicado: https://gist.github.com/fulano/abc123\npublicado_versao: 2"));
-    const exec = vi.fn<Executor>(async () => ({ stdout: "", stderr: "" }));
-    const { chamar } = montar({}, exec);
-    const r = await chamar("despublicar_artefato", { slug: "gastos" });
-    expect(r.isError).toBeUndefined();
-    expect(exec).toHaveBeenCalledWith("gh", ["gist", "delete", "https://gist.github.com/fulano/abc123", "--yes"], { cwd: raiz });
-    const fm = analisarNota(readFileSync(caminho, "utf8")).fm;
-    expect(fm.publicado).toBe(false);
-    expect(fm.publicado_versao).toBeNull();
-  });
 });

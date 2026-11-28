@@ -99,6 +99,9 @@ Detalhe em `ponte/src/contrato/acoes.ts`. Em resumo:
   lote `/aplicar-acoes` que leva uma ação de apagar da pessoa.
 - O lote `/aplicar-acoes` restringe com `extra.ferramentas` (a opção `tools`), e não com `allowedTools`.
 - Skills de manutenção (`SKILLS_DE_MANUTENCAO`) não viram entrega.
+- Publicar exige o `html` revisado na entrada; a licença é do hash dele (com o slug). Despublicar não é do Claude: é
+  ação tipo A da tela, `POST /api/artefatos/:slug/despublicar`, e apaga só os gists que a ponte criou (tabela
+  `publicacoes`, migração 210).
 
 ## 6. Regras de trabalho de toda frente
 

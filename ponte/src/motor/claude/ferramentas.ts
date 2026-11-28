@@ -3,6 +3,7 @@ import { existsSync, readdirSync } from "node:fs";
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { z } from "zod";
+import type { Banco } from "../../db/index.ts";
 import { RepositorioDeRotinas, regraDaAcao } from "../../agendador/rotinas.ts";
 import { SEMPRE_NEGADAS } from "../../contrato/aprovacao.ts";
 import { TIPOS_ENTREGA } from "../../contrato/notas.ts";
@@ -20,7 +21,7 @@ import type { Licencas } from "./aprovador.ts";
 import { caminhoDoManifesto, escreverYaml, lerDonos, lerYaml, validarManifesto, type DonoDeApp } from "./manifesto.ts";
 import { REGISTROS_FIXOS } from "../../indice/ler.ts";
 import { dentroDoCofre } from "./ganchos.ts";
-import { despublicarArtefato, publicarArtefato, type Executor } from "./publicar.ts";
+import { publicarArtefato, type Executor } from "./publicar.ts";
 import { motivoForaDaListaBranca } from "./lista-branca.ts";
 import { caminhoDaSkill, ferramentasDe, NOME_DE_SKILL } from "../../skills/skills.ts";
 import { analisarNota } from "../../cofre/formato.ts";
@@ -37,7 +38,7 @@ import { talvez, type ServicoTarefas } from "./servicos.ts";
  */
 
 export interface DependenciasDasFerramentas {
-  ctx: { servicos: Map<string, unknown>; eventos?: { mudou(m: { recurso: string; id?: string; op: "criou" | "mudou" | "removeu" | "recarregar"; dado?: unknown }): unknown } };
+  ctx: { servicos: Map<string, unknown>; db?: Banco; eventos?: { mudou(m: { recurso: string; id?: string; op: "criou" | "mudou" | "removeu" | "recarregar"; dado?: unknown }): unknown } };
   ex: ExecucaoEmCurso;
   raiz: string;
   emitir(evs: EventoDoMotor[]): void;
@@ -380,7 +381,7 @@ export function criarFerramentas(d: DependenciasDasFerramentas): SdkMcpToolDefin
           return falha("Publicar exige a revisão aprovada em Aprovações, com este HTML exato, e ela não aconteceu. Nada saiu.");
         }
         const r = await publicarArtefato(
-          { raiz: d.raiz, exec: d.exec, ...(talvez<ServicoCofre>(ctx, "cofre") ? { cofre: talvez<ServicoCofre>(ctx, "cofre") } : {}), autor },
+          { raiz: d.raiz, exec: d.exec, ...(talvez<ServicoCofre>(ctx, "cofre") ? { cofre: talvez<ServicoCofre>(ctx, "cofre") } : {}), ...(ctx.db ? { db: ctx.db } : {}), autor },
           { slug: a.slug, ...(a.versao ? { versao: a.versao } : {}), html: a.html },
         );
         d.emitir([{ tipo: "arquivo", caminho: `artefatos/${a.slug}/artefato.md`, op: "mudou" }]);
@@ -389,23 +390,7 @@ export function criarFerramentas(d: DependenciasDasFerramentas): SdkMcpToolDefin
       }),
   );
 
-  const despublicar = tool(
-    "despublicar_artefato",
-    "Tira do ar o link publicado de um artefato (apaga o gist).",
-    { slug: z.string().min(1) },
-    async (a) =>
-      protegido(async () => {
-        const r = await despublicarArtefato(
-          { raiz: d.raiz, exec: d.exec, ...(talvez<ServicoCofre>(ctx, "cofre") ? { cofre: talvez<ServicoCofre>(ctx, "cofre") } : {}), autor },
-          a.slug,
-        );
-        d.emitir([{ tipo: "arquivo", caminho: `artefatos/${a.slug}/artefato.md`, op: "mudou" }]);
-        ctx.eventos?.mudou({ recurso: "artefatos", id: a.slug, op: "mudou", dado: { publicado: false } });
-        return ok(`Despublicado: ${r.url} não abre mais.`);
-      }),
-  );
-
-  return [entregar, notificar, propor, tarefasCriar, tarefasAtualizar, appRegistrar, skillGravar, rotinaCriar, regraEnsinar, acaoResultado, publicar, despublicar];
+  return [entregar, notificar, propor, tarefasCriar, tarefasAtualizar, appRegistrar, skillGravar, rotinaCriar, regraEnsinar, acaoResultado, publicar];
 }
 
 /** Os nomes das ferramentas do servidor `lifeos` (sem o prefixo `mcp__lifeos__`). */
@@ -421,7 +406,6 @@ export const FERRAMENTAS_DO_LIFEOS = [
   "regra_ensinar",
   "acao_resultado",
   "publicar_artefato",
-  "despublicar_artefato",
 ];
 
 /** O caminho como está no disco, achando cada parte sem diferenciar maiúsculas (`Leituras/` = `leituras/`), ou `null`. */
