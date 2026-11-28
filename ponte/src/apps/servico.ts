@@ -1,0 +1,265 @@
+import { readdir, stat } from "node:fs/promises";
+import type { Autor, ServicoCofre } from "../contrato/servicos.ts";
+import { VOCE, cofreDe, emFila, emitir, lerTextoSeExiste } from "../dominio/comum.ts";
+import { criarServicoPreferencias } from "../dominio/preferencias.ts";
+import { hoje as hojeNoFuso } from "../dominio/tempo.ts";
+import { caminhoDoManifesto, escreverYaml, lerYaml, validarManifesto, type Manifesto } from "../motor/claude/manifesto.ts";
+import type { Contexto } from "../nucleo/contexto.ts";
+import { ErroDaPonte, invalido, naoAchou } from "../nucleo/erros.ts";
+import type { Bloco } from "./blocos.ts";
+import { campoEditavel } from "./blocos.ts";
+import { padraoDaFonte, type Registro } from "./consulta.ts";
+import { escreverCsv, lerCsv } from "./csv.ts";
+import { COLUNAS, ErroDeExtrato, juntarNoMes, lerExtrato } from "./importar.ts";
+import { criarLeitor, resolverTela, type BlocoResolvido } from "./resolver.ts";
+
+/**
+ * Os apps do cofre (prompt §8.9): os manifestos de `.lifeos/apps/<slug>/app.yaml`, a tela resolvida, fixar no menu,
+ * as ações tipo A da tela (marcar, escolher a categoria) e a importação do extrato. Registrado em
+ * `ctx.servicos.get("apps")`.
+ */
+
+export interface AppNaLista extends Manifesto {
+  /** Quantas notas (e arquivos de dados) a pasta tem. */
+  notas: number;
+}
+
+export interface ManifestoInvalido {
+  slug: string;
+  motivos: string[];
+}
+
+const PREF = "apps_fixados";
+
+export function criarServicoApps(ctx: Contexto) {
+  const cofre = (): ServicoCofre => cofreDe(ctx);
+  const prefs = criarServicoPreferencias(ctx);
+  const hoje = () => hojeNoFuso(ctx.config.fuso);
+
+  async function lerUm(slug: string): Promise<{ ok: true; manifesto: Manifesto } | { ok: false; motivos: string[] } | null> {
+    const c = cofre();
+    const texto = await lerTextoSeExiste(c, caminhoDoManifesto(slug));
+    if (texto === null) return null;
+    let bruto: unknown;
+    try {
+      bruto = lerYaml(texto);
+    } catch (e) {
+      return { ok: false, motivos: [`o app.yaml não é YAML válido: ${e instanceof Error ? e.message.split("\n")[0] : e}`] };
+    }
+    const v = validarManifesto(bruto);
+    if (v.ok && v.manifesto.slug !== slug) return { ok: false, motivos: [`slug: o do manifesto (${v.manifesto.slug}) não é o da pasta (${slug})`] };
+    return v;
+  }
+
+  async function slugs(): Promise<string[]> {
+    try {
+      const abs = cofre().resolver(".lifeos/apps");
+      return (await readdir(abs, { withFileTypes: true })).filter((d) => d.isDirectory() && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(d.name)).map((d) => d.name).sort();
+    } catch {
+      return [];
+    }
+  }
+
+  async function contarNotas(pasta: string): Promise<number> {
+    const base = pasta.replace(/\/+$/, "");
+    try {
+      if (!(await cofre().existe(base))) return 0;
+      return (await cofre().listar(base, { recursivo: true })).filter((c) => /\.(md|csv)$/.test(c) && !c.endsWith("CLAUDE.md")).length;
+    } catch {
+      return 0;
+    }
+  }
+
+  async function listar(): Promise<{ apps: AppNaLista[]; invalidos: ManifestoInvalido[] }> {
+    const apps: AppNaLista[] = [];
+    const invalidos: ManifestoInvalido[] = [];
+    for (const s of await slugs()) {
+      const v = await lerUm(s);
+      if (!v) continue;
+      if (v.ok) apps.push({ ...v.manifesto, notas: await contarNotas(v.manifesto.pasta) });
+      else invalidos.push({ slug: s, motivos: v.motivos });
+    }
+    // a ordem do índice: a de criação (o mtime do manifesto), com Finanças e Treino na frente quando vêm da demonstração
+    const quando = new Map<string, number>();
+    for (const a of apps) {
+      try {
+        quando.set(a.slug, (await stat(cofre().resolver(caminhoDoManifesto(a.slug)))).birthtimeMs || 0);
+      } catch {
+        quando.set(a.slug, 0);
+      }
+    }
+    apps.sort((a, b) => ordem(a) - ordem(b) || (quando.get(a.slug) ?? 0) - (quando.get(b.slug) ?? 0) || a.slug.localeCompare(b.slug));
+    return { apps, invalidos };
+  }
+  const ordem = (m: Manifesto) => (typeof m.ordem === "number" ? m.ordem : 1000);
+
+  async function manifesto(slug: string): Promise<Manifesto> {
+    if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug)) throw invalido("slug: só minúsculas, números e hífens.");
+    const v = await lerUm(slug);
+    if (!v) throw naoAchou("Esse app não existe.");
+    if (!v.ok) throw new ErroDaPonte(422, "manifesto_invalido", `O manifesto de ${slug} está inválido: ${v.motivos.join("; ")}.`);
+    return v.manifesto;
+  }
+
+  async function obter(slug: string): Promise<{ manifesto: Manifesto; blocos: BlocoResolvido[]; hoje: string; notas: number }> {
+    const m = await manifesto(slug);
+    const leitor = criarLeitor(cofre(), m.pasta, hoje());
+    const blocos = await resolverTela(m.tela as Bloco[], leitor);
+    return { manifesto: m, blocos, hoje: leitor.hoje, notas: await contarNotas(m.pasta) };
+  }
+
+  /** Valida e grava um manifesto (o mesmo que `mcp__lifeos__app_registrar`, para quem está dentro da ponte). */
+  async function registrar(bruto: unknown, claudeMd?: string, autor: Autor = VOCE): Promise<Manifesto> {
+    const v = validarManifesto(bruto);
+    if (!v.ok) throw invalido(`Manifesto recusado: ${v.motivos.join("; ")}.`);
+    const c = cofre();
+    const caminho = caminhoDoManifesto(v.manifesto.slug);
+    const existia = await c.existe(caminho);
+    await c.gravarTexto(caminho, escreverYaml(v.manifesto), autor);
+    if (claudeMd?.trim() && !(await c.existe(`${v.manifesto.pasta}CLAUDE.md`))) {
+      await c.gravarTexto(`${v.manifesto.pasta}CLAUDE.md`, claudeMd.endsWith("\n") ? claudeMd : claudeMd + "\n", autor);
+    }
+    emitir(ctx, "apps", existia ? "mudou" : "criou", v.manifesto.slug, v.manifesto);
+    return v.manifesto;
+  }
+
+  // ------------------------------------------------------------------ fixar no menu (preferências, chave apps_fixados)
+  async function fixar(slug: string, o: { fixado?: boolean; posicao?: number }): Promise<{ apps_fixados: string[] }> {
+    await manifesto(slug);
+    return emFila("apps-fixados", async () => {
+      const atual = await prefs.ler();
+      let lista = Array.isArray(atual[PREF]) ? (atual[PREF] as unknown[]).filter((x): x is string => typeof x === "string") : [];
+      const estava = lista.includes(slug);
+      const fica = o.fixado ?? estava;
+      lista = lista.filter((x) => x !== slug);
+      if (fica) {
+        const pos = o.posicao === undefined ? (estava ? undefined : lista.length) : Math.max(0, Math.min(lista.length, Math.trunc(o.posicao)));
+        // sem posição nova, um app que já estava fixado fica onde estava
+        const antes = Array.isArray(atual[PREF]) ? (atual[PREF] as string[]).indexOf(slug) : -1;
+        lista.splice(pos ?? (antes >= 0 ? antes : lista.length), 0, slug);
+      }
+      await prefs.gravar({ [PREF]: lista });
+      return { apps_fixados: lista };
+    });
+  }
+
+  // ------------------------------------------------------------------ tipo A: um registro da tela
+  /**
+   * Muda um campo de um registro, pelo bloco que deixa (o `marcar` de uma lista, o `editar` de uma tabela). O caminho
+   * tem de ser da pasta do app e casar com a fonte do bloco; o campo tem de ser o que o bloco declara. Nada mais.
+   */
+  async function mudarRegistro(
+    slug: string,
+    p: { bloco: number; caminho: string; linha?: number; indice?: number; id?: string; valor: unknown },
+  ): Promise<{ ok: true; caminho: string; completo?: boolean; regra?: string | null }> {
+    const m = await manifesto(slug);
+    const b = (m.tela as Bloco[])[p.bloco];
+    if (!b) throw invalido("Esse bloco não existe na tela do app.");
+    const campo = campoEditavel(b);
+    if (!campo) throw new ErroDaPonte(403, "proibido", "Esse bloco só mostra: nada nele é editável.");
+    const caminho = String(p.caminho ?? "").replace(/\\/g, "/");
+    if (!caminho.startsWith(m.pasta) || caminho.split("/").some((s) => s === ".." || s.startsWith("."))) throw new ErroDaPonte(403, "proibido", "Esse arquivo não é da pasta do app.");
+    const fonte = b.consulta?.fonte ?? "**/*.md";
+    if (!padraoDaFonte(fonte).test(caminho.slice(m.pasta.length))) throw new ErroDaPonte(403, "proibido", "Esse arquivo não é da consulta do bloco.");
+    if (b.bloco === "lista-pendencias" && typeof p.valor !== "boolean") throw invalido("Marque com verdadeiro ou falso.");
+    if (b.bloco === "tabela-notas" && (typeof p.valor !== "string" || p.valor.length > 60)) throw invalido("O valor é um texto curto (até 60 caracteres).");
+    const c = cofre();
+    return emFila(`app:${caminho}`, async () => {
+      if (!(await c.existe(caminho))) throw naoAchou("Esse registro não existe mais.");
+      if (caminho.endsWith(".csv")) {
+        const texto = await c.lerTexto(caminho);
+        const { colunas, linhas } = lerCsv(texto, { numeros: false });
+        const k = p.id !== undefined ? linhas.findIndex((l) => String(l.id) === String(p.id)) : (p.linha ?? -1);
+        const alvo = linhas[k];
+        if (!alvo) throw naoAchou("Essa linha não existe mais no arquivo.");
+        if (!colunas.includes(campo)) colunas.push(campo);
+        alvo[campo] = p.valor;
+        await c.gravarTexto(caminho, escreverCsv(colunas, linhas), VOCE);
+        let regra: string | null = null;
+        const ed = b.editar as { regra?: boolean } | undefined;
+        if (ed?.regra && typeof p.valor === "string" && p.valor) regra = await ensinarRegra(m, String(alvo.descricao ?? alvo.titulo ?? ""), p.valor);
+        emitir(ctx, "apps", "mudou", slug, { dados: true });
+        return { ok: true, caminho, regra };
+      }
+      // uma nota: o campo do frontmatter, ou o de um item desdobrado (exercicios[i].feito)
+      const n = await c.lerNota(caminho);
+      const fm = { ...n.fm } as Registro;
+      const desd = b.consulta?.desdobrar;
+      let completo: boolean | undefined;
+      if (desd) {
+        const lista = Array.isArray(fm[desd]) ? [...(fm[desd] as Registro[])] : null;
+        const i = p.indice ?? -1;
+        if (!lista || !lista[i] || typeof lista[i] !== "object") throw naoAchou("Esse item não existe mais na nota.");
+        lista[i] = { ...lista[i], [campo]: p.valor };
+        fm[desd] = lista;
+        const ac = b.ao_completar as { campo: string; valor: unknown; senao?: unknown } | undefined;
+        completo = lista.every((x) => (x as Registro)[campo] === true);
+        if (ac) {
+          if (completo) fm[ac.campo] = ac.valor;
+          else if (ac.senao !== undefined && fm[ac.campo] === ac.valor) fm[ac.campo] = ac.senao;
+        }
+      } else fm[campo] = p.valor;
+      await c.gravarNota(caminho, { fm, corpo: n.corpo }, VOCE);
+      emitir(ctx, "apps", "mudou", slug, { dados: true });
+      return { ok: true, caminho, completo };
+    });
+  }
+
+  /** A regra ensinada vai no fim do `CLAUDE.md` da pasta, como o `regra_ensinar` faz: uma linha, com a data. */
+  async function ensinarRegra(m: Manifesto, descricao: string, valor: string): Promise<string | null> {
+    if (!descricao) return null;
+    const c = cofre();
+    const caminho = `${m.pasta}CLAUDE.md`;
+    const atual = (await lerTextoSeExiste(c, caminho)) ?? "";
+    const limpo = descricao.replace(/["\n\r]/g, " ").trim().slice(0, 80);
+    const linha = `- ${hoje()} · "${limpo}" → ${valor.replace(/[\n\r]/g, " ")}`;
+    if (atual.includes(`"${limpo}" → `)) return null;
+    await c.gravarTexto(caminho, (atual.endsWith("\n") || !atual ? atual : atual + "\n") + linha + "\n", VOCE);
+    return caminho;
+  }
+
+  // ------------------------------------------------------------------ importar o extrato (Finanças, tipo A)
+  async function importarExtrato(slug: string, arquivo: { nome: string; texto: string }, conta = "") {
+    const m = await manifesto(slug);
+    const b = (m.tela as Bloco[]).find((x) => x.bloco === "importar");
+    if (!b) throw new ErroDaPonte(403, "proibido", "Este app não importa extrato: a tela dele não tem o bloco importar.");
+    let lidos;
+    try {
+      lidos = lerExtrato(arquivo.nome, arquivo.texto, conta);
+    } catch (e) {
+      if (e instanceof ErroDeExtrato) throw invalido(e.message);
+      throw e;
+    }
+    const pastaDeLancamentos = String(b.fonte ?? "lancamentos/*.csv").replace(/\/[^/]*$/, "");
+    const porMes = new Map<string, typeof lidos.lancamentos>();
+    for (const l of lidos.lancamentos) {
+      const mes = l.data.slice(0, 7);
+      if (!porMes.has(mes)) porMes.set(mes, []);
+      porMes.get(mes)!.push(l);
+    }
+    const c = cofre();
+    let importados = 0, repetidos = 0;
+    const arquivos: string[] = [];
+    for (const [mes, novos] of [...porMes].sort()) {
+      const caminho = `${m.pasta}${pastaDeLancamentos}/${mes}.csv`;
+      await emFila(`app:${caminho}`, async () => {
+        const atual = await lerTextoSeExiste(c, caminho);
+        const existentes = atual ? lerCsv(atual, { numeros: false }).linhas : [];
+        const r = juntarNoMes(mes, existentes, novos);
+        importados += r.importados;
+        repetidos += r.repetidos;
+        if (r.importados) {
+          const colunas = [...COLUNAS, ...(atual ? lerCsv(atual).colunas.filter((x) => !(COLUNAS as readonly string[]).includes(x)) : [])];
+          await c.gravarTexto(caminho, escreverCsv(colunas, r.linhas), VOCE);
+          arquivos.push(caminho);
+        }
+      });
+    }
+    if (importados) emitir(ctx, "apps", "mudou", slug, { dados: true });
+    return { formato: lidos.formato, lidos: lidos.lancamentos.length, importados, repetidos, arquivos, meses: [...porMes.keys()].sort() };
+  }
+
+  return { listar, manifesto, obter, registrar, fixar, mudarRegistro, importarExtrato };
+}
+
+export type ServicoApps = ReturnType<typeof criarServicoApps>;

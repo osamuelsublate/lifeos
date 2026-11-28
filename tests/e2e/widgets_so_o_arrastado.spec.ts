@@ -1,10 +1,12 @@
 // Só o arrastar: mover um widget para cima ou para baixo de um maior não leva os vizinhos de linha junto.
 import { test } from "@playwright/test";
 import { BASE, SOBRE, Teste, chamar, caixa, igual } from "./_comum.ts";
+import { arranjoPadrao } from "./inicio-ajuda.ts";
 
 const U = BASE + "?semtour#/";
 
 test("widgets_so_o_arrastado", async ({ browser: b }) => {
+  await arranjoPadrao(); // o arranjo também vive nas preferências do cofre: começa do padrão
   const t = new Teste("widgets_so_o_arrastado");
   const pg = await (await b.newContext({ viewport: { width: 1440, height: 1300 } })).newPage();
   t.ouvir(pg, false);

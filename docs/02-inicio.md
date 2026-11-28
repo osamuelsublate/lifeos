@@ -671,3 +671,22 @@ Aba Início, logo, trilha "LifeOS", `g` `i`, "Voltar ao Início" da página não
 ## 12. O tour desta tela
 
 A rota `''` tem um tour com 28 regiões (em `inicio.js`): a saudação e o estado, os três botões do cabeçalho, a grade, o topo do widget (arrastar), o nome e a contagem, as bordas (redimensionar), o menu ⋯, cada widget padrão, as quatro partes da galáxia (a cena, a legenda, o zoom, os atalhos), o seletor Gráfico/Skyline 3D e o widget genérico de app. As abas e o chat flutuante não fazem parte dele: estão no capítulo "O que aparece em todas as telas" do tour completo. Regiões cujo elemento não está na tela são puladas: no arranjo padrão do computador aparecem 27 (não há app novo); no celular, 24 (somem Planejar a semana, as bordas e o seletor do Skyline).
+
+## 13. Com a ponte (o produto)
+
+O que o protótipo simulava e agora é real (`front/assets/clientes/inicio.js`):
+
+| Widget ou parte | De onde vem |
+|---|---|
+| Saudação e data | O relógio da ponte, no fuso dela: "Bom dia" (5 h–12 h), "Boa tarde" (12 h–18 h), "Boa noite". |
+| Frase de estado, Entregas, Aprovações | As execuções, entregas e aprovações da loja (fatias do estado e SSE). |
+| Hoje na Agenda | Os eventos de hoje com horário (fatia `eventos`) e as tarefas abertas (fatia `tarefas`: as de hoje, depois as atrasadas, as sem data e as próximas). O "agora" é a hora da ponte. Marcar a caixa é `PATCH /api/tarefas/:id` otimista (volta, com aviso, se a ponte recusar). |
+| E-mail | Os cabeçalhos da fatia `email`, grupo "Precisa de você", ainda na caixa. |
+| Diário de hoje | A nota de hoje, pelo cliente do Diário. |
+| Hábitos | `grade_habitos` (52 semanas, da ponte); a sequência é a conta real dos dias seguidos com algum hábito; a dica diz "N de M hábitos" com os hábitos diários que valem. |
+| Memória (galáxia) | `GET /api/galaxia` (o índice do cofre), carregada ao abrir o Início; os atalhos contam `GET /api/entrada` e `GET /api/triagem?estado=pendente`. |
+| Próximas rotinas | As rotinas ligadas da loja, em ordem da próxima a rodar (`proxima`). |
+| Uso do plano | Só a fatia `uso` (ou o SSE `uso`) da frente de uso. Sem o dado do limite, cada medidor fica vazio ("—") com um `title` explicando; nunca um percentual estimado do custo. "O que mais usou" é o custo estimado das execuções dos últimos 7 dias. |
+| Widgets de artefato | Os de `ARTEFATOS` e os da chave `widgets_extra` das preferências (gravada pela frente de artefatos no "Virar widget": `"slug"`, `"artefato:slug"` ou `{ id, titulo, tipo, nota }`), que entram no topo uma vez. |
+| O arranjo | `localStorage` (`lifeos-inicio-v2`) e `.lifeos/preferencias.json`, na mesma chave, com `quando`: vale o mais novo. Um navegador sem arranjo seu abre o das preferências; a mudança feita em outro navegador chega pelo SSE (fora do meio de um gesto). A cópia para o cofre sai 0,5 s depois do último gesto. |
+| Planejar a semana | `POST /api/execucoes` com `/planejar-semana` (origem você, Opus). |

@@ -20,7 +20,9 @@ pessoa treina e marca.
 | `treino/plano.md` | o plano da semana | `/treino` |
 | `treino/AAAA-MM-DD.md` | o treino de um dia | `/treino` monta; a tela marca `feito` |
 | `treino/registro.csv` | cada série feita | a tela (tipo A) |
-| `treino/recordes.md` | as marcas pessoais | `/treino` |
+| `treino/recordes.md` | as marcas pessoais (a tabela e a lista `marcas` no frontmatter) | `/treino` |
+| `treino/recuperacao.md` | a recuperação e o sono dos últimos 7 dias, lidos do diário | `/treino` |
+| `treino/sessoes.csv` | o volume de cada dia treinado (0–100), para o gráfico do ano | `/treino` |
 
 ## Formato do plano (`plano.md`)
 
@@ -66,11 +68,37 @@ data,exercicio,series,reps,carga_kg
 ```markdown
 ---
 tipo: treino-recordes
+marcas:
+  - { exercicio: Agachamento livre, data: 2026-11-16, marca: "62,5 kg × 8" }
 ---
 
 | Exercício | Data | Marca |
 |---|---|---|
 | Agachamento livre | 2026-11-16 | 62,5 kg × 8 |
+```
+
+## Formato da recuperação (`recuperacao.md`)
+
+```markdown
+---
+tipo: treino-recuperacao
+data: 2026-11-26
+recuperacao: 0.64            # 0 a 1
+recuperacao_nota: "moderada: 2 noites curtas"
+sono_media: 6.88             # horas, nos últimos 7 dias
+meta_sono: 7.5
+noites:
+  - { data: 2026-11-20, dia: sex, horas: 6.8, treinou: true }
+---
+```
+
+A tela do Treino só lê a pasta `treino/`: o sono vem do diário por aqui, e não direto de `diario/`.
+
+## Formato das sessões (`sessoes.csv`)
+
+```csv
+data,volume
+2026-11-23,72
 ```
 
 ## Regras

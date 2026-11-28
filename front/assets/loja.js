@@ -262,7 +262,11 @@ const aprovacoes = []; // `GET /api/estado` → aprovacoes: as pendentes e as ú
 const APELIDOS = new Map(); // id provisório ("novo-1") → id da ponte
 const PROVISORIAS = new Set(); // execuções criadas aqui que a ponte ainda não confirmou
 const PEDIDO = new WeakMap(); // provisória → o título do pedido (para reconhecer a execução quando o SSE chega antes)
+// o título que uma página deu à execução logo depois de criar ("Enviar: Contrato…") continua na tela depois que a
+// ponte confirma; a ponte guarda o título do pedido
+const TITULO_DA_TELA = new WeakMap();
 let seqProvisoria = 0;
+let DESVIO_DO_RELOGIO = 0;
 /** O "hoje" dos dados de exemplo (só sem a ponte; com ela, a data do sistema no fuso da ponte). */
 const HOJE_DO_PROTOTIPO = '2026-11-26';
 const MODELOS_DA_PONTE = ['haiku', 'sonnet', 'opus', 'fable'];
@@ -303,8 +307,10 @@ function corrigirEndereco(de, para) {
 
 function adotar(r, n) {
   const antigo = r.id;
+  if (PEDIDO.has(r) && r.titulo !== PEDIDO.get(r)) TITULO_DA_TELA.set(r, r.titulo);
   PROVISORIAS.delete(r); APELIDOS.set(antigo, n.id); delete r.provisoria;
   const entrega = n.entrega; Object.assign(r, n); if (!entrega) delete r.entrega;
+  if (TITULO_DA_TELA.has(r)) r.titulo = TITULO_DA_TELA.get(r);
   corrigirEndereco(antigo, r.id);
   return r;
 }
@@ -317,7 +323,7 @@ function upsertExec(dado) {
     const p = [...PROVISORIAS].find((x) => PEDIDO.get(x) === n.titulo && x.gatilho === n.gatilho);
     if (p) return adotar(p, n);
   }
-  if (r) { const entrega = n.entrega; Object.assign(r, n); if (!entrega) delete r.entrega; return r; }
+  if (r) { const entrega = n.entrega; Object.assign(r, n); if (!entrega) delete r.entrega; if (TITULO_DA_TELA.has(r)) r.titulo = TITULO_DA_TELA.get(r); return r; }
   const k = execucoes.findIndex((x) => !x.provisoria && (Number(x.id) || 0) < (Number(n.id) || 0));
   if (k < 0) execucoes.push(n); else execucoes.splice(k, 0, n);
   return n;
@@ -330,7 +336,7 @@ function confirmar(r, dado) {
   const k = execucoes.findIndex((x) => x !== r && x.id === n.id);
   const ja = k >= 0 ? execucoes.splice(k, 1)[0] : null; // o SSE criou outra entrada: os dados dela são mais novos
   adotar(r, n);
-  if (ja) { const entrega = ja.entrega; Object.assign(r, ja); if (!entrega) delete r.entrega; }
+  if (ja) { const entrega = ja.entrega; Object.assign(r, ja); if (!entrega) delete r.entrega; if (TITULO_DA_TELA.has(r)) r.titulo = TITULO_DA_TELA.get(r); }
   return r;
 }
 
@@ -389,6 +395,7 @@ function decidirLocal(r, aprovado) {
   const e = [...r.etapas].reverse().find((x) => x.estado === 'aguardando');
   if (e) { e.estado = aprovado ? 'feito' : 'erro'; e.linhas.push(aprovado ? 'aprovado por você' : 'recusado por você: nada foi enviado'); }
   r.decisao = { tipo: aprovado ? 'aprovado' : 'recusado', quando: Date.now() };
+  r.aprovacao = null;
   if (r.estado === 'aguardando') { r.estado = aprovado ? 'rodando' : 'cancelado'; if (!aprovado) r.fim = Date.now(); }
   const ap = aprovacoes.find((a) => a.execucao === r.id && a.estado === 'pendente');
   if (ap) { ap.estado = aprovado ? 'aprovada' : 'recusada'; ap.decidida = Date.now(); }
@@ -405,8 +412,10 @@ export const loja = {
   avisar,
   exec(id) { const k = APELIDOS.get(String(id)) || String(id); return execucoes.find((r) => r.id === k); },
   /** A data de hoje (`AAAA-MM-DD`): a do sistema, no fuso da ponte; sem a ponte, a dos dados de exemplo. */
+  /** O instante de agora pelo relógio da ponte (ms); sem a ponte, o do navegador. */
+  agora() { return Date.now() + (LIGADA ? DESVIO_DO_RELOGIO : 0); },
   hoje(deslocamentoEmDias = 0) {
-    const quando = new Date(Date.now() + deslocamentoEmDias * 864e5);
+    const quando = new Date(this.agora() + deslocamentoEmDias * 864e5);
     if (!LIGADA) { const d = new Date(`${HOJE_DO_PROTOTIPO}T12:00:00`); d.setDate(d.getDate() + deslocamentoEmDias); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }
     try { return new Intl.DateTimeFormat('en-CA', { timeZone: this.estadoDaPonte?.fuso || undefined, year: 'numeric', month: '2-digit', day: '2-digit' }).format(quando); }
     catch { return `${quando.getFullYear()}-${String(quando.getMonth() + 1).padStart(2, '0')}-${String(quando.getDate()).padStart(2, '0')}`; }
@@ -439,8 +448,13 @@ export const loja = {
     if (!LIGADA) { alvos.forEach((n) => { n.lida = true; }); avisar(); return; }
     otimista(alvos, () => alvos.forEach((n) => { n.lida = true; }), () => ponte.post('/api/notificacoes/lidas', {}), 'Não deu para marcar os avisos como lidos');
   },
-  // o que espera o seu ok; com a ponte, também a execução interrompida (a ponte reiniciou) cuja aprovação segue pendente
-  aguardando() { return execucoes.filter((r) => r.estado === 'aguardando' || (r.estado === 'interrompida' && r.aprovacao)); },
+  // o que espera o seu ok em Aprovações. Com a ponte, só o que tem aprovação pendente (`r.aprovacao`): uma pergunta do
+  // chat também deixa a execução "aguardando", mas é respondida no chat; e a interrompida (a ponte reiniciou) cuja
+  // aprovação segue pendente também conta
+  aguardando() {
+    if (!LIGADA) return execucoes.filter((r) => r.estado === 'aguardando');
+    return execucoes.filter((r) => r.aprovacao && (r.estado === 'aguardando' || r.estado === 'interrompida'));
+  },
   rodando() { return execucoes.filter((r) => r.estado === 'rodando' || r.estado === 'fila'); },
   /**
    * Cria uma execução. Sem a ponte, entra na simulação. Com ela, é `POST /api/execucoes`: a execução provisória
@@ -521,8 +535,13 @@ export const loja = {
   recurso(nome, r) { RECURSOS.set(nome, r); },
   async carregar() {
     if (!ponte.ligada || !RECURSOS.size) return;
-    const estado = await ponte.get('/api/estado');
+    // a primeira vez usa o pedido que saiu junto com a carga deste módulo (em paralelo com a carga das páginas)
+    const previa = PREVIA; PREVIA = null;
+    let estado = previa ? await previa : null;
+    if (!estado || estado instanceof Error) estado = await ponte.get('/api/estado');
     loja.estadoDaPonte = estado;
+    // o relógio da ponte manda: a diferença entre o `agora` dela e o do navegador vale para `loja.agora()` e `hoje()`
+    if (typeof estado?.agora === 'number') DESVIO_DO_RELOGIO = estado.agora - Date.now();
     hidratada = true; marcarHidratada();
     for (const [nome, r] of RECURSOS) { try { r.carregar?.(estado[nome], estado); } catch (err) { console.error('[loja] carregar', nome, err); } }
     if (!sseLigado) {
@@ -550,6 +569,7 @@ export const loja = {
 };
 const RECURSOS = new Map();
 let sseLigado = false;
+let PREVIA = LIGADA ? ponte.get('/api/estado').catch((e) => e) : null;
 let hidratada = false;
 let marcarHidratada;
 const HIDRATADA = new Promise((ok) => { marcarHidratada = ok; });
@@ -579,6 +599,8 @@ function costurarEntregas(lista) {
   }
   if (novas) execucoes.sort(porNumero);
 }
+/** A skill da lista da ponte (`GET /api/skills`) tem quase tudo o que as páginas leem; o histórico de aprendizados só vem na página dela. */
+const daSkill = (x) => ({ aprendizados: [], ...x });
 function upsertPor(arr, chave, dado) {
   const k = arr.findIndex((x) => x[chave] === dado[chave]);
   if (k >= 0) Object.assign(arr[k], dado); else arr.unshift(dado);
@@ -636,8 +658,8 @@ const CENTRAIS = {
   },
   skills: {
     lote: true,
-    carregar(lista) { if (Array.isArray(lista)) trocar(skills, lista); },
-    aplicar({ op, dado }) { if (op === 'recarregar') return void recarregar('skills'); if (dado?.nome) upsertPor(skills, 'nome', dado); },
+    carregar(lista) { if (Array.isArray(lista)) trocar(skills, lista.map(daSkill)); },
+    aplicar({ op, dado }) { if (op === 'recarregar') return void recarregar('skills'); if (dado?.nome) upsertPor(skills, 'nome', daSkill(dado)); },
   },
   rotinas: {
     lote: true,

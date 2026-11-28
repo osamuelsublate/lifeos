@@ -127,6 +127,33 @@
 .gm-j-corpo textarea { flex: 1; border: 0; outline: 0; resize: none; background: transparent; color: var(--fg); font: 14px/1.6 var(--f); padding: 10px 0; }
 .gm-j-pe { display: flex; align-items: center; gap: 8px; padding: 10px 14px; flex: none; }
 
+/* a faixa do conector (sem o Gmail: a caixa de demonstração) */
+.gm-faixa { display: flex; align-items: center; gap: 10px; margin: 0 0 8px; padding: 9px 14px; border-radius: 12px; border: 1px solid color-mix(in srgb, var(--atencao) 40%, transparent); background: color-mix(in srgb, var(--atencao) 10%, var(--bg)); font-size: 13px; flex: none; }
+.gm-faixa > .ic { color: var(--atencao); flex: none; }
+.gm-faixa span { flex: 1; min-width: 0; }
+.gm-faixa b { font-weight: 600; margin-right: 4px; }
+.gm-faixa a { white-space: nowrap; font-weight: 600; }
+/* a fila de ações: "pendente" até o Gmail confirmar */
+.gm-et.pend { background: color-mix(in srgb, var(--atencao) 16%, transparent); color: var(--fg); }
+.gm-et.perigo { background: color-mix(in srgb, var(--perigo) 16%, transparent); color: var(--fg); }
+.gm-sinc { display: inline-flex; align-items: center; gap: 5px; }
+.gm-sinc .ic { width: 13px; height: 13px; color: var(--atencao); }
+.gm-linha.foco { box-shadow: inset 3px 0 0 var(--link); }
+div.gm-linha { cursor: default; }
+/* o corpo: só texto; as imagens ficam bloqueadas */
+.gm-bloq { display: flex; align-items: flex-start; gap: 8px; padding: 8px 12px; border-radius: 8px; background: var(--neutro-sutil); color: var(--fg-suave); font-size: 12px; }
+.gm-bloq .ic { width: 15px; height: 15px; flex: none; margin-top: 1px; }
+.gm-carregando, .gm-girando { display: flex; align-items: center; gap: 8px; color: var(--fg-suave); font-size: 13px; }
+.gm-girando { margin: -4px 0 8px; }
+.gm-compor.girando .gm-rasc-ed { opacity: .5; }
+.gm-suspeito { display: block; margin-top: 4px; font-size: 12px; color: var(--perigo); }
+/* o seletor do adiar e a lista dos atalhos (nos menus da casca) */
+.menu .gm-adiar-data { display: grid; gap: 4px; padding: 4px 8px 2px; font-size: 12px; color: var(--fg-suave); }
+.menu .gm-adiar-data input { font: inherit; font-size: 13px; color: var(--fg); background: var(--bg-inset); border: 1px solid var(--borda); border-radius: var(--r); padding: 4px 6px; }
+.menu button small { margin-left: auto; }
+.gm-atalho { display: flex; align-items: center; gap: 10px; padding: 3px 8px; font-size: 13px; }
+.gm-atalho kbd { margin: 0; min-width: 84px; font-size: 12px; }
+
 .gm-veu { display: none; }
 @media (max-width: 1100px) { .gm-linha { grid-template-columns: 32px 28px 140px minmax(0, 1fr) auto 70px; } .gm-aba { min-width: 0; } }
 @media (max-width: 760px) {
@@ -155,4 +182,5 @@
   .gm-rem { margin-left: 0; }
   .gm-pag { display: none; }
   .gm-janela { right: 8px; }
+  .gm-faixa { margin: 0 8px 6px; flex-wrap: wrap; }
 }
