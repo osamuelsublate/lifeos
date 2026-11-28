@@ -44,7 +44,7 @@ Faz o retrato revisado de um artefato e pede para publicar. Nada sai do LifeOS s
    conector.** Se for recusada, nada saiu: diga isso.
 7. Com a resposta da aprovação, atualize `## Compartilhado` (o link, com quem, desde quando, validade; ou "publicação
    recusada por você: nada saiu") e `publicado` na nota companheira.
-8. Termine chamando `mcp__lifeos__entregar` com `tipo: artefato`, `artefato: <slug>`, `titulo` liderando pelo
+8. Termine chamando `mcp__lifeos__entregar` com `tipo: criado`, `artefato: <slug>`, `titulo` liderando pelo
    resultado ("Pronto para publicar: Gastos de novembro, esperando o seu ok" ou "Publicado: Gastos de novembro, para
    quem tiver o link"), `resumo` com o que a revisão tirou em uma linha, no `md` a lista da revisão (o que saiu, o que
    ficou e por quê), e `onde` com a página do artefato (rota `memoria/artefatos/<slug>`).

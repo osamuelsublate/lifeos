@@ -119,7 +119,7 @@ Toda skill termina chamando `mcp__lifeos__entregar` uma vez, com:
 
 | Campo | O que é |
 |---|---|
-| `tipo` | Um destes: `plano`, `resumo`, `achado`, `relatorio`, `rascunho`, `resposta`, `criado`, `problema`, `artefato` |
+| `tipo` | Um destes: `plano`, `resumo`, `achado`, `relatorio`, `rascunho`, `resposta`, `criado`, `problema` |
 | `titulo` | A manchete: o resultado, em uma frase ("Sua caixa de entrada foi triada: 7 itens") |
 | `resumo` | Uma linha com o essencial ("4 viraram tarefa, 2 rabiscos, 1 para você decidir") |
 | `md` | O texto completo, em Markdown simples (títulos `##`, tabelas, listas, `- [ ]`, `[[nota]]`) |
@@ -138,8 +138,7 @@ Quando usar cada tipo:
 | `relatorio` | Um fechamento ou uma revisão com números (finanças, hábitos) |
 | `rascunho` | Um texto para a pessoa terminar |
 | `resposta` | Um pedido livre ou uma pergunta à memória |
-| `criado` | Algo novo ficou pronto: uma skill, uma rotina, um app |
-| `artefato` | Um artefato foi criado, ajustado ou está pronto para publicar |
+| `criado` | Algo novo ficou pronto: uma skill, uma rotina, um app, um artefato (criado, ajustado ou pronto para publicar; passe o slug em `artefato`) |
 | `problema` | Não deu: o que não saiu, por quê e o que fazer. Prefira dizer isso a entregar pela metade |
 
 A entrega também vira nota em `entregas/` (a ponte grava; você não escreve lá).

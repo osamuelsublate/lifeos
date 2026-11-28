@@ -38,7 +38,7 @@ Aplica um ajuste num artefato e grava como uma versão nova. A anterior continua
 5. Confira nos dois temas, claro e escuro, e na largura do celular.
 6. Na nota companheira, atualize `versao`, `atualizada` e acrescente no topo de `## Versões` a linha
    `- vN+1 · AAAA-MM-DD · Claude · <o ajuste em poucas palavras>`. Não mexa em `## Anotações`.
-7. Termine chamando `mcp__lifeos__entregar` com `tipo: artefato`, `artefato: <slug>`, `titulo` liderando pelo
+7. Termine chamando `mcp__lifeos__entregar` com `tipo: criado`, `artefato: <slug>`, `titulo` liderando pelo
    resultado ("Ajustado: Gastos de novembro por categoria (v3)"), `resumo` com o que mudou em uma linha, um `md` curto
    (o que mudou e que a versão anterior continua guardada) e `onde` com a página do artefato (rota
    `memoria/artefatos/<slug>`).

@@ -41,7 +41,7 @@ Monta um artefato novo das notas: escolhe a forma, escreve o `v1.html` e a nota 
    como `[[…]]`), `publicado: false`, `feito_por: "/artefato"`, e o corpo: Feito de, Versões, Compartilhado
    ("Não sai do LifeOS."), Anotações vazia.
 7. Confira o HTML: abre sem erro, não busca nada fora, as cores servem nos dois temas.
-8. Termine chamando `mcp__lifeos__entregar` com `tipo: artefato`, `artefato: <slug>`, `titulo` liderando pelo
+8. Termine chamando `mcp__lifeos__entregar` com `tipo: criado`, `artefato: <slug>`, `titulo` liderando pelo
    resultado ("Pronto: Gastos de novembro por categoria"), `resumo` com a forma e de quantas notas foi feito, um `md`
    curto (o que o artefato mostra e de onde vêm os dados) e `onde` com a página do artefato (rota
    `memoria/artefatos/<slug>`).
