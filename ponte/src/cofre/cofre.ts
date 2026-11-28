@@ -7,7 +7,9 @@ import type { Autor, NotaLida, ServicoCofre } from "../contrato/servicos.ts";
 import { ErroDaPonte, conflito, naoAchou } from "../nucleo/erros.ts";
 import type { Barramento, Operacao } from "../nucleo/eventos.ts";
 import { PASTA_LIXEIRA, ehIgnorado, juntar, nomeDe, normalizar, pastaDe, resolverNoCofre } from "./caminhos.ts";
-import { acharLigacoes, analisarNota, escreverNota, reescreverLigacoes } from "./formato.ts";
+import { chaveDoAlvo, ehNota as ehNotaDoIndice } from "../indice/ler.ts";
+import { Resolvedor } from "../indice/resolver.ts";
+import { acharLigacoes, analisarNota, escreverNota, reescreverLigacoesCom } from "./formato.ts";
 import type { GitDoCofre } from "./git.ts";
 
 /**
@@ -372,7 +374,7 @@ export class CofreDoDisco implements ServicoCofre {
       mapa.set(origem, destino);
     }
 
-    // quem aponta para o que vai mudar (lido antes de mover, com o mapa de nomes de agora)
+    // quem aponta para o que vai mudar (decidido antes de mover, com as notas de agora)
     const aReescrever = await this.planejarReescrita(mapa);
 
     await mkdir(dirname(this.abs(destino)), { recursive: true });
@@ -384,10 +386,7 @@ export class CofreDoDisco implements ServicoCofre {
     await this.marcarProprio(origem);
     await this.marcarProprio(destino);
 
-    for (const r of aReescrever) {
-      await this.gravarAtomico(r.caminho, escreverNota({ fm: normalizarDatas(r.fm) as Record<string, unknown>, corpo: r.corpo }));
-      await this.marcarProprio(r.caminho);
-    }
+    const reescritas = await this.aplicarReescrita(aReescrever);
 
     // eventos, índice e o commit (único) do usuário
     const resumo = `movi ${origem} para ${destino}`;
@@ -401,51 +400,82 @@ export class CofreDoDisco implements ServicoCofre {
       this.op.git.marcarMudancaDoUsuario(origem, resumo);
       this.op.git.marcarMudancaDoUsuario(destino, resumo);
     }
-    const reescritas = aReescrever.map((r) => r.caminho);
     for (const c of reescritas) if (![...mapa.values()].includes(c)) this.depoisDeMudar(c, "mudou", autor, resumo);
     if (autor.tipo === "voce") await this.op.git.descarregar();
     return { reescritas };
   }
 
-  /** As notas com ligações para algum caminho de `mapa` (velho → novo), já com o texto reescrito. */
-  private async planejarReescrita(mapa: Map<string, string>) {
-    const todas = await this.listar("", { recursivo: true, extensao: ".md" });
-    const saida: Array<{ caminho: string; fm: Record<string, unknown>; corpo: string }> = [];
-    for (const c of todas) {
+  /**
+   * As notas com ligações que deixariam de apontar para a mesma nota depois de `mapa` (velho → novo), e como trocar
+   * cada uma. A resolução é a do índice (`Resolvedor`): caminho inteiro, pasta relativa, fim de caminho e só o nome,
+   * sem diferenciar maiúsculas e em NFC. Cada ocorrência é decidida sozinha: a que resolve para o que mudou de lugar
+   * vai para o caminho novo; `[[casa]]` que aponta para `casa.md` fica, mesmo que `projetos/casa.md` mude de lugar. O texto não vai no plano: `aplicarReescrita` relê cada nota
+   * logo antes de gravar, para não perder o que a pessoa salvou no meio.
+   *
+   * `notasMudam: false` (juntar duplicatas): nada muda de lugar no disco; só as ligações passam de `velho` a `novo`.
+   */
+  private async planejarReescrita(mapa: Map<string, string>, op: { notasMudam?: boolean } = {}): Promise<PlanoDeReescrita[]> {
+    const notasMudam = op.notasMudam ?? true;
+    const todas = await this.listar("", { recursivo: true });
+    const notas = todas.filter(ehNotaDoIndice);
+    const novoDe = new Map([...mapa].map(([velho, novo]) => [chaveDeComparar(velho), novo]));
+    const depoisDe = (c: string) => novoDe.get(chaveDeComparar(c)) ?? c;
+    const antes = new Resolvedor();
+    const depois = new Resolvedor();
+    for (const c of notas) {
+      antes.adicionar(c);
+      depois.adicionar(depoisDe(c));
+    }
+    if (!notasMudam) for (const velho of mapa.keys()) depois.remover(velho);
+
+    const saida: PlanoDeReescrita[] = [];
+    for (const c of notas) {
+      if (!/\.md$/i.test(c)) continue;
+      if (!notasMudam && novoDe.has(chaveDeComparar(c))) continue; // a que sai (juntar duplicatas) não se reescreve
       const texto = await readFile(this.abs(c), "utf8").catch(() => "");
-      if (!texto.includes("[[")) continue;
-      const bruta = analisarNota(texto);
-      if (bruta.fm.__frontmatter_invalido) continue;
-      let corpo = bruta.corpo;
-      let fm = bruta.fm;
-      let mudou = false;
-      const alvos = [...acharLigacoes(corpo), ...acharLigacoes(JSON.stringify(fm))];
-      for (const alvo of new Set(alvos)) {
-        const resolvido = await this.resolverLigacao(alvo);
-        const novo = resolvido ? mapa.get(resolvido) : undefined;
-        if (!resolvido || !novo) continue;
-        const corpoNovo = reescreverLigacoes(corpo, resolvido, novo);
-        const fmNovo = reescreverNoFm(fm, resolvido, novo);
-        if (corpoNovo !== corpo || fmNovo !== fm) mudou = true;
-        corpo = corpoNovo;
-        fm = fmNovo;
-      }
-      if (mudou) saida.push({ caminho: mapa.get(c) ?? c, fm, corpo });
+      if (!texto.includes("[[") && !/^de:/m.test(texto)) continue;
+      const c2 = notasMudam ? depoisDe(c) : c;
+      const trocar = (alvo: string): string | null => {
+        const era = antes.resolver(c, chaveDoAlvo(c, alvo));
+        if (!era) return null;
+        const vai = depoisDe(era);
+        // aponta para o que mudou de lugar: vai para o caminho novo inteiro
+        if (vai !== era) return tira(vai);
+        // aponta para uma nota que fica, mas a ligação passaria a achar outra (a nota que liga mudou de pasta, ou a
+        // movida tomou o nome): vai para o caminho inteiro da que fica
+        const sera = depois.resolver(c2, chaveDoAlvo(c2, alvo));
+        if (sera !== null && chaveDeComparar(sera) === chaveDeComparar(era)) return null;
+        return tira(era);
+      };
+      const r = reescreverNota(texto, trocar);
+      if (r !== null) saida.push({ caminho: c2, trocar });
     }
     return saida;
+  }
+
+  /** Relê cada nota do plano e grava a versão com as ligações trocadas. Devolve as que mudaram. */
+  private async aplicarReescrita(plano: PlanoDeReescrita[]): Promise<string[]> {
+    const gravadas: string[] = [];
+    for (const r of plano) {
+      const texto = await readFile(this.abs(r.caminho), "utf8").catch(() => null);
+      if (texto === null) continue;
+      const novo = reescreverNota(texto, r.trocar);
+      if (novo === null) continue;
+      await this.gravarAtomico(r.caminho, novo);
+      await this.marcarProprio(r.caminho);
+      gravadas.push(r.caminho);
+    }
+    return gravadas;
   }
 
   /** Faz as ligações para `de` apontarem para `para` (juntar duplicatas). Devolve as notas reescritas. */
   async redirecionarLigacoes(de: string, para: string, autor: Autor = VOCE): Promise<string[]> {
     const origem = this.relativo(de);
     const destino = this.relativo(para);
-    const plano = (await this.planejarReescrita(new Map([[origem, destino]]))).filter((r) => r.caminho !== origem);
-    for (const r of plano) {
-      await this.gravarAtomico(r.caminho, escreverNota({ fm: normalizarDatas(r.fm) as Record<string, unknown>, corpo: r.corpo }));
-      await this.marcarProprio(r.caminho);
-      this.depoisDeMudar(r.caminho, "mudou", autor, `apontei as ligações de ${tira(origem)} para ${tira(destino)}`);
-    }
-    return plano.map((r) => r.caminho);
+    const plano = await this.planejarReescrita(new Map([[origem, destino]]), { notasMudam: false });
+    const gravadas = await this.aplicarReescrita(plano);
+    for (const c of gravadas) this.depoisDeMudar(c, "mudou", autor, `apontei as ligações de ${tira(origem)} para ${tira(destino)}`);
+    return gravadas;
   }
 
   /** Todos os arquivos de uma pasta (inclusive os que começam com ponto). */
@@ -562,18 +592,50 @@ export class CofreDoDisco implements ServicoCofre {
   }
 }
 
-/** Reescreve ligações em propriedades de texto (`relacionada: "[[x]]"`, listas de ligações). */
-function reescreverNoFm(fm: Record<string, unknown>, de: string, para: string): Record<string, unknown> {
+interface PlanoDeReescrita {
+  /** Onde a nota está depois de mover. */
+  caminho: string;
+  /** O alvo novo de uma ligação (sem `.md`), ou null para deixar como está. */
+  trocar: (alvo: string) => string | null;
+}
+
+/** Para comparar caminhos: NFC e sem diferenciar maiúsculas (como as chaves do índice). */
+const chaveDeComparar = (c: string) => c.normalize("NFC").toLowerCase();
+
+/**
+ * O texto da nota com as ligações trocadas (no corpo e nas propriedades), ou null se nada muda. Frontmatter quebrado
+ * não se reescreve (gravar perderia o que a pessoa escreveu nele).
+ */
+function reescreverNota(texto: string, trocar: (alvo: string) => string | null): string | null {
+  const bruta = analisarNota(texto);
+  if (bruta.fm.__frontmatter_invalido) return null;
+  const corpo = reescreverLigacoesCom(bruta.corpo, trocar);
+  const fm = reescreverNoFm(bruta.fm, trocar);
+  if (corpo === bruta.corpo && fm === bruta.fm) return null;
+  return escreverNota({ fm: normalizarDatas(fm) as Record<string, unknown>, corpo });
+}
+
+/**
+ * Reescreve ligações em propriedades de texto (`relacionada: "[[x]]"`, listas de ligações) e, num artefato, as notas
+ * de origem (`de: [financas/2026-11.md]`, sem colchetes, que o índice também lê como ligação).
+ */
+function reescreverNoFm(fm: Record<string, unknown>, trocar: (alvo: string) => string | null): Record<string, unknown> {
   let mudou = false;
-  const troca = (v: unknown): unknown => {
+  const troca = (v: unknown, k: string): unknown => {
     if (typeof v === "string" && v.includes("[[")) {
-      const n = reescreverLigacoes(v, de, para);
+      const n = reescreverLigacoesCom(v, trocar);
       if (n !== v) mudou = true;
       return n;
     }
-    if (Array.isArray(v)) return v.map(troca);
+    if (typeof v === "string" && k === "de" && fm.tipo === "artefato" && v.trim()) {
+      const novo = trocar(v.trim());
+      if (novo === null) return v;
+      mudou = true;
+      return /\.md$/i.test(v.trim()) ? `${novo}.md` : novo;
+    }
+    if (Array.isArray(v)) return v.map((x) => troca(x, k));
     return v;
   };
-  const novo = Object.fromEntries(Object.entries(fm).map(([k, v]) => [k, troca(v)]));
+  const novo = Object.fromEntries(Object.entries(fm).map(([k, v]) => [k, troca(v, k)]));
   return mudou ? novo : fm;
 }
