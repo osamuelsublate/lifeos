@@ -1,5 +1,4 @@
 import { existsSync } from "node:fs";
-import type { ServicoIndice } from "../contrato/servicos.ts";
 import type { Config } from "../nucleo/config.ts";
 import type { Contexto } from "../nucleo/contexto.ts";
 import { CofreDoDisco } from "./cofre.ts";
@@ -39,7 +38,6 @@ export function prepararCofre(ctx: Contexto, op: Registro = {}): Montado {
     raiz: () => ctx.config.pastaDoCofre,
     eventos: ctx.eventos,
     git,
-    indice: () => ctx.servicos.get("indice") as ServicoIndice | undefined,
   });
   const m: Montado = { cofre, git, observador: null, log: op.log };
   montados.set(ctx, m);
@@ -68,18 +66,11 @@ export function iniciarObservador(ctx: Contexto): Observador | null {
     esperaMs: Number.isFinite(espera) && espera >= 0 ? espera : 150,
     foiProprio: (c, mtime) => m.cofre.foiProprio(c, mtime),
     aoFalhar: (e) => m.log?.warn({ err: e }, "observador do cofre"),
-    aoMudar: async (mudancas) => {
-      const indice = ctx.servicos.get("indice") as ServicoIndice | undefined;
+    // o índice escuta o `muda` de `recurso: "nota"` (criou/mudou → atualizar, removeu → remover)
+    aoMudar: (mudancas) => {
       for (const x of mudancas) {
         m.cofre.invalidar(x.caminho);
         ctx.eventos.mudou({ recurso: "nota", id: x.caminho, op: x.op, dado: { deFora: true } });
-        if (indice && /\.md$/i.test(x.caminho)) {
-          try {
-            await (x.op === "removeu" ? indice.remover(x.caminho) : indice.atualizar(x.caminho));
-          } catch (e) {
-            m.log?.warn({ err: e, caminho: x.caminho }, "índice não atualizou");
-          }
-        }
       }
     },
   });

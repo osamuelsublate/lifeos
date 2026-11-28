@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import { appendFile, mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { validarFrontmatter } from "../contrato/notas.ts";
-import type { Autor, NotaLida, ServicoCofre, ServicoIndice } from "../contrato/servicos.ts";
+import type { Autor, NotaLida, ServicoCofre } from "../contrato/servicos.ts";
 import { ErroDaPonte, conflito, naoAchou } from "../nucleo/erros.ts";
 import type { Barramento, Operacao } from "../nucleo/eventos.ts";
 import { PASTA_LIXEIRA, ehIgnorado, juntar, nomeDe, normalizar, pastaDe, resolverNoCofre } from "./caminhos.ts";
@@ -15,7 +15,8 @@ import type { GitDoCofre } from "./git.ts";
  *
  * - Toda entrada passa por `resolver` (caminhos.ts).
  * - Escrita atômica: arquivo temporário na mesma pasta + `rename`.
- * - Toda escrita emite `muda` `{ recurso: "nota", id: caminho, op }` e, se o autor é você, marca a mudança para o
+ * - Toda escrita emite `muda` `{ recurso: "nota", id: caminho, op }` (o índice escuta esse evento e se atualiza) e,
+ *   se o autor é você, marca a mudança para o
  *   commit agrupado. A escrita de uma execução entra no commit da execução (quem fecha a execução chama
  *   `ServicoGit.commitDaExecucao`).
  * - O observador (observador.ts) ignora as escritas daqui, por `foiProprio`.
@@ -34,7 +35,6 @@ export interface OpcoesDoCofre {
   raiz: () => string;
   eventos: Barramento;
   git: GitDoCofre;
-  indice?: () => ServicoIndice | undefined;
 }
 
 const VOCE: Autor = { tipo: "voce" };
@@ -277,11 +277,6 @@ export class CofreDoDisco implements ServicoCofre {
     this.invalidar(rel);
     this.op.eventos.mudou({ recurso: "nota", id: rel, op, dado });
     if (autor.tipo === "voce") this.op.git.marcarMudancaDoUsuario(rel, resumo);
-    const indice = this.op.indice?.();
-    if (indice && /\.md$/i.test(rel)) {
-      const p = op === "removeu" ? indice.remover(rel) : indice.atualizar(rel);
-      p.catch(() => undefined);
-    }
   }
 
   async gravarNota(caminho: string, nota: { fm: Record<string, unknown>; corpo: string }, autor: Autor = VOCE): Promise<NotaLida> {

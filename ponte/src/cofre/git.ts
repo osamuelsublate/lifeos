@@ -119,7 +119,8 @@ export function assuntoDaExecucao(ex: Pick<Execucao, "id" | "titulo" | "fluxo">)
 
 export class GitDoCofre implements ServicoGit {
   private fila: Promise<unknown> = Promise.resolve();
-  private pendentes = new Map<string, string>();
+  private pendentes = new Set<string>();
+  private resumos: string[] = [];
   private timer: NodeJS.Timeout | null = null;
   private readonly esperaMs: number;
   private fechado = false;
@@ -145,7 +146,7 @@ export class GitDoCofre implements ServicoGit {
       if (!existsSync(this.raiz)) return null;
       await garantirRepositorio(this.raiz);
       // tudo o que mudou, menos o que o usuário mexeu pelo app e ainda não foi commitado (esse vai como "você")
-      const specs = [".", `:(exclude)${PASTA_LIXEIRA}`, ...[...this.pendentes.keys()].map((p) => `:(exclude,literal)${p}`)];
+      const specs = [".", `:(exclude)${PASTA_LIXEIRA}`, ...[...this.pendentes].map((p) => `:(exclude,literal)${p}`)];
       await git(this.raiz, ["add", "-A", "--pathspec-from-file=-", "--pathspec-file-nul"], { entrada: specs.join("\0") });
       const nada = await rodarGit(this.raiz, ["diff", "--cached", "--quiet"]);
       if (nada.codigo === 0) return null;
@@ -156,7 +157,8 @@ export class GitDoCofre implements ServicoGit {
 
   marcarMudancaDoUsuario(caminho: string, resumo: string): void {
     if (this.fechado) return;
-    this.pendentes.set(caminho, resumo);
+    this.pendentes.add(caminho);
+    if (resumo && !this.resumos.includes(resumo)) this.resumos.push(resumo);
     if (this.timer) clearTimeout(this.timer);
     this.timer = setTimeout(() => {
       this.timer = null;
@@ -171,13 +173,15 @@ export class GitDoCofre implements ServicoGit {
       clearTimeout(this.timer);
       this.timer = null;
     }
-    const lote = new Map(this.pendentes);
+    const lote = new Set(this.pendentes);
+    const resumos = this.resumos;
     this.pendentes.clear();
+    this.resumos = [];
     if (!lote.size) return this.enfileirar(async () => null);
     return this.enfileirar(async () => {
       if (!existsSync(this.raiz)) return null;
       const repo = await garantirRepositorio(this.raiz);
-      if (repo.gitignore) lote.set(".gitignore", "");
+      if (repo.gitignore) lote.add(".gitignore");
       const caminhos = [...lote.keys()].filter((c) => c && !c.startsWith(`${PASTA_LIXEIRA}/`) && c !== PASTA_LIXEIRA);
       if (!caminhos.length) return null;
       // só o que existe no disco ou o git já conhece (um arquivo criado e apagado no mesmo lote não conta)
@@ -197,7 +201,6 @@ export class GitDoCofre implements ServicoGit {
         .split("\0")
         .filter((k) => k && validos.some((c) => cobre(c, k)));
       if (!mudados.length) return null;
-      const resumos = [...new Set(lote.values())].filter(Boolean);
       const primeiro = resumos[0] ?? "mudanças no cofre";
       const assunto = `você: ${primeiro}${resumos.length > 1 ? ` (e mais ${resumos.length - 1})` : ""}`;
       const args = ["commit", "-q", "--no-verify", "-m", assunto];
