@@ -1,0 +1,17 @@
+# Campos: nome · skill (o prompt) · quando (frequencia diaria|dias_uteis|semanal|mensal, dias, hora) · cron (derivado de quando) · modelo (haiku|sonnet|opus|fable) · teto_usd (por execução) · livre/aprovacao/nunca (ferramentas) · avisa (entrega|aprovacao|problema) · ligada · perdida (rodar|pular).
+nome: Diário
+skill: /diario
+quando:
+  frequencia: diaria
+  dias: [seg, ter, qua, qui, sex, sab, dom]
+  hora: "22:30"
+cron: "30 22 * * *"
+modelo: opus
+teto_usd: 0.40
+# O diário não sai do computador: nenhum conector, nada da web.
+livre: [Read, Grep, Glob, Edit, Write, mcp__lifeos__entregar]
+aprovacao: []
+nunca: [Bash, WebFetch, WebSearch, mcp__lifeos__publicar_artefato]
+avisa: [entrega, problema]
+ligada: false
+perdida: rodar

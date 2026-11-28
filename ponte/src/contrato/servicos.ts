@@ -1,5 +1,5 @@
 import type { AcaoDeIntegracao, NovaAcao } from "./acoes.ts";
-import type { DecisaoDeAprovacao, Execucao, PedidoDeExecucao } from "./execucao.ts";
+import type { ColunasDePermissao, DecisaoDeAprovacao, Execucao, PedidoDeExecucao } from "./execucao.ts";
 import type { Validacao } from "./notas.ts";
 
 /**
@@ -74,8 +74,28 @@ export interface ServicoIndice {
 /** `ctx.servicos.get("execucoes")` — frente execuções. */
 export interface ServicoExecucoes {
   /** Abre uma execução (entra na fila; no máximo 2 rodando). */
-  abrir(pedido: PedidoDeExecucao, extra?: { rotina?: string; teto?: number; maxTurnos?: number; allowedTools?: string[] }): Execucao;
+  abrir(
+    pedido: PedidoDeExecucao,
+    extra?: {
+      rotina?: string;
+      teto?: number;
+      maxTurnos?: number;
+      /**
+       * Restringe as ferramentas que o Claude VÊ (opção `tools` do SDK). `allowedTools` só pré-aprova e não
+       * restringe; por isso o lote `/aplicar-acoes` usa isto. Sem isto, valem as ferramentas padrão.
+       */
+      ferramentas?: string[];
+      /** Tira ferramentas do contexto (opção `disallowedTools`), além das da coluna "nunca". */
+      semFerramentas?: string[];
+      /** A data do disparo (`AAAA-MM-DD`), para a rotina atrasada trabalhar sobre o dia certo. */
+      dataDoDisparo?: string;
+      /** As colunas de permissão da rotina (agendador). Sem isto, vale a de Permissões/da skill. */
+      colunas?: ColunasDePermissao;
+    },
+  ): Execucao;
   obter(id: string): Execucao | undefined;
+  /** Opcional: as execuções mais recentes, da mais nova para a mais antiga (histórico de skills e rotinas). */
+  listar?(filtro?: { fluxo?: string; rotina?: string; limite?: number }): Execucao[];
   cancelar(id: string): boolean;
   /** Resolve quando a execução termina (feito, erro, cancelado, interrompida). */
   esperar(id: string): Promise<Execucao>;
@@ -95,6 +115,8 @@ export interface ServicoEntregas {
     resumo: string;
     md: string;
     onde?: Array<[string, string]>;
+    /** O slug de um artefato para mostrar embutido na entrega. */
+    artefato?: string | null;
     dominio?: string | null;
   }): Promise<{ id: string; caminho: string }>;
 }
@@ -106,9 +128,12 @@ export interface ServicoNotificacoes {
 
 /** `ctx.servicos.get("propostas")` — triagem e caixa de entrada. */
 export interface ServicoPropostas {
-  criar(p: { tipo: "destino" | "ligacao" | "nota_nova" | "evento"; alvo?: string; dados: Record<string, unknown>; execucao: string }): string;
+  criar(p: { tipo: TipoDeProposta; alvo?: string; motivo: string; dados: Record<string, unknown>; execucao: string }): string;
 }
 
+/** Os tipos de proposta (convenção em `cofre-modelo/CLAUDE.md`); `evento` = evento proposto na Agenda (tracejado). */
+export const TIPOS_DE_PROPOSTA = ["destino", "ligar", "nota_nova", "duplicada", "solta", "continuar", "rever", "evento"] as const;
+export type TipoDeProposta = (typeof TIPOS_DE_PROPOSTA)[number];
 /** `ctx.servicos.get("acoes")` — frente integrações (ver contrato/acoes.ts). */
 export interface ServicoAcoes {
   enfileirar(a: NovaAcao): AcaoDeIntegracao;

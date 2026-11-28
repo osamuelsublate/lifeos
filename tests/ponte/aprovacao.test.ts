@@ -41,3 +41,50 @@ describe("regra de aprovação", () => {
     expect(decidir("rotina", "mcp__lifeos__entregar", { livre: [], aprovacao: [], nunca: [] })).toBe("liberar");
   });
 });
+
+describe("trava de caminho e regras com argumento (revisão de 28/11)", () => {
+  const amb = { raizDoCofre: "/home/x/lifeos" };
+  const vazio = { livre: [], aprovacao: [], nunca: [] };
+  const todas = ["voce", "sugestao", "rotina", "tarefa"] as const;
+
+  it("Read/Edit/Write fora do cofre é negado para qualquer origem", () => {
+    for (const o of todas) {
+      expect(decidir(o, "Read", vazio, { file_path: "/home/x/.ssh/id_rsa" }, amb)).toBe("negar");
+      expect(decidir(o, "Edit", { ...vazio, livre: ["Edit"] }, { file_path: "/home/x/.bashrc" }, amb)).toBe("negar");
+      expect(decidir(o, "Write", { ...vazio, livre: ["Write(/**)"] }, { file_path: "../fora.md" }, amb)).toBe("negar");
+      expect(decidir(o, "Grep", vazio, { path: "/etc" }, amb)).toBe("negar");
+    }
+  });
+  it("sem a raiz do cofre, ferramenta de arquivo com caminho é negada", () => {
+    expect(decidir("voce", "Read", vazio, { file_path: "notas.md" })).toBe("negar");
+  });
+  it("escrita em caminho protegido é negada mesmo pedida por você", () => {
+    for (const p of [".git/config", ".lixeira/x.md", ".lifeos/rotinas/x.yaml", ".claude/settings.json", ".claude/settings.local.json", ".mcp.json", "CLAUDE.md", "email/CLAUDE.md"]) {
+      expect(decidir("voce", "Edit", { ...vazio, livre: ["Edit(/**)"] }, { file_path: `/home/x/lifeos/${p}` }, amb), p).toBe("negar");
+    }
+    expect(decidir("voce", "Read", vazio, { file_path: "/home/x/lifeos/.env.local" }, amb)).toBe("negar");
+  });
+  it("ler dentro do cofre é livre; Grep sem path é livre", () => {
+    expect(decidir("rotina", "Read", vazio, { file_path: "/home/x/lifeos/diario/2026-11-26.md" }, amb)).toBe("liberar");
+    expect(decidir("rotina", "Grep", vazio, { pattern: "x" }, amb)).toBe("liberar");
+  });
+  it("Edit(/diario/**) em livre só libera dentro de diario/", () => {
+    const c = { ...vazio, livre: ["Edit(/diario/**)"] };
+    expect(decidir("rotina", "Edit", c, { file_path: "/home/x/lifeos/diario/2026-11-26.md" }, amb)).toBe("liberar");
+    expect(decidir("rotina", "Edit", c, { file_path: "/home/x/lifeos/ideias/sono.md" }, amb)).toBe("esperar");
+    expect(decidir("voce", "Edit", c, { file_path: "/home/x/lifeos/ideias/sono.md" }, amb)).toBe("liberar");
+  });
+  it("Bash é negado sempre, para qualquer origem e qualquer coluna", () => {
+    for (const o of todas) expect(decidir(o, "Bash", { livre: ["Bash"], aprovacao: [], nunca: [] }, { command: "ls" }, amb)).toBe("negar");
+  });
+  it("regra de nunca com argumento casa pelo comando/caminho", () => {
+    const c = { ...vazio, nunca: ["Edit(/financas/**)"] };
+    expect(decidir("voce", "Edit", c, { file_path: "/home/x/lifeos/financas/2026-11.csv" }, amb)).toBe("negar");
+    expect(decidir("voce", "Edit", c, { file_path: "/home/x/lifeos/ideias/a.md" }, amb)).toBe("liberar");
+  });
+  it("rotina_criar é livre (a ponte força pausada); regra_ensinar pede aprovação numa rotina", () => {
+    expect(decidir("rotina", "mcp__lifeos__rotina_criar", vazio)).toBe("liberar");
+    expect(decidir("rotina", "mcp__lifeos__regra_ensinar", vazio)).toBe("esperar");
+    expect(decidir("voce", "mcp__lifeos__regra_ensinar", vazio)).toBe("liberar");
+  });
+});

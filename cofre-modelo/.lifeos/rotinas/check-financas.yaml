@@ -1,0 +1,17 @@
+# Campos: nome · skill (o prompt) · quando (frequencia diaria|dias_uteis|semanal|mensal, dias, hora) · cron (derivado de quando) · modelo (haiku|sonnet|opus|fable) · teto_usd (por execução) · livre/aprovacao/nunca (ferramentas) · avisa (entrega|aprovacao|problema) · ligada · perdida (rodar|pular).
+nome: Fechamento de finanças
+skill: /check-financas
+quando:
+  frequencia: semanal
+  dias: [sex]
+  hora: "18:00"
+cron: "0 18 * * 5"
+modelo: sonnet
+teto_usd: 0.15
+# Não há conector de banco: a skill só lê o extrato importado. Pagar ou transferir nunca é desta rotina.
+livre: [Read, Grep, Glob, Edit, Write, mcp__lifeos__entregar, mcp__lifeos__notificar]
+aprovacao: []
+nunca: [Bash, WebFetch, mcp__lifeos__publicar_artefato]
+avisa: [entrega, problema]
+ligada: false
+perdida: rodar
