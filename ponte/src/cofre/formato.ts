@@ -12,7 +12,8 @@ export interface NotaBruta {
 
 export function analisarNota(texto: string): NotaBruta {
   try {
-    const m = matter(texto);
+    // `{}` desliga o cache do gray-matter: com ele, um frontmatter quebrado lido pela segunda vez volta "válido" e vazio
+    const m = matter(texto, {});
     return { fm: (m.data ?? {}) as Record<string, unknown>, corpo: m.content.replace(/^\n/, "") };
   } catch {
     // frontmatter quebrado: a nota aparece com o aviso, e o texto inteiro vira corpo
