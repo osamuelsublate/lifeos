@@ -4,7 +4,7 @@ import { registrarFatia } from "./estado.ts";
 import type { Contexto, ModuloDeRotas } from "../nucleo/contexto.ts";
 import { ErroDaPonte, conflito, invalido } from "../nucleo/erros.ts";
 import { PASTAS_FIXAS, juntar, nomeDe, pastaDe, slug } from "../cofre/caminhos.ts";
-import type { CofreDoDisco } from "../cofre/cofre.ts";
+import { ehClaudeDaRaiz, ehClaudeMd, type CofreDoDisco } from "../cofre/cofre.ts";
 import { partesDaData } from "../cofre/entrada.ts";
 import { prepararCofre } from "../cofre/index.ts";
 
@@ -27,7 +27,7 @@ async function conferirMexer(cofre: CofreDoDisco, rel: string, o: { estrutura?: 
       const qual = rel === "entrada" ? "A caixa de entrada" : "A pasta ideias";
       throw new ErroDaPonte(403, "proibido", `${qual} é do sistema: não sai do lugar nem pode ser excluída. As notas dentro dela podem.`);
     }
-    if (nomeDe(rel) === "CLAUDE.md") throw new ErroDaPonte(403, "proibido", "O CLAUDE.md é as regras da pasta: ele não sai do lugar.");
+    if (ehClaudeMd(rel)) throw new ErroDaPonte(403, "proibido", "O CLAUDE.md é as regras da pasta: ele não sai do lugar.");
   }
 }
 
@@ -180,7 +180,7 @@ const rotas: ModuloDeRotas = (app, ctx) => {
   app.post("/api/excluir", async (req) => {
     const b = z.object({ c: Caminho }).parse(req.body ?? {});
     const rel = cofre.relativo(b.c);
-    if (rel.toLowerCase() !== "claude.md") await conferirMexer(cofre, rel, { estrutura: true });
+    if (!ehClaudeDaRaiz(rel)) await conferirMexer(cofre, rel, { estrutura: true });
     const r = await cofre.excluir(rel, { tipo: "voce" });
     await acompanharFavoritos(ctx, cofre, rel, null);
     const item = (await cofre.listarLixeira()).find((i) => i.id === r.idLixeira) ?? null;

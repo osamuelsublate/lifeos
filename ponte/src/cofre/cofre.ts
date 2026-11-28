@@ -53,6 +53,11 @@ function normalizarDatas(v: unknown): unknown {
 
 const tira = (s: string) => s.replace(/\.md$/i, "");
 
+/** O `CLAUDE.md` da raiz, sem diferenciar maiúsculas (no macOS e em `/mnt/c`, `claude.md` é o mesmo arquivo). */
+export const ehClaudeDaRaiz = (rel: string) => rel.toLowerCase() === "claude.md";
+/** Um `CLAUDE.md` de qualquer pasta, sem diferenciar maiúsculas. */
+export const ehClaudeMd = (rel: string) => nomeDe(rel).toLowerCase() === "claude.md";
+
 export class CofreDoDisco implements ServicoCofre {
   private proprios = new Map<string, { mtime: number | null; ate: number }>();
   private nomes: { porCaminho: Map<string, string>; porNome: Map<string, string[]> } | null = null;
@@ -344,8 +349,15 @@ export class CofreDoDisco implements ServicoCofre {
     if (origem === destino) return { reescritas: [] };
     if (!existsSync(this.abs(origem))) throw naoAchou("O que você quer mover não existe mais.");
     if (destino.startsWith(origem + "/")) throw new ErroDaPonte(400, "invalido", "Uma pasta não pode ir para dentro dela mesma.");
-    const ehPasta = (await stat(this.abs(origem))).isDirectory();
-    if (existsSync(this.abs(destino)) && origem.toLowerCase() !== destino.toLowerCase()) {
+    if (ehClaudeDaRaiz(origem) || ehClaudeDaRaiz(destino)) {
+      throw new ErroDaPonte(403, "proibido", "O CLAUDE.md da raiz é o que o Claude sabe sobre você: ele não sai do lugar.");
+    }
+    const stOrigem = await stat(this.abs(origem));
+    const ehPasta = stOrigem.isDirectory();
+    // só a caixa mudou num disco que não diferencia maiúsculas (macOS, /mnt/c): o destino "existe", mas é o mesmo
+    // arquivo. Num disco que diferencia, `Plano.md` e `plano.md` são duas notas: aí é conflito.
+    const stDestino = await stat(this.abs(destino)).catch(() => null);
+    if (stDestino && !(stDestino.ino === stOrigem.ino && stDestino.dev === stOrigem.dev)) {
       throw conflito(`Já existe uma ${ehPasta ? "pasta" : "nota"} ${nomeDe(destino)} em ${pastaDe(destino) || "a raiz do cofre"}.`);
     }
 
@@ -452,7 +464,7 @@ export class CofreDoDisco implements ServicoCofre {
   async excluir(caminho: string, autor: Autor = VOCE): Promise<{ idLixeira: string }> {
     const rel = this.relativo(caminho);
     if (!rel) throw new ErroDaPonte(403, "proibido", "A raiz do cofre não pode ser excluída.");
-    if (rel.toLowerCase() === "claude.md") {
+    if (ehClaudeDaRaiz(rel)) {
       throw new ErroDaPonte(403, "proibido", "O CLAUDE.md da raiz é o que o Claude sabe sobre você: ele não pode ser excluído.");
     }
     const abs = this.abs(rel);
