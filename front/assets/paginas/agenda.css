@@ -483,3 +483,11 @@
 .agd-jc-l[hidden] { display: none; }
 .agd-jc-p small { color: var(--fg-fraco); font-size: 11px; }
 .agd-jc-p > .ic { width: 12px; height: 12px; color: var(--fg-suave); }
+
+/* evento do Google esperando o Claude confirmar a mudança (a fila de ações): mais claro, com o contorno pontilhado embaixo */
+.agd-bloco.pend, .agd-chip.ev.pend { opacity: .72; box-shadow: inset 0 -2px 0 color-mix(in srgb, var(--dc) 70%, transparent); }
+.agd-bloco.pend small { font-style: italic; }
+/* a pergunta do alcance numa série: Só este · Este e os seguintes · Todos */
+.agd-janela-escopo { max-width: 380px; }
+.agd-escopo { gap: 8px; }
+.agd-escopo .btn { justify-content: flex-start; width: 100%; }

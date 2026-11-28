@@ -3,24 +3,37 @@
 // sequência), prazo, skill (o Claude pode fazer) e origem (lifeos, ou google: veio do Google Agenda pelo conector).
 // As tarefas moram em `loja.tarefas` (o Início, a caixa de entrada e o E-mail escrevem lá); hábitos e compromissos, aqui.
 // No fim do arquivo ficam os dados das Aprovações (ACOES, ENVELOPES, PREVIAS, REGRAS), que antes viviam em dados/hoje.js.
+//
+// Com a ponte, `clientes/agenda.js` troca o conteúdo destes arrays pelo que vem dela (tarefas, listas, agendas, eventos,
+// hábitos, foco, conflitos), muda o "hoje" (`fixarHoje`) e põe em `ganchos` as funções que levam cada mudança à ponte.
+// Sem a ponte, os ganchos ficam vazios e tudo é local, como no protótipo.
 import { eventosGerados } from './_volume.js';
 import { loja } from '../loja.js';
 
 const min = (m) => Date.now() - m * 60e3;
 
-// ------------------------------------------------------------------ o calendário de exemplo: seg 23 nov → dom 6 dez de 2026
-export const DIA0 = new Date(2026, 10, 23);
-export const HOJE = 3; // quinta, 26 de novembro
+// ------------------------------------------------------------------ o calendário: os dias são índices a partir da segunda da semana de hoje
+// Sem a ponte, o de exemplo: seg 23 nov → dom 6 dez de 2026, com hoje na quinta, 26. Com ela, `fixarHoje(loja.hoje())`.
+export let DIA0 = new Date(2026, 10, 23);
+export let HOJE = 3; // quinta, 26 de novembro
+/** O que liga o modelo à ponte (preenchido por clientes/agenda.js): criar, mudar e tirar eventos, hábitos e foco. */
+export const ganchos = {};
 export const N_DIAS = 14;
 export const DIAS = ['seg', 'ter', 'qua', 'qui', 'sex', 'sáb', 'dom'];
 export const MESES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
 export const dataDe = (d) => new Date(DIA0.getFullYear(), DIA0.getMonth(), DIA0.getDate() + d);
 export const isoDe = (d) => { const x = dataDe(d); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`; };
 export const diaDe = (iso) => { if (!iso) return null; const [a, m, d] = iso.split('-').map(Number); return Math.round((new Date(a, m - 1, d) - DIA0) / 864e5); };
-export const HOJE_ISO = isoDe(HOJE);
+export let HOJE_ISO = isoDe(HOJE);
+/** Muda o "hoje" (AAAA-MM-DD): a semana começa na segunda dele, e os índices de dia contam a partir daí. */
+export function fixarHoje(iso) {
+  const [a, m, d] = String(iso).split('-').map(Number); if (!a) return;
+  const h = new Date(a, m - 1, d), seg = (h.getDay() + 6) % 7;
+  DIA0 = new Date(a, m - 1, d - seg); HOJE = seg; HOJE_ISO = isoDe(HOJE);
+}
 export const hh = (h) => `${String(Math.floor(h + 1e-6)).padStart(2, '0')}:${String(Math.round(((h + 1e-6) % 1) * 60)).padStart(2, '0')}`;
 export const emH = (s) => (s ? +s.slice(0, 2) + +s.slice(3) / 60 : null);
-export const rotDia = (d) => (d === HOJE ? 'hoje' : d === HOJE + 1 ? 'amanhã' : `${DIAS[((d % 7) + 7) % 7]} ${dataDe(d).getDate()}${dataDe(d).getMonth() === 10 ? '' : ' ' + MESES[dataDe(d).getMonth()]}`);
+export const rotDia = (d) => (d === HOJE ? 'hoje' : d === HOJE + 1 ? 'amanhã' : `${DIAS[((d % 7) + 7) % 7]} ${dataDe(d).getDate()}${dataDe(d).getMonth() === dataDe(HOJE).getMonth() ? '' : ' ' + MESES[dataDe(d).getMonth()]}`);
 export const REPETE = { '': 'Não repete', dia: 'Todo dia', uteis: 'Dias úteis', semana: 'Toda semana' };
 
 // ------------------------------------------------------------------ tarefas: o que entra na loja além das 7 de lá, e os campos novos
@@ -209,9 +222,9 @@ export const HABITOS = [
 ];
 // o hábito cai neste dia? (d = índice do dia no calendário de exemplo)
 export const habitoNoDia = (h, d) => !h.pausado && (h.dias ? h.dias.includes(((d % 7) + 7) % 7) : h.repete === 'uteis' ? d % 7 < 5 : true);
-export function sincHabitos() { // a fração de hoje alimenta o gráfico de contribuição do Início (quinta = índice 3)
+export function sincHabitos() { // a fração de hoje alimenta o gráfico de contribuição do Início (a última semana, no dia de hoje)
   const diarios = HABITOS.filter((h) => !h.semanal && habitoNoDia(h, HOJE));
-  loja.habitos[51][3] = diarios.length ? diarios.filter((h) => h.hoje).length / diarios.length : 0;
+  if (loja.habitos[51]) loja.habitos[51][((HOJE % 7) + 7) % 7] = diarios.length ? diarios.filter((h) => h.hoje).length / diarios.length : 0;
 }
 sincHabitos();
 
@@ -268,13 +281,14 @@ export function criarCalendario(nome, cor) {
   const n = String(nome || '').trim(); if (!n || CALENDARIOS.some((c) => c.nome.toLowerCase() === n.toLowerCase())) return null;
   let id = n.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'agenda', k = 2;
   while (calendario(id)) id = id.replace(/-\d+$/, '') + '-' + k++;
-  const c = { id, nome: n.charAt(0).toUpperCase() + n.slice(1), cor }; CALENDARIOS.push(c); loja.avisar(); return c;
+  const c = { id, nome: n.charAt(0).toUpperCase() + n.slice(1), cor, tipo: 'local' }; CALENDARIOS.push(c); loja.avisar(); ganchos.criarAgenda?.(c); return c;
 }
 export function editarCalendario(id, { nome, cor } = {}) {
   const c = calendario(id); if (!c) return null;
   const n = String(nome ?? c.nome).trim();
   if (n.toLowerCase() !== c.nome.toLowerCase() && CALENDARIOS.some((x) => x.nome.toLowerCase() === n.toLowerCase())) return null;
-  if (n) c.nome = n.charAt(0).toUpperCase() + n.slice(1); if (cor) c.cor = cor; loja.avisar(); return c;
+  const antes = { nome: c.nome, cor: c.cor };
+  if (n) c.nome = n.charAt(0).toUpperCase() + n.slice(1); if (cor) c.cor = cor; loja.avisar(); ganchos.editarAgenda?.(c, antes); return c;
 }
 const diaSem = (d) => ((d % 7) + 7) % 7; // 0 = segunda
 /** Sem contar o limite de vezes: a regra de repetição cai no dia d? */
@@ -290,9 +304,10 @@ function naRegra(x, d) {
 /** O evento acontece no dia d? rep = { freq: 'dia' | 'semana' | 'mes' | 'ano', cada, dias: [0..6] (seg = 0, só na semana), ate: dia | null, vezes: n | null } */
 export function ocorreEm(x, d) {
   if (!x.rep) return x.dia === d;
+  if (x.excecoes?.includes(d)) return false; // a ocorrência que saiu da série ("só este") ou foi excluída
   if (d < x.dia || d - x.dia > 3700 || (x.rep.ate !== null && x.rep.ate !== undefined && d > x.rep.ate) || !naRegra(x, d)) return false;
   if (!x.rep.vezes) return true;
-  let n = 0; for (let t = x.dia; t <= d && n <= x.rep.vezes; t++) if (naRegra(x, t)) n++;
+  let n = 0; for (let t = x.dia; t <= d && n <= x.rep.vezes; t++) if (naRegra(x, t)) n++; // as exceções contam (como no Google)
   return n <= x.rep.vezes;
 }
 const DIAS_CHEIOS = ['segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado', 'domingo'];
@@ -332,6 +347,7 @@ export const FOCO = {
 /** Aplica a solução sugerida para um conflito (você aceitou no chat): o evento muda e o conflito some. Devolve o evento mudado. */
 export function resolverConflito(id) {
   const c = conflitos.find((y) => y.id === id); if (!c || c.resolvido) return null;
+  if (ganchos.resolverConflito) return ganchos.resolverConflito(c);
   const [eid, ini, fim] = RESOLVE[id], x = eventos.find((y) => y.id === eid); if (x) Object.assign(x, { ini, fim });
   c.resolvido = true; c.porChat = true; eventos.forEach((y) => { if (y.conflito === id) delete y.conflito; });
   loja.avisar(); return x;
@@ -357,6 +373,8 @@ export function estadoExec(id) {
 }
 // uma proposta do Claude (bloco de foco, dentista): null | 'montando' | 'aguarda' | 'criando' | 'criado' | 'recusado'
 export function estadoProposta(ev) {
+  if (ev.proposta) return 'aguarda'; // uma proposta de evento da triagem: espera o seu aceite
+  if (ev.proposto && !(ev.exec && ev.etapa)) return 'aguarda'; // um evento que uma rotina gravou como proposta
   if (!ev.exec || !ev.etapa) return null;
   const r = loja.exec(ev.exec); if (!r) return 'aguarda';
   const fim = r.etapas.find((x) => x.id === ev.etapa), ap = r.etapas.find((x) => x.aprova);
@@ -367,6 +385,7 @@ export function estadoProposta(ev) {
 }
 // quando a execução de um conflito termina, a agenda muda de fato; quando a de "mostrar no Google" termina, o item ganha o selo
 export function sincronizar() {
+  if (ganchos.ligada) return; // com a ponte, os conflitos vêm dela (e "Aplicar" muda o evento direto)
   for (const c of conflitos) {
     if (c.resolvido || estadoExec(c.exec) !== 'feito') continue;
     const [id, ini, fim] = RESOLVE[c.id], alvo = eventos.find((x) => x.id === id); if (alvo) Object.assign(alvo, { ini, fim });
@@ -426,19 +445,25 @@ export const semHorario = (d) => itensDoDia(d).filter((i) => i.ini === null);
 // ------------------------------------------------------------------ mudar um item (vale para os três depósitos)
 // O calendário é o do Google, sincronizado: o que VOCÊ muda aqui (arrastar, esticar, editar) vale na hora e vai para lá.
 // O que passa pelo seu ok é o que o CLAUDE propõe mudar.
-export function darHorario(id, d, ini, fim, de = null) { // de: o dia da ocorrência que você arrastou (numa série)
+// escopo (numa série): 'todos' (padrão: mover uma ocorrência move a série inteira), 'este' ou 'seguintes'
+export function darHorario(id, d, ini, fim, de = null, escopo = 'todos') { // de: o dia da ocorrência que você arrastou (numa série)
   const i = item(id); if (!i) return false;
   const r = i.ref;
   if (i.deposito === 'evento') {
-    if (r.rep && de !== null) { const k = d - de; r.dia += k; if (r.rep.dias?.length) r.rep.dias = r.rep.dias.map((w) => diaSem(w + k)); if (r.rep.ate !== null && r.rep.ate !== undefined) r.rep.ate += k; Object.assign(r, { ini, fim }); }
+    const antes = copiaEv(r);
+    let novo = null;
+    if (r.rep && de !== null && escopo !== 'todos') novo = destacar(r, de, escopo, { dia: d, ini, fim });
+    else if (r.rep && de !== null) { const k = d - de; r.dia += k; if (r.rep.dias?.length) r.rep.dias = r.rep.dias.map((w) => diaSem(w + k)); if (r.rep.ate !== null && r.rep.ate !== undefined) r.rep.ate += k; if (r.excecoes) r.excecoes = r.excecoes.map((x) => x + k); Object.assign(r, { ini, fim }); }
     else Object.assign(r, { dia: d, ini, fim });
     reverConflitos();
+    ganchos.mudarEvento?.(r, antes, { tempo: true, de, escopo, novo, campos: { dia: d, ini, fim } });
   }
   else { r.inicio = hh(ini); r.fim = hh(fim); if (i.deposito === 'tarefa') r.dia = isoDe(d); }
   loja.avisar(); return true;
 }
 /** Um conflito some quando os dois compromissos deixam de se sobrepor (você moveu um deles). */
 export function reverConflitos() {
+  if (ganchos.reverConflitos) { ganchos.reverConflitos(); return; }
   for (const c of conflitos) {
     if (c.resolvido) continue;
     const [x, y] = eventos.filter((e2) => e2.conflito === c.id);
@@ -450,22 +475,62 @@ export function reverConflitos() {
 /** As pessoas de um compromisso: [{ nome }] (os antigos guardavam um texto só em `com`). */
 export const pessoasDe = (x) => x.pessoas || (x.com ? x.com.split(/\s*,\s*/).filter(Boolean).map((nome) => ({ nome })) : []);
 let seqEvento = 1;
-/** Compromisso novo, criado por você no calendário: nasce sincronizado com o Google Agenda. */
+const copiaEv = (x) => { try { return structuredClone({ ...x, anexos: (x.anexos || []).map(({ arquivo, ...a }) => a) }); } catch { return JSON.parse(JSON.stringify(x)); } };
+/**
+ * Uma ocorrência sai da série com a mudança ("só este": a série ganha a exceção; "este e os seguintes": a série termina
+ * na véspera e a cópia é a série nova). Devolve o evento novo (a cópia), já no calendário.
+ */
+function destacar(x, de, escopo, campos) {
+  const k = campos.dia - de;
+  const novo = { ...copiaEv(x), id: 'e-novo-' + seqEvento++, ...campos };
+  delete novo.conflito; delete novo.pendente; delete novo.acao;
+  if (escopo === 'este') { x.excecoes = [...new Set([...(x.excecoes || []), de])]; delete novo.rep; delete novo.excecoes; novo.serieDe = x.id; }
+  else {
+    novo.dia = campos.dia; novo.rep = { ...x.rep, ...(x.rep.dias?.length ? { dias: x.rep.dias.map((w) => diaSem(w + k)) } : {}) };
+    if (x.rep.ate !== null && x.rep.ate !== undefined) novo.rep.ate = x.rep.ate + k;
+    novo.excecoes = (x.excecoes || []).filter((y) => y >= de).map((y) => y + k);
+    x.rep = { ...x.rep, ate: de - 1 }; delete x.rep.vezes;
+  }
+  eventos.push(novo);
+  return novo;
+}
+/** Compromisso novo, criado por você no calendário: nasce na agenda escolhida (no Google Agenda, quando ela é de lá). */
 export function novoEvento({ nome, dia, ini, fim, cal = 'pessoal', dominio = null, onde = '', link = '', pessoas = [], desc = '', rep = null, anexos = [] }) {
-  const x = { id: 'e-novo-' + seqEvento++, dia, ini, fim, nome, cal, dominio, origem: 'google', onde, link, pessoas, desc, anexos, ...(rep ? { rep } : {}), daqui: true };
-  eventos.push(x); loja.avisar(); return x.id;
+  const x = { id: 'e-novo-' + seqEvento++, dia, ini, fim, nome, cal, dominio, origem: ganchos.origemDaAgenda?.(cal) ?? 'google', onde, link, pessoas, desc, anexos, ...(rep ? { rep } : {}), daqui: true };
+  eventos.push(x); loja.avisar(); ganchos.criarEvento?.(x); return x.id;
 }
-/** Muda campos de um compromisso (nome, dia, ini, fim, dominio, onde, link, pessoas, desc). */
-export function editarEvento(id, campos) {
+/**
+ * Muda campos de um compromisso (nome, dia, ini, fim, cal, dominio, onde, link, pessoas, desc, rep, anexos).
+ * Numa série, `escopo` diz o alcance ('todos', 'este' ou 'seguintes') e `de` o dia da ocorrência aberta.
+ */
+export function editarEvento(id, campos, { escopo = 'todos', de = null } = {}) {
   const x = eventos.find((y) => y.id === id); if (!x) return false;
-  Object.assign(x, campos); if ('pessoas' in campos) delete x.com; if ('rep' in campos && !campos.rep) delete x.rep;
-  reverConflitos(); loja.avisar(); return true;
+  const antes = copiaEv(x);
+  let novo = null;
+  if (x.rep && escopo !== 'todos' && de !== null) { const { rep, ...resto } = campos; novo = destacar(x, de, escopo, { ...resto, dia: campos.dia ?? de }); if (escopo === 'seguintes' && rep !== undefined) { if (rep) novo.rep = rep; else delete novo.rep; } }
+  else { Object.assign(x, campos); if ('pessoas' in campos) delete x.com; if ('rep' in campos && !campos.rep) { delete x.rep; delete x.excecoes; } }
+  reverConflitos(); loja.avisar();
+  ganchos.mudarEvento?.(x, antes, { de, escopo, novo, campos });
+  return true;
 }
-export function removerEvento(id) {
+/** Tira o compromisso (numa série, `escopo` 'todos', 'este' ou 'seguintes' a partir do dia `de`). Devolve o que saiu. */
+export function removerEvento(id, { escopo = 'todos', de = null } = {}) {
   const k = eventos.findIndex((y) => y.id === id); if (k < 0) return null;
-  const [x] = eventos.splice(k, 1); reverConflitos(); loja.avisar(); return x;
+  const x = eventos[k], antes = copiaEv(x);
+  if (x.rep && de !== null && escopo === 'este') x.excecoes = [...new Set([...(x.excecoes || []), de])];
+  else if (x.rep && de !== null && escopo === 'seguintes' && de > x.dia) { x.rep = { ...x.rep, ate: de - 1 }; delete x.rep.vezes; }
+  else eventos.splice(k, 1);
+  reverConflitos(); loja.avisar();
+  ganchos.removerEvento?.(x, antes, { escopo: eventos.includes(x) ? escopo : 'todos', de });
+  return x;
 }
-export const devolverEvento = (x) => { if (x && !eventos.includes(x)) { eventos.push(x); loja.avisar(); } };
+export const devolverEvento = (x) => { if (x && !eventos.includes(x)) { eventos.push(x); loja.avisar(); ganchos.devolverEvento?.(x); } };
+/** Uma proposta do Claude vira um evento de verdade (o seu clique é o ok): a da triagem é aceita; a gravada no cofre perde o tracejado. */
+export function aceitarProposta(id) {
+  const x = eventos.find((y) => y.id === id); if (!x) return false;
+  if (ganchos.aceitarProposta) return ganchos.aceitarProposta(x);
+  delete x.proposta; x.proposto = false; loja.avisar(); return true;
+}
 export function tirarHorario(id) {
   const i = item(id); if (!i || i.origem === 'google' || i.deposito === 'evento') return false;
   delete i.ref.inicio; delete i.ref.fim; if (i.deposito === 'tarefa' && i.dia !== HOJE) delete i.ref.dia;
@@ -474,7 +539,7 @@ export function tirarHorario(id) {
 export function marcar(id) {
   const i = item(id); if (!i) return;
   if (i.deposito === 'tarefa' && !i.repete) { if (!i.ref.feita) extra(i.ref.id).feitaEm = Date.now(); loja.marcarTarefa(i.ref.id); return; }
-  if (i.deposito === 'tarefa') i.ref.feita = !i.ref.feita; else i.ref.hoje = !i.ref.hoje;
+  if (i.deposito === 'tarefa') i.ref.feita = !i.ref.feita; else { marcarHabito(i.ref.id); return; }
   sincHabitos(); loja.avisar();
 }
 export function definir(id, campo, valor) { // domínio, repete, prazo, skill, dia, inicio, fim
@@ -496,9 +561,10 @@ export function novaTarefa(txt, { dominio = null, dia = null } = {}) {
   return id;
 }
 export function novoHabito(nome, { dominio = null, inicio = null, repete = 'dia' } = {}) {
-  const id = 'h-' + nome.toLowerCase().normalize('NFD').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 24) + '-' + (HABITOS.length + 1);
-  HABITOS.push({ id, nome, ic: 'sprout', meta: 'novo', dominio, repete, ...(inicio ? { inicio, fim: hh(emH(inicio) + 0.5) } : {}), seq: 0, hoje: false, hist: Array(34).fill(0) });
-  sincHabitos(); loja.avisar();
+  const id = 'h-' + nome.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 24) + '-' + (HABITOS.length + 1);
+  const h = { id, nome, ic: 'sprout', meta: 'novo', dominio, repete, ...(inicio ? { inicio, fim: hh(emH(inicio) + 0.5) } : {}), seq: 0, hoje: false, hist: Array(34).fill(ganchos.ligada ? -1 : 0) };
+  HABITOS.push(h);
+  sincHabitos(); loja.avisar(); ganchos.criarHabito?.(h);
   return id;
 }
 // sequência de um hábito, contando hoje
@@ -510,9 +576,13 @@ export function checkin(h, d) {
   const k = 33 - (HOJE - 1 - d); if (!h.hist || k < 0) return null;
   return h.hist[k] === -1 || !habitoNoDia(h, d) ? null : h.hist[k] === 1;
 }
-export const marcarHabito = (id) => { const h = HABITOS.find((x) => x.id === id); if (!h) return; h.hoje = !h.hoje; sincHabitos(); loja.avisar(); };
+export const marcarHabito = (id) => { const h = HABITOS.find((x) => x.id === id); if (!h) return; h.hoje = !h.hoje; sincHabitos(); loja.avisar(); ganchos.marcarHabito?.(h); };
 /** Números de um hábito: sequência atual (com hoje), a melhor, total de check-ins e a taxa de novembro. */
 export function numerosDoHabito(h) {
+  if (h.numeros) { // os da ponte (todo o registro), com o de hoje que você acabou de marcar
+    const atual = (h.seq || 0) + (h.hoje ? 1 : 0), mudou = !!h.hoje !== !!h.hojeNaPonte;
+    return { atual, melhor: Math.max(h.numeros.melhor || 0, atual), total: Math.max(0, (h.numeros.total || 0) + (mudou ? (h.hoje ? 1 : -1) : 0)), taxa: h.numeros.taxa ?? 0 };
+  }
   const dias = [...(h.hist || []).filter((v) => v !== -1), ...(habitoNoDia(h, HOJE) ? [h.hoje ? 1 : 0] : [])];
   let melhor = 0, run = 0; for (const v of dias) { run = v === 1 ? run + 1 : 0; melhor = Math.max(melhor, run); }
   const nov = []; for (let d = -22; d <= HOJE; d++) { const c = checkin(h, d); if (c !== null) nov.push(c); }
@@ -527,10 +597,12 @@ export const FOCO_LOG = [
 ];
 export const FOCO_TOTAL = { pomos: 148, minutos: 3890, sequencia: 6 };
 /** Uma sessão de foco terminou: entra no registro de hoje. */
-export function registrarFoco(tarefa, min, tipo = 'pomo') {
+export function registrarFoco(tarefa, min, tipo = 'pomo', ref = null) { // ref: a tarefa (o caminho dela vai para o registro)
   const n = new Date(Date.now() - min * 60e3);
-  FOCO_LOG.push({ tarefa, ini: `${String(n.getHours()).padStart(2, '0')}:${String(n.getMinutes()).padStart(2, '0')}`, min, tipo });
+  const s = { tarefa, ini: `${String(n.getHours()).padStart(2, '0')}:${String(n.getMinutes()).padStart(2, '0')}`, min, tipo };
+  FOCO_LOG.push(s);
   FOCO_TOTAL.pomos += tipo === 'pomo' ? 1 : 0; FOCO_TOTAL.minutos += min; loja.avisar();
+  ganchos.registrarFoco?.(s, ref);
 }
 
 // ====================================================================================================== aprovações
