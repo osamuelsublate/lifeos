@@ -51,7 +51,8 @@ export const caminhoDaSkill = (slug: string) => `.claude/skills/${slug}/SKILL.md
 
 /** Tira a barra e confere o nome. */
 export function slugDaSkill(nome: string): string {
-  const s = decodeURIComponent(nome).trim().replace(/^\/+/, "");
+  // o Fastify já decodifica o parâmetro: decodificar de novo dava URIError (500) com "%"
+  const s = nome.trim().replace(/^\/+/, "");
   if (!NOME_DE_SKILL.test(s)) throw invalido("O nome da skill usa só letras minúsculas, números e hífen (ex.: resumo-do-dia).");
   return s;
 }
