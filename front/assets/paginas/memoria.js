@@ -1332,6 +1332,7 @@ function render(el, app) {
   let tMem = 0, avisouFora = false;
   const pararMem = loja.em('muda', (e) => {
     const m = e.detail; if (!COFRE.ligado || !m || (m.recurso !== 'memoria' && m.recurso !== 'favoritos')) return;
+    if (m.op === 'ligou') { if (!editando) dispatchEvent(new HashChangeEvent('hashchange')); return; } // os dados de exemplo dão lugar ao cofre
     if (m.op === 'claude') app.toast('A memória mudou: o Claude escreveu arquivos · <a href="#/memoria/historico">ver no histórico</a>');
     clearTimeout(tMem); tMem = setTimeout(() => {
       if (!vivo) return;

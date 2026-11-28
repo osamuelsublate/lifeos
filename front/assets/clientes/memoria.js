@@ -373,19 +373,44 @@ function agendarLeitura(c) {
 /** Uma nota do índice: `.md` ou `.csv`, fora das pastas ocultas (o mesmo critério de `ehNota` da ponte). */
 const ehDoCofre = (c) => typeof c === 'string' && /\.(md|csv)$/i.test(c) && !c.split('/').some((s) => s.startsWith('.') || s === 'node_modules');
 
+function ligar(fatia) {
+  COFRE.ligado = true;
+  trocarArvore(fatia);
+  COFRE.versao++;
+  lerLixeira(); lerEntrada(); lerPropostas();
+}
+// O cofre acabou de ser instalado (ou trocado) e o índice ainda está sendo feito: a árvore vem vazia ou pela metade.
+// Lê de novo, com intervalo crescente, até duas leituras seguidas darem o mesmo total; aí a Memória passa ao cofre.
+let esperando = 0;
+function esperarIndice(tentativa = 0, ultimo = -1) {
+  clearTimeout(esperando);
+  if (tentativa > 12) return;
+  esperando = setTimeout(async () => {
+    let f = null;
+    try { f = await ponte.get('/api/arvore'); } catch { /* a ponte ainda subindo */ }
+    const n = f?.total || 0;
+    if (n > 0 && n === ultimo) {
+      const novo = !COFRE.ligado;
+      if (novo) ligar(f); else { trocarArvore(f); limparDerivados(); }
+      avisar({ op: novo ? 'ligou' : 'recarregar' });
+      return;
+    }
+    esperarIndice(tentativa + 1, n);
+  }, Math.min(8000, 600 * 2 ** Math.min(tentativa, 4)));
+}
+
 loja.recurso('notas', {
   carregar(fatia) {
-    if (!fatia || !Array.isArray(fatia.arquivos) || !fatia.total) return; // sem cofre instalado: fica o exemplo
-    COFRE.ligado = true;
-    trocarArvore(fatia);
-    COFRE.versao++;
-    lerLixeira(); lerEntrada(); lerPropostas();
+    // sem nota nenhuma: o cofre ainda não foi instalado, ou o índice está sendo feito (fica o exemplo até ele chegar)
+    if (!fatia || !Array.isArray(fatia.arquivos) || !fatia.total) { if (ponte.ligada) esperarIndice(); return; }
+    ligar(fatia);
   },
-  aplicar({ op }) { if (op === 'recarregar' && COFRE.ligado) recarregarArvore(); },
+  aplicar({ op }) { if (op === 'recarregar') { if (COFRE.ligado) recarregarArvore(); esperarIndice(); } },
 });
 loja.recurso('nota', {
   lote: true,
   aplicar({ op, id, dado }) {
+    if (op === 'recarregar') { esperarIndice(); return; } // o cofre foi (re)instalado: o índice é refeito
     if (!COFRE.ligado || !ehDoCofre(id)) return;
     falharam.delete(id);
     if (op === 'removeu') {

@@ -13,6 +13,11 @@ test.describe.configure({ mode: "serial" });
 let ponte: PonteDeTeste;
 test.beforeAll(async () => {
   ponte = await subirPonte(7863);
+  // a instalação do cofre de demonstração refaz o índice em segundo plano: espera a árvore ficar completa
+  let antes = -1;
+  await expect
+    .poll(async () => { const n = (await ponte.api("GET", "/api/arvore")).total as number; const ok = n > 0 && n === antes; antes = n; return ok; }, { timeout: 60_000, intervals: [500, 1000] })
+    .toBe(true);
 });
 test.afterAll(async () => {
   await ponte?.fechar();
