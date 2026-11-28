@@ -122,6 +122,11 @@ export function aplicarBlocos(texto, blocos, de, para) {
 
 // ------------------------------------------------------------------ cache: troca o conteúdo sem trocar o array (as páginas guardam a referência)
 function trocar(arr, novos) { arr.length = 0; for (const x of novos) arr.push(x); }
+/** Troca a lista mantendo os mesmos objetos para as chaves que continuam (uma página aberta guarda a referência). */
+function mesclar(arr, novos, chave) {
+  const ja = new Map(arr.map((x) => [x[chave], x]));
+  trocar(arr, novos.map((n) => { const v = ja.get(n[chave]); if (!v) return n; restaurar(v, n); return v; }));
+}
 const copia = (o) => { try { return structuredClone(o); } catch { return JSON.parse(JSON.stringify(o)); } };
 function restaurar(obj, antes) { for (const k of Object.keys(obj)) if (!(k in antes)) delete obj[k]; Object.assign(obj, antes); }
 const falhou = (mensagem, e) => loja.avisar('erro', { mensagem: `${mensagem}: ${e?.message || 'a ponte recusou.'}`, erro: e });
@@ -150,8 +155,8 @@ let aviso = 'O LifeOS precisa estar ligado para a rotina rodar.';
 
 async function recarregar(nome) {
   try {
-    if (nome === 'skills') trocar(loja.skills, (await ponte.get('/api/skills')).skills.map(normalSkill));
-    else { const r = await ponte.get('/api/rotinas'); if (r.aviso) aviso = r.aviso; trocar(loja.rotinas, r.rotinas.map(normalRotina)); }
+    if (nome === 'skills') mesclar(loja.skills, (await ponte.get('/api/skills')).skills.map(normalSkill), 'nome');
+    else { const r = await ponte.get('/api/rotinas'); if (r.aviso) aviso = r.aviso; mesclar(loja.rotinas, r.rotinas.map(normalRotina), 'id'); }
     loja.avisar('muda', { recurso: nome, op: 'recarregar' });
   } catch (err) { console.warn('[claude] recarregar', nome, err); }
 }
@@ -164,7 +169,7 @@ function upsert(arr, chave, dado) {
 if (LIGADA) {
   loja.recurso('skills', {
     lote: true,
-    carregar(lista) { if (Array.isArray(lista)) trocar(loja.skills, lista.map(normalSkill)); },
+    carregar(lista) { if (Array.isArray(lista)) mesclar(loja.skills, lista.map(normalSkill), 'nome'); },
     aplicar({ op, id, dado }) {
       if (op === 'recarregar') return void recarregar('skills');
       const slug = String(id || dado?.slug || dado?.nome || '').replace(/^\//, '');
@@ -175,7 +180,7 @@ if (LIGADA) {
   });
   loja.recurso('rotinas', {
     lote: true,
-    carregar(lista) { if (Array.isArray(lista)) trocar(loja.rotinas, lista.map(normalRotina)); },
+    carregar(lista) { if (Array.isArray(lista)) mesclar(loja.rotinas, lista.map(normalRotina), 'id'); },
     aplicar({ op, id, dado }) {
       if (op === 'recarregar') return void recarregar('rotinas');
       HISTORICOS.delete(id);
