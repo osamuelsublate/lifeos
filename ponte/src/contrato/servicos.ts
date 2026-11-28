@@ -80,7 +80,15 @@ export interface ServicoExecucoes {
       rotina?: string;
       teto?: number;
       maxTurnos?: number;
-      allowedTools?: string[];
+      /**
+       * Restringe as ferramentas que o Claude VÊ (opção `tools` do SDK). `allowedTools` só pré-aprova e não
+       * restringe; por isso o lote `/aplicar-acoes` usa isto. Sem isto, valem as ferramentas padrão.
+       */
+      ferramentas?: string[];
+      /** Tira ferramentas do contexto (opção `disallowedTools`), além das da coluna "nunca". */
+      semFerramentas?: string[];
+      /** A data do disparo (`AAAA-MM-DD`), para a rotina atrasada trabalhar sobre o dia certo. */
+      dataDoDisparo?: string;
       /** As colunas de permissão da rotina (agendador). Sem isto, vale a de Permissões/da skill. */
       colunas?: ColunasDePermissao;
     },
