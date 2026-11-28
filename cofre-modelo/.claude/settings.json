@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "permissions": {
+    "allow": [
+      "Read(/**)",
+      "Edit(/**)",
+      "mcp__lifeos__entregar",
+      "mcp__lifeos__notificar",
+      "mcp__lifeos__propor",
+      "mcp__lifeos__tarefas_criar",
+      "mcp__lifeos__tarefas_atualizar",
+      "mcp__lifeos__app_registrar",
+      "mcp__lifeos__acao_resultado"
+    ],
+    "ask": [],
+    "deny": [
+      "Bash(rm *)",
+      "Bash(git push *)",
+      "Read(./.env*)",
+      "Read(~/.config/lifeos/**)",
+      "Edit(/.git/**)",
+      "Edit(/.lixeira/**)",
+      "mcp__lifeos__agenda_apagar_evento"
+    ]
+  }
+}
