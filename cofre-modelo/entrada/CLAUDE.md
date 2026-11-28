@@ -21,13 +21,13 @@ lugar nem pode ser excluída; as notas dentro dela podem.
 ---
 tipo: captura
 criada: 2026-11-26T08:41:00-03:00
-origem: captura           # chat | captura (a captura rápida) | email | outro (celular, navegador…)
+origem: captura            # chat | captura (a captura rápida) | email | outro (celular, navegador…)
 formato: texto             # texto | link | áudio | foto
 tags: [captura]
 estagio: rabisco
 anexos: []
 triada: false
-destino_sugerido: null     # tarefa | registro | rabisco | juntar | descartar (escrito pela proposta)
+# destino_sugerido: tarefa # tarefa | registro | rabisco | juntar | descartar (só existe depois da proposta)
 destino: null              # o que virou, depois de triada
 ---
 
@@ -43,4 +43,4 @@ O texto capturado, como veio. Áudio vem transcrito; foto, descrita.
 
 ## Regras ensinadas
 
-<!-- Ex.: "captura que começa com verbo no infinitivo: sugerir tarefa". Uma por linha, com a data. -->
+<!-- Ex.: "captura que começa com verbo no infinitivo: sugerir tarefa". Uma por linha, com a data, pela ponte (`mcp__lifeos__regra_ensinar`). -->

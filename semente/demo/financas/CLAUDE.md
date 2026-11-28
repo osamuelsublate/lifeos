@@ -102,6 +102,6 @@ por_mes: 1400.00
 
 ## Regras de categoria ensinadas
 
-<!-- Quando a pessoa aceita ou escolhe uma categoria, a regra entra aqui, uma por linha:
+<!-- Quando a pessoa aceita ou escolhe uma categoria, a regra entra aqui pela ponte (`mcp__lifeos__regra_ensinar`), uma por linha:
 - 2026-11-20 · "PAG*LIVRARIA" → Educação
 -->

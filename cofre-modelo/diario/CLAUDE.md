@@ -60,4 +60,4 @@ O espaço livre da pessoa.
 
 ## Regras ensinadas
 
-<!-- O que a pessoa ensinar sobre o diário entra aqui, uma linha por regra, com a data. -->
+<!-- O que a pessoa ensinar sobre o diário entra aqui, uma linha por regra, com a data, pela ponte (`mcp__lifeos__regra_ensinar`). -->

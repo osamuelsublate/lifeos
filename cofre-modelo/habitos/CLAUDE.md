@@ -80,4 +80,4 @@ ate: 2026-11-29
 
 ## Regras ensinadas
 
-<!-- Uma por linha, com a data. -->
+<!-- Uma por linha, com a data, pela ponte (`mcp__lifeos__regra_ensinar`). -->
