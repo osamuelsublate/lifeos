@@ -1,5 +1,5 @@
-import { existsSync, realpathSync } from "node:fs";
-import { basename, dirname, isAbsolute, join, resolve } from "node:path";
+import { isAbsolute, resolve } from "node:path";
+import { realDoQueExiste } from "../../cofre/caminhos.ts";
 import { casa, decidirCom, normalizarComoClaudeCode, SEMPRE_NEGADAS, type Decisao } from "../../contrato/aprovacao.ts";
 import { ehFerramentaDeApagar, type ExecucaoEmCurso } from "../../contrato/execucao.ts";
 
@@ -9,29 +9,24 @@ import { ehFerramentaDeApagar, type ExecucaoEmCurso } from "../../contrato/execu
  * libera `Read(/**)` e `Edit(/**)`).
  */
 
-/** Resolve seguindo links simbólicos até o ancestral que existe (o arquivo pode ainda não existir). */
+/** Fora de qualquer cofre: o que a normalização recusa (`~usuario`, NUL) vira isto, e a trava nega. */
+const FORA = "/\u0000fora-do-cofre";
+
+/**
+ * Resolve seguindo links simbólicos até o ancestral que existe (o arquivo pode ainda não existir). Pelo `lstat`
+ * (`realDoQueExiste` do cofre): um link pendurado (`reg/x.jsonl -> /fora/alvo.jsonl`, alvo ainda inexistente) é
+ * seguido à mão até o alvo; com `existsSync`, ele parecia não existir, o caminho parecia de dentro, e o `Write`
+ * seguia o link e criava o arquivo fora. Links demais (ciclo) = fora de qualquer cofre.
+ */
 export function real(p: string): string {
-  let atual = resolve(p);
-  const resto: string[] = [];
-  while (!existsSync(atual)) {
-    const pai = dirname(atual);
-    if (pai === atual) break;
-    resto.unshift(basename(atual));
-    atual = pai;
-  }
-  let base: string;
   try {
-    base = realpathSync(atual);
+    return realDoQueExiste(resolve(p));
   } catch {
-    base = atual;
+    return FORA;
   }
-  return resto.length ? join(base, ...resto) : base;
 }
 
 const CAMPOS_DE_CAMINHO = ["file_path", "notebook_path", "path"];
-
-/** Fora de qualquer cofre: o que a normalização recusa (`~usuario`, NUL) vira isto, e a trava nega. */
-const FORA = "/\u0000fora-do-cofre";
 
 /**
  * O caminho como o Claude Code vai usá-lo (aparado, `~` expandido) e com os links resolvidos. Sem a normalização,

@@ -46,7 +46,7 @@ const lstatOuNulo = (c: string) => {
  * senão o pai, o avô…), mais o resto. Pelo `lstat`, que não segue o link: um link simbólico pendurado (o alvo ainda
  * não existe) não some como "não existe" — ele é seguido à mão até o alvo, e uma escrita por ele cairia lá.
  */
-function realDoQueExiste(abs: string, saltos = 0): string {
+export function realDoQueExiste(abs: string, saltos = 0): string {
   if (saltos > 40) throw proibido("Esse caminho tem links simbólicos demais.");
   let atual = abs;
   const resto: string[] = [];
