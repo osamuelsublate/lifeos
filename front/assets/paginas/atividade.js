@@ -8,7 +8,7 @@ import { LIGADA, ehManutencao, custo, usdTxt, tokensTxt, TITULO_DO_CUSTO, buscar
 
 const GATILHO = { rotina: 'rotina agendada', tarefa: 'de uma tarefa', 'você': 'você pediu', 'sugestão': 'de uma sugestão' };
 const marcarPasso = (k) => { try { const s = JSON.parse(localStorage.getItem('lifeos-passos') || '{}'); if (!s[k]) { s[k] = 1; localStorage.setItem('lifeos-passos', JSON.stringify(s)); document.dispatchEvent(new CustomEvent('lifeos:passos')); } } catch { /* ok */ } };
-const MANUT = '\u0000manutencao'; // o "fluxo" do filtro das execuções de manutenção
+const MANUT = '#manutencao'; // o "fluxo" do filtro das execuções de manutenção
 const etapaViva = (r) => (r.etapas || []).find((x) => x.estado === 'aguardando' || x.estado === 'rodando' || x.estado === 'erro');
 const modeloDe = (r) => String(r.modelo || '');
 
