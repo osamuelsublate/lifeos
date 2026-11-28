@@ -1,0 +1,218 @@
+import { homedir } from "node:os";
+import { isAbsolute, posix, relative, resolve, sep } from "node:path";
+import type { ColunasDePermissao, Origem } from "./execucao.ts";
+
+/**
+ * A regra de aprovação (prompt §2.3 e §6.4), como função pura. O `canUseTool` do MotorClaude e o MotorSimulado
+ * usam a mesma função; a tabela de testes (4 origens × 3 colunas + 4 casos de publicar) roda contra ela.
+ *
+ * Antes das colunas, a **trava de caminho** (revisão de 28/11): ferramenta de arquivo fora do cofre, ou escrevendo
+ * num caminho protegido, é negada para qualquer origem. Depois:
+ * - "nunca" → nega.
+ * - "livre" → libera.
+ * - "aprovação":
+ *    - publicar artefato → SEMPRE para em Aprovações, mesmo quando você pediu (a revisão de privacidade);
+ *    - origem `voce` ou `sugestao` → libera (o seu clique já é o ok);
+ *    - origem `rotina` ou `tarefa` → para em Aprovações.
+ * - Ferramenta que não está em coluna nenhuma → trata como "aprovação" (o padrão seguro).
+ *
+ * Regras com argumento (`Edit(/diario/**)`, `Bash(rm *)`) casam pelo argumento: em "livre", só liberam o que o
+ * argumento cobre; em "nunca", sem entrada para conferir, negam (o lado seguro).
+ */
+
+export type Coluna = "livre" | "aprovacao" | "nunca";
+export type Veredito = "liberar" | "negar" | "esperar";
+
+export interface Ambiente {
+  /** A raiz do cofre (absoluta). Sem ela, a trava de caminho nega toda ferramenta de arquivo com caminho. */
+  raizDoCofre?: string;
+}
+
+export interface Decisao {
+  veredito: Veredito;
+  /** Em português, para o Claude (no `deny`) e para a Atividade. */
+  motivo?: string;
+}
+
+/** As ferramentas de publicar: a revisão é obrigatória para qualquer origem. */
+export const FERRAMENTAS_DE_PUBLICAR = new Set(["mcp__lifeos__publicar_artefato"]);
+
+/** Nunca, para ninguém: o LifeOS não dá shell ao Claude (os `deny` por prefixo não são barreira). */
+export const SEMPRE_NEGADAS = new Set(["Bash", "BashOutput", "KillShell"]);
+
+/** Ferramentas internas do LifeOS que nunca pedem aprovação (só gravam dentro do LifeOS, validadas pela ponte). */
+export const SEMPRE_LIVRES = new Set([
+  "mcp__lifeos__entregar",
+  "mcp__lifeos__notificar",
+  "mcp__lifeos__propor",
+  "mcp__lifeos__acao_resultado",
+  "mcp__lifeos__rotina_criar", // a ponte força `ligada: false` e confere as colunas
+  "Read",
+  "Grep",
+  "Glob",
+  "TodoWrite",
+]);
+
+/** As ferramentas que leem ou escrevem arquivo, e o campo da entrada com o caminho. */
+const CAMPO_DO_CAMINHO: Record<string, string> = {
+  Read: "file_path",
+  Write: "file_path",
+  Edit: "file_path",
+  MultiEdit: "file_path",
+  NotebookEdit: "notebook_path",
+  Grep: "path",
+  Glob: "path",
+};
+const ESCREVE = new Set(["Write", "Edit", "MultiEdit", "NotebookEdit"]);
+
+/**
+ * Caminhos do cofre em que o Claude nunca escreve direto (relativos à raiz, com `/`):
+ * o git, a lixeira, a configuração do LifeOS (rotinas e apps entram pelas ferramentas da ponte), as permissões, os
+ * conectores e os `CLAUDE.md` (as regras ensinadas entram por `mcp__lifeos__regra_ensinar`; o de um app novo, por
+ * `mcp__lifeos__app_registrar`).
+ */
+// `.claude/` INTEIRO (skills entram por `mcp__lifeos__skill_gravar`, que valida o frontmatter: uma skill com
+// `allowed-tools` largo, escrita por uma execução que leu um e-mail, liberaria envio sem aprovação), `CLAUDE.local.md`,
+// e sem diferenciar maiúsculas (macOS, `/mnt/c`). Revisão de 28/11.
+const ESCRITA_PROTEGIDA = [/^\.git(\/|$)/i, /^\.lixeira(\/|$)/i, /^\.lifeos(\/|$)/i, /^\.claude(\/|$)/i, /^\.mcp\.json$/i, /(^|\/)CLAUDE(\.local)?\.md$/i];
+
+/** A escrita em `rel` cai num caminho protegido? (exportado para o aceite de propostas, que grava pelo cofre) */
+export function caminhoProtegidoParaEscrita(rel: string): boolean {
+  return ESCRITA_PROTEGIDA.some((r) => r.test(rel));
+}
+const LEITURA_PROTEGIDA = [/^\.git\//i, /(^|\/)\.env[^/]*$/i];
+
+/**
+ * Normaliza o caminho como o Claude Code faz antes de usar (conferido no binário do SDK 0.3.332): apara espaços e
+ * expande `~` e `~/`. `~usuario` é recusado (`null`). Sem isto, `"~/.bashrc"` e `" /etc/passwd"` pareciam relativos ao
+ * cofre e passavam pela trava.
+ */
+export function normalizarComoClaudeCode(caminho: string, home = homedir()): string | null {
+  const c = caminho.trim();
+  if (c === "~") return home;
+  if (c.startsWith("~/")) return home + c.slice(1);
+  if (c.startsWith("~")) return null;
+  return c;
+}
+
+/** O caminho relativo ao cofre (com `/`), ou `null` se fica fora dele. */
+export function relativoAoCofre(caminho: string, raiz: string): string | null {
+  const normal = normalizarComoClaudeCode(caminho);
+  if (normal === null || normal.includes("\0")) return null;
+  const abs = isAbsolute(normal) ? resolve(normal) : resolve(raiz, normal);
+  const rel = relative(resolve(raiz), abs);
+  if (rel === "") return "";
+  if (rel.startsWith("..") || isAbsolute(rel)) return null;
+  return rel.split(sep).join(posix.sep);
+}
+
+/** A trava de caminho. `null` = nada a objetar. */
+export function travaDeCaminho(ferramenta: string, entrada: Record<string, unknown> | undefined, amb: Ambiente): string | null {
+  const campo = CAMPO_DO_CAMINHO[ferramenta];
+  if (!campo) return null;
+  // o padrão do Glob e o `glob` do Grep também podem apontar para fora
+  for (const k of ferramenta === "Glob" ? ["pattern"] : ferramenta === "Grep" ? ["glob"] : []) {
+    const p = entrada?.[k];
+    if (typeof p === "string" && padraoSaiDoCofre(p)) return "Fora do cofre: o padrão de busca precisa ser relativo ao cofre.";
+  }
+  const valor = entrada?.[campo];
+  if (valor === undefined || valor === null || valor === "") return null; // Grep/Glob sem `path` = o cwd, que é o cofre
+  if (typeof valor !== "string") return "Caminho inválido.";
+  if (!amb.raizDoCofre) return "Sem a pasta do cofre para conferir o caminho.";
+  const rel = relativoAoCofre(valor, amb.raizDoCofre);
+  if (rel === null) return "Fora do cofre: o LifeOS só lê e escreve dentro da pasta do cofre.";
+  if (ESCREVE.has(ferramenta) && ESCRITA_PROTEGIDA.some((r) => r.test(rel)))
+    return `Caminho protegido (${rel}): use a ferramenta do LifeOS para isso, ou peça à pessoa.`;
+  if (!ESCREVE.has(ferramenta) && LEITURA_PROTEGIDA.some((r) => r.test(rel))) return `Caminho protegido (${rel}).`;
+  return null;
+}
+
+function padraoSaiDoCofre(p: string): boolean {
+  const t = p.trim();
+  return isAbsolute(t) || t.startsWith("~") || t.split(/[\\/]/).includes("..") || /^[a-zA-Z]:[\\/]/.test(t);
+}
+
+function globParaRegex(glob: string): RegExp {
+  let r = "";
+  for (let i = 0; i < glob.length; i++) {
+    const c = glob[i]!;
+    if (c === "*" && glob[i + 1] === "*") {
+      r += ".*";
+      i++;
+      if (glob[i + 1] === "/") i++;
+    } else if (c === "*") r += "[^/]*";
+    else if (c === "?") r += "[^/]";
+    else r += c.replace(/[.+^${}()|[\]\\]/g, "\\$&");
+  }
+  return new RegExp(`^${r}$`);
+}
+
+/**
+ * Casa uma ferramenta (e a entrada dela) com uma regra: `Nome`, `mcp__srv__*`, `Edit(/diario/**)`, `Bash(rm *)`.
+ * Sem entrada para conferir o argumento, devolve `semEntrada`.
+ */
+export function casa(ferramenta: string, regra: string, entrada?: Record<string, unknown>, amb: Ambiente = {}, semEntrada = true): boolean {
+  const m = /^([^(]+)(?:\((.*)\))?$/.exec(regra.trim());
+  if (!m) return false;
+  const nome = m[1]!.trim();
+  const arg = m[2];
+  const nomeCasa = nome.endsWith("*") ? ferramenta.startsWith(nome.slice(0, -1)) : ferramenta === nome;
+  if (!nomeCasa) return false;
+  if (arg === undefined || arg === "" || arg === "*" || arg === "**") return true;
+
+  const campo = CAMPO_DO_CAMINHO[ferramenta];
+  if (campo) {
+    const valor = entrada?.[campo];
+    if (typeof valor !== "string" || !amb.raizDoCofre) return semEntrada;
+    const rel = relativoAoCofre(valor, amb.raizDoCofre);
+    if (rel === null) return false;
+    const padrao = arg.startsWith("/") ? arg.slice(1) : arg.startsWith("./") ? arg.slice(2) : arg;
+    return globParaRegex(padrao).test(rel);
+  }
+  const comando = typeof entrada?.command === "string" ? entrada.command : undefined;
+  if (comando === undefined) return semEntrada;
+  return globParaRegex(arg.replace(/\//g, "\u0000")).test(comando.replace(/\//g, "\u0000"));
+}
+
+export function colunaDe(ferramenta: string, c: ColunasDePermissao, entrada?: Record<string, unknown>, amb: Ambiente = {}): Coluna {
+  if (SEMPRE_NEGADAS.has(ferramenta)) return "nunca";
+  if (c.nunca.some((r) => casa(ferramenta, r, entrada, amb, true))) return "nunca";
+  if (FERRAMENTAS_DE_PUBLICAR.has(ferramenta)) return "aprovacao";
+  if (SEMPRE_LIVRES.has(ferramenta)) return "livre";
+  if (c.livre.some((r) => casa(ferramenta, r, entrada, amb, false))) return "livre";
+  return "aprovacao";
+}
+
+/** Com `colunas.escrita`, escrita fora dos globs é negada. */
+function escritaForaDoPermitido(ferramenta: string, entrada: Record<string, unknown> | undefined, c: ColunasDePermissao, amb: Ambiente): string | null {
+  if (!c.escrita || !ESCREVE.has(ferramenta)) return null;
+  const valor = entrada?.[CAMPO_DO_CAMINHO[ferramenta]!];
+  if (typeof valor !== "string" || !amb.raizDoCofre) return "Esta execução não escreve arquivos.";
+  const rel = relativoAoCofre(valor, amb.raizDoCofre);
+  if (rel === null || !c.escrita.some((g) => globParaRegex(g.replace(/^\/+/, "")).test(rel)))
+    return `Esta execução só escreve em ${c.escrita.length ? c.escrita.join(", ") : "nenhum lugar"}.`;
+  return null;
+}
+
+/** A decisão completa, com o motivo. */
+export function decidirCom(
+  origem: Origem,
+  ferramenta: string,
+  c: ColunasDePermissao,
+  entrada?: Record<string, unknown>,
+  amb: Ambiente = {},
+): Decisao {
+  const trava = travaDeCaminho(ferramenta, entrada, amb);
+  if (trava) return { veredito: "negar", motivo: trava };
+  const foraDaEscrita = escritaForaDoPermitido(ferramenta, entrada, c, amb);
+  if (foraDaEscrita) return { veredito: "negar", motivo: foraDaEscrita };
+  const col = colunaDe(ferramenta, c, entrada, amb);
+  if (col === "nunca") return { veredito: "negar", motivo: "Bloqueado para esta skill." };
+  if (col === "livre") return { veredito: "liberar" };
+  if (FERRAMENTAS_DE_PUBLICAR.has(ferramenta)) return { veredito: "esperar", motivo: "Publicar sempre passa pela revisão de privacidade." };
+  return origem === "voce" || origem === "sugestao" ? { veredito: "liberar" } : { veredito: "esperar" };
+}
+
+export function decidir(origem: Origem, ferramenta: string, c: ColunasDePermissao, entrada?: Record<string, unknown>, amb: Ambiente = {}): Veredito {
+  return decidirCom(origem, ferramenta, c, entrada, amb).veredito;
+}

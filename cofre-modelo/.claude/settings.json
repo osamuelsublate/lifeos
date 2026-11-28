@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "permissions": {
+    "allow": [
+      "Read(/**)",
+      "Edit(/**)",
+      "mcp__lifeos__entregar",
+      "mcp__lifeos__notificar",
+      "mcp__lifeos__propor",
+      "mcp__lifeos__tarefas_criar",
+      "mcp__lifeos__tarefas_atualizar",
+      "mcp__lifeos__rotina_criar",
+      "mcp__lifeos__app_registrar",
+      "mcp__lifeos__acao_resultado"
+    ],
+    "ask": [],
+    "deny": [
+      "Bash",
+      "Read(./.env*)",
+      "Read(~/.config/lifeos/**)",
+      "Edit(/.git/**)",
+      "Edit(/.lixeira/**)",
+      "Edit(/.lifeos/**)",
+      "Edit(/.claude/settings*.json)",
+      "Edit(/.mcp.json)",
+      "Edit(/CLAUDE.md)",
+      "Edit(/**/CLAUDE.md)"
+    ],
+    "blockReadsOutsideWorkingDirectories": true,
+    "blockWritesOutsideWorkingDirectories": true
+  }
+}

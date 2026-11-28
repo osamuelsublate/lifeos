@@ -9,7 +9,7 @@ import { HOST, lerConfig, origemDoApp, type Config } from "./nucleo/config.ts";
 import type { Contexto, ModuloDeRotas } from "./nucleo/contexto.ts";
 import { ErroDaPonte, erro } from "./nucleo/erros.ts";
 import { criarBarramento } from "./nucleo/eventos.ts";
-import { registrarSeguranca, tokenDaInstalacao } from "./nucleo/seguranca.ts";
+import { registrarSeguranca, tokenDaInstalacao, urlSemToken } from "./nucleo/seguranca.ts";
 
 const AQUI = dirname(fileURLToPath(import.meta.url));
 const VERSAO = (JSON.parse(readFileSync(join(AQUI, "..", "package.json"), "utf8")) as { version: string }).version;
@@ -28,10 +28,17 @@ export async function criarServidor(op: OpcoesDoServidor = {}): Promise<{ app: F
   const db = op.db ?? abrirBanco(join(config.pastaDeDados, "lifeos.db"));
 
   const app = Fastify({
-    logger: op.registrar === false ? false : { level: process.env.LIFEOS_LOG ?? "info", redact: ["req.headers['x-lifeos-token']"] },
+    // nunca imprimir o token: nem o cabeçalho, nem o `?t=` do SSE (o serializer reescreve a URL)
+    logger:
+      op.registrar === false
+        ? false
+        : {
+            level: process.env.LIFEOS_LOG ?? "info",
+            serializers: {
+              req: (req: { method: string; url: string; hostname?: string }) => ({ method: req.method, url: urlSemToken(req.url), host: req.hostname }),
+            },
+          },
     bodyLimit: 25 * 1024 * 1024,
-    // nunca imprimir o token: a consulta do SSE some do registro
-    disableRequestLogging: false,
   });
 
   const ctx: Contexto = {
@@ -61,7 +68,14 @@ export async function criarServidor(op: OpcoesDoServidor = {}): Promise<{ app: F
   });
 
   app.addHook("onClose", async () => {
-    for (const f of ctx.aoFechar.reverse()) await f();
+    // uma função que falha não pode pular as seguintes (o commit final do git é uma delas)
+    for (const f of ctx.aoFechar.reverse()) {
+      try {
+        await f();
+      } catch (e) {
+        app.log.error(e, "ao fechar");
+      }
+    }
     if (!op.db) db.close();
   });
 

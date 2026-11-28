@@ -457,6 +457,29 @@ Os conectores do LifeOS (Google Agenda, Gmail, banco, navegador, Telegram) são 
 - O **calendário** do LifeOS (arrastar, esticar, editar) é do tipo A. Quem chama a API do Google ali é a ponte, direto, sem o Claude. Arrastar um evento não deve gastar uma chamada de modelo.
 - Quando é o **Claude** que mexe na agenda (uma rotina propõe blocos de foco), ele usa o conector MCP, e a ação passa pela regra de aprovação.
 
+> **Decisão de 28/11/2026:** a ponte não tem cliente do Google. Arrastar um evento ou arquivar um e-mail vai para a
+> fila `acoes_integracao` e, em lote, para uma execução curta de `/aplicar-acoes` pelos conectores do claude.ai (ver
+> `ponte/src/contrato/acoes.ts` e `ponte/src/integracoes/`). O item acima vale só como histórico.
+
+**Ligar e desligar um conector pelo `.claude/settings.json` do cofre** (conferido em
+https://code.claude.com/docs/en/settings.md e https://code.claude.com/docs/en/mcp.md em 28/11/2026):
+
+- `deniedMcpServers`, `allowedMcpServers`, `enabledMcpjsonServers`, `disabledMcpjsonServers` e
+  `enableAllProjectMcpServers` valem em qualquer arquivo de configuração (não só no gerenciado).
+- `deniedMcpServers` bloqueia por nome, comando ou URL; a doc dá o exemplo `{ "serverName": "claude.ai Slack" }`. O
+  `/mcp`, ao desligar um conector do claude.ai, grava o nome de exibição (`claude.ai <Nome>`) em `disabledMcpServers`.
+- As ferramentas de um conector do claude.ai aparecem como `mcp__claude_ai_<Servidor>__<ferramenta>` (espaços e
+  pontos do nome viram `_`). A ponte deduz o nome de exibição trocando `claude_ai_` por `claude.ai ` e `_` por espaço
+  (dedução, não exemplo da doc).
+- `permissions.deny: ["mcp__<servidor>__*"]` tira todas as ferramentas do servidor do contexto do Claude.
+- `disableClaudeAiConnectors: true` (ou `ENABLE_CLAUDEAI_MCP_SERVERS=false`) desliga todos os conectores do claude.ai.
+- `enabledMcpjsonServers` no `.claude/settings.json` do projeto é ignorado numa pasta não confiável; um
+  `disabledMcpjsonServers` vale sempre.
+
+A ponte (`POST /api/conectores/:id/ligar`) grava as duas formas ao desligar (`deniedMcpServers` ou
+`disabledMcpjsonServers`, mais o `deny` das ferramentas) e tira as duas ao ligar. Não confirmado: os campos exatos de
+cada entrada de `deniedMcpServers` além de `serverName`.
+
 ---
 
 ## 11. Uso do plano
@@ -690,3 +713,119 @@ Isso afeta a ideia de mostrar o uso como percentual do plano. Com chave de API n
 - Tarefas agendadas: https://code.claude.com/docs/en/routines.md
 - Barra de status: https://code.claude.com/docs/en/statusline.md
 - Modelos: https://code.claude.com/docs/en/model-config.md
+
+## Conferido na construção
+
+Conferido em **28 de novembro de 2026** pela frente motor-claude, na documentação oficial e nos tipos do pacote
+instalado (`@anthropic-ai/claude-agent-sdk` 0.3.332, que traz o Claude Code 2.1.332). O código está em
+`ponte/src/motor/claude/`.
+
+**Opções do `query()`** (https://code.claude.com/docs/en/agent-sdk/typescript.md):
+
+- `allowedTools` **aprova sem perguntar e não restringe** ("This does not restrict Claude to only these tools").
+  Quem restringe é `disallowedTools`: um nome puro (`"Bash"`) tira a ferramenta do contexto; uma regra com argumento
+  (`"Bash(rm *)"`) nega as chamadas que casam, em qualquer modo.
+- `tools: [...]` restringe **só as ferramentas embutidas**; as MCP não são afetadas
+  (https://code.claude.com/docs/en/agent-sdk/custom-tools.md, tabela "Configure allowed tools"). Por isso o lote
+  `/aplicar-acoes` usa `tools` para as embutidas e põe em `disallowedTools` as MCP conhecidas fora da lista, e o
+  `canUseTool` e o gancho negam as que não estavam na lista.
+- `env`, quando passado, **substitui** o ambiente ("pass `{ ...process.env, YOUR_VAR: 'value' }`").
+- Sem `systemPrompt` o prompt é mínimo; o preset é `{ type: "preset", preset: "claude_code", append }`.
+- Sem `settingSources`, valem `["user", "project", "local"]` (CLAUDE.md, `.claude/settings.json`, skills, ganchos
+  de arquivo). `[]` desliga tudo (https://code.claude.com/docs/en/agent-sdk/claude-code-features.md).
+- `permissionMode: "default"`: o que precisa de aprovação e não casa com `allow` vai ao `canUseTool`. A ordem é
+  ganchos → `deny` → `ask` → modo → `allow` → `canUseTool` (https://code.claude.com/docs/en/agent-sdk/permissions.md).
+  Um `allowedTools` com nome puro gera o aviso `CLAUDE_SDK_CAN_USE_TOOL_SHADOWED` (só aviso).
+- `maxBudgetUsd` conta só o gasto desde este `query()`; numa sessão retomada, o total restaurado não entra no teto
+  (https://code.claude.com/docs/en/cli-reference.md, `--max-budget-usd`).
+- **O prompt de sistema é gravado no primeiro pedido da conversa** e reaproveitado ao retomar, até a conversa ser
+  compactada (cli-reference.md, "System prompt flags in resumed conversations"). Por isso, numa sessão retomada, o
+  chip da tela, os caminhos abertos e os anexos vão também no texto do pedido.
+- A ferramenta `Artifact` vem **desligada por padrão no Agent SDK** e em `-p`
+  (https://code.claude.com/docs/en/artifacts.md, "Availability").
+
+**`canUseTool`** (https://code.claude.com/docs/en/agent-sdk/user-input.md e typescript.md):
+
+- `(toolName, input, { signal, toolUseID, requestId, suggestions?, decisionReason?, … }) => Promise<PermissionResult>`.
+- Liberar: `{ behavior: "allow", updatedInput }` ("aprovar com edição" = `updatedInput` editado). Negar:
+  `{ behavior: "deny", message }`; o Claude lê a mensagem. Pode ficar pendente por tempo indeterminado.
+- `AskUserQuestion` chega ao `canUseTool` mesmo com regra `allow`. Entrada: `{ questions: [{ question, header,
+  options: [{ label, description }], multiSelect }] }` (1 a 4 perguntas, 2 a 4 opções). Resposta:
+  `updatedInput: { questions, answers: { "<question>": "<label>" | ["<label>", …] } }`, ou `response` com uma resposta
+  livre. Não funciona dentro de subagentes.
+
+**Servidor MCP em processo** (custom-tools.md): `tool(nome, descrição, forma, handler, extras?)`, a forma é **um
+objeto de campos zod** (não `z.object`); o handler devolve `{ content: [{ type: "text", text }], isError? }`; uma
+exceção no handler vira resultado de erro e o laço continua. `createSdkMcpServer({ name, version, tools })` devolve
+`{ type: "sdk", name, instance }`; nesse objeto, `tools: [{ name, permission_policy: "always_ask" }]` faz `allow`
+deixar de aprovar a ferramenta (SDK ≥ 0.3.301): é o que garante que `publicar_artefato` sempre chega ao
+`canUseTool`. Nomes: `mcp__<chave em mcpServers>__<ferramenta>`. Não precisa de prompt em streaming (o exemplo da
+referência usa `prompt` texto). A busca de ferramentas (tool search) vem ligada e adia os esquemas das MCP; a
+ferramenta `ToolSearch` aparece no stream e não vira etapa.
+
+**Ganchos** (https://code.claude.com/docs/en/agent-sdk/hooks.md e https://code.claude.com/docs/en/hooks.md):
+
+- `options.hooks: { PreToolUse: [{ matcher?, hooks: [callback], timeout? }] }`; callback
+  `(input, toolUseID, { signal }) => Promise<HookJSONOutput>`; `{}` = sem decisão.
+- Campos de entrada: comuns `session_id`, `transcript_path`, `cwd`, `agent_id?`; `PreToolUse` `tool_name`,
+  `tool_input`, `tool_use_id`; `PostToolUse` também `tool_response` (a saída da ferramenta); `Stop`
+  `stop_hook_active`.
+- Bloquear no `PreToolUse`: `{ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny",
+  permissionDecisionReason } }`; o motivo volta ao Claude. Os ganchos rodam **antes** das regras `allow` (um `deny`
+  vale até em `bypassPermissions`), e os ganchos em código também disparam dentro de subagentes.
+- `PostToolUse`: `{ decision: "block", reason }` mostra o motivo ao Claude (a ferramenta já rodou);
+  `hookSpecificOutput.additionalContext` acrescenta texto ao resultado.
+- Matcher só com letras, `|`, `,`, `-` e espaço é lista de nomes exatos (`Write|Edit`); outro caractere vira regex.
+
+**Stream** (tipos do SDK e typescript.md):
+
+- `system/init`: `session_id`, `claude_code_version`, `cwd`, `tools`, `mcp_servers [{ name, status, source? }]`,
+  `skills`, `slash_commands`, `model`, `permissionMode`. Pode se repetir; o mais novo vale.
+- `stream_event`: um evento da API de streaming (`content_block_delta` com `text_delta`); `parent_tool_use_id` é
+  sempre `null` (só a sessão principal).
+- `assistant`/`user` trazem `parent_tool_use_id` (não nulo = dentro de um subagente).
+- `result`: `subtype` (`success`, `error_during_execution`, `error_max_turns`, `error_max_budget_usd`,
+  `error_max_structured_output_retries`), `is_error`, `result` (só no sucesso), `total_cost_usd`, `usage`,
+  `modelUsage` (por modelo, com subagentes), `num_turns`, `duration_ms`, `permission_denials`, `errors` (nos de
+  erro). Um por turno; mensagens informativas (notificações de tarefa) podem vir **depois** dele. O `query()` de
+  prompt único **lança depois** de entregar um `result` de erro.
+- **Sessão retomada:** `total_cost_usd` e `modelUsage` já contam o que a sessão gastou antes ("a resumed or forked
+  session continues from the total its transcript saved"). A ponte guarda o acumulado de cada sessão
+  (na tabela `meta` do SQLite, chave `motor-claude`) e grava a diferença.
+- `rate_limit_event`: `{ rate_limit_info: { status: "allowed" | "allowed_warning" | "rejected", rateLimitType?:
+  "five_hour" | "seven_day" | "seven_day_opus" | "seven_day_sonnet" | …, utilization?, resetsAt?, … } }`. A ponte
+  guarda o último de cada `rateLimitType`, inteiro, em `uso.limite`; sem ele, nenhum percentual.
+
+**Conectores do claude.ai** (https://code.claude.com/docs/en/mcp.md, "Use MCP servers from claude.ai", e
+claude-code-features.md):
+
+- Carregam nas sessões do Agent SDK quando a autenticação ativa é o login claude.ai; não carregam com
+  `ANTHROPIC_API_KEY`, `apiKeyHelper`, provedor de nuvem ou o token de `claude setup-token`. `mcpServers: {}` não os
+  desliga; desligam `strictMcpConfig: true`, `disableClaudeAiConnectors: true` ou `ENABLE_CLAUDEAI_MCP_SERVERS=false`.
+- Descobertos pelo `tools` do `system/init` (só os já conectados; os demais ficam `pending` em `mcp_servers`).
+- Não há chamada direta de ferramenta sem o modelo (nem `callTool` na referência).
+- Ferramenta de conector que a organização marcou como `ask` cai no `canUseTool` mesmo com `allow`, com o motivo
+  `Your organization requires approval for this tool`.
+
+**CLI** (cli-reference.md): `claude auth status` imprime JSON com `authMethod` (`none`, `claude.ai`, `oauth_token`,
+`api_key`, `api_key_helper`, `third_party`) e sai com 1 sem login; `GET /api/motor` mostra só o método, nunca a
+conta. `--max-budget-usd` e `--max-turns` existem só em `-p` (o "comando equivalente").
+
+**`gh`** (conferido no `gh` instalado): `gh gist create` já cria gist **secreto**; não há `--secret`, só
+`--public`, que o LifeOS nunca usa. `gh gist delete <url> --yes` apaga sem perguntar.
+
+**Não consegui confirmar:**
+
+- O nome exato do servidor de cada conector do claude.ai na forma `claude_ai_<Nome>` para as ferramentas: a
+  documentação mostra o prefixo `claude_ai_` para skills de conector (`claude_ai_Docs:pdf`) e o `mcp_servers` mostra
+  `claude.ai <Nome>`; a ponte normaliza os dois (troca o que não é letra, número, `_` ou `-` por `_`).
+- Se o `utilization` do `rate_limit_event` é fração (0–1) ou percentual: a ponte guarda como veio.
+- Se `Stop` dispara uma vez por `query()` de prompt único também quando há subagentes (o commit da execução assume
+  que sim; `commitDaExecucao` sem mudanças não faz nada).
+- O formato exato do JSON de `claude auth status` além de `authMethod` (a ponte lê `loggedIn` se vier, senão usa
+  o código de saída).
+- O fluxo `defer` + `resume` para aprovações comuns (continua fora; a espera vive no processo).
+- Se `Query.mcpServerStatus()` responde em modo de entrada por stream **antes de qualquer mensagem** (sem chamar o
+  modelo) e já traz as `tools` dos conectores do claude.ai. É o que `atualizarConectores()` (`POST
+  /api/motor/conectores`) usa; está nos tipos do SDK 0.3.332 (`McpServerStatus.tools`), mas não foi rodado ao vivo
+  nesta frente. Sem ele, a lista vem do `system/init` da próxima execução.

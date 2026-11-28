@@ -45,10 +45,16 @@ export function registrarSeguranca(app: FastifyInstance, opcoes: { porta: number
     if (origem !== undefined && origem !== origemValida) {
       return res.code(403).send(erro("origem_invalida", "Pedido de outra origem recusado."));
     }
-    if (!req.url.startsWith("/api/") && req.url !== "/api") return;
+    // Decide pelo caminho DECODIFICADO e pela rota casada: o roteador decodifica `/%61pi/estado` para `/api/estado`
+    // (revisão de 28/11: `startsWith` no `req.url` cru deixava a API inteira sem token).
+    const caminho = caminhoDecodificado(req);
+    if (caminho === null) return res.code(400).send(erro("caminho_invalido", "Endereço inválido."));
+    const rota = req.routeOptions?.url ?? "";
+    const ehApi = /^\/api(\/|$)/i.test(caminho) || /^\/api(\/|$)/i.test(rota);
+    if (!ehApi) return;
 
     const doCabecalho = req.headers["x-lifeos-token"];
-    const daConsulta = ehSse(req) ? (req.query as Record<string, unknown> | undefined)?.t : undefined;
+    const daConsulta = ehSse(req.method, caminho, rota) ? (req.query as Record<string, unknown> | undefined)?.t : undefined;
     const recebido = typeof doCabecalho === "string" ? doCabecalho : typeof daConsulta === "string" ? daConsulta : "";
     if (!recebido || !iguais(recebido, opcoes.token)) {
       return res.code(401).send(erro("token_invalido", "Sessão inválida. Recarregue a página."));
@@ -60,13 +66,31 @@ export function registrarSeguranca(app: FastifyInstance, opcoes: { porta: number
     res.header("X-Content-Type-Options", "nosniff");
     res.header("Referrer-Policy", "no-referrer");
     res.header("X-Frame-Options", "DENY");
-    if (req.url.startsWith("/api/")) res.header("Cache-Control", "no-store");
+    if (/^\/api(\/|$)/i.test(caminhoDecodificado(req) ?? "/api")) res.header("Cache-Control", "no-store");
     return corpo;
   });
 }
 
-/** Rotas SSE aceitam o token pela consulta, porque `EventSource` não manda cabeçalho. */
-function ehSse(req: FastifyRequest): boolean {
-  const caminho = req.url.split("?")[0] ?? "";
-  return req.method === "GET" && (caminho === "/api/eventos" || /^\/api\/execucoes\/[^/]+\/eventos$/.test(caminho));
+/** O caminho da requisição, sem a consulta e decodificado; `null` se a codificação é inválida. */
+function caminhoDecodificado(req: FastifyRequest): string | null {
+  const cru = req.url.split("?")[0] ?? "";
+  try {
+    return decodeURIComponent(cru);
+  } catch {
+    return null;
+  }
+}
+
+const ROTAS_SSE = new Set(["/api/eventos", "/api/execucoes/:id/eventos"]);
+
+/** Rotas SSE aceitam o token pela consulta, porque `EventSource` não manda cabeçalho. Decide pela rota casada. */
+function ehSse(metodo: string, caminho: string, rota: string): boolean {
+  if (metodo !== "GET") return false;
+  if (rota) return ROTAS_SSE.has(rota);
+  return caminho === "/api/eventos" || /^\/api\/execucoes\/[^/]+\/eventos$/.test(caminho);
+}
+
+/** A URL para o registro, sem o token da consulta. */
+export function urlSemToken(url: string): string {
+  return url.replace(/([?&]t=)[^&#]*/gi, "$1***");
 }

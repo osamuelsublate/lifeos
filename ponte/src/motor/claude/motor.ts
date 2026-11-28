@@ -1,0 +1,371 @@
+import type { McpServerStatus, Options, SDKMessage, SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
+import type { ConectoresDescobertos } from "../../contrato/servicos.ts";
+import { createRequire } from "node:module";
+import { dirname, join } from "node:path";
+import type { EventoDoMotor, ExecucaoEmCurso, Motor, ServicosDoMotor } from "../../contrato/execucao.ts";
+import type { Contexto } from "../../nucleo/contexto.ts";
+import { casa, FERRAMENTAS_DE_PUBLICAR, SEMPRE_NEGADAS } from "../../contrato/aprovacao.ts";
+import { ehFerramentaDeApagar } from "../../contrato/execucao.ts";
+import { criarAprovador, Licencas } from "./aprovador.ts";
+import { conectoresDescobertos, TradutorDoStream } from "./etapas.ts";
+import { criarServidorLifeos, FERRAMENTAS_DO_LIFEOS } from "./ferramentas.ts";
+import { Fila } from "./fila.ts";
+import { criarGanchos } from "./ganchos.ts";
+import { comandoEquivalente, montarAppend, montarPrompt } from "./prompt.ts";
+import { executorPadrao, type Executor } from "./publicar.ts";
+import { armazemEmArquivo, armazemNaMeta, RegistroDoMotor } from "./registro.ts";
+import { apagarPermitido } from "./trava.ts";
+
+/**
+ * O motor de verdade: o Claude Agent SDK (prompt §6.2). As opções do `query()` foram conferidas em
+ * https://code.claude.com/docs/en/agent-sdk/typescript.md e /permissions.md em 28/11/2026:
+ *
+ * - `permissionMode: "default"` (nunca `bypassPermissions`): o que pede aprovação e não casa com `allow` cai no
+ *   `canUseTool`;
+ * - `allowedTools` **aprova sem perguntar e não restringe**: entra só o que é livre (ou o lote de `/aplicar-acoes`);
+ * - `disallowedTools`: Bash, a coluna Nunca, as de apagar dos conectores e as negações de segurança (§13);
+ * - `tools` só com `opcoes.ferramentas` (o lote `/aplicar-acoes`): restringe as embutidas;
+ * - `systemPrompt`: sem ele o SDK usa um prompt mínimo, então vai o preset `claude_code` com `append`;
+ * - `settingSources` fica de fora: o padrão carrega user, project e local (CLAUDE.md, settings, skills);
+ * - `env` **substitui** o ambiente do subprocesso: espalhamos `process.env`;
+ * - `maxBudgetUsd` e `maxTurns` sempre; `resume` continua a conversa do chat.
+ */
+
+export type FuncaoQuery = (p: { prompt: string | AsyncIterable<SDKUserMessage>; options?: Options }) => AsyncIterable<SDKMessage>;
+
+export const TETO_PADRAO_USD = 1.0;
+export const MAX_TURNOS_PADRAO = 40;
+
+export interface OpcoesDoMotorClaude {
+  ctx: Pick<Contexto, "config" | "servicos"> & Partial<Pick<Contexto, "eventos" | "versao" | "db">>;
+  /** Injete nos testes. O padrão é o `query` do SDK (que chama o modelo de verdade). */
+  query?: FuncaoQuery;
+  /** Para `gh` e para sondar o Claude Code. */
+  exec?: Executor;
+  /** `null` = só em memória; um caminho = JSON nesse arquivo. Padrão: a tabela `meta` do SQLite (ou o JSON na pasta de dados). */
+  arquivoDeEstado?: string | null;
+  tetoPadrao?: number;
+  maxTurnosPadrao?: number;
+}
+
+export interface EstadoDoClaude {
+  versao: string | null;
+  login: { presente: boolean; metodo: string | null } | null;
+  conectores: ReturnType<typeof conectoresDescobertos>;
+  servidores: Array<{ name: string; status: string; source?: string }>;
+  skills: string[];
+  ultimoInicio: string | null;
+}
+
+/** O binário que o SDK roda (o pacote nativo da plataforma); senão, o `claude` do PATH. */
+function binarioDoClaude(): string {
+  try {
+    const req = createRequire(import.meta.url);
+    const pkg = req.resolve(`@anthropic-ai/claude-agent-sdk-${process.platform}-${process.arch}/package.json`);
+    return join(dirname(pkg), process.platform === "win32" ? "claude.exe" : "claude");
+  } catch {
+    return "claude";
+  }
+}
+
+export class MotorClaude implements Motor {
+  readonly nome = "claude" as const;
+  readonly registro: RegistroDoMotor;
+  private readonly exec: Executor;
+  private sonda: { em: number; valor: Pick<EstadoDoClaude, "versao" | "login"> } | null = null;
+
+  constructor(private readonly o: OpcoesDoMotorClaude) {
+    this.exec = o.exec ?? executorPadrao;
+    this.registro = new RegistroDoMotor(
+      o.arquivoDeEstado === null
+        ? null
+        : o.arquivoDeEstado
+          ? armazemEmArquivo(o.arquivoDeEstado)
+          : o.ctx.db
+            ? armazemNaMeta(o.ctx.db)
+            : armazemEmArquivo(join(o.ctx.config.pastaDeDados, "motor-claude.json")),
+    );
+  }
+
+  private teto(ex: ExecucaoEmCurso) {
+    return ex.opcoes?.teto ?? ex.execucao.teto ?? this.o.tetoPadrao ?? TETO_PADRAO_USD;
+  }
+  private maxTurnos(ex: ExecucaoEmCurso) {
+    return ex.opcoes?.maxTurnos ?? this.o.maxTurnosPadrao ?? MAX_TURNOS_PADRAO;
+  }
+
+  comandoEquivalente(ex: ExecucaoEmCurso): string {
+    return comandoEquivalente(ex, { teto: this.teto(ex), maxTurnos: this.maxTurnos(ex) });
+  }
+
+  /** As negações que valem para toda execução (prompt §13 e docs/contrato.md §5), em cima da coluna Nunca. */
+  negadasSempre(): string[] {
+    const config = this.o.ctx.config.pastaDeConfig.replace(/\/+$/, "");
+    return [...SEMPRE_NEGADAS, "Read(./.env*)", `Read(/${config}/**)`, "Edit(/.git/**)", "Edit(/.lixeira/**)"];
+  }
+
+  /**
+   * O que sai do contexto desta execução (`disallowedTools`): Bash, a coluna Nunca, `opcoes.semFerramentas`, as
+   * ferramentas de apagar dos conectores já descobertos (menos no lote `/aplicar-acoes` que apaga a pedido da pessoa)
+   * e, num lote com `opcoes.ferramentas`, as ferramentas MCP conhecidas que não estão na lista (a opção `tools` só
+   * restringe as embutidas; conferido em custom-tools.md, 28/11/2026).
+   */
+  semFerramentas(ex: ExecucaoEmCurso, conhecidas: string[]): string[] {
+    const apagar = conhecidas.filter((t) => ehFerramentaDeApagar(t) && !apagarPermitido(ex, t));
+    const lista = ex.opcoes?.ferramentas;
+    const foraDoLote = lista ? conhecidas.filter((t) => t.startsWith("mcp__") && !lista.some((r) => casa(t, r))) : [];
+    return [...new Set([...this.negadasSempre(), ...ex.colunas.nunca, ...(ex.opcoes?.semFerramentas ?? []), ...apagar, ...foraDoLote])];
+  }
+
+  /** As ferramentas MCP que a ponte conhece: as do `lifeos` e as do último `system/init`. */
+  private conhecidas(): string[] {
+    return [...new Set([...FERRAMENTAS_DO_LIFEOS.map((n) => `mcp__lifeos__${n}`), ...(this.registro.inicio()?.conectores ?? [])])];
+  }
+
+  /** As opções do `query()` de uma execução (exportado para os testes conferirem uma a uma). */
+  montarOpcoes(
+    ex: ExecucaoEmCurso,
+    partes: Pick<Options, "canUseTool" | "hooks" | "mcpServers"> & { abortController: AbortController },
+  ): Options {
+    // allowedTools aprova sem perguntar: só o que é livre, e nunca shell, apagar ou publicar
+    const livres = ex.colunas.livre.filter((r) => {
+      const nome = r.replace(/\(.*\)$/, "");
+      return !SEMPRE_NEGADAS.has(nome) && !FERRAMENTAS_DE_PUBLICAR.has(nome) && !ehFerramentaDeApagar(nome);
+    });
+    const opcoes: Options = {
+      cwd: this.o.ctx.config.pastaDoCofre,
+      systemPrompt: { type: "preset", preset: "claude_code", append: montarAppend(ex) },
+      model: ex.pedido.modelo ?? ex.execucao.modelo,
+      includePartialMessages: true,
+      maxBudgetUsd: this.teto(ex),
+      maxTurns: this.maxTurnos(ex),
+      permissionMode: "default",
+      allowedTools: [...new Set(livres)],
+      disallowedTools: this.semFerramentas(ex, this.conhecidas()),
+      abortController: partes.abortController,
+      env: { ...process.env, LIFEOS_EXECUCAO: ex.execucao.id },
+      ...(partes.mcpServers ? { mcpServers: partes.mcpServers } : {}),
+      ...(partes.canUseTool ? { canUseTool: partes.canUseTool } : {}),
+      ...(partes.hooks ? { hooks: partes.hooks } : {}),
+    };
+    // `tools` restringe as ferramentas embutidas que o Claude vê (as MCP não: ver semFerramentas)
+    if (ex.opcoes?.ferramentas) opcoes.tools = ex.opcoes.ferramentas.filter((t) => !t.startsWith("mcp__"));
+    if (ex.pedido.sessao) opcoes.resume = ex.pedido.sessao;
+    if (ex.pedido.esforco) opcoes.effort = ex.pedido.esforco;
+    return opcoes;
+  }
+
+  private async carregarQuery(): Promise<FuncaoQuery> {
+    if (this.o.query) return this.o.query;
+    if (process.env.VITEST && process.env.LIFEOS_TESTE_REAL !== "1") {
+      throw new Error("MotorClaude de verdade nos testes só com LIFEOS_TESTE_REAL=1 (gasta o plano). Injete `query`.");
+    }
+    return (await import("@anthropic-ai/claude-agent-sdk")).query as FuncaoQuery;
+  }
+
+  executar(ex: ExecucaoEmCurso, sinal: AbortSignal, servicos: ServicosDoMotor): AsyncIterable<EventoDoMotor> {
+    return this.rodar(ex, sinal, servicos);
+  }
+
+  private async *rodar(ex: ExecucaoEmCurso, sinal: AbortSignal, servicos: ServicosDoMotor): AsyncGenerator<EventoDoMotor> {
+    const fila = new Fila<EventoDoMotor>();
+    const sessaoAnterior = ex.pedido.sessao ?? null;
+    const tradutor = new TradutorDoStream(sessaoAnterior ? this.registro.sessao(sessaoAnterior) : undefined);
+    const emitir = (evs: EventoDoMotor[]) => fila.empurrar(...evs);
+    const controle = new AbortController();
+    const aoAbortar = () => controle.abort();
+    if (sinal.aborted) controle.abort();
+    else sinal.addEventListener("abort", aoAbortar, { once: true });
+
+    const raiz = this.o.ctx.config.pastaDoCofre;
+    const licencas = new Licencas();
+    const ctxFerramentas = { servicos: this.o.ctx.servicos, ...(this.o.ctx.eventos ? { eventos: this.o.ctx.eventos } : {}) };
+    const canUseTool = criarAprovador(
+      ex,
+      raiz,
+      servicos,
+      {
+        aoPerguntar: (id, perguntas) => emitir([{ tipo: "pergunta", id, perguntas }]),
+        aoPedirAprovacao: (id, ferramenta, entrada, resumo) =>
+          emitir([...tradutor.aprovacaoPedida(id, resumo), { tipo: "aprovacao", id, ferramenta, entrada, resumo }]),
+        aoDecidir: (id, aprovado, nota) => emitir(tradutor.aprovacaoDecidida(id, aprovado, nota)),
+      },
+      licencas,
+    );
+
+    let consumo: Promise<void> = Promise.resolve();
+    try {
+      const query = await this.carregarQuery();
+      const opcoes = this.montarOpcoes(ex, {
+        abortController: controle,
+        canUseTool,
+        hooks: criarGanchos({ raiz, ex, ctx: this.o.ctx, emitir }),
+        mcpServers: {
+          lifeos: criarServidorLifeos({ ctx: ctxFerramentas, ex, raiz, emitir, licencas, exec: this.exec, fuso: this.o.ctx.config.fuso }, this.o.ctx.versao),
+        },
+      });
+      const q = query({ prompt: montarPrompt(ex, !!sessaoAnterior), options: opcoes });
+      consumo = (async () => {
+        try {
+          for await (const m of q) {
+            emitir(tradutor.mensagem(m));
+            if (m.type === "system" && m.subtype === "init") {
+              this.registro.gravarInicio({
+                versao: tradutor.versaoDoClaude,
+                ferramentas: tradutor.ferramentas,
+                conectores: tradutor.conectores,
+                servidores: tradutor.servidores,
+                skills: tradutor.skills,
+                em: new Date().toISOString(),
+              });
+            }
+          }
+          emitir(tradutor.encerrar(controle.signal.aborted ? { cancelado: true } : { erro: "O Claude terminou sem resultado." }));
+        } catch (e) {
+          // o SDK lança depois de entregar um result de erro; aí o fim já saiu e encerrar() não faz nada
+          emitir(tradutor.encerrar(controle.signal.aborted ? { cancelado: true } : { erro: mensagemDeErro(e) }));
+        } finally {
+          if (tradutor.sessao && tradutor.acumulado) this.registro.gravarSessao(tradutor.sessao, tradutor.acumulado);
+          fila.fechar();
+        }
+      })();
+    } catch (e) {
+      emitir(tradutor.encerrar({ erro: mensagemDeErro(e) }));
+      fila.fechar();
+    }
+
+    let terminou = false;
+    try {
+      for await (const ev of fila) yield ev;
+      terminou = true;
+      await consumo;
+    } finally {
+      sinal.removeEventListener("abort", aoAbortar);
+      if (!terminou) {
+        // quem consumia parou no meio: interrompe o Claude
+        controle.abort();
+        consumo.catch(() => {});
+      }
+    }
+  }
+
+  /**
+   * Relê as ferramentas dos conectores **sem mandar mensagem ao modelo**: abre o Claude Code em modo de entrada por
+   * stream sem nenhuma mensagem, pergunta `mcpServerStatus()` (cada servidor com o estado e as `tools`) até não haver
+   * `pending` (ou o prazo acabar), e fecha. Nunca roda sozinho no startup: só quando alguém pede (Configurações →
+   * Conectores, "Reconectar"). Não confirmado ao vivo nesta frente (ver docs/integracao-com-o-claude.md).
+   */
+  async atualizarConectores(prazoMs = 20_000): Promise<{ ferramentas: string[]; servidores: Array<{ name: string; status: string; source?: string }> }> {
+    const query = await this.carregarQuery();
+    const controle = new AbortController();
+    let soltar: () => void = () => {};
+    const espera = new Promise<void>((r) => (soltar = r));
+    async function* semMensagem(): AsyncGenerator<SDKUserMessage> {
+      await espera; // nunca manda nada: o modelo não é chamado
+    }
+    const q = query({
+      prompt: semMensagem(),
+      options: {
+        cwd: this.o.ctx.config.pastaDoCofre,
+        abortController: controle,
+        permissionMode: "default",
+        disallowedTools: [...SEMPRE_NEGADAS],
+        env: { ...process.env, LIFEOS_EXECUCAO: "conectores" },
+      },
+    }) as AsyncIterable<SDKMessage> & { mcpServerStatus?: () => Promise<McpServerStatus[]> };
+    try {
+      if (typeof q.mcpServerStatus !== "function") throw new Error("Este SDK não tem mcpServerStatus().");
+      const fim = Date.now() + prazoMs;
+      let st = await q.mcpServerStatus();
+      while (st.some((s) => s.status === "pending") && Date.now() < fim) {
+        await new Promise((r) => setTimeout(r, 1000));
+        st = await q.mcpServerStatus();
+      }
+      const normal = (s: string) => s.replace(/[^A-Za-z0-9_-]/g, "_");
+      const ferramentas = st.flatMap((s) => (s.status === "connected" ? (s.tools ?? []).map((t) => `mcp__${normal(s.name)}__${t.name}`) : []));
+      const servidores = st.map((s) => ({ name: s.name, status: s.status, ...(s.source ? { source: s.source } : {}) }));
+      const antes = this.registro.inicio();
+      this.registro.gravarInicio({
+        versao: antes?.versao ?? null,
+        ferramentas: [...(antes?.ferramentas ?? []).filter((t) => !t.startsWith("mcp__") || t.startsWith("mcp__lifeos__")), ...ferramentas],
+        conectores: ferramentas.filter((t) => t.startsWith("mcp__claude_ai_")),
+        servidores,
+        skills: antes?.skills ?? [],
+        em: new Date().toISOString(),
+      });
+      return { ferramentas, servidores };
+    } finally {
+      soltar();
+      controle.abort();
+      (q as AsyncIterable<SDKMessage> & { return?: () => Promise<unknown> }).return?.().catch(() => {});
+    }
+  }
+
+  /** O serviço `conectores:descobertos` (contrato/servicos.ts), lido do registro que sobrevive ao reinício. */
+  conectoresDescobertos(): ConectoresDescobertos & { atualizar(): Promise<{ ferramentas: string[] }> } {
+    const registro = this.registro;
+    return {
+      ferramentas: () => {
+        const i = registro.inicio();
+        return i?.ferramentas ?? i?.conectores ?? [];
+      },
+      get atualizadoEm() {
+        const em = registro.inicio()?.em;
+        return em ? Date.parse(em) : null;
+      },
+      atualizar: () => this.atualizarConectores(),
+    };
+  }
+
+  /** Para `GET /api/motor` e Configurações → Conectores. Nunca expõe o e-mail da conta. */
+  async estado(): Promise<EstadoDoClaude> {
+    const inicio = this.registro.inicio();
+    const sonda = await this.sondar();
+    return {
+      versao: sonda.versao ?? inicio?.versao ?? null,
+      login: sonda.login,
+      conectores: conectoresDescobertos(inicio?.conectores ?? [], inicio?.servidores ?? []),
+      servidores: inicio?.servidores ?? [],
+      skills: inicio?.skills ?? [],
+      ultimoInicio: inicio?.em ?? null,
+    };
+  }
+
+  /** `claude --version` e `claude auth status --json` (não chamam o modelo). Guardado por 60 s. */
+  private async sondar(): Promise<Pick<EstadoDoClaude, "versao" | "login">> {
+    if (this.sonda && Date.now() - this.sonda.em < 60_000) return this.sonda.valor;
+    const bin = binarioDoClaude();
+    let versao: string | null = null;
+    try {
+      const { stdout } = await this.exec(bin, ["--version"], { timeout: 5000 });
+      versao = stdout.trim().split(/\s+/)[0] || null;
+    } catch {
+      versao = null;
+    }
+    let login: EstadoDoClaude["login"] = null;
+    const ler = (s: string) => {
+      try {
+        const j = JSON.parse(s) as { loggedIn?: boolean; authMethod?: string };
+        return { metodo: typeof j.authMethod === "string" ? j.authMethod : null, logado: j.loggedIn };
+      } catch {
+        return { metodo: null, logado: undefined };
+      }
+    };
+    try {
+      const { stdout } = await this.exec(bin, ["auth", "status", "--json"], { timeout: 5000 });
+      const r = ler(stdout);
+      login = { presente: r.logado ?? r.metodo !== "none", metodo: r.metodo };
+    } catch (e) {
+      // sai com 1 quando não há login
+      const stdout = (e as { stdout?: unknown }).stdout;
+      login = typeof stdout === "string" && stdout.trim() ? { presente: false, metodo: ler(stdout).metodo } : versao ? { presente: false, metodo: null } : null;
+    }
+    this.sonda = { em: Date.now(), valor: { versao, login } };
+    return this.sonda.valor;
+  }
+}
+
+function mensagemDeErro(e: unknown): string {
+  const m = e instanceof Error ? e.message : String(e);
+  return m ? `O Claude parou com um erro: ${m}` : "O Claude parou com um erro.";
+}

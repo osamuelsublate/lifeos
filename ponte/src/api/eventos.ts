@@ -1,8 +1,19 @@
+import type { ServerResponse } from "node:http";
 import type { ModuloDeRotas } from "../nucleo/contexto.ts";
 import type { EventoGlobal } from "../nucleo/eventos.ts";
 
 /** O SSE global: `muda`, `entrega`, `notif`, `execucao`, `aprovacao`. O token vem em `?t=`. */
 const rotas: ModuloDeRotas = (app, ctx) => {
+  // as conexões abertas; uma só função de fechamento para todas (antes, cada conexão empilhava a sua em `aoFechar`)
+  const abertas = new Map<ServerResponse, () => void>();
+  ctx.aoFechar.push(() => {
+    for (const [raw, encerrar] of abertas) {
+      encerrar();
+      raw.end();
+    }
+    abertas.clear();
+  });
+
   app.get("/api/eventos", (req, res) => {
     res.hijack();
     const raw = res.raw;
@@ -23,12 +34,10 @@ const rotas: ModuloDeRotas = (app, ctx) => {
     const encerrar = () => {
       clearInterval(pulso);
       parar();
+      abertas.delete(raw);
     };
+    abertas.set(raw, encerrar);
     req.raw.on("close", encerrar);
-    ctx.aoFechar.push(() => {
-      encerrar();
-      raw.end();
-    });
   });
 };
 

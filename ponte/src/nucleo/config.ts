@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -12,6 +13,11 @@ export interface Config {
   portaArtefatos: number;
   /** A pasta do cofre (conteúdo, fonte da verdade). */
   pastaDoCofre: string;
+  /**
+   * De onde veio a pasta do cofre: `LIFEOS_COFRE` (variavel), `<pastaDeConfig>/config.json` gravado pela instalação
+   * (arquivo) ou o padrão `~/lifeos` (padrao, ainda sem instalação). A variável vence o arquivo.
+   */
+  origemDoCofre?: "variavel" | "arquivo" | "padrao";
   /** Estado operacional (SQLite). Fora do cofre. */
   pastaDeDados: string;
   /** Token e segredos. Fora do cofre, permissão 600. */
@@ -35,15 +41,28 @@ function inteiro(valor: string | undefined, padrao: number): number {
   return n;
 }
 
+/** A pasta do cofre escolhida na instalação (`config.json`), se houver. */
+export function cofreDoArquivo(pastaDeConfig: string): string | null {
+  try {
+    const c = JSON.parse(readFileSync(join(pastaDeConfig, "config.json"), "utf8")) as { pastaDoCofre?: unknown };
+    return typeof c.pastaDoCofre === "string" && c.pastaDoCofre.trim() ? expandir(c.pastaDoCofre.trim()) : null;
+  } catch {
+    return null;
+  }
+}
+
 export function lerConfig(env: NodeJS.ProcessEnv = process.env): Config {
+  const pastaDeConfig = expandir(env.LIFEOS_CONFIG ?? "~/.config/lifeos");
+  const doArquivo = env.LIFEOS_COFRE ? null : cofreDoArquivo(pastaDeConfig);
   const motor = (env.LIFEOS_MOTOR ?? "claude") as Motor;
   if (motor !== "claude" && motor !== "simulado") throw new Error(`LIFEOS_MOTOR inválido: ${motor}`);
   return {
     porta: inteiro(env.LIFEOS_PORTA, 7730),
     portaArtefatos: inteiro(env.LIFEOS_PORTA_ARTEFATOS, 7731),
-    pastaDoCofre: expandir(env.LIFEOS_COFRE ?? "~/lifeos"),
+    pastaDoCofre: env.LIFEOS_COFRE ? expandir(env.LIFEOS_COFRE) : (doArquivo ?? expandir("~/lifeos")),
+    origemDoCofre: env.LIFEOS_COFRE ? "variavel" : doArquivo ? "arquivo" : "padrao",
     pastaDeDados: expandir(env.LIFEOS_DADOS ?? "~/.local/share/lifeos"),
-    pastaDeConfig: expandir(env.LIFEOS_CONFIG ?? "~/.config/lifeos"),
+    pastaDeConfig,
     pastaDoFront: expandir(env.LIFEOS_FRONT ?? join(raizDoRepo, "front")),
     motor,
     fuso: env.LIFEOS_FUSO ?? "America/Sao_Paulo",

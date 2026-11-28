@@ -1,0 +1,17 @@
+# Campos: nome · skill (o prompt) · quando (frequencia diaria|dias_uteis|semanal|mensal|manual, dias, dia_do_mes, hora) · cron (derivado de quando; vazio em manual) · modelo (haiku|sonnet|opus|fable) · teto_usd (por execução) · livre/aprovacao/nunca (ferramentas) · avisa (entrega|aprovacao|problema) · ligada · perdida (rodar|pular).
+nome: Resumo do dia
+skill: /resumo-do-dia
+quando:
+  frequencia: diaria
+  dias: [seg, ter, qua, qui, sex, sab, dom]
+  hora: "07:00"
+cron: "0 7 * * *"
+modelo: sonnet
+teto_usd: 0.10
+# Só lê: a agenda vem do espelho local (agenda/espelho/), e não do conector. O resumo vai só para Entregas.
+livre: [Read, Grep, Glob, mcp__lifeos__entregar]
+aprovacao: []
+nunca: [mcp__claude_ai_*, mcp__lifeos__publicar_artefato]
+avisa: [entrega, problema]
+ligada: false
+perdida: rodar

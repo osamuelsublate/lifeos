@@ -1,0 +1,17 @@
+# Campos: nome · skill (o prompt) · quando (frequencia diaria|dias_uteis|semanal|mensal|manual, dias, dia_do_mes, hora) · cron (derivado de quando; vazio em manual) · modelo (haiku|sonnet|opus|fable) · teto_usd (por execução) · livre/aprovacao/nunca (ferramentas) · avisa (entrega|aprovacao|problema) · ligada · perdida (rodar|pular).
+nome: Triagem das notas
+skill: /triagem
+quando:
+  frequencia: semanal
+  dias: [dom]
+  hora: "10:00"
+cron: "0 10 * * 0"
+modelo: sonnet
+teto_usd: 0.50
+# Só propõe ligações, notas novas, duplicatas e soltas: você aceita uma a uma, na Triagem.
+livre: [Read, Grep, Glob, mcp__lifeos__propor, mcp__lifeos__entregar]
+aprovacao: []
+nunca: [WebFetch, mcp__lifeos__publicar_artefato]
+avisa: [entrega, problema]
+ligada: false
+perdida: rodar
