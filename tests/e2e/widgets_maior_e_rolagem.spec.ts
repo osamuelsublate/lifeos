@@ -1,12 +1,14 @@
 // Só o arrastar: o de cima toma o lugar de um widget maior embaixo (e não volta), sem ficar indo e voltando; a página rola sozinha na borda.
 import { test, type Page } from "@playwright/test";
 import { BASE, SOBRE, Teste, chamar, caixa, igual } from "./_comum.ts";
+import { arranjoPadrao } from "./inicio-ajuda.ts";
 
 const U = BASE + "?semtour#/";
 
 test("widgets_maior_e_rolagem", async ({ browser: b }) => {
   const t = new Teste("widgets_maior_e_rolagem");
   const nova = async () => {
+    await arranjoPadrao(); // o arranjo também vive nas preferências do cofre: cada navegador novo começa do padrão
     const pg = await (await b.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
     t.ouvir(pg, false);
     await pg.goto(U);

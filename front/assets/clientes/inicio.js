@@ -1,0 +1,227 @@
+// O cliente do Início: o que os widgets leem da ponte e o arranjo guardado nas preferências.
+//
+// Os widgets não registram os recursos das outras áreas (quem registra `tarefas`, `eventos`, `email`… é a frente de
+// cada área): leem as fatias de `GET /api/estado` (`loja.estadoDaPonte`) e as mantêm frescas pelo SSE `muda`, num
+// cache só deles. O que é pesado vem sob demanda: a galáxia (`GET /api/galaxia`), as contagens da Memória
+// (`GET /api/entrada`, `GET /api/triagem`) e o uso do plano (`GET /api/uso`, da frente "uso").
+//
+// Sem a ponte, nada disto é usado: os widgets leem os dados de exemplo, como no protótipo.
+import { loja } from '../loja.js';
+import { ponte } from '../ponte.js';
+import { hojeDaPonte, agoraDaPonte } from './diario.js';
+
+export const LIGADA = ponte.ligada;
+const estado = () => loja.estadoDaPonte || {};
+const avisar = (id) => loja.avisar('muda', { recurso: 'inicio', id, op: 'mudou' });
+
+// ------------------------------------------------------------------ o relógio (o da ponte, no fuso dela)
+const SEMANA = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'];
+const MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+/** A hora de agora, em horas decimais (10,5 = 10:30), no fuso da ponte. */
+export function agoraEmHoras() {
+  try {
+    const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: estado().fuso || undefined, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date(agoraDaPonte())).map((x) => [x.type, x.value]));
+    return +p.hour + +p.minute / 60;
+  } catch { const d = new Date(agoraDaPonte()); return d.getHours() + d.getMinutes() / 60; }
+}
+/** "quinta, 26 de novembro": hoje, por extenso. */
+export function hojePorExtenso() {
+  const [a, m, d] = hojeDaPonte().split('-').map(Number), x = new Date(Date.UTC(a, m - 1, d, 12));
+  return `${SEMANA[x.getUTCDay()]}, ${d} de ${MESES[m - 1]}`;
+}
+/** Bom dia, boa tarde ou boa noite, pela hora da ponte. */
+export function saudacao() { const h = agoraEmHoras(); return h >= 5 && h < 12 ? 'Bom dia' : h >= 12 && h < 18 ? 'Boa tarde' : 'Boa noite'; }
+
+// ------------------------------------------------------------------ o cache dos widgets (fatias + SSE)
+const C = { tarefas: null, eventos: null, emails: null, grade: null, habitos: null };
+const porId = (lista) => new Map((Array.isArray(lista) ? lista : []).filter((x) => x && x.id !== undefined).map((x) => [String(x.id), x]));
+function hidratar() {
+  const e = estado();
+  if (!C.tarefas && e.tarefas) C.tarefas = porId(e.tarefas);
+  if (!C.eventos && e.eventos) C.eventos = porId(e.eventos);
+  if (!C.emails && e.email) C.emails = porId(e.email.emails);
+  if (!C.grade && Array.isArray(e.grade_habitos)) C.grade = e.grade_habitos;
+  if (!C.habitos && Array.isArray(e.habitos)) C.habitos = e.habitos;
+}
+function aplicarEm(mapa, { op, id, dado }) {
+  if (!mapa) return false;
+  if (op === 'removeu') return mapa.delete(String(id ?? dado?.id));
+  if (dado && dado.id !== undefined) { mapa.set(String(dado.id), { ...(mapa.get(String(dado.id)) || {}), ...dado }); return true; }
+  return false;
+}
+let tGrade = 0, tContas = 0;
+if (LIGADA) {
+  ponte.em('muda', (m) => {
+    if (!m?.recurso) return;
+    hidratar();
+    let mudou = false;
+    if (m.recurso === 'tarefas') mudou = aplicarEm(C.tarefas, m);
+    else if (m.recurso === 'eventos') mudou = aplicarEm(C.eventos, m);
+    else if (m.recurso === 'email') mudou = m.dado?.de !== undefined || m.op === 'removeu' ? aplicarEm(C.emails, m) : false;
+    else if (m.recurso === 'habitos') { // a grade é uma conta da ponte: busca de novo (uma vez, depois da rajada)
+      if (C.habitos && m.dado?.id) { const k = C.habitos.findIndex((h) => h.id === m.dado.id); if (k >= 0) C.habitos[k] = { ...C.habitos[k], ...m.dado }; else C.habitos.push(m.dado); }
+      clearTimeout(tGrade); tGrade = setTimeout(() => ponte.get('/api/habitos/grade').then((g) => { C.grade = g; avisar('habitos'); }, () => {}), 400);
+    } else if (m.recurso === 'propostas' || (m.recurso === 'nota' && String(m.id || '').startsWith('entrada/'))) { clearTimeout(tContas); tContas = setTimeout(() => contarMemoria(true), 400); }
+    else if (m.recurso === 'uso') { if (m.dado && typeof m.dado === 'object') USO.dado = m.dado; else lerUso(true); mudou = true; }
+    else if (m.recurso === 'preferencias') { // a loja também copia, mas este ouvinte pode rodar antes do dela
+      if (m.dado && typeof m.dado === 'object' && loja.estadoDaPonte) loja.estadoDaPonte.preferencias = m.dado;
+      mudou = true;
+    }
+    if (mudou) avisar(m.recurso);
+  });
+}
+
+// ------------------------------------------------------------------ Agenda de hoje
+/** Os compromissos de hoje com horário (os de dia inteiro ficam de fora), em ordem de início. Forma: `{ id, titulo, ini, fim, dominio }`. */
+export function compromissosDeHoje() {
+  hidratar();
+  const h = hojeDaPonte();
+  return [...(C.eventos?.values() || [])]
+    .filter((e) => !e.dia_todo && typeof e.ini === 'number' && e.data <= h && h <= (e.data_fim || e.data))
+    .map((e) => ({ id: e.id, titulo: e.titulo || e.nome || '', ini: e.data < h ? 0 : e.ini, fim: (e.data_fim || e.data) > h ? 24 : e.fim ?? e.ini, dominio: e.dominio || null }))
+    .sort((a, b) => a.ini - b.ini);
+}
+/** As tarefas abertas: as de hoje primeiro, depois as atrasadas (a mais recente antes), as sem data e as próximas. */
+export function tarefasAbertas() {
+  hidratar();
+  const h = hojeDaPonte(), grupo = (t) => (!t.dia ? 2 : t.dia === h ? 0 : t.dia < h ? 1 : 3);
+  return [...(C.tarefas?.values() || [])].filter((t) => !t.feita && !t.descartada)
+    .sort((a, b) => grupo(a) - grupo(b) || (grupo(a) === 1 ? String(b.dia).localeCompare(String(a.dia)) : String(a.dia || '').localeCompare(String(b.dia || ''))) || (b.prioridade || 0) - (a.prioridade || 0))
+    .map((t) => ({ ...t, txt: t.txt || t.titulo }));
+}
+/** Conclui uma tarefa (tipo A): some da lista na hora; se a ponte recusar, volta e aparece o aviso. */
+export async function concluirTarefa(id) {
+  const t = C.tarefas?.get(String(id)); if (!t) return;
+  t.feita = true; avisar('tarefas');
+  try { const n = await ponte.patch(`/api/tarefas/${encodeURIComponent(id)}`, { feita: true }); if (n?.id !== undefined) C.tarefas.set(String(n.id), n); }
+  catch (e) { t.feita = false; avisar('tarefas'); loja.avisar('erro', { mensagem: `A tarefa não foi concluída: ${e?.message || 'a ponte recusou.'}`, erro: e }); }
+}
+
+// ------------------------------------------------------------------ E-mail
+/** Os e-mails do grupo "Precisa de você" que ainda estão na caixa (cabeçalhos da fatia `email`). */
+export function emailsQuePrecisam() {
+  hidratar();
+  return [...(C.emails?.values() || [])].filter((x) => x.grupo === 'precisa' && !x.feito && !x.arquivado && !x.adiado).sort((a, b) => (b.quando || 0) - (a.quando || 0));
+}
+
+// ------------------------------------------------------------------ Hábitos
+/** 52 semanas × 7 dias (segunda a domingo), a fração dos hábitos diários feitos em cada dia (`GET /api/habitos/grade`). */
+export function gradeDeHabitos() { hidratar(); return Array.isArray(C.grade) && C.grade.length ? C.grade : null; }
+/** Quantos hábitos diários estão valendo (o "de N" da dica). */
+export function habitosDiarios() { hidratar(); return (C.habitos || []).filter((h) => !h.semanal && !h.arquivado && !h.pausado).length; }
+/** Dias seguidos com algum hábito feito, até hoje (ou até ontem, se hoje ainda não tem nenhum). */
+export function sequenciaDeHabitos(grade) {
+  const dias = grade.flat(), h = hojeDaPonte(), [a, m, d] = h.split('-').map(Number);
+  let k = 51 * 7 + ((new Date(Date.UTC(a, m - 1, d)).getUTCDay() + 6) % 7); // o índice de hoje na grade
+  if (!(dias[k] > 0.02)) k--;
+  let n = 0; while (k >= 0 && dias[k] > 0.02) { n++; k--; }
+  return n;
+}
+
+// ------------------------------------------------------------------ Próximas rotinas
+/** As rotinas ligadas, da que roda primeiro para a última (com `proxima`: "hoje 22:30"). */
+export function rotinasProximas() {
+  return [...loja.rotinas].filter((r) => r.proxima && r.ligada !== false).sort((a, b) => (a.proximaEm ?? Infinity) - (b.proximaEm ?? Infinity));
+}
+
+// ------------------------------------------------------------------ Memória: a galáxia e as contagens
+let GALAXIA = null;
+/** Os corpos da galáxia, do índice do cofre (`GET /api/galaxia`). Uma vez por visita ao Início; `deNovo` relê. */
+export function galaxia(deNovo = false) {
+  if (!GALAXIA || deNovo) GALAXIA = ponte.get('/api/galaxia').then((r) => (Array.isArray(r?.corpos) ? r.corpos : []), (e) => { GALAXIA = null; throw e; });
+  return GALAXIA;
+}
+const CONTAS = { entrada: null, triagem: null, lendo: null };
+/** As capturas que esperam destino e as propostas abertas da triagem. `null` enquanto não chegou. */
+export function contasDaMemoria() { if (!CONTAS.lendo && CONTAS.entrada === null) contarMemoria(); return CONTAS; }
+function contarMemoria(deNovo = false) {
+  if (CONTAS.lendo && !deNovo) return CONTAS.lendo;
+  CONTAS.lendo = Promise.all([ponte.get('/api/entrada').catch(() => null), ponte.get('/api/triagem?estado=pendente').catch(() => null)]).then(([en, tr]) => {
+    if (en) CONTAS.entrada = Array.isArray(en.esperando) ? en.esperando.length : Array.isArray(en) ? en.filter((x) => !x.triada).length : 0;
+    if (tr) CONTAS.triagem = Array.isArray(tr) ? tr.length : Array.isArray(tr?.propostas) ? tr.propostas.length : 0;
+    CONTAS.lendo = null; avisar('memoria');
+  });
+  return CONTAS.lendo;
+}
+
+// ------------------------------------------------------------------ Uso do plano
+// Só o que é seguro (prompt §8.12): os percentuais da sessão e da semana só quando o dado chega da frente "uso" (a
+// fatia `uso` do estado e o SSE `uso`; a mesma forma de `GET /api/uso`, do SDKRateLimitEvent). Sem ele, o campo fica
+// vazio. Nunca um percentual inventado a partir do custo. (Não se pergunta à rota antes de a fatia existir: um 404
+// a cada visita só sujaria o console.)
+const USO = { dado: null, lido: false, lendo: null };
+export function lerUso(deNovo = false) {
+  const f = estado().uso;
+  if (!deNovo || !f) { USO.dado = f && typeof f === 'object' && !Array.isArray(f) ? f : null; USO.lido = true; return null; }
+  if (USO.lendo) return USO.lendo;
+  USO.lendo = ponte.get('/api/uso').then((d) => { USO.dado = d && typeof d === 'object' ? d : null; }, () => {})
+    .finally(() => { USO.lido = true; USO.lendo = null; avisar('uso'); });
+  return USO.lendo;
+}
+const pct = (v) => (typeof v === 'number' && Number.isFinite(v) ? Math.max(0, Math.round(v)) : null);
+const reinicio = (v) => {
+  if (typeof v === 'string' && v.trim()) return v;
+  if (typeof v !== 'number') return null;
+  const falta = Math.max(0, v - agoraDaPonte()), h = Math.floor(falta / 36e5), m = Math.round((falta % 36e5) / 6e4);
+  return `em ${h ? `${h} h ` : ''}${m} min`;
+};
+/** Os medidores do plano: `{ nome, sessao, semana, opus }`, cada um `{ pct, reinicia }` com `pct: null` quando o dado não chegou. */
+export function medidoresDoPlano() {
+  if (!USO.lido) lerUso();
+  const d = USO.dado || {}, lim = d.limites || d;
+  const um = (x) => ({ pct: pct(x?.pct ?? x?.percentual ?? x?.utilizacao), reinicia: reinicio(x?.reinicia ?? x?.resetsAt ?? x?.reiniciaEm) });
+  return { nome: d.plano?.nome || d.plano || null, sessao: um(lim.sessao), semana: um(lim.semana), opus: um(lim.opus ?? lim.semanaOpus), lido: USO.lido };
+}
+/** O custo estimado por fluxo nos últimos 7 dias (das execuções), do maior para o menor. */
+export function maisUsadosNaSemana(n = 3) {
+  const desde = agoraDaPonte() - 7 * 864e5, por = {};
+  for (const r of loja.execucoes) if ((r.inicio || 0) > desde && r.custo) por[r.fluxo] = (por[r.fluxo] || 0) + r.custo;
+  return Object.entries(por).sort((a, b) => b[1] - a[1]).slice(0, n);
+}
+
+// ------------------------------------------------------------------ apps e artefatos
+/** Quantas notas há numa pasta do cofre (a árvore da fatia `notas`), sem os `CLAUDE.md`. */
+export function notasNaPasta(pasta) {
+  const p = String(pasta || '').replace(/\/$/, '') + '/', arq = estado().notas?.arquivos;
+  return Array.isArray(arq) ? arq.filter((a) => a.c?.startsWith(p) && !a.c.endsWith('CLAUDE.md')).length : null;
+}
+/**
+ * Os artefatos que viraram widget ("Virar widget", da frente de artefatos): a chave `widgets_extra` das preferências.
+ * Aceita `"slug"`, `"artefato:slug"` ou `{ id|slug, titulo?, tipo?, nota? }`. Devolve `[{ id: slug, titulo, tipo, nota }]`.
+ */
+export function widgetsExtra() {
+  const lista = estado().preferencias?.widgets_extra;
+  if (!Array.isArray(lista)) return [];
+  return lista.map((x) => {
+    const o = typeof x === 'string' ? { id: x } : x && typeof x === 'object' ? x : null;
+    const slug = String(o?.slug || o?.id || '').replace(/^artefato:/, '').trim();
+    if (!slug || !/^[\w.-]+$/.test(slug)) return null;
+    return { id: slug, titulo: typeof o.titulo === 'string' && o.titulo.trim() ? o.titulo.trim() : slug, tipo: typeof o.tipo === 'string' ? o.tipo : 'pagina', nota: typeof o.nota === 'string' ? o.nota : `artefatos/${slug}/artefato.md` };
+  }).filter(Boolean);
+}
+
+// ------------------------------------------------------------------ o arranjo nas preferências (outro navegador vê igual)
+export const CHAVE_ARRANJO = 'lifeos-inicio-v2';
+/** O arranjo guardado em `.lifeos/preferencias.json`, ou `null`. */
+export function arranjoDasPreferencias() {
+  const a = estado().preferencias?.[CHAVE_ARRANJO];
+  return a && typeof a === 'object' && Array.isArray(a.itens) ? a : null;
+}
+let tGuardar = 0, pendente = null;
+/** Copia o arranjo para as preferências (um pouco depois do último gesto: uma gravação por rajada). */
+export function guardarArranjo(arranjo) {
+  if (!LIGADA) return;
+  pendente = JSON.parse(JSON.stringify(arranjo));
+  const p = estado().preferencias; if (p) p[CHAVE_ARRANJO] = pendente; // quem lê as preferências agora já vê o novo
+  clearTimeout(tGuardar);
+  tGuardar = setTimeout(async () => {
+    const valor = pendente; pendente = null;
+    try { await ponte.put('/api/preferencias', { [CHAVE_ARRANJO]: valor }); }
+    catch (e) { loja.avisar('erro', { mensagem: `O arranjo do Início ficou só neste navegador: ${e?.message || 'a ponte recusou.'}`, erro: e }); }
+  }, 500);
+}
+if (LIGADA) addEventListener('pagehide', () => {
+  if (!pendente) return;
+  const token = document.querySelector('meta[name="lifeos-token"]')?.content;
+  try { fetch('/api/preferencias', { method: 'PUT', keepalive: true, headers: { 'X-LifeOS-Token': token, 'Content-Type': 'application/json' }, body: JSON.stringify({ [CHAVE_ARRANJO]: pendente }) }); } catch { /* a página já foi */ }
+});

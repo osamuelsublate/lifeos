@@ -186,3 +186,5 @@ body.wd-mexendo iframe { pointer-events: none; }
 @media (max-width: 640px) { .gx-legenda { flex-direction: row; flex-wrap: wrap; right: 10px; bottom: 8px; } .gx-leg { padding: 3px 6px; } .gx-leg small { display: none; } }
 .gx-aviso { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 3; padding: 7px 12px; border-radius: 999px; pointer-events: none;
   font-size: 12px; color: #e6edf3; background: rgba(13, 17, 23, .82); border: 1px solid rgba(240, 246, 252, .14); }
+.wd-pl-sem b, .wd-pl-sem small { color: var(--fg-fraco); }
+.wd-pl-sem { cursor: help; }
