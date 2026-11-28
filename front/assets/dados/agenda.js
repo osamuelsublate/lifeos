@@ -9,6 +9,7 @@
 // Sem a ponte, os ganchos ficam vazios e tudo é local, como no protótipo.
 import { eventosGerados } from './_volume.js';
 import { loja } from '../loja.js';
+import { ponte } from '../ponte.js';
 
 const min = (m) => Date.now() - m * 60e3;
 
@@ -272,7 +273,7 @@ export const CALENDARIOS = [
   { id: 'trabalho', nome: 'Trabalho', cor: 'var(--link)' }, { id: 'pessoal', nome: 'Pessoal', cor: 'var(--marca)' }, { id: 'casa', nome: 'Casa', cor: 'var(--atencao)' },
   { id: 'saude', nome: 'Saúde', cor: 'var(--sucesso)' }, { id: 'lazer', nome: 'Lazer', cor: 'var(--perigo)' },
 ];
-eventos.push(...eventosGerados(-21, 14)); // o volume (dados/_volume.js): dois anos de compromissos fora destas semanas
+if (!ponte.ligada) eventos.push(...eventosGerados(-21, 14)); // o volume (dados/_volume.js): dois anos de compromissos fora destas semanas (só sem a ponte)
 const CAL_DO_DOMINIO = { trabalho: 'trabalho', pessoas: 'pessoal', casa: 'casa', saude: 'saude', lazer: 'lazer', financas: 'casa', estudos: 'pessoal' };
 for (const x of eventos) x.cal ??= CAL_DO_DOMINIO[x.dominio] || 'pessoal';
 export const calendario = (id) => CALENDARIOS.find((c) => c.id === id) || null;
