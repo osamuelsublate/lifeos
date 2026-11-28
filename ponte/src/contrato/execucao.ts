@@ -136,8 +136,32 @@ export type EventoDoMotor =
   | { tipo: "entrega"; entrega: string }
   /** `custo` e `tokens` são o total da execução até agora (não a diferença). */
   | { tipo: "uso"; custo: number; tokens: number; modelUsage?: unknown; limite?: unknown }
-  | { tipo: "fim"; ok: boolean; texto?: string; subtipo?: string; custo?: number; sessao?: string; negadas?: unknown[] }
+  | {
+      tipo: "fim";
+      ok: boolean;
+      texto?: string;
+      subtipo?: string;
+      custo?: number;
+      sessao?: string;
+      negadas?: unknown[];
+      /** Os campos do `result` do SDK, como vieram (o MotorClaude preenche; ver docs/integracao-com-o-claude.md). */
+      resultado?: ResultadoDoMotor;
+    }
   | { tipo: "erro"; mensagem: string };
+
+/** O `result` do Agent SDK, sem tradução: `total_cost_usd` é o acumulado da sessão (o `custo` do `fim` é a diferença). */
+export interface ResultadoDoMotor {
+  subtype: string;
+  is_error: boolean;
+  total_cost_usd: number;
+  usage?: unknown;
+  modelUsage?: unknown;
+  num_turns?: number;
+  duration_ms?: number;
+  permission_denials?: unknown[];
+  stop_reason?: string | null;
+  errors?: string[];
+}
 
 /**
  * O que o SSE de uma execução (`GET /api/execucoes/:id/eventos`) manda: os eventos do motor e os da própria ponte

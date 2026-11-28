@@ -65,6 +65,8 @@ describe("falha → entrega problema", () => {
 
   it("motor=claude sem o MotorClaude registrado: erro com mensagem clara", async () => {
     const q = await ponteDeTeste({ porta: 7778, motor: "claude" });
+    // a frente motor-claude registra o motor sozinha (api/motor-claude.ts): aqui o caso é ele faltar
+    q.ctx.servicos.delete("motor:claude");
     try {
       const ex = await q.pedir("/planejar-semana");
       const fim = await q.execucoes.esperar(ex.id);
