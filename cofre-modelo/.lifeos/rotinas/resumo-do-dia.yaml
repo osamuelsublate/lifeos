@@ -1,4 +1,4 @@
-# Campos: nome · skill (o prompt) · quando (frequencia diaria|dias_uteis|semanal|mensal, dias, hora) · cron (derivado de quando) · modelo (haiku|sonnet|opus|fable) · teto_usd (por execução) · livre/aprovacao/nunca (ferramentas) · avisa (entrega|aprovacao|problema) · ligada · perdida (rodar|pular).
+# Campos: nome · skill (o prompt) · quando (frequencia diaria|dias_uteis|semanal|mensal|manual, dias, dia_do_mes, hora) · cron (derivado de quando; vazio em manual) · modelo (haiku|sonnet|opus|fable) · teto_usd (por execução) · livre/aprovacao/nunca (ferramentas) · avisa (entrega|aprovacao|problema) · ligada · perdida (rodar|pular).
 nome: Resumo do dia
 skill: /resumo-do-dia
 quando:
@@ -8,10 +8,10 @@ quando:
 cron: "0 7 * * *"
 modelo: sonnet
 teto_usd: 0.10
-# A leitura da agenda vai pelo conector do Google Agenda; a tela de Permissões põe a ferramenta em "livre" quando a ponte descobrir o nome.
+# Só lê: a agenda vem do espelho local (agenda/espelho/), e não do conector. O resumo vai só para Entregas.
 livre: [Read, Grep, Glob, mcp__lifeos__entregar]
 aprovacao: []
-nunca: [Bash, mcp__lifeos__publicar_artefato]
+nunca: [mcp__claude_ai_*, mcp__lifeos__publicar_artefato]
 avisa: [entrega, problema]
 ligada: false
 perdida: rodar

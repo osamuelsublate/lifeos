@@ -1,4 +1,4 @@
-# Campos: nome · skill (o prompt) · quando (frequencia diaria|dias_uteis|semanal|mensal, dias, hora) · cron (derivado de quando) · modelo (haiku|sonnet|opus|fable) · teto_usd (por execução) · livre/aprovacao/nunca (ferramentas) · avisa (entrega|aprovacao|problema) · ligada · perdida (rodar|pular).
+# Campos: nome · skill (o prompt) · quando (frequencia diaria|dias_uteis|semanal|mensal|manual, dias, dia_do_mes, hora) · cron (derivado de quando; vazio em manual) · modelo (haiku|sonnet|opus|fable) · teto_usd (por execução) · livre/aprovacao/nunca (ferramentas) · avisa (entrega|aprovacao|problema) · ligada · perdida (rodar|pular).
 nome: Diário
 skill: /diario
 quando:
@@ -8,10 +8,10 @@ quando:
 cron: "30 22 * * *"
 modelo: opus
 teto_usd: 0.40
-# O diário não sai do computador: nenhum conector, nada da web.
-livre: [Read, Grep, Glob, Edit, Write, mcp__lifeos__entregar]
+# O diário não sai do computador: nenhum conector, nada da web. Horário perdido (o computador desligado) é pulado.
+livre: [Read, Grep, Glob, Edit(/diario/**), Write(/diario/**), mcp__lifeos__entregar]
 aprovacao: []
-nunca: [Bash, WebFetch, WebSearch, mcp__lifeos__publicar_artefato]
+nunca: [WebFetch, WebSearch, mcp__claude_ai_*, mcp__lifeos__publicar_artefato]
 avisa: [entrega, problema]
 ligada: false
-perdida: rodar
+perdida: pular
