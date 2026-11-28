@@ -192,6 +192,10 @@ function render(el, app) {
   const histCarregando = (c = '') => COFRE.ligado && !COFRE.historico.has(c);
   /** As linhas de um arquivo num commit (com a ponte, o diff chega sob demanda). */
   const diffDe = (k) => { if (!COFRE.ligado || !k.hash) return k.arqs; const d = COFRE.diffs.get(k.hash); if (!d) { C.carregarDiff(k.hash).catch(() => {}); return null; } return d; };
+  // uma nota que ainda não chegou ao cache (acabou de ser criada ou restaurada, fora ou por aqui): pergunta à ponte
+  if (COFRE.ligado && vista === 'arquivos' && !arq && !pastaAtual && /\.(md|csv)$/i.test(caminho)) {
+    C.carregarNota(caminho).then((a) => { if (a && vivo) dispatchEvent(new HashChangeEvent('hashchange')); }).catch(() => {});
+  }
   if (arq?.daPonte) {
     app.aberto?.([arq.c]);
     if (!arq.carregada) C.carregarNota(arq.c).then((a) => { if (vivo && !a) { app.toast(`<b>${esc(curto(caminho))}</b> não está mais no cofre.`); app.ir('memoria'); } }).catch((err) => app.toast(`Não deu para ler a nota: ${esc(err.message)}`, 6000));

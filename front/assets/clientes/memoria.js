@@ -208,7 +208,8 @@ export function excluir(c, { aoDesfazer } = {}) {
 export async function restaurar(id) {
   const r = await ponte.post('/api/restaurar', { id });
   COFRE.lixeira = COFRE.lixeira.filter((x) => x.id !== id);
-  await recarregarArvore();
+  // uma nota volta na hora; uma pasta inteira, com a árvore lida de novo (o SSE também traz cada arquivo)
+  if (r.nota) { aplicarNota(r.nota); limparDerivados(); avisar({ op: 'restaurou', id: r.caminho }); } else await recarregarArvore();
   return r;
 }
 export async function lerLixeira() {
