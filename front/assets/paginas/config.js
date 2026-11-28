@@ -1,5 +1,8 @@
 // Configurações, no molde do Settings: menu lateral de seções e, à direita, formulários simples.
-// Tudo fica em memória (é um protótipo): cada mudança avisa num toast e vale até recarregar a página.
+// Sem a ponte (o protótipo aberto por um servidor de arquivos), tudo fica em memória e vale até recarregar a página; com a
+// ponte, as seções leem e gravam de verdade (config-real.js).
+import { ponte } from '../ponte.js';
+import { renderReal } from './config-real.js';
 const SECOES = [
   ['geral', 'Geral', 'gear'], ['aparencia', 'Aparência', 'sol'], ['conectores', 'Conectores', 'link'], ['permissoes', 'Permissões', 'shield'],
   ['modelos', 'Modelos e roteamento', 'shuffle'], ['tetos', 'Tetos de uso', 'coins'], ['notificacoes', 'Notificações', 'bell'],
@@ -43,7 +46,7 @@ const E = {
   pausadas: false, reconectado: false,
 };
 
-function render(el, app) {
+function renderPrototipo(el, app) {
   const { loja, svg, esc, usd, ha, params } = app;
   const sec = SECOES.some((s) => s[0] === params.sec) ? params.sec : 'geral';
   const [, titulo] = SECOES.find((s) => s[0] === sec);
@@ -250,10 +253,14 @@ function render(el, app) {
   return () => { clearInterval(relogio); obs?.disconnect(); parar(); };
 }
 
+function render(el, app) {
+  return app.ponte?.ligada ? renderReal(el, app, { SECOES, GRUPOS }) : renderPrototipo(el, app);
+}
+
 // Um tour só para /config e /config/:sec: o motor pula as regiões que não estão na tela, então cada seção mostra o menu,
 // o resumo dela e as suas próprias regiões.
 const SO_FRONT = 'Nada: é só o front.';
-const tour = {
+const TOUR_PROTOTIPO = {
   nome: 'Configurações',
   resumo: 'Onde você decide o que o Claude pode fazer, com quais modelos, até quanto do plano pode usar e como ele te avisa. São nove seções no menu da esquerda; cada mudança vale na hora e é confirmada num aviso. Neste protótipo quase tudo fica só em memória: volta ao padrão ao recarregar a página (o tema é a exceção).',
   regioes: [
@@ -329,6 +336,74 @@ const tour = {
     { sel: '[data-tour="cfg.perigo.exportar"]', titulo: 'Exportar tudo', tipo: ['A'], voce: 'Clica em "Exportar" para pedir um .zip com a memória, as skills, as rotinas e estas configurações. Não pede confirmação.', claude: 'Nada.', como: 'no protótipo nenhum arquivo é gerado: só aparece o aviso' },
   ],
 };
+
+/**
+ * O tour com a ponte: as mesmas regiões, descrevendo o mecanismo real (o arquivo, a rota), e as regiões novas (a
+ * orientação dos conectores, a regra nova de permissão, o motor, reindexar, recomeçar a demonstração, trocar o cofre).
+ */
+function tourReal(proto) {
+  const COFRE = '`.lifeos/config.json` do cofre (`PUT /api/config/<seção>`), com um commit no histórico';
+  const muda = {
+    '[data-tour="cfg.geral"]': { como: `nome, tratamento, idioma e semana no ${COFRE}; o fuso no \`config.json\` da ponte (fora do cofre), e o silêncio em \`.lifeos/preferencias.json\`` },
+    '[data-tour="cfg.geral.nome"]': { como: '`geral.nome` no `.lifeos/config.json`, gravado quando você sai do campo' },
+    '[data-tour="cfg.geral.fuso"]': { voce: 'Escolhe o fuso. Vale na hora: o "hoje" do LifeOS e o horário das rotinas passam a ser os deste fuso.', como: 'o `config.json` da ponte; a variável `LIFEOS_FUSO`, se houver, vence ao reiniciar' },
+    '[data-tour="cfg.geral.semana"]': { claude: 'Usa esse dia para contar a semana dos tetos e dos gráficos.' },
+    '[data-tour="cfg.geral.silencio"]': { voce: 'Escolhe a hora de início e a de fim (os dois vazios: sem silêncio). O intervalo também aparece em Notificações.', claude: 'Nesse intervalo ele trabalha, mas os avisos não saem fora da aba.', como: 'a chave `notificacoes.silencio` de `.lifeos/preferencias.json`, que a casca lê' },
+    '[data-tour="cfg.geral.pasta"]': { voce: 'Vê onde fica o cofre. Não se edita aqui: para usar outra pasta, vá a Zona de perigo → Trocar o cofre. O botão ao lado abre a Memória.' },
+    '[data-tour="cfg.geral.salvar"]': { como: 'grava os campos de texto de uma vez; as listas e os botões já gravam ao mudar' },
+    '[data-tour="cfg.aparencia.movimento"]': { como: '`aparencia.movimento` no `.lifeos/config.json`: vale em qualquer navegador, e ao recarregar' },
+    '[data-tour="cfg.conectores"]': { voce: 'Vê os conectores que o Claude enxerga (os da sua conta do claude.ai e os do `.mcp.json` do cofre) e liga ou desliga cada um.', como: '`GET /api/conectores`, das ferramentas que o último `system/init` do Claude Code trouxe' },
+    '[data-tour="cfg.conectores.cab"]': { voce: 'Vê quantos conectores estão ligados, do total. "Reler os conectores" pergunta de novo ao Claude Code quais ferramentas ele vê, sem mandar mensagem ao modelo.', claude: 'Nada: não chama o modelo.', como: '`POST /api/motor/conectores`', experimente: undefined },
+    '[data-tour="cfg.conectores.item"]': { voce: 'Lê, em cada linha: o nome, o tipo, o estado (conectado, desligado ou ainda não visto pelo Claude), de onde vem (a sua conta ou o `.mcp.json`), quantas ferramentas tem e o que ele permite.' },
+    '[data-tour="cfg.conectores.chave"]': { voce: 'Clica na chave para desligar ou religar o conector. Vale na próxima execução.', como: 'um `deny` `mcp__<conector>__*` no `.claude/settings.json` do cofre (`POST /api/conectores/<id>/ligar`)' },
+    '[data-tour="cfg.permissoes"]': { voce: 'Decide, regra por regra do `.claude/settings.json`, se o Claude age livre, pede aprovação ou fica bloqueado. As proteções do LifeOS ficam travadas.', como: '`permissions.allow`, `ask` e `deny` do `.claude/settings.json` (`PUT /api/config/permissoes`)' },
+    '[data-tour="cfg.permissoes.tabela"]': { voce: 'Em cada regra, escolhe **Livre**, **Pede aprovação** ou **Bloqueado**; a lixeira tira a regra. "sempre bloqueado" é uma proteção do LifeOS (o shell, o git, a lixeira, as pastas do LifeOS e os CLAUDE.md) e não muda. Pôr em Livre o que pede aprovação sempre (publicar, pagar, mudar o LifeOS) é recusado, e a tela volta ao que era.', como: 'um settings.json ilegível não é regravado: a tela mostra o aviso' },
+    '[data-tour="cfg.modelos"]': { voce: 'Define o modelo que o chat abre selecionado e as regras por skill ou rotina.', claude: 'Em cada execução de uma skill ou rotina com regra, usa o modelo e o esforço da regra. A skill nunca guarda modelo.', como: '`modelos` no `.lifeos/config.json`; a ponte grava o modelo na execução antes de chamar o Claude' },
+    '[data-tour="cfg.modelos.padrao"]': { voce: 'Escolhe o modelo que o chat abre selecionado: Haiku, Sonnet, Opus ou Fable.', claude: 'No pedido avulso, trabalha no modelo do chat.' },
+    '[data-tour="cfg.modelos.roteador"]': { voce: 'Liga ou desliga as regras abaixo. Desligado, cada execução usa o modelo de quem disparou (o do chat ou o da rotina).', claude: 'Ligado, aplica a regra da skill ou da rotina.' },
+    '[data-tour="cfg.modelos.regras"]': { voce: 'Em cada regra (a skill ou a rotina), escolhe o **modelo** e o **esforço**. A lixeira remove a regra. Tudo vale na próxima execução.' },
+    '[data-tour="cfg.modelos.nova"]': { voce: 'Abre a janela "Nova regra de roteamento": escreve a skill (`/nome`) ou o id da rotina (a lista sugere), escolhe o modelo e o esforço e clica em "Criar regra".' },
+    '[data-tour="cfg.tetos"]': { voce: 'Define até quanto o Claude pode gastar por execução, por semana e por rotina no mês, e o que acontece ao chegar perto. Os valores são a estimativa de custo do Claude Code, em dólares: não é cobrança.', claude: 'Antes de cada execução, a ponte confere se ela cabe. A que não cabe não começa e vira uma entrega de problema; a que começa leva o menor teto que sobra como limite.', como: '`tetos` no `.lifeos/config.json`; o limite vai no `maxBudgetUsd` do Agent SDK' },
+    '[data-tour="cfg.tetos.exec"]': { voce: 'Digita o máximo de uma execução, em dólares (estimativa). A barra mostra a maior execução desta semana.', claude: 'O Claude Code para a execução que passar desse limite (`error_max_budget_usd`), e ela vira uma entrega de problema.' },
+    '[data-tour="cfg.tetos.semana"]': { voce: 'Digita o teto da semana, em dólares (estimativa). É o mesmo que aparece no Início e nos Insights.', experimente: undefined },
+    '[data-tour="cfg.tetos.rot-0"]': { voce: 'Cada rotina do cofre tem o seu campo e a sua barra, com o uso do mês. Sem um valor próprio, vale o padrão de cima.', como: 'o teto próprio fica em `tetos.rotinas` do `.lifeos/config.json` (ou em `teto_mes_usd` no YAML da rotina)' },
+    '[data-tour="cfg.tetos.aviso"]': { claude: 'Manda uma notificação, uma vez por teto e período, quando um teto passa desse ponto, e outra quando estoura.' },
+    '[data-tour="cfg.tetos.aobater"]': { claude: 'Pausar: a execução que não cabe não começa e vira uma entrega de problema. Só avisar: ela segue, com o teto por execução, e você é avisado.' },
+    '[data-tour="cfg.notificacoes.tabela"]': { como: '`notificacoes.tipos` no `.lifeos/config.json`. O espelho no celular fica guardado para quando houver um conector de mensagens' },
+    '[data-tour="cfg.notificacoes.teste"]': { claude: 'Nada: é a ponte que manda.', como: '`POST /api/notificacoes/teste`: o aviso chega ao sino pelo SSE' },
+    '[data-tour="cfg.servidor"]': { voce: 'Confere a ponte (o servidor local entre o painel e o Claude Code), troca o motor, refaz o índice e vê as últimas linhas do que ela fez.', como: '`GET /api/servidor` (nunca mostra o token)' },
+    '[data-tour="cfg.servidor.aviso"]': { titulo: 'O modo de demonstração', voce: 'Lê o aviso: com o motor simulado, as execuções andam e entregam como as de verdade, mas nada é enviado ao Claude.', claude: 'Nada: no modo de demonstração ele não é chamado.' },
+    '[data-tour="cfg.servidor.estado"]': { voce: 'Vê o endereço, a versão do Claude Code (e se há login), a pasta, o motor, o que está na fila agora, quantas execuções rodam ao mesmo tempo e desde quando a ponte está no ar.', como: 'a versão e o login vêm de `GET /api/motor` (`claude --version` e `claude auth status`, sem chamar o modelo)' },
+    '[data-tour="cfg.servidor.log"]': { voce: 'Acompanha, com a hora, os últimos pedidos à ponte (o método, o caminho e o resultado, sem a query nem o token) e as trocas de motor e de cofre. A lista se atualiza sozinha.', claude: 'As execuções dele aparecem aqui como pedidos à ponte.' },
+    '[data-tour="cfg.servidor.comando"]': { voce: 'Vê o comando que sobe a ponte com esta porta e esta pasta. O botão ao lado copia o comando.' },
+    '[data-tour="cfg.perigo"]': { voce: 'Reúne as ações que mudam muita coisa de uma vez: pausar as rotinas, desligar os conectores, apagar os dados operacionais, recomeçar a demonstração e trocar o cofre. As que apagam ou trocam pedem que você digite uma palavra.', claude: 'Nada apaga nota: as notas só saem pela lixeira, e o git guarda o histórico.' },
+    '[data-tour="cfg.perigo.pausar"]': { voce: 'Clica em "Pausar tudo" e confirma na janela, que diz quantas rotinas ligadas vão parar. Para religar, use Rotinas.', como: '`POST /api/rotinas/<id>/pausar` em cada rotina ligada' },
+    '[data-tour="cfg.perigo.apagar"]': { titulo: 'Apagar os dados operacionais', voce: 'Clica em "Apagar dados", digita **apagar** e confirma: a Atividade, as aprovações, o sino, os números dos Insights e o índice das entregas saem do banco da ponte. As notas ficam.', claude: 'Nada.', como: 'as tabelas operacionais do SQLite (`POST /api/servidor/perigo`); recusa com execuções em andamento' },
+    '[data-tour="cfg.perigo.exportar"]': { titulo: 'Levar tudo', voce: 'O cofre é uma pasta comum, com git. "Copiar o caminho" copia onde ela fica, para você copiar a pasta inteira.', como: 'nenhum arquivo é gerado: a pasta já é o pacote' },
+  };
+  const novas = {
+    '[data-tour="cfg.conectores.tipos"]': [{ sel: '[data-tour="cfg.conectores.orientacao"]', titulo: 'Conecte no claude.ai', tipo: ['A'], voce: 'Lê como ligar um serviço novo: o Google Agenda, o Gmail e os outros são conectores da sua conta do Claude (claude.ai → Configurações → Conectores). A ponte não tem login próprio com o Google.', claude: 'Na próxima execução, ele passa a ver as ferramentas do conector, e elas aparecem aqui.' }],
+    '[data-tour="cfg.permissoes.excecoes"]': [{ sel: '[data-tour="cfg.permissoes.nova"]', titulo: 'Uma regra nova', tipo: ['A'], voce: 'Escreve o nome de uma ferramenta (ou uma regra com caminho, como `Edit(/diario/**)`), escolhe Livre, Pede aprovação ou Bloqueado e clica em "Adicionar". Uma regra que liberaria o que pede aprovação sempre é recusada, com o motivo.', claude: 'Segue a regra na próxima execução.' }],
+    '[data-tour="cfg.tetos.semana"]': [{ sel: '[data-tour="cfg.tetos.padrao"]', titulo: 'O padrão de cada rotina', tipo: ['A', 'C'], voce: 'Digita o teto do mês que vale para toda rotina sem um valor próprio.', claude: 'Soma o mês de cada rotina e não abre a execução que passaria do teto.' }],
+    '[data-tour="cfg.servidor.estado"]': [
+      { sel: '[data-tour="cfg.servidor.motor"]', titulo: 'O motor', tipo: ['A'], voce: 'Escolhe entre o Claude Code (de verdade, com o seu login) e o simulado (a demonstração), e confirma. Vale na hora para as execuções novas; a página recarrega.', claude: 'Com o Claude Code, as execuções vão para ele; as que já rodavam terminam no motor em que começaram.', como: '`POST /api/servidor/motor`, gravado no `config.json` da ponte (a variável `LIFEOS_MOTOR` vence ao reiniciar)' },
+      { sel: '[data-tour="cfg.servidor.reindexar"]', titulo: 'Reindexar', tipo: ['A'], voce: 'Clica para refazer o índice da Memória (a busca, as ligações e o grafo) a partir dos arquivos do cofre. Um aviso diz quantas notas entraram.', claude: 'Nada: é a ponte que lê os arquivos.', como: '`POST /api/servidor/reindexar`' },
+    ],
+    '[data-tour="cfg.perigo.apagar"]': [
+      { sel: '[data-tour="cfg.perigo.demonstracao"]', titulo: 'Voltar o cofre de demonstração ao início', tipo: ['A'], voce: 'Clica em "Recomeçar", digita **recomeçar** e confirma: um cofre de demonstração novo é gerado numa pasta ao lado, e o LifeOS passa a usá-lo. O de antes fica intacto. Só vale para o cofre de demonstração.', claude: 'Nada.', como: 'a mesma instalação do primeiro uso (`POST /api/instalacao` com a demonstração), numa pasta nova' },
+      { sel: '[data-tour="cfg.perigo.trocar"]', titulo: 'Trocar o cofre', tipo: ['A'], voce: 'Clica em "Trocar", escreve a pasta do cofre novo, escolhe como começar, digita **trocar** e confirma. O cofre de agora não é tocado: para voltar, troque de novo.', claude: 'Passa a ler e escrever só na pasta nova.', como: 'a instalação do primeiro uso, que grava a pasta no `config.json` da ponte' },
+    ],
+  };
+  const fora = new Set(['[data-tour="cfg.conectores.reexec"]', '[data-tour="cfg.conectores.reconectar"]', '[data-tour="cfg.permissoes.excecoes"]', '[data-tour="cfg.tetos.dia"]', '[data-tour="cfg.servidor.reiniciar"]']);
+  const regioes = [];
+  for (const r of proto.regioes) {
+    if (!fora.has(r.sel)) regioes.push(Object.fromEntries(Object.entries({ ...r, ...(muda[r.sel] || {}) }).filter(([, v]) => v !== undefined)));
+    for (const n of novas[r.sel] || []) regioes.push(n);
+  }
+  return { ...proto, resumo: 'Onde você decide o que o Claude pode fazer, com quais modelos, até quanto ele pode gastar e como ele te avisa. São nove seções no menu da esquerda; cada mudança vale na hora, fica gravada (no cofre ou no config.json da ponte) e é confirmada num aviso. Se a ponte recusar, a tela volta ao que era e diz por quê.', regioes };
+}
+
+const tour = ponte.ligada ? tourReal(TOUR_PROTOTIPO) : TOUR_PROTOTIPO;
 
 export const paginas = [
   { classe: 'tela-cheia', rota: 'config', area: 'config', titulo: null, render, tour },

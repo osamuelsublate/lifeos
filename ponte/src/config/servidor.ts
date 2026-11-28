@@ -86,12 +86,12 @@ export class Servidor {
     return { rodando: conta("rodando"), fila: conta("fila"), aguardando: conta("aguardando") };
   }
 
-  async estado() {
+  async estado(incluirClaude = true) {
     const c = this.ctx.config;
     const arquivo = await lerArquivoDaPonte(this.ctx);
     let claude: unknown = null;
     const motor = this.ctx.servicos.get("motor:claude") as { estado?: () => Promise<Record<string, unknown>> } | undefined;
-    if (motor?.estado) {
+    if (incluirClaude && motor?.estado) {
       try {
         const e = await Promise.race([motor.estado(), new Promise<null>((ok) => setTimeout(() => ok(null), 6000))]);
         if (e) claude = { versao: e.versao ?? null, login: e.login ?? null, ultimoInicio: e.ultimoInicio ?? null };

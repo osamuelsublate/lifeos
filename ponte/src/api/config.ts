@@ -150,7 +150,7 @@ const rotas: ModuloDeRotas = (app, ctx) => {
   });
 
   // ---------------------------------------------------------------- servidor local e zona de perigo
-  app.get("/api/servidor", async () => servidor.estado());
+  app.get("/api/servidor", async (req) => servidor.estado((req.query as { claude?: string } | undefined)?.claude !== "0"));
   app.post("/api/servidor/motor", async (req) => servidor.trocarMotor(req.body));
   app.post("/api/servidor/reindexar", async () => servidor.reindexar());
   app.post("/api/servidor/perigo", async (req) => servidor.perigo(req.body));
