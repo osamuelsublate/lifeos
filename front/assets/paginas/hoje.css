@@ -1,0 +1,108 @@
+/* Hoje e Aprovações (prefixos hoje- e aprov-). Só o que o ds.css não cobre. */
+
+/* comuns às duas áreas */
+.hoje-topo { flex-wrap: wrap; }
+.hoje-topo p { margin-top: 2px; }
+.hoje-topo h1 { min-width: 0; overflow-wrap: anywhere; }
+.hoje-sub { margin: -4px 0 16px; padding-bottom: 16px; border-bottom: 1px solid var(--borda-sutil); gap: 8px 12px; }
+.hoje-cab { gap: 4px; flex-wrap: wrap; padding: 8px 12px; }
+.hoje-cab button { display: inline-flex; align-items: center; gap: 6px; padding: 4px 8px; border-radius: var(--r); font-weight: 400; color: var(--fg-suave); }
+.hoje-cab button.on { color: var(--fg); font-weight: 600; }
+.hoje-cab button:hover { background: var(--bg-hover); color: var(--fg); }
+.hoje-autor { font-size: 14px; }
+.hoje-autor .avatar .ic { width: 12px; height: 12px; }
+.hoje-gira { animation: gira 1.1s linear infinite; }
+.hoje-tempo { margin-left: 0; }
+.hoje-tempo > li { padding: 8px 0; }
+.hoje-tempo .txt { overflow-wrap: anywhere; }
+.hoje-exec { display: flex; gap: 8px; align-items: flex-start; }
+.hoje-exec .st { margin-top: 3px; }
+.hoje-exec > div { min-width: 0; overflow-wrap: anywhere; }
+
+/* hoje: foco do dia */
+.hoje-foco { align-items: flex-start; }
+.hoje-alvo { width: 20px; height: 20px; color: var(--marca); margin-top: 2px; }
+.hoje-foco-txt { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.hoje-foco-tit { font-size: 16px; font-weight: 600; color: var(--fg); }
+.hoje-porque { margin-top: 8px; display: grid; gap: 4px; font-size: 13px; }
+.hoje-porque li { position: relative; padding-left: 14px; }
+.hoje-porque li::before { content: ''; position: absolute; left: 2px; top: 8px; width: 4px; height: 4px; border-radius: 50%; background: var(--marca); }
+
+/* hoje: tarefas */
+.hoje-nova { display: flex; align-items: center; gap: 12px; padding: 10px 16px; border-bottom: 1px solid var(--borda-sutil); color: var(--fg-fraco); }
+.hoje-nova input { flex: 1; border: 0; outline: 0; background: none; min-width: 0; color: var(--fg); }
+.hoje-nova input::placeholder { color: var(--fg-fraco); }
+.hoje-nova:focus-within { box-shadow: inset 2px 0 0 var(--marca); }
+.hoje-nova:focus-within .ic { color: var(--marca); }
+.hoje-chk { accent-color: var(--marca); width: 16px; height: 16px; margin: 4px 0 0; flex: none; cursor: pointer; }
+.hoje-item .tit { margin-right: 4px; }
+.hoje-item .corpo > .rotulo { vertical-align: 2px; }
+.hoje-item.feita .tit { color: var(--fg-suave); text-decoration: line-through; font-weight: 400; }
+.hoje-item .meta .ic { width: 12px; height: 12px; }
+.hoje-item a.rotulo:hover { text-decoration: none; background: var(--bg-hover); }
+
+/* hoje: hábitos */
+.hoje-hab { align-items: center; gap: 16px; }
+.hoje-hab label { display: flex; align-items: center; gap: 10px; flex: none; width: 220px; cursor: pointer; min-width: 0; }
+.hoje-hab label .hoje-chk { margin: 0; }
+.hoje-hab label .ic { color: var(--fg-suave); }
+.hoje-hab label span { display: grid; min-width: 0; line-height: 1.3; }
+.hoje-hab label b { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hoje-hab label small { color: var(--fg-suave); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hoje-hab.feito label .ic { color: var(--marca); }
+.heat.hoje-tira { display: flex; gap: 3px; flex: 1; min-width: 0; justify-content: flex-end; overflow: hidden; padding: 3px; }
+.heat.hoje-tira i { flex: none; }
+.heat.hoje-tira .hoje-dia { margin-left: 4px; outline: 0; box-shadow: 0 0 0 1px var(--bg), 0 0 0 2px var(--fg-fraco); }
+.hoje-seq { display: inline-flex; align-items: center; gap: 4px; flex: none; width: 76px; justify-content: flex-end; font-size: 12px; font-weight: 600; color: var(--marca); white-space: nowrap; }
+.hoje-seq.zero { color: var(--fg-fraco); font-weight: 400; }
+
+/* hoje: lateral */
+.hoje-agenda { display: grid; gap: 4px; }
+.hoje-agenda li { display: grid; grid-template-columns: 40px minmax(0, 1fr); gap: 10px; padding: 6px 8px; border-left: 2px solid var(--borda); border-radius: 0 var(--r) var(--r) 0; }
+.hoje-agenda li.passou { opacity: .55; }
+.hoje-agenda li.prox { border-left-color: var(--marca); background: var(--marca-sutil); }
+.hoje-agenda time { font-family: var(--m); font-size: 12px; color: var(--fg-suave); padding-top: 2px; }
+.hoje-agenda b { display: flex; align-items: center; gap: 6px; font-weight: 600; min-width: 0; }
+.hoje-agenda b .ic { width: 14px; height: 14px; color: var(--marca); }
+.hoje-agenda small { display: block; color: var(--fg-suave); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hoje-prog { display: grid; grid-template-columns: 1fr auto; gap: 4px 8px; margin-bottom: 12px; }
+.hoje-prog b { font-weight: 600; }
+.hoje-prog .barra { grid-column: 1 / -1; }
+#hj-claude a { color: var(--fg); }
+
+/* hoje: página de uma tarefa */
+.hoje-botoes { display: flex; align-items: center; gap: 12px; margin-top: 12px; flex-wrap: wrap; }
+.hoje-botoes > .p { flex: 1; min-width: 200px; }
+textarea.entrada { resize: vertical; display: block; }
+
+/* aprovações */
+.aprov-item .meta .ic { width: 12px; height: 12px; }
+.aprov-ok.ic { color: var(--sucesso); }
+.aprov-regras { display: grid; gap: 6px; margin: 12px 0; font-size: 12px; }
+.aprov-regras li { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.aprov-mini .marca-t { width: 20px; height: 20px; margin: 0 6px; background: var(--bg); border-color: var(--borda-sutil); border-width: 1px; }
+.aprov-mini .marca-t .ic { width: 12px; height: 12px; }
+.aprov-mini .txt { padding-top: 0; font-size: 13px; }
+.hoje-tempo > li.aprov-mini { padding: 4px 0; }
+.aprov-rasc .rotulo .ic { width: 12px; height: 12px; }
+.aprov-texto { margin: 0; max-width: none; }
+.aprov-pares { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 8px 16px; }
+.aprov-pares dt { color: var(--fg-suave); }
+.aprov-pares dd { overflow-wrap: anywhere; }
+.aprov-env { padding-bottom: 12px; margin-bottom: 12px; border-bottom: 1px solid var(--borda-sutil); }
+.aprov-botoes { display: flex; gap: 8px; margin: 12px 0 8px; flex-wrap: wrap; }
+.aprov-botoes .ok { margin-left: auto; }
+
+@media (max-width: 640px) {
+  .hoje-item, .aprov-item { flex-wrap: wrap; }
+  .hoje-item .fim { width: 100%; margin-left: 28px; }
+  .aprov-item .fim { width: 100%; margin-left: 28px; }
+  /* hábito no celular: nome e sequência em cima, a faixa de dias embaixo, na largura toda */
+  .hoje-hab { flex-wrap: wrap; gap: 6px 10px; }
+  .hoje-hab label { flex: 1; width: auto; }
+  .heat.hoje-tira { order: 3; flex: 0 0 100%; padding-left: 26px; }
+  .hoje-foco { flex-wrap: wrap; }
+  .hoje-foco-txt { flex-basis: calc(100% - 40px); }
+  .hoje-foco .acoes { margin-left: 32px; }
+  .aprov-botoes .ok { margin-left: 0; flex: 1; }
+}

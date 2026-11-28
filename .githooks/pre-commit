@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# Recusa o commit se o diff preparado tiver cara de segredo. O repositório é público.
+padroes='(sk-ant-[A-Za-z0-9_-]{10,}|ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|gho_[A-Za-z0-9]{20,}|AIza[0-9A-Za-z_-]{30,}|ya29\.[0-9A-Za-z_-]{20,}|1//0[0-9A-Za-z_-]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|-----BEGIN [A-Z ]*PRIVATE KEY-----|"refresh_token"\s*:\s*"[^"]+"|[0-9]{8,10}:AA[0-9A-Za-z_-]{30,})'
+if git diff --cached -U0 --no-color | grep -E '^\+' | grep -vE '^\+\+\+' | grep -Eq "$padroes"; then
+  echo "pre-commit: o diff tem algo com cara de segredo. Commit recusado." >&2
+  git diff --cached -U0 --no-color | grep -E '^\+' | grep -En "$padroes" | sed -E 's/(.{12}).*/\1…/' >&2
+  exit 1
+fi
+bloqueados=$(git diff --cached --name-only | grep -E '(\.db$|\.db-|segredos|\.env|/token$)' || true)
+if [ -n "$bloqueados" ]; then echo "pre-commit: arquivo proibido no commit: $bloqueados" >&2; exit 1; fi

@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="pt-BR" data-tema="escuro">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LifeOS</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32' fill='none' stroke='%23ff6a2b' stroke-width='2.4' stroke-linejoin='round'%3E%3Cpath d='M16 3.5 27 9.8v12.4L16 28.5 5 22.2V9.8Z'/%3E%3Ccircle cx='16' cy='16' r='3.4' fill='%23ff6a2b' stroke='none'/%3E%3C/svg%3E">
+<script>
+  // tema antes de pintar: o que você escolheu, senão o do sistema
+  try {
+    const t = localStorage.getItem('lifeos-tema');
+    document.documentElement.dataset.tema = t || (matchMedia('(prefers-color-scheme: light)').matches ? 'claro' : 'escuro');
+  } catch { /* fica no escuro */ }
+</script>
+<link rel="stylesheet" href="assets/ds.css">
+<link rel="stylesheet" href="assets/paginas.css">
+<link rel="stylesheet" href="assets/paginas/hoje.css">
+<link rel="stylesheet" href="assets/paginas/inicio.css">
+<link rel="stylesheet" href="assets/paginas/agenda.css">
+<link rel="stylesheet" href="assets/paginas/diario.css">
+<link rel="stylesheet" href="assets/paginas/email.css">
+<link rel="stylesheet" href="assets/paginas/skills.css">
+<link rel="stylesheet" href="assets/paginas/memoria.css">
+<link rel="stylesheet" href="assets/paginas/apps.css">
+<link rel="stylesheet" href="assets/paginas/apps-vida.css">
+<link rel="stylesheet" href="assets/onboarding.css">
+<script type="module" src="assets/app.js"></script>
+</head>
+<body>
+<header class="topo" id="topo">
+  <div class="topo-barra">
+    <a class="topo-marca" href="#/" title="Início" data-tour="topo.marca">
+      <svg class="logo" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" aria-hidden="true"><path d="M16 3.5 27 9.8v12.4L16 28.5 5 22.2V9.8Z"/><circle cx="16" cy="16" r="3.4" fill="currentColor" stroke="none"/></svg>
+    </a>
+    <nav class="trilha" id="trilha" aria-label="Onde você está"></nav>
+    <div class="topo-acoes">
+      <button class="btn-ic" id="btn-novo" title="Criar"><i data-i="plus"></i></button>
+      <button class="btn-ic" id="btn-notif" title="Notificações"><i data-i="bell"></i><em class="ponto" id="n-notif" hidden></em></button>
+      <button class="btn-ic" id="btn-ajuda" title="Como funciona esta página ( ? )" data-tour="topo.ajuda"><i data-i="ajuda"></i></button>
+      <button class="btn-ic nu" id="btn-tema" title="Trocar o tema"><i data-i="sol"></i></button>
+      <button class="avatar" id="btn-eu" title="Você"><i data-i="user"></i></button>
+    </div>
+  </div>
+  <nav class="abas" id="abas" aria-label="Áreas do LifeOS" data-tour="topo.abas"></nav>
+</header>
+<main id="conteudo"></main>
+<div class="toasts" id="toasts"></div>
+</body>
+</html>

@@ -1,0 +1,19 @@
+{
+  "name": "lifeos",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Um painel local para a vida, operado pelo Claude Code.",
+  "license": "MIT",
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "workspaces": ["ponte", "front", "cofre-modelo", "semente", "tests"],
+  "scripts": {
+    "dev": "npm run dev -w ponte",
+    "start": "npm run start -w ponte",
+    "build": "npm run build -w ponte",
+    "lint": "npm run lint -w ponte",
+    "test": "npm run test -w tests",
+    "test:e2e": "npm run e2e -w tests",
+    "semente": "npm run gerar -w semente"
+  }
+}

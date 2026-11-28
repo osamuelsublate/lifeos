@@ -1,0 +1,35 @@
+#!/usr/bin/env node
+import { execFile } from "node:child_process";
+import { lerConfig, origemDoApp } from "./nucleo/config.ts";
+import { iniciar } from "./servidor.ts";
+
+/** Abre o navegador no endereço da ponte, detectando o sistema (Linux, WSL, macOS). */
+function abrirNavegador(url: string) {
+  const candidatos = process.platform === "darwin" ? ["open"] : ["wslview", "xdg-open"];
+  const tentar = (i: number) => {
+    const cmd = candidatos[i];
+    if (!cmd) return;
+    execFile(cmd, [url], (e) => e && tentar(i + 1));
+  };
+  tentar(0);
+}
+
+async function principal() {
+  const config = lerConfig();
+  const app = await iniciar(config);
+  const url = `${origemDoApp(config)}/`;
+  app.log.info(`LifeOS no ar em ${url} (cofre: ${config.pastaDoCofre}, motor: ${config.motor})`);
+  if (process.env.LIFEOS_ABRIR === "1") abrirNavegador(url);
+
+  const fechar = async () => {
+    await app.close();
+    process.exit(0);
+  };
+  process.on("SIGINT", fechar);
+  process.on("SIGTERM", fechar);
+}
+
+principal().catch((e) => {
+  console.error(e instanceof Error ? e.message : e);
+  process.exit(1);
+});

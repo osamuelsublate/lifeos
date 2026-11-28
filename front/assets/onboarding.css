@@ -1,0 +1,69 @@
+/* boas-vindas */
+.bv { padding: 24px 24px 8px; }
+.bv-sobre { font-size: 12px; font-weight: 600; color: var(--marca); text-transform: uppercase; letter-spacing: .08em; }
+.bv h2, .tour-card h2 { font-size: 28px; font-weight: 600; line-height: 1.2; margin: 2px 0 8px; }
+.bv-lead { color: var(--fg-suave); font-size: 15px; margin-bottom: 12px; }
+.bv-pecas { display: grid; gap: 10px; margin-bottom: 16px; counter-reset: p; }
+.bv-pecas li { display: grid; grid-template-columns: 28px 1fr; column-gap: 10px; counter-increment: p; }
+.bv-pecas li::before { content: counter(p); grid-row: span 2; width: 24px; height: 24px; border-radius: 50%; background: var(--marca); color: var(--marca-fg); font-weight: 600; font-size: 13px; display: grid; place-items: center; margin-top: 1px; }
+.bv-pecas span { color: var(--fg-suave); }
+.bv-tipos { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 14px; }
+.bv-tipos div { border: 1px solid var(--borda); border-radius: var(--r); padding: 10px 12px; display: grid; gap: 4px; justify-items: start; }
+.bv-tipos small { color: var(--fg-suave); font-size: 12px; line-height: 1.4; }
+.bv-ouro { border-left: 3px solid var(--marca); padding: 4px 0 4px 12px; color: var(--fg-suave); margin-bottom: 8px; }
+.bv-ouro b { color: var(--fg); }
+@media (max-width: 640px) { .bv-tipos { grid-template-columns: 1fr; } }
+
+/* tour */
+.tour { position: fixed; inset: 0; z-index: 70; }
+.tour.intro { background: rgba(1,4,9,.6); }
+:root[data-tema="claro"] .tour.intro { background: rgba(140,149,159,.45); }
+.tour-luz { position: fixed; border-radius: 8px; pointer-events: none; border: 2px solid var(--marca);
+  box-shadow: 0 0 0 9999px rgba(1,4,9,.66), 0 0 0 5px var(--marca-sutil);
+  transition: left .28s cubic-bezier(.3,.8,.2,1), top .28s cubic-bezier(.3,.8,.2,1), width .28s cubic-bezier(.3,.8,.2,1), height .28s cubic-bezier(.3,.8,.2,1); }
+:root[data-tema="claro"] .tour-luz { box-shadow: 0 0 0 9999px rgba(31,35,40,.5), 0 0 0 5px var(--marca-sutil); }
+.tour.intro .tour-luz { display: none; }
+.tour-card { position: fixed; width: min(400px, calc(100vw - 20px)); padding: 16px; border: 1px solid var(--borda); border-radius: var(--r-g); background: var(--bg-sobre); box-shadow: var(--sombra-g);
+  transition: left .28s cubic-bezier(.3,.8,.2,1), top .28s cubic-bezier(.3,.8,.2,1); }
+.tour-card.centro { left: 50% !important; top: 50% !important; transform: translate(-50%, -50%); width: min(540px, calc(100vw - 20px)); padding: 24px; transition: none; max-height: calc(100vh - 20px); overflow: auto; }
+.tour-card h3 { font-size: 18px; font-weight: 600; margin: 2px 24px 8px 0; }
+.tour-x { position: absolute; top: 8px; right: 12px; font-size: 22px; line-height: 1; color: var(--fg-suave); }
+.tour-x:hover { color: var(--fg); }
+.tour-passo { font-size: 12px; color: var(--marca); font-weight: 600; }
+.tour-passo span { color: var(--fg-suave); font-weight: 400; }
+.tour-tipos { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 4px; }
+.tour-card dl { display: grid; gap: 2px; }
+.tour-card dt { font-size: 12px; font-weight: 600; color: var(--fg-suave); margin-top: 10px; }
+.tour-card dd.mono { color: var(--fg-suave); }
+.tour-card dd code, .tour-exp code { font-size: 12px; }
+.tour-exp { margin-top: 12px; padding: 8px 10px; border-radius: var(--r); background: var(--marca-sutil); font-size: 13px; }
+.tour-exp b { color: var(--marca); margin-right: 4px; }
+.tour-url { font-size: 12px; color: var(--fg-suave); margin-bottom: 12px; }
+.tour-lista { display: grid; gap: 6px; margin-bottom: 16px; }
+.tour-lista li { display: flex; align-items: center; gap: 8px; }
+.tour-lista li span:nth-child(2) { flex: 1; }
+.tour-lista em { font-style: normal; font-family: var(--m); font-size: 11px; width: 20px; height: 20px; border-radius: 50%; border: 1px solid var(--marca-borda); color: var(--marca); display: grid; place-items: center; flex: none; }
+.tour-pontos { display: flex; gap: 4px; margin-top: 14px; }
+.tour-pontos i { width: 6px; height: 6px; border-radius: 50%; background: var(--borda); }
+.tour-pontos i.on { background: var(--marca); width: 18px; border-radius: 3px; }
+.tour-acoes { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+
+/* ------------------------------------------------------------------ o tour completo: a faixa de progresso no cartão e o mapa das telas */
+.guia-faixa { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px 8px; margin: -4px 28px 10px 0; font-size: 12px; color: var(--fg-suave); }
+.guia-faixa b { color: var(--marca); font-weight: 600; }
+.guia-faixa button { font: inherit; font-size: 12px; color: var(--link); text-decoration: underline; }
+.guia-barra { grid-column: 1 / -1; height: 4px; border-radius: 2px; background: var(--bg-inset); overflow: hidden; }
+.guia-barra i { display: block; height: 100%; border-radius: 2px; background: var(--marca); transition: width .2s; }
+.guia-mapa { display: grid; gap: 14px; max-height: min(62vh, 620px); overflow-y: auto; scrollbar-width: thin; }
+.guia-mapa section { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 4px 8px; }
+.guia-mapa h4 { grid-column: 1 / -1; margin: 0 0 2px; font-size: 12px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--fg-fraco); }
+.guia-cap { display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 4px 8px; border-radius: var(--r); color: var(--fg); font: inherit; font-size: 13.5px; text-align: left; }
+.guia-cap:hover { background: var(--bg-hover); }
+.guia-cap em { flex: none; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; border: 1px solid var(--borda); font-style: normal; font-size: 11px; color: var(--fg-suave); }
+.guia-cap.visto em { background: var(--sucesso); border-color: var(--sucesso); color: #fff; }
+.guia-cap.visto em .ic { width: 11px; height: 11px; }
+.guia-cap.aqui { box-shadow: inset 0 0 0 1px var(--marca-borda); background: var(--marca-sutil); }
+.guia-cap small { margin-left: auto; color: var(--marca); font-size: 11px; white-space: nowrap; }
+.guia-cap span { min-width: 0; }
+/* o cartão de uma região nunca passa da janela: se o texto for longo, rola por dentro */
+.tour-card:not(.centro) { max-height: calc(100vh - 20px); overflow-y: auto; scrollbar-width: thin; }

@@ -1,0 +1,2 @@
+{ "name": "@lifeos/semente", "private": true, "version": "0.1.0", "type": "module",
+  "scripts": { "gerar": "echo 'semente: ainda não implementada (Onda 2)'" } }

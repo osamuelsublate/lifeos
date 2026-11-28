@@ -1,0 +1,235 @@
+<!doctype html>
+<html lang="pt-BR" data-tema="escuro">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tutorial · LifeOS</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32' fill='none' stroke='%23ff6a2b' stroke-width='2.4' stroke-linejoin='round'%3E%3Cpath d='M16 3.5 27 9.8v12.4L16 28.5 5 22.2V9.8Z'/%3E%3Ccircle cx='16' cy='16' r='3.4' fill='%23ff6a2b' stroke='none'/%3E%3C/svg%3E">
+<script>
+  try {
+    const t = localStorage.getItem('lifeos-tema');
+    document.documentElement.dataset.tema = t || (matchMedia('(prefers-color-scheme: light)').matches ? 'claro' : 'escuro');
+  } catch { /* fica no escuro */ }
+</script>
+<link rel="stylesheet" href="assets/ds.css">
+<style>
+html { scroll-behavior: smooth; scroll-padding-top: 76px; }
+.tut-topo { position: sticky; top: 0; z-index: 30; display: flex; align-items: center; gap: 12px; padding: 12px 24px; background: var(--bg-inset); border-bottom: 1px solid var(--borda-sutil); }
+:root[data-tema="claro"] .tut-topo { background: var(--bg-sutil); }
+.tut-topo .logo { width: 28px; height: 28px; color: var(--marca); }
+.tut-topo .trilha a:first-child { font-weight: 400; }
+.tut-topo .fim { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+
+.tut { display: grid; grid-template-columns: 264px minmax(0, 1fr); max-width: 1360px; margin: 0 auto; }
+.tut-indice { position: sticky; top: 57px; align-self: start; max-height: calc(100vh - 57px); overflow-y: auto; padding: 24px 16px 40px 24px; border-right: 1px solid var(--borda-sutil); }
+.tut-indice h4 { margin: 20px 0 6px; padding: 0 8px; font-size: 12px; font-weight: 600; color: var(--fg-suave); }
+.tut-indice a { display: flex; align-items: baseline; gap: 8px; padding: 5px 8px; border-radius: var(--r); color: var(--fg); font-size: 14px; }
+.tut-indice a em { font-style: normal; font-family: var(--m); font-size: 11px; color: var(--fg-fraco); min-width: 16px; }
+.tut-indice a:hover { background: var(--bg-hover); text-decoration: none; }
+.tut-indice a.on { background: var(--bg-hover); font-weight: 600; box-shadow: inset 2px 0 0 var(--marca); }
+.tut-corpo { padding: 32px 40px 120px; min-width: 0; }
+
+.capa { padding-bottom: 40px; border-bottom: 1px solid var(--borda-sutil); }
+.sobre { font-size: 12px; font-weight: 600; color: var(--marca); }
+.capa h1 { font-size: 40px; line-height: 1.15; font-weight: 600; margin: 8px 0 12px; max-width: 820px; letter-spacing: -.01em; }
+.capa .lead { font-size: 18px; color: var(--fg-suave); max-width: 780px; }
+.trio { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin: 28px 0 16px; }
+.trio .caixa { padding: 16px; }
+.trio .n { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; background: var(--marca); color: var(--marca-fg); font-weight: 600; font-size: 13px; margin-bottom: 10px; }
+.trio b { display: block; font-size: 16px; margin-bottom: 4px; }
+.trio p, .ponte { color: var(--fg-suave); }
+.ponte { max-width: 860px; }
+.tipos3 .caixa { display: grid; gap: 8px; align-content: start; }
+.tipos3 small { color: var(--fg-suave); font-size: 13px; }
+.dia { margin-top: 32px; }
+.dia h2 { font-size: 20px; font-weight: 600; margin-bottom: 12px; }
+.dia ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.dia li { display: grid; grid-template-columns: 56px 28px minmax(0, 1fr); gap: 10px; align-items: baseline; }
+.dia li > span { font-family: var(--m); font-size: 13px; color: var(--fg-suave); }
+.dia li p { margin: 0; }
+.tipo.so { padding: 0 6px; justify-self: start; }
+
+.tela { padding: 56px 0 24px; border-bottom: 1px solid var(--borda-sutil); }
+.tela .sobre { color: var(--fg-suave); font-weight: 400; }
+.tela .sobre b { color: var(--marca); font-weight: 600; }
+.tela h2 { font-size: 32px; font-weight: 600; margin: 4px 0 8px; letter-spacing: -.01em; }
+.tela .resumo { font-size: 16px; color: var(--fg-suave); max-width: 820px; }
+/* o print inteiro, numa moldura de navegador que rola */
+.moldura { margin: 20px 0 10px; border: 1px solid var(--borda); border-radius: 8px; overflow: hidden; background: var(--bg-sutil); box-shadow: var(--sombra); }
+.moldura-barra { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-bottom: 1px solid var(--borda-sutil); }
+.moldura-barra i { width: 10px; height: 10px; border-radius: 50%; background: var(--borda); flex: none; }
+.moldura-barra code { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; background: var(--bg); border: 1px solid var(--borda-sutil); border-radius: 2em; padding: 3px 12px; font-size: 12px; color: var(--fg-suave); }
+.moldura-rola { max-height: min(78vh, 760px); overflow-y: auto; }
+.inteira { position: relative; }
+.inteira img { display: block; width: 100%; height: auto; }
+.inteira .r { position: absolute; border: 2px solid var(--marca); border-radius: 6px; transition: background .15s; }
+.inteira .r:hover { background: var(--marca-sutil); }
+.inteira .r em { position: absolute; left: -2px; top: -2px; min-width: 22px; height: 22px; padding: 0 6px; display: grid; place-items: center; background: var(--marca); color: var(--marca-fg); font: 600 12px var(--m); border-radius: 6px 0 6px 0; }
+.url { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; color: var(--fg-suave); font-size: 13px; }
+.url code { word-break: break-all; }
+
+.regiao { display: grid; gap: 14px; padding: 36px 0 4px; }
+.regiao header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
+.regiao .num { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; flex: none; border: 2px solid var(--marca); color: var(--marca); font: 600 13px var(--m); }
+.regiao h3 { font-size: 20px; font-weight: 600; margin-right: 4px; }
+.recorte-linha { display: flex; gap: 16px; align-items: flex-start; }
+.recorte { position: relative; flex: none; max-width: 100%; border: 1px solid var(--borda); border-radius: 8px; background-repeat: no-repeat; box-shadow: var(--sombra); overflow: hidden; }
+.recorte.cortado::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 64px; background: linear-gradient(transparent, var(--bg)); }
+.mapinha { position: relative; flex: none; border: 1px solid var(--borda); border-radius: 6px; overflow: hidden; background-size: 100% 100%; opacity: .9; }
+.mapinha::before { content: ''; position: absolute; inset: 0; background: var(--bg); opacity: .55; }
+.mapinha i { position: absolute; border: 2px solid var(--marca); background: var(--marca-sutil); border-radius: 2px; }
+.explica { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; max-width: 960px; }
+.bloco { border: 1px solid var(--borda); border-radius: var(--r); padding: 12px 16px; background: var(--bg-sutil); }
+.bloco h4 { margin: 0 0 4px; font-size: 12px; font-weight: 600; color: var(--fg-suave); }
+.bloco.claude h4 { color: var(--marca); }
+.bloco p { margin: 0; }
+.bloco.como { grid-column: 1 / -1; background: none; border-style: dashed; }
+.bloco.como p { font-family: var(--m); font-size: 12.5px; color: var(--fg-suave); }
+.bloco.exp { grid-column: 1 / -1; background: var(--marca-sutil); border-color: var(--marca-borda); }
+.bloco.exp h4 { color: var(--marca); }
+
+@media (max-width: 960px) {
+  .tut { grid-template-columns: minmax(0, 1fr); }
+  .tut-indice { position: static; max-height: none; border-right: 0; border-bottom: 1px solid var(--borda-sutil); padding: 16px; display: flex; flex-wrap: wrap; gap: 2px 6px; }
+  .tut-indice h4 { width: 100%; margin: 10px 0 2px; }
+  .tut-corpo { padding: 24px 16px 80px; }
+  .capa h1 { font-size: 30px; }
+  .trio, .explica { grid-template-columns: minmax(0, 1fr); }
+  .mapinha { display: none; }
+  .tela h2 { font-size: 26px; }
+  .tut-topo { padding: 10px 16px; }
+  .tut-topo .btn span { display: none; }
+}
+</style>
+</head>
+<body>
+<header class="tut-topo">
+  <a href="index.html" title="Abrir o LifeOS"><svg class="logo" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" aria-hidden="true"><path d="M16 3.5 27 9.8v12.4L16 28.5 5 22.2V9.8Z"/><circle cx="16" cy="16" r="3.4" fill="currentColor" stroke="none"/></svg></a>
+  <nav class="trilha"><a href="index.html">LifeOS</a><span class="sep">/</span><a href="#como">Tutorial</a></nav>
+  <div class="fim">
+    <button class="btn-ic nu" id="btn-tema" title="Trocar o tema"></button>
+    <a class="btn pri" href="index.html"><span>Abrir o </span>LifeOS</a>
+  </div>
+</header>
+<div class="tut">
+  <nav class="tut-indice" id="indice" aria-label="Telas"></nav>
+  <main class="tut-corpo">
+    <header class="capa" id="como">
+      <p class="sobre">Como o LifeOS funciona</p>
+      <h1>O que você faz no painel e o que o Claude faz por trás</h1>
+      <p class="lead">Este tutorial passa por cada tela. Primeiro a tela inteira e o endereço dela, depois cada região recortada com a explicação embaixo. É o mesmo conteúdo do botão <b>?</b> dentro do app.</p>
+      <div class="trio">
+        <div class="caixa"><div class="n">1</div><b>O front (o painel)</b><p>Mostra tudo e recebe seus cliques. Ele não pensa: não escreve e-mail, não decide nada, não chama IA sozinho.</p></div>
+        <div class="caixa"><div class="n">2</div><b>Os arquivos (a memória)</b><p>Notas, diário, <code>CLAUDE.md</code> de cada área, skills, rotinas e históricos ficam em texto numa pasta sua. O front lê; o Claude lê e escreve.</p></div>
+        <div class="caixa"><div class="n">3</div><b>O Claude Code (o motor)</b><p>Faz o trabalho que pede inteligência, rodando no seu computador: quando você pede, ou sozinho no horário de cada rotina.</p></div>
+      </div>
+      <p class="ponte">Entre o painel e o motor fica um <b>servidor local</b>, a ponte. Quando um botão precisa do Claude, ele chama o Claude Code. O que o Claude produz (o plano, o resumo, o achado) é publicado em <b>Entregas</b>: o LifeOS é a fonte da verdade, nada é mandado para outro aplicativo. O passo a passo de cada execução fica em Skills e Atividade, para quando você quiser conferir. Neste protótipo os dados são fictícios e as execuções são simuladas.</p>
+      <div class="trio tipos3" id="tipos"></div>
+      <div class="aviso marca" style="margin-top:8px"><div><b>Regra de ouro:</b> quando o Claude trabalha sozinho, numa rotina, ele nunca age fora do LifeOS (enviar, pagar, marcar, apagar) sem o seu ok: prepara tudo, para e espera em <b>Aprovações</b>. O que você mesmo pede ou clica vale na hora, e uma sugestão se resolve no chat.</div></div>
+      <div class="dia">
+        <h2>Um dia, juntando tudo</h2>
+        <ol>
+          <li><span>07:00</span><em class="tipo so C"><b>C</b></em><p>A rotina “Resumo do dia” roda sozinha e publica o resumo em Entregas. O aviso que chega é “seu resumo de quinta está pronto”.</p></li>
+          <li><span>08:30</span><em class="tipo so C"><b>C</b></em><p><code>/triagem-email</code> classifica a caixa e escreve o rascunho para a imobiliária. Como a rotina roda sozinha e enviar é agir fora do LifeOS, a execução para em Aprovações.</p></li>
+          <li><span>09:00</span><em class="tipo so B"><b>B</b></em><p>Você abre o LifeOS, lê o rascunho em Aprovações e clica em Aprovar. Só então o Claude envia.</p></li>
+          <li><span>o dia</span><em class="tipo so A"><b>A</b></em><p>Você marca tarefas e hábitos na Agenda e responde às perguntas do Diário. Sem Claude, sem custo.</p></li>
+          <li><span>noite</span><em class="tipo so B"><b>B</b></em><p>Você aperta <kbd>/</kbd> e pede “planeja minha semana”. O plano chega em Entregas com o aviso “seu plano da semana está pronto”; criar os eventos na agenda espera o seu ok.</p></li>
+          <li><span>sexta</span><em class="tipo so C"><b>C</b></em><p>O fechamento financeiro roda sozinho; Insights mostra quanto tudo isso custou.</p></li>
+        </ol>
+      </div>
+    </header>
+    <div id="telas"><div class="vazio"><p>Carregando as telas…</p></div></div>
+  </main>
+</div>
+<script type="module">
+import { svg } from './assets/icons.js';
+
+const TIPOS = {
+  A: ['Só o front', 'você mexe direto nos arquivos, sem IA e sem custo'],
+  B: ['Você pede, o Claude faz', 'um clique ou um pedido vira uma chamada ao Claude Code'],
+  C: ['O Claude faz sozinho', 'uma rotina agendada roda o Claude Code no horário'],
+};
+const esc = (s = '') => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;');
+const md = (s = '') => esc(s).replace(/`([^`]+)`/g, '<code>$1</code>').replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>');
+const tema = () => document.documentElement.dataset.tema;
+const chip = (t) => `<span class="tipo ${t}" title="${TIPOS[t]?.[1] || ''}"><b>${t}</b> ${TIPOS[t]?.[0] || ''}</span>`;
+
+document.getElementById('tipos').innerHTML = Object.entries(TIPOS).map(([k, [n, d]]) => `<div class="caixa" style="padding:16px">${chip(k)}<small>${d}</small></div>`).join('');
+
+let dados = null;
+const base = new URL('index.html', location.href).href;
+
+function recorte(t, cx, maxW) {
+  const W = dados.larg, H = t.alt[tema()], pad = 8, img = `tutorial/${tema()}/${t.id}.jpg`;
+  let [x, y, w, h] = cx;
+  x = Math.max(0, x - pad); y = Math.max(0, y - pad); w = Math.min(W - x, w + pad * 2); h = Math.min(H - y, h + pad * 2);
+  const largo = w > 720; // região larga: ocupa a linha toda, sem a miniatura ao lado
+  if (largo) maxW = Math.min(980, document.querySelector('.tut-corpo').clientWidth - (innerWidth > 960 ? 82 : 34));
+  const s = Math.min(1.25, maxW / w), alto = h * s, corta = alto > 520;
+  // a miniatura mostra onde a região fica na página
+  const mw = Math.min(132, 210 * W / H), mh = mw * H / W;
+  const mapa = `<div class="mapinha" style="width:${mw.toFixed(0)}px;height:${mh.toFixed(0)}px;background-image:url(${img})"><i style="left:${(cx[0] / W * 100).toFixed(2)}%;top:${(cx[1] / H * 100).toFixed(2)}%;width:${(cx[2] / W * 100).toFixed(2)}%;height:${(cx[3] / H * 100).toFixed(2)}%"></i></div>`;
+  return `<div class="recorte-linha">${largo ? '' : mapa}<div class="recorte ${corta ? 'cortado' : ''}" role="img" style="width:${(w * s).toFixed(0)}px;height:${Math.min(alto, 520).toFixed(0)}px;background-image:url(${img});background-size:${(W * s).toFixed(1)}px ${(H * s).toFixed(1)}px;background-position:${(-x * s).toFixed(1)}px ${(-y * s).toFixed(1)}px"></div></div>`;
+}
+
+function desenhar() {
+  const telas = dados.telas, W = dados.larg, tm = tema();
+  const grupos = [...new Set(telas.map((t) => t.grupo))];
+  document.getElementById('indice').innerHTML = `<a href="#como"><em>·</em>Como funciona</a>` + grupos.map((g) => `<h4>${esc(g)}</h4>` +
+    telas.map((t, i) => t.grupo === g ? `<a href="#${t.id}" data-k="${t.id}"><em>${i + 1}</em>${esc(t.nome)}</a>` : '').join('')).join('');
+  const maxW = Math.min(820, document.querySelector('.tut-corpo').clientWidth - (innerWidth > 960 ? 230 : 34));
+  document.getElementById('telas').innerHTML = telas.map((t, i) => {
+    const H = t.alt[tm], url = `${base}#/${t.rota}`;
+    const caixas = t.regioes.map((r, n) => { const [x, y, w, h] = r.caixa[tm];
+      return `<a class="r" href="#${t.id}-${n + 1}" title="${esc(r.titulo)}" style="left:${(x / W * 100).toFixed(2)}%;top:${(y / H * 100).toFixed(2)}%;width:${(w / W * 100).toFixed(2)}%;height:${(h / H * 100).toFixed(2)}%"><em>${n + 1}</em></a>`; }).join('');
+    const regs = t.regioes.map((r, n) => `
+      <article class="regiao" id="${t.id}-${n + 1}">
+        <header><span class="num">${n + 1}</span><h3>${esc(r.titulo)}</h3>${(r.tipo || []).map(chip).join('')}</header>
+        ${recorte(t, r.caixa[tm], maxW)}
+        <div class="explica">
+          <div class="bloco voce"><h4>Você faz</h4><p>${md(r.voce)}</p></div>
+          <div class="bloco claude"><h4>O Claude faz</h4><p>${md(r.claude)}</p></div>
+          ${r.como ? `<div class="bloco como"><h4>Como funciona por trás</h4><p>${md(r.como)}</p></div>` : ''}
+          ${r.experimente ? `<div class="bloco exp"><h4>Experimente no app</h4><p>${md(r.experimente)}</p></div>` : ''}
+        </div>
+      </article>`).join('');
+    return `
+    <section class="tela" id="${t.id}">
+      <p class="sobre">Tela ${i + 1} de ${telas.length} · <b>agora vamos falar desta tela</b></p>
+      <h2>${esc(t.nome)}</h2>
+      <p class="resumo">${md(t.resumo)}</p>
+      <div class="moldura"><div class="moldura-barra"><i></i><i></i><i></i><code>${esc(url)}</code></div>
+        <div class="moldura-rola"><div class="inteira"><img src="tutorial/${tm}/${t.id}.jpg" alt="A tela ${esc(t.nome)} inteira" loading="lazy" width="${W}" height="${H}">${caixas}</div></div></div>
+      <p class="url"><code>${esc(url)}</code><a class="btn p" href="index.html?semtour#/${t.rota}" target="_blank">${svg('external')}Abrir esta tela</a><a class="btn p" href="index.html?tour=1#/${t.rota}" target="_blank">${svg('ajuda')}Fazer o tour dela no app</a></p>
+      ${regs}
+    </section>`;
+  }).join('');
+  const links = [...document.querySelectorAll('#indice a[data-k]')];
+  obs?.disconnect();
+  obs = new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) links.forEach((a) => a.classList.toggle('on', a.dataset.k === e.target.id)); }), { rootMargin: '-25% 0px -65% 0px' });
+  document.querySelectorAll('section.tela').forEach((s) => obs.observe(s));
+}
+let obs = null;
+
+function definirTema(t) {
+  document.documentElement.dataset.tema = t;
+  try { localStorage.setItem('lifeos-tema', t); } catch { /* ok */ }
+  const b = document.getElementById('btn-tema');
+  b.innerHTML = svg(t === 'escuro' ? 'sol' : 'moon');
+  b.title = t === 'escuro' ? 'Ver o tutorial no tema claro' : 'Ver o tutorial no tema escuro';
+  if (dados) desenhar();
+}
+document.getElementById('btn-tema').addEventListener('click', () => definirTema(tema() === 'escuro' ? 'claro' : 'escuro'));
+definirTema(tema());
+
+try {
+  dados = await (await fetch('tutorial/dados.json')).json();
+  desenhar();
+  if (location.hash.length > 1) document.getElementById(location.hash.slice(1))?.scrollIntoView();
+} catch (e) {
+  document.getElementById('telas').innerHTML = `<div class="caixa"><div class="vazio"><h3>O tutorial ainda não foi gerado</h3><p>Rode <code>uv run --with playwright python tutorial/gerar.py</code> com o servidor no ar.</p></div></div>`;
+}
+let rz; addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => dados && desenhar(), 250); });
+</script>
+</body>
+</html>

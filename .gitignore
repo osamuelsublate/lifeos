@@ -1,0 +1,12 @@
+node_modules/
+dist/
+*.db
+*.db-*
+.env*
+segredos*
+tests/saida/
+test-results/
+playwright-report/
+# qualquer cofre gerado
+cofre-gerado/
+semente/saida/

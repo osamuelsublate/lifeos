@@ -1,0 +1,140 @@
+import fastifyStatic from "@fastify/static";
+import Fastify, { type FastifyInstance } from "fastify";
+import { readdirSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { ZodError } from "zod";
+import { abrirBanco, type Banco } from "./db/index.ts";
+import { HOST, lerConfig, origemDoApp, type Config } from "./nucleo/config.ts";
+import type { Contexto, ModuloDeRotas } from "./nucleo/contexto.ts";
+import { ErroDaPonte, erro } from "./nucleo/erros.ts";
+import { criarBarramento } from "./nucleo/eventos.ts";
+import { registrarSeguranca, tokenDaInstalacao } from "./nucleo/seguranca.ts";
+
+const AQUI = dirname(fileURLToPath(import.meta.url));
+const VERSAO = (JSON.parse(readFileSync(join(AQUI, "..", "package.json"), "utf8")) as { version: string }).version;
+
+export interface OpcoesDoServidor {
+  config?: Config;
+  /** Para testes: um banco já aberto (ex.: `:memory:`). */
+  db?: Banco;
+  token?: string;
+  registrar?: boolean;
+}
+
+export async function criarServidor(op: OpcoesDoServidor = {}): Promise<{ app: FastifyInstance; ctx: Contexto }> {
+  const config = op.config ?? lerConfig();
+  const token = op.token ?? tokenDaInstalacao(config);
+  const db = op.db ?? abrirBanco(join(config.pastaDeDados, "lifeos.db"));
+
+  const app = Fastify({
+    logger: op.registrar === false ? false : { level: process.env.LIFEOS_LOG ?? "info", redact: ["req.headers['x-lifeos-token']"] },
+    bodyLimit: 25 * 1024 * 1024,
+    // nunca imprimir o token: a consulta do SSE some do registro
+    disableRequestLogging: false,
+  });
+
+  const ctx: Contexto = {
+    config,
+    db,
+    eventos: criarBarramento(),
+    token,
+    versao: VERSAO,
+    iniciadoEm: new Date(),
+    servicos: new Map(),
+    aoFechar: [],
+  };
+
+  registrarSeguranca(app, { porta: config.porta, token });
+
+  app.setErrorHandler((e, _req, res) => {
+    if (e instanceof ErroDaPonte) return res.code(e.status).send(erro(e.codigo, e.message));
+    if (e instanceof ZodError) {
+      const primeiro = e.issues[0];
+      const onde = primeiro?.path.join(".") || "corpo";
+      return res.code(400).send(erro("invalido", `Dado inválido em ${onde}: ${primeiro?.message ?? "formato errado"}.`));
+    }
+    const status = (e as { statusCode?: number }).statusCode;
+    if (status && status < 500) return res.code(status).send(erro("pedido_invalido", "Pedido inválido."));
+    app.log.error(e);
+    return res.code(500).send(erro("erro_interno", "Algo deu errado na ponte. Veja os registros em Configurações → Servidor local."));
+  });
+
+  app.addHook("onClose", async () => {
+    for (const f of ctx.aoFechar.reverse()) await f();
+    if (!op.db) db.close();
+  });
+
+  await carregarRotas(app, ctx);
+  await servirFront(app, ctx);
+  return { app, ctx };
+}
+
+/** Registra cada arquivo de `api/` (exceto os que começam com `_`). */
+async function carregarRotas(app: FastifyInstance, ctx: Contexto) {
+  const pasta = join(AQUI, "api");
+  const arquivos = readdirSync(pasta)
+    .filter((f) => /\.(ts|js)$/.test(f) && !f.endsWith(".d.ts") && !f.startsWith("_"))
+    .sort();
+  for (const f of arquivos) {
+    const mod = (await import(pathToFileURL(join(pasta, f)).href)) as { default?: ModuloDeRotas };
+    if (typeof mod.default !== "function") throw new Error(`api/${f} não exporta default uma função de rotas`);
+    await mod.default(app, ctx);
+  }
+  app.all("/api/*", async (_req, res) => res.code(404).send(erro("rota_inexistente", "Esta função ainda não existe na ponte.")));
+}
+
+/** O front estático, com o token injetado no `index.html`. */
+async function servirFront(app: FastifyInstance, ctx: Contexto) {
+  const indice = () => {
+    const html = readFileSync(join(ctx.config.pastaDoFront, "index.html"), "utf8");
+    const meta =
+      `<meta name="lifeos-token" content="${ctx.token}">\n` +
+      `<meta name="lifeos-ponte" content="${origemDoApp(ctx.config)}">\n`;
+    return html.replace("<head>", `<head>\n${meta}`);
+  };
+  const mandarIndice = async (_req: unknown, res: import("fastify").FastifyReply) =>
+    res
+      .type("text/html; charset=utf-8")
+      .header("Cache-Control", "no-store")
+      .header("Content-Security-Policy", cspDoApp())
+      .send(indice());
+
+  app.get("/", mandarIndice);
+  app.get("/index.html", mandarIndice);
+  await app.register(fastifyStatic, {
+    root: ctx.config.pastaDoFront,
+    prefix: "/",
+    index: false,
+    wildcard: true,
+    dotfiles: "deny",
+    cacheControl: false,
+    setHeaders: (res) => {
+      res.header("Cache-Control", "no-cache");
+    },
+  });
+}
+
+/** O front só fala com a própria ponte; scripts de fora só da CDN do three.js (o 3D do protótipo). */
+function cspDoApp(): string {
+  return [
+    "default-src 'self'",
+    "script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://unpkg.com https://cdnjs.cloudflare.com",
+    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+    "font-src 'self' data: https://fonts.gstatic.com",
+    "img-src 'self' data: blob:",
+    "media-src 'self' blob:",
+    "connect-src 'self' https://cdn.jsdelivr.net https://unpkg.com",
+    "frame-src http://127.0.0.1:*",
+    "worker-src 'self' blob:",
+    "object-src 'none'",
+    "base-uri 'self'",
+    "frame-ancestors 'none'",
+  ].join("; ");
+}
+
+export async function iniciar(config = lerConfig()) {
+  const { app } = await criarServidor({ config });
+  await app.listen({ host: HOST, port: config.porta });
+  return app;
+}

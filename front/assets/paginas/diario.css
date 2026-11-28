@@ -1,0 +1,91 @@
+/* Diário: tela cheia, sem bordas. À esquerda o humor e o histórico; no meio, a folha. */
+.pagina.dia-larga { max-width: none; padding: 0; animation: none; }
+.dia-app { display: grid; grid-template-columns: 320px minmax(0, 1fr); height: calc(100vh - var(--dia-topo, 98px) - var(--chat-res, 0px)); height: calc(100dvh - var(--dia-topo, 98px) - var(--chat-res, 0px)); background: var(--bg); }
+.dia-lado { border-right: 1px solid var(--borda); background: var(--bg-sutil); display: flex; flex-direction: column; min-height: 0; }
+.dia-humor { position: relative; padding: 16px 16px 14px; border-bottom: 1px solid var(--borda); flex: none; }
+.dia-sec-t { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; font-size: 12px; font-weight: 600; color: var(--fg-fraco); text-transform: uppercase; letter-spacing: .04em; }
+.dia-sec-t small { font-weight: 400; text-transform: none; letter-spacing: 0; }
+.dia-per button { height: 24px; padding: 0 8px; font-size: 12px; text-transform: none; letter-spacing: 0; }
+.dia-g { width: 100%; height: auto; display: block; overflow: visible; }
+.dia-g-linha { stroke: var(--borda-sutil); stroke-width: 1; }
+.dia-g-traco { fill: none; stroke: var(--link); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.dia-g-pt { fill: var(--link); stroke: var(--bg-sutil); stroke-width: 2; }
+.dia-g-pt[data-abre] { cursor: pointer; }
+.dia-g-pt.sel { fill: var(--marca); }
+.dia-g-rot { font-size: 10px; fill: var(--fg-fraco); font-family: var(--f); }
+.dia-dist { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; margin-top: 10px; font-size: 12px; color: var(--fg-suave); }
+.dia-dist-i { display: inline-flex; align-items: center; gap: 3px; }
+.dia-dist-i .carinha { width: 16px; height: 16px; }
+.dia-dist-i b { font-variant-numeric: tabular-nums; color: var(--fg); font-weight: 600; }
+.dia-media { flex-basis: 100%; }
+.dia-media b { color: var(--fg); }
+.dia-dica { position: absolute; z-index: 5; display: flex; align-items: center; gap: 6px; padding: 6px 10px; border: 1px solid var(--borda); border-radius: var(--r); background: var(--bg-sobre); box-shadow: var(--sombra); font-size: 12px; white-space: nowrap; pointer-events: none; }
+.dia-dica .carinha { width: 18px; height: 18px; }
+.dia-dica span { color: var(--fg-suave); }
+.dia-hist { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 16px 8px 0 16px; }
+.dia-busca { margin: 0 8px 8px 0; flex: none; height: 32px; }
+.dia-lista { flex: 1; overflow: auto; padding-right: 8px; padding-bottom: 16px; scrollbar-width: thin; }
+.dia-it { display: grid; grid-template-columns: 34px minmax(0, 1fr) 22px; align-items: center; gap: 10px; padding: 8px; border-radius: var(--r); color: var(--fg); text-decoration: none; }
+.dia-it:hover { background: var(--bg-hover); text-decoration: none; }
+.dia-it.on { background: var(--bg); box-shadow: 0 0 0 1px var(--borda); }
+.dia-it-d { display: grid; justify-items: center; line-height: 1.1; }
+.dia-it-d b { font-size: 17px; font-weight: 600; }
+.dia-it-d small { font-size: 11px; color: var(--fg-fraco); }
+.dia-it-t { display: grid; min-width: 0; }
+.dia-it-t b { font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dia-it-t small { font-size: 12px; color: var(--fg-suave); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dia-it .carinha { width: 22px; height: 22px; }
+.dia-it-vazio { width: 20px; height: 20px; border-radius: 50%; border: 1.5px dashed var(--borda); }
+.dia-nada { padding: 12px 8px; }
+
+/* a folha */
+.dia-zona { overflow: auto; min-height: 0; scrollbar-width: thin; }
+.dia-folha { max-width: 720px; margin: 0 auto; padding: 48px 32px 96px; min-height: 100%; display: flex; flex-direction: column; }
+.dia-topo { display: flex; align-items: center; justify-content: space-between; gap: 12px; color: var(--fg-suave); font-size: 14px; }
+.dia-data::first-letter { text-transform: uppercase; }
+.dia-salvo { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--fg-fraco); }
+.dia-salvo .ic { width: 13px; height: 13px; color: var(--sucesso); }
+.dia-faces { display: flex; gap: 6px; margin: 22px 0 30px; flex-wrap: wrap; }
+.dia-face { display: grid; justify-items: center; gap: 4px; width: 68px; padding: 8px 4px 6px; border-radius: var(--r-g); color: var(--fg-fraco); border: 1px solid transparent; transition: background .15s, color .15s, transform .15s; }
+.dia-face .carinha { width: 34px; height: 34px; }
+.dia-face span { font-size: 12px; }
+.dia-face:hover { background: var(--bg-hover); color: var(--fg-suave); }
+.dia-face:hover .carinha { transform: scale(1.06); }
+.dia-face.on { background: var(--bg-sutil); border-color: var(--borda); color: var(--fg); }
+.dia-face:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
+.dia-pergunta { font-size: 30px; line-height: 1.25; font-weight: 600; letter-spacing: -.01em; margin: 0 0 18px; }
+.dia-texto { flex: 1; width: 100%; min-height: 260px; border: 0; outline: 0; resize: none; background: transparent; color: var(--fg); font: 18px/1.7 var(--f); padding: 0; }
+.dia-texto::placeholder { color: var(--fg-fraco); }
+.dia-lido { font-size: 17px; line-height: 1.7; }
+.dia-lido p { margin: 0 0 14px; }
+.dia-lido .dia-lido-q { margin: 22px 0 4px; font-size: 13px; color: var(--fg-fraco); font-style: italic; }
+.dia-lido .dia-lido-q:first-child { margin-top: 0; }
+.dia-pe { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; margin-top: 24px; padding-top: 14px; border-top: 1px solid var(--borda-sutil); font-size: 12px; color: var(--fg-fraco); }
+.dia-pe a { display: inline-flex; align-items: center; gap: 4px; color: var(--fg-suave); }
+.dia-pe a .ic { width: 13px; height: 13px; }
+
+/* as carinhas: a cor vai do difícil ao ótimo */
+.carinha { display: block; flex: none; }
+.carinha.h1 { color: var(--perigo); } .carinha.h2 { color: var(--atencao); } .carinha.h3 { color: var(--fg-suave); } .carinha.h4 { color: var(--link); } .carinha.h5 { color: var(--sucesso); }
+.dia-face:not(.on):not(:hover) .carinha { color: var(--fg-fraco); }
+
+@media (max-width: 900px) { .dia-app { grid-template-columns: 260px minmax(0, 1fr); } }
+@media (max-width: 760px) {
+  .dia-app { display: flex; flex-direction: column; height: auto; }
+  .dia-zona { order: 1; overflow: visible; }
+  .dia-lado { order: 2; border-right: 0; border-top: 1px solid var(--borda); }
+  .dia-lista { overflow: visible; }
+  .dia-folha { padding: 24px 16px 28px; }
+  .dia-pergunta { font-size: 24px; }
+  .dia-faces { gap: 2px; justify-content: space-between; }
+  .dia-face { width: auto; flex: 1; }
+  .dia-face .carinha { width: 30px; height: 30px; }
+  .dia-texto { font-size: 17px; min-height: 200px; }
+}
+/* recolher a barra lateral: a folha fica sozinha */
+.dia-zona { position: relative; }
+.dia-alt { position: absolute; top: 12px; left: 12px; z-index: 2; }
+.dia-app { transition: grid-template-columns .2s ease; }
+.dia-app.sem-lado { grid-template-columns: 0 minmax(0, 1fr); }
+.dia-app.sem-lado .dia-lado { visibility: hidden; overflow: hidden; border-right: 0; }
+@media (max-width: 760px) { .dia-app.sem-lado .dia-lado { display: none; } .dia-alt { top: 8px; left: 8px; } }

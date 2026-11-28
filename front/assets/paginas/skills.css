@@ -1,0 +1,150 @@
+/* Skills e Rotinas (prefixos sk- e rot-). Só o que o ds.css não cobre. */
+
+/* ------------------------------------------------------------------ comum às duas áreas */
+.sk-topo { flex-wrap: wrap; }
+.sk-topo > div:first-child, .sk-tit { flex: 1; min-width: min(280px, 100%); }
+.sk-topo p { margin-top: 2px; max-width: 720px; }
+.sk-emblema { width: 40px; height: 40px; border-radius: var(--r); display: grid; place-items: center; flex: none; color: var(--marca); background: var(--marca-sutil); border: 1px solid var(--marca-borda); }
+.sk-emblema .ic { width: 20px; height: 20px; }
+.sk-tit h1.mono { font-size: 22px; font-weight: 600; }
+.sk-desc { color: var(--fg-suave); margin: 2px 0 4px; }
+.sk-ideias { display: flex; flex-wrap: wrap; gap: 6px; }
+.sk-ideias .rotulo { height: auto; min-height: 22px; padding: 2px 8px; white-space: normal; text-align: left; border-radius: 12px; }
+.sk-ideias .rotulo:hover { color: var(--fg); border-color: var(--fg-fraco); }
+.sk-cab { flex-wrap: wrap; row-gap: 8px; }
+.sk-caminho { font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sk-velha .tit { font-weight: 500; }
+.sk-velha .tit:hover { color: var(--fg); }
+.sk-velha { opacity: .82; }
+/* arquivo cru com números de linha (SKILL.md em "Código", a definição da rotina) */
+.sk-cod { margin: 0; padding: 8px 0; font-family: var(--m); font-size: 12px; line-height: 20px; overflow-x: auto; background: var(--bg); border-radius: 0 0 var(--r) var(--r); }
+.sk-cod span { display: block; padding-right: 16px; white-space: pre; }
+.sk-cod span::before { content: attr(data-n); display: inline-block; width: 40px; margin-right: 16px; text-align: right; color: var(--fg-fraco); user-select: none; }
+.sk-cod span:hover { background: var(--bg-hover); }
+.sk-cod b { font-weight: 400; color: var(--link); }
+.sk-cod i { font-style: normal; color: var(--fg-fraco); }
+
+/* ------------------------------------------------------------------ skills: lista */
+.sk-linha .tit.mono { font-size: 15px; }
+.sk-linha .fim { align-self: center; }
+.sk-faisca { width: 96px; height: 24px; overflow: visible; }
+.sk-faisca polyline { fill: none; stroke: var(--marca); stroke-width: 1.5; stroke-linejoin: round; stroke-linecap: round; }
+.sk-faisca polygon { fill: var(--marca-sutil); stroke: none; }
+.sk-sug { display: flex; align-items: flex-start; gap: 8px; }
+.sk-sug > div { flex: 1; min-width: 0; }
+.sk-sug p { margin-top: 4px; }
+
+/* ------------------------------------------------------------------ skills: a página de uma skill */
+.sk-md { padding: 24px 32px 32px; font-size: 15px; line-height: 1.6; max-width: 860px; }
+.sk-md h1 { font-size: 26px; font-weight: 600; padding-bottom: 8px; margin: 16px 0 12px; border-bottom: 1px solid var(--borda-sutil); font-family: var(--m); }
+.sk-md h2 { font-size: 19px; font-weight: 600; padding-bottom: 6px; margin: 24px 0 12px; border-bottom: 1px solid var(--borda-sutil); }
+.sk-md p { margin: 0 0 12px; }
+.sk-md ul, .sk-md ol { padding-left: 28px; margin: 0 0 12px; }
+.sk-md ul { list-style: disc; }
+.sk-md ol { list-style: decimal; }
+.sk-md li { margin: 4px 0; padding: 1px 6px; margin-left: -6px; border-radius: var(--r); transition: background .3s, box-shadow .3s; }
+.sk-md li.sk-alvo { background: var(--marca-sutil); box-shadow: 0 0 0 1px var(--marca-borda); }
+.sk-frente { border-collapse: collapse; font-size: 13px; margin-bottom: 8px; display: block; overflow-x: auto; }
+.sk-frente th, .sk-frente td { border: 1px solid var(--borda); padding: 6px 12px; text-align: left; }
+.sk-frente th { background: var(--bg-sutil); font-weight: 600; font-family: var(--m); font-size: 12px; white-space: nowrap; }
+.sk-arqs { display: grid; gap: 2px; }
+.sk-arqs .mono { word-break: break-all; }
+.sk-grupo { position: relative; padding-left: 24px; }
+.sk-grupo::before { content: ''; position: absolute; left: 7px; top: 22px; bottom: -24px; width: 2px; background: var(--borda-sutil); }
+.sk-grupo:last-child::before { bottom: 0; }
+.sk-data { display: flex; align-items: center; gap: 8px; margin: 0 0 8px -24px; color: var(--fg-suave); }
+.sk-data .ic { background: var(--bg); position: relative; }
+.sk-msg { text-align: left; font-size: 14px !important; }
+.sk-aprend + .sk-aprend { border-top: 1px solid var(--borda-sutil); }
+.sk-aprend .fim { align-self: center; gap: 8px; }
+.sk-aprend .avatar .ic { width: 12px; height: 12px; }
+.sk-seta { transition: transform .15s; }
+.sk-aprend.aberto .sk-seta { transform: rotate(90deg); }
+.sk-diff { display: none; padding: 0 16px 12px 48px; }
+.sk-aprend.aberto .sk-diff { display: block; }
+.sk-aprend.desfeito .sk-msg { text-decoration: line-through; color: var(--fg-suave); }
+.sk-campo { display: flex; align-items: center; gap: 12px 24px; flex-wrap: wrap; }
+.sk-campo > div:first-child { flex: 1; min-width: 200px; }
+.sk-perm { align-items: center; }
+select.entrada.sk-sel { width: auto; flex: none; }
+.sk-perigo { border-color: color-mix(in srgb, var(--perigo) 45%, transparent); }
+.sk-perigo .caixa-cab { color: var(--perigo); background: none; border-bottom-color: color-mix(in srgb, var(--perigo) 30%, transparent); }
+.sk-perigo .item { align-items: center; }
+
+/* ------------------------------------------------------------------ rotinas: lista */
+.rot-chave { position: relative; flex: none; width: 34px; height: 20px; margin-top: 3px; border-radius: 10px; background: var(--neutro-sutil); border: 1px solid var(--borda); transition: background .15s, border-color .15s; }
+.rot-chave::after { content: ''; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: var(--fg-suave); transition: transform .15s, background .15s; }
+.rot-chave.on { background: var(--sucesso); border-color: transparent; }
+.rot-chave.on::after { transform: translateX(14px); background: #fff; }
+.rot-off .tit, .rot-off .sk-desc { color: var(--fg-suave); }
+.rot-off .rot-pts, .rot-off .rot-gasto { opacity: .5; }
+.rot-fim { align-self: center; gap: 20px; }
+.rot-pts { display: inline-flex; gap: 4px; align-items: center; }
+.rot-pts i { width: 8px; height: 8px; border-radius: 50%; background: var(--neutro); }
+.rot-pts i.sucesso { background: var(--sucesso); } .rot-pts i.perigo { background: var(--perigo); } .rot-pts i.feito { background: var(--feito); } .rot-pts i.atencao { background: var(--atencao); }
+.rot-pts i.neutro { background: none; box-shadow: inset 0 0 0 1.5px var(--fg-fraco); }
+.rot-gasto { display: grid; gap: 4px; min-width: 118px; text-align: right; }
+.rot-gasto b { color: var(--fg); font-weight: 600; }
+.barra i.cheio { background: var(--atencao); }
+.rot-hoje li.foi { color: var(--fg-suave); }
+.rot-hoje li.foi a { color: inherit; }
+.rot-hoje li.prox { font-weight: 600; }
+.rot-hoje li a { color: var(--fg); }
+.rot-hoje .hora { color: var(--fg-suave); width: 38px; flex: none; overflow: visible !important; }
+.rot-aviso { margin-top: 12px; padding: 8px 12px; align-items: flex-start; }
+
+/* ------------------------------------------------------------------ rotinas: a semana */
+.rot-semana { overflow: hidden; }
+.rot-grade { display: grid; grid-template-columns: 52px repeat(7, minmax(0, 1fr)); }
+.rot-grade > * { border-right: 1px solid var(--borda-sutil); border-bottom: 1px solid var(--borda-sutil); min-width: 0; }
+.rot-grade > *:nth-child(8n) { border-right: 0; }
+.rot-dia { padding: 8px; text-align: center; font-size: 12px; color: var(--fg-suave); background: var(--bg-sutil); }
+.rot-grade > span:first-child { background: var(--bg-sutil); }
+.rot-dia b { color: var(--fg); font-weight: 600; margin-left: 2px; }
+.rot-dia.hoje { color: var(--marca); box-shadow: inset 0 -2px 0 var(--marca); }
+.rot-dia.hoje b { display: inline-grid; place-items: center; min-width: 22px; height: 22px; border-radius: 11px; background: var(--marca); color: var(--marca-fg); }
+.rot-hora { padding: 8px 8px 0 0; text-align: right; color: var(--fg-fraco); font-size: 11px; }
+.rot-cel { padding: 4px; display: grid; gap: 4px; align-content: start; min-height: 34px; }
+.rot-cel.hoje { background: var(--marca-sutil); }
+.rot-ficha { display: flex; align-items: center; gap: 6px; min-width: 0; height: 24px; padding: 0 6px; border-radius: 4px; font-size: 12px; color: var(--fg); background: var(--marca-sutil); box-shadow: inset 2px 0 0 var(--marca); }
+.rot-ficha span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rot-ficha span.mono { color: var(--fg-suave); flex: none; }
+.rot-ficha:hover { text-decoration: none; filter: brightness(1.12); }
+.rot-ficha.passiva { background: color-mix(in srgb, var(--link) 12%, transparent); box-shadow: inset 2px 0 0 var(--link); }
+.rot-cel.hoje .rot-ficha.ativa { background: color-mix(in srgb, var(--marca) 24%, transparent); }
+.rot-ficha.passou { opacity: .55; }
+.rot-ficha.off { background: none; box-shadow: inset 0 0 0 1px var(--borda); color: var(--fg-fraco); text-decoration: line-through; }
+.rot-dias { display: none; }
+.rot-um { padding: 12px 16px; display: grid; gap: 6px; border-bottom: 1px solid var(--borda-sutil); }
+.rot-um h4 { font-size: 12px; font-weight: 600; color: var(--fg-suave); text-transform: capitalize; }
+.rot-um.hoje h4 { color: var(--marca); }
+.rot-leg { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; padding: 10px 16px; }
+.rot-leg span { display: inline-flex; align-items: center; gap: 6px; }
+.rot-leg i.rot-ficha { width: 16px; height: 12px; padding: 0; }
+
+/* ------------------------------------------------------------------ rotinas: a página de uma rotina */
+.rot-resumo { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 16px 24px; padding: 16px; margin-bottom: 24px; }
+.rot-resumo > div > div { margin-top: 2px; display: flex; align-items: center; gap: 6px; min-height: 22px; flex-wrap: wrap; }
+.rot-freq { flex-wrap: wrap; justify-self: start; max-width: 100%; }
+.rot-campos { gap: 8px 16px; color: var(--fg-suave); }
+.rot-campos .entrada { width: auto; }
+.rot-saida { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; padding: 12px; border: 1px solid var(--borda-sutil); border-radius: var(--r); background: var(--bg-sutil); }
+.rot-saida code { font-size: 13px; padding: 4px 8px; background: var(--bg); border: 1px solid var(--borda); white-space: nowrap; }
+.rot-perm li { align-items: flex-start; }
+.rot-perm li span { white-space: normal; }
+.rot-perm li .ic { margin-top: 3px; }
+
+@media (max-width: 640px) {
+  .sk-topo .acoes { margin-left: 0; width: 100%; flex-wrap: wrap; }
+  .sk-md { padding: 16px; font-size: 14px; }
+  .sk-linha, .rot-linha { flex-wrap: wrap; }
+  .sk-linha .fim { margin-left: 0; }
+  .rot-linha .rot-fim { width: calc(100% - 46px); margin-left: 46px; justify-content: space-between; }
+  .rot-gasto { text-align: left; }
+  .sk-diff { padding-left: 16px; }
+  .sk-aprend .item { flex-wrap: wrap; }
+  .sk-aprend .fim { margin-left: 32px; }
+  .sk-perm { flex-wrap: wrap; }
+  .rot-grade { display: none; }
+  .rot-dias { display: block; }
+}
