@@ -103,7 +103,7 @@ function entrega(el, app) {
   else naoExiste(el, svg);
   return () => { vivo = false; parar?.(); };
 }
-const naoExiste = (el, svg) => { el.innerHTML = `<div class="caixa"><div class="vazio">${svg('search')}<h3>Essa entrega não existe</h3><a class="btn" href="#/entregas">Ver as entregas</a></div></div>`; };
+const naoExiste = (el, svg) => { el.innerHTML = `<div class="caixa" data-tour="entrega.vazia"><div class="vazio">${svg('search')}<h3>Essa entrega não existe</h3><a class="btn" href="#/entregas">Ver as entregas</a></div></div>`; };
 
 function mostrar(el, app, r) {
   const { loja, svg, st, ha, dur, usd, esc } = app;
@@ -222,6 +222,7 @@ export const paginas = [
     ] } },
   { classe: 'tela-cheia', rota: 'entregas/:id', area: 'entregas', titulo: (p) => { const r = LOJA.exec(p.id); return [r?.entrega?.titulo || r?.titulo || `#${p.id}`]; }, render: entrega,
     tour: { nome: 'Uma entrega', resumo: 'O resultado em si: o plano, o resumo ou o achado, escrito para você ler. Abrir a página já marca a entrega como lida. Os dados de controle (modelo, uso do plano, passo a passo) ficam de lado.', regioes: [
+      { sel: '[data-tour="entrega.vazia"]', titulo: 'Uma entrega que não existe', tipo: ['A'], voce: 'O endereço aponta para uma entrega que não está no LifeOS (o número está errado, ou a execução foi apagada). "Ver as entregas" volta para a lista.', claude: 'Nada: não há resultado com esse número.', como: 'a página procura a execução no cache e, se não achar, pergunta à ponte (`GET /api/execucoes/<id>`)' },
       { sel: '[data-tour="entrega.preparo"]', titulo: 'Ainda em preparo', tipo: ['B', 'C'], voce: 'Acompanha os passos enquanto o resultado não chega: quantos já foram, a barra e o estado de cada um. Pode sair da página: o aviso vem quando estiver pronto. Se o pedido foi cancelado, a caixa diz "Cancelado" e fica assim.', claude: 'Segue os passos da skill. Quando termina, esta mesma página vira o resultado.' },
       { sel: '[data-tour="entrega.registros"]', titulo: 'Abrir a execução', tipo: ['A'], voce: 'Clica para ver os registros deste pedido em Atividade (é lá que dá para cancelar).', claude: 'Nada: é um link.' },
       { sel: '[data-tour="entrega.cabecalho"]', titulo: 'O que é esta entrega', tipo: ['B', 'C'], voce: 'Lê o tipo (plano, resumo, achado, relatório, rascunho, resposta, coisa nova, artefato ou problema), a manchete, o resumo em uma linha e há quanto tempo chegou. A trilha no alto mostra o nome do resultado, e não o número da execução.', claude: 'Escreve a manchete e o resumo: são os mesmos textos do aviso.', como: 'abrir a página marca a entrega como lida (`POST /api/entregas/<id>/lida`) e baixa o contador da aba; não há como voltar para não lida' },

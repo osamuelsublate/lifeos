@@ -114,7 +114,7 @@ function revisao(el, app) {
   const id = String(params.id);
   let parar = null, vivo = true;
   const naoHa = (r) => {
-    el.innerHTML = `<div class="caixa"><div class="vazio">${svg('search')}<h3>Não há aprovação na execução #${esc(id)}</h3>
+    el.innerHTML = `<div class="caixa" data-tour="rev.vazia"><div class="vazio">${svg('search')}<h3>Não há aprovação na execução #${esc(id)}</h3>
       <p>${r ? 'Esta execução não precisa agir fora do LifeOS, então não para para pedir o seu ok.' : 'Essa execução não existe.'}</p>
       <a class="btn" href="#/aprovacoes">Ver as aprovações</a></div></div>`;
   };
@@ -405,6 +405,7 @@ export const paginas = [
       nome: 'Revisar uma aprovação',
       resumo: 'A página de uma ação que uma rotina automática (ou uma tarefa que você delegou) quer fazer fora do LifeOS: como o Claude chegou até ali, o que exatamente vai acontecer e a sua decisão. Nada sai antes do seu ok.',
       regioes: [
+        { sel: '[data-tour="rev.vazia"]', titulo: 'Sem aprovação aqui', tipo: ['A'], voce: 'O endereço aponta para uma execução que não existe, ou que não precisa agir fora do LifeOS (então nunca para para pedir o seu ok). "Ver as aprovações" volta para a fila.', claude: 'Nada: não há parada com esse número.', como: 'a página procura a aprovação no cache e, se não achar, pergunta à ponte (`GET /api/aprovacoes/<id>`)' },
         { sel: '[data-tour="rev.titulo"]', titulo: 'O que o Claude quer fazer', tipo: ['C'], voce: 'Lê a ação em uma frase e o número da execução. "Todas" volta para a fila.', claude: 'Escreve a frase da ação quando para: é a mesma do aviso e da etiqueta "falta o seu ok" em Entregas.' },
         { sel: '[data-tour="rev.estado"]', titulo: 'Estado', tipo: ['A'], voce: 'Vê se ainda espera você, se foi aprovada, recusada ou cancelada (ou se ainda está a caminho), por qual conector a ação sai, qual skill preparou e há quanto tempo. O nome da skill abre a execução.', claude: 'Nada: é o estado da aprovação.' },
         { sel: '[data-tour="rev.abas"]', titulo: 'Conversa · O que vai acontecer', tipo: ['A'], voce: 'Troca entre a história (Conversa) e o efeito exato da ação (O que vai acontecer): a prévia, a diferença da sua edição, o que sai do LifeOS, o que é gravado na memória e o que não muda. O terceiro item leva ao pipeline e aos registros da execução, em Atividade.', claude: 'Nada: são duas vistas da mesma aprovação.', experimente: 'Clique em "O que vai acontecer".' },
