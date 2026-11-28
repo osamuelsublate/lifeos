@@ -310,7 +310,7 @@ function render(el, app) {
         <button class="btn-ic nu" id="mem-nova" title="Nova nota">${svg('pencil')}</button><button class="btn-ic nu" id="mem-nova-pasta" title="Nova pasta">${svg('pasta')}</button>
         <button class="btn-ic nu" id="mem-ordem" title="Ordenar: ${E.ordem === 'nome' ? 'por nome (clique para ver as mais recentes primeiro)' : 'mais recentes primeiro (clique para ordenar por nome)'}">${svg(E.ordem === 'nome' ? 'list' : 'clock')}</button>
         <button class="btn-ic nu" id="mem-recolher" title="Recolher todas as pastas">${svg('minus')}</button></div>
-      <nav class="mem-arvore" id="mem-arvore" data-tour="mem.arvore"><a class="mem-no raiz ${!caminho && vista === 'arquivos' ? 'on' : ''}" href="#/memoria" style="--n:0">${svg('database')}<span>lifeos</span><small>${ARQUIVOS.filter(naLente).length}</small></a>${avisoLente()}${nivel('', 0)}</nav>`;
+      <nav class="mem-arvore" id="mem-arvore" data-tour="mem.arvore"><a class="mem-no raiz ${!caminho && vista === 'arquivos' ? 'on' : ''}" href="#/memoria" style="--n:0">${svg('database')}<span>lifeos</span><small>${ARQUIVOS.filter((a) => naLente(a) && (!COFRE.ligado || a.daPonte)).length}</small></a>${avisoLente()}${nivel('', 0)}</nav>`;
   }
   // a busca: com a ponte, `GET /api/busca` (FTS5 no índice, com `tag:` e `path:` e o filtro de domínio); sem ela, aqui mesmo
   const marcas = (h) => String(h || '').replace(/<(?!\/?mark>)/g, '&lt;'); // a ponte já escapou o texto: só o <mark> passa
@@ -603,7 +603,7 @@ function render(el, app) {
           <div class="mem-gav-g">${gav}</div></section>
         ${leia ? `<details class="mem-sabe" data-tour="mem.readme"><summary>${svg('book')}O que o Claude sabe sobre você<small>as regras gerais, no CLAUDE.md da raiz</small><a class="p direita" href="#/memoria/CLAUDE.md">editar</a></summary>
           <div class="mem-md">${md(conteudo(leia, loja), { ...mdo, semH1: true, prof: 1 })}</div></details>` : ''}
-        <p class="mem-casa-pe" data-tour="mem.casa-pe">${ARQUIVOS.length} notas · ${subs.length} pastas · ${(bytes / 1024).toFixed(0)} KB de texto no seu computador · ${semana.length} alterações em 7 dias</p>
+        <p class="mem-casa-pe" data-tour="mem.casa-pe">${COFRE.ligado ? ARQUIVOS.filter((a) => a.daPonte).length : ARQUIVOS.length} notas · ${subs.length} pastas · ${(bytes / 1024).toFixed(0)} KB de texto no seu computador · ${semana.length} alterações em 7 dias</p>
       </article>`;
     }
     // colunas: as propriedades que as notas desta pasta têm (as do assunto primeiro)

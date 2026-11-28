@@ -139,7 +139,7 @@ export function vistasDoCofre(ctx) {
     // com a ponte, a resposta é a entrega da execução de /perguntar-memoria: espera também o instante entre terminar e a entrega chegar
     const fim = run && ['feito', 'erro', 'cancelado', 'interrompida'].includes(run.estado), r0 = p && (!run || fim) ? responder(p.q) : null;
     const esperando = !!run && (!fim || (r0?.esperando && run.estado === 'feito')), r = esperando ? null : r0?.esperando ? { titulo: p.q, resumo: 'sem resposta guardada', notas: [], md: '## Resposta curta\nEsta pergunta não tem resposta guardada. Pergunte de novo.' } : r0;
-    const nNotas = ARQUIVOS.filter((a) => a.c.endsWith('.md')).length;
+    const nNotas = ARQUIVOS.filter((a) => a.c.endsWith('.md') && (!COFRE.ligado || a.daPonte)).length;
     return `<article class="mem-folha larga">
       <header class="mem-pasta-cab">${svg('sparkle')}<div><h1 class="mem-titulo">Perguntar à memória</h1><p class="suave">A resposta é montada das suas notas, e cada afirmação aponta para a nota de onde saiu. Nada é inventado e nada é alterado.</p></div></header>
       <form class="mem-captura" id="mem-perg-form" data-tour="mem.pergunta">${svg('search')}<input id="mem-perg-in" placeholder="O que eu já concluí sobre…" autocomplete="off" aria-label="Pergunta" value="${atr(E.perg.rascunho || '')}"><button class="btn pri">Perguntar</button></form>
