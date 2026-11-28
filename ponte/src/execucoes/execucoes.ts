@@ -1,0 +1,501 @@
+import { EventEmitter } from "node:events";
+import { randomUUID } from "node:crypto";
+import {
+  GATILHO_DA_ORIGEM,
+  PedidoDeExecucao,
+  type ColunasDePermissao,
+  type EstadoDaExecucao,
+  type EventoDaExecucao,
+  type EventoDoMotor,
+  type Execucao,
+  type ExecucaoDaLoja,
+  type Motor,
+  type ServicosDoMotor,
+} from "../contrato/execucao.ts";
+import type { ServicoExecucoes, ServicoGit } from "../contrato/servicos.ts";
+import { DOMINIO_DO_FLUXO } from "../motor/entregas-simuladas.ts";
+import type { Contexto } from "../nucleo/contexto.ts";
+import { conflito, naoAchou } from "../nucleo/erros.ts";
+import type { Aprovacoes, DecisaoPrevia, PedidoDeDecisao } from "./aprovacoes.ts";
+import type { Entregas } from "./entregas.ts";
+import { aplicar, escapar, NOME_DO_MODELO, tituloDoPedido } from "./forma.ts";
+import type { Notificacoes } from "./notificacoes.ts";
+
+/** No máximo duas execuções rodando ao mesmo tempo; o resto espera na fila (prompt §10, `passo()` do protótipo). */
+export const MAXIMO_RODANDO = 2;
+/** O id do protótipo: as escritas à mão começam em 1037. */
+const PRIMEIRO_ID = 1037;
+
+export type ExtraDaExecucao = NonNullable<Parameters<ServicoExecucoes["abrir"]>[1]>;
+
+/** Um evento como fica em `eventos_execucao` e como o SSE da execução manda. */
+export type RegistroDeEvento = EventoDaExecucao & { seq: number; quando: number };
+
+interface EmCurso {
+  ex: Execucao;
+  pedido: PedidoDeExecucao;
+  extra: ExtraDaExecucao;
+  colunas: ColunasDePermissao;
+  ctrl: AbortController;
+  seq: number;
+  /** Quando a ponte encerra a execução por fora (cancelar, recusar), este é o estado final. */
+  encerrarComo?: EstadoDaExecucao;
+  decisoesPrevias: DecisaoPrevia[];
+  pergunta?: { id: string; resolver: (r: unknown) => void };
+  esperando: Array<(ex: Execucao) => void>;
+}
+
+interface LinhaDeExecucao {
+  id: string;
+  estado: string;
+  pedido: string;
+  extra: string;
+  dados: string;
+}
+
+const MSG_SEM_CLAUDE =
+  'O motor do Claude não está disponível nesta ponte (o módulo do motor real não foi carregado). Para usar sem o Claude, ligue a ponte com LIFEOS_MOTOR=simulado.';
+
+/**
+ * As execuções (prompt §6, docs/06 Parte 3). Cada uma é um objeto `Execucao` em memória enquanto está ativa (fila,
+ * rodando, aguardando), espelhado em `execucoes.dados` a cada evento; cada evento vai para `eventos_execucao` e para os
+ * dois SSE (o da execução e o global).
+ */
+export class Execucoes implements ServicoExecucoes {
+  private ativos = new Map<string, EmCurso>();
+  private fila: string[] = [];
+  private num: number;
+  private canal = new EventEmitter().setMaxListeners(0);
+  private pronto = false;
+  fechando = false;
+  aprovacoes!: Aprovacoes;
+  entregas!: Entregas;
+  notificacoes!: Notificacoes;
+
+  constructor(private readonly ctx: Contexto) {
+    const m = (this.ctx.db.prepare("SELECT MAX(num) AS m FROM execucoes").get() as { m: number | null }).m;
+    this.num = Math.max(m ?? 0, PRIMEIRO_ID - 1);
+  }
+
+  // ------------------------------------------------------------------ abrir, obter, esperar
+
+  abrir(pedidoBruto: PedidoDeExecucao, extra: ExtraDaExecucao = {}, de?: Execucao, previas: DecisaoPrevia[] = []): Execucao {
+    const pedido = PedidoDeExecucao.parse(pedidoBruto);
+    const id = String(++this.num);
+    const texto = pedido.pedido.trim();
+    const primeira = texto.split(/\s+/)[0] ?? "";
+    const fluxo = primeira.startsWith("/") ? primeira : extra.rotina ? extra.rotina : "pedido avulso";
+    const ex: Execucao = {
+      id,
+      titulo: tituloDoPedido(texto),
+      fluxo,
+      origem: pedido.origem,
+      gatilho: GATILHO_DA_ORIGEM[pedido.origem],
+      modelo: NOME_DO_MODELO[pedido.modelo] ?? pedido.modelo,
+      esforco: pedido.esforco ?? null,
+      estado: "fila",
+      inicio: Date.now(),
+      fim: null,
+      custo: 0,
+      tokens: 0,
+      arquivos: [],
+      etapas: [],
+      rascunho: null,
+      decisao: null,
+      entrega: null,
+      sessao: pedido.sessao ?? null,
+      rotina: extra.rotina ?? null,
+      teto: extra.teto ?? null,
+      erro: null,
+      de: de?.id ?? null,
+      dominio: DOMINIO_DO_FLUXO[fluxo] ?? null,
+    };
+    this.ctx.db
+      .prepare(
+        "INSERT INTO execucoes (id, num, titulo, fluxo, origem, estado, inicio, fim, rotina, de, pedido, extra, dados) VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?)",
+      )
+      .run(id, this.num, ex.titulo, ex.fluxo, ex.origem, ex.estado, ex.inicio, ex.rotina ?? null, ex.de ?? null, JSON.stringify(pedido), JSON.stringify(extra), JSON.stringify(ex));
+    this.ativos.set(id, this.emCurso(ex, pedido, extra, previas));
+    this.fila.push(id);
+    this.registrar(id, { tipo: "estado", estado: "fila" }, "criou");
+    this.bombear();
+    return ex;
+  }
+
+  private emCurso(ex: Execucao, pedido: PedidoDeExecucao, extra: ExtraDaExecucao, previas: DecisaoPrevia[] = []): EmCurso {
+    const colunas = extra.colunas ?? { livre: [...(extra.allowedTools ?? [])], aprovacao: [], nunca: [] };
+    return { ex, pedido, extra, colunas, ctrl: new AbortController(), seq: this.ultimoSeq(ex.id), decisoesPrevias: [...previas], esperando: [] };
+  }
+
+  obter(id: string): Execucao | undefined {
+    const a = this.ativos.get(id);
+    if (a) return a.ex;
+    const l = this.ctx.db.prepare("SELECT dados FROM execucoes WHERE id = ?").get(id) as { dados: string } | undefined;
+    return l ? (JSON.parse(l.dados) as Execucao) : undefined;
+  }
+
+  /** O que a API devolve: a execução com a entrega resolvida para o objeto da loja. */
+  paraLoja(ex: Execucao): ExecucaoDaLoja {
+    const copia = structuredClone(ex) as Execucao;
+    return { ...copia, entrega: ex.entrega ? this.entregas.daLoja(ex.entrega) : null };
+  }
+
+  esperar(id: string): Promise<Execucao> {
+    const a = this.ativos.get(id);
+    if (!a) {
+      const ex = this.obter(id);
+      return ex ? Promise.resolve(ex) : Promise.reject(naoAchou("Esta execução não existe."));
+    }
+    return new Promise((resolver) => a.esperando.push(resolver));
+  }
+
+  listar(f: { skill?: string; estado?: string; q?: string; rotina?: string; limite?: number } = {}): Execucao[] {
+    const onde: string[] = [];
+    const args: Array<string | number> = [];
+    if (f.skill) (onde.push("fluxo = ?"), args.push(f.skill.startsWith("/") ? f.skill : `/${f.skill}`));
+    if (f.estado) (onde.push("estado = ?"), args.push(f.estado));
+    if (f.rotina) (onde.push("rotina = ?"), args.push(f.rotina));
+    if (f.q) {
+      const q = `%${f.q.replace(/[\\%_]/g, (c) => "\\" + c)}%`;
+      onde.push("(titulo LIKE ? ESCAPE '\\' OR fluxo LIKE ? ESCAPE '\\')");
+      args.push(q, q);
+    }
+    args.push(f.limite ?? 100);
+    const sql = `SELECT id, dados FROM execucoes ${onde.length ? "WHERE " + onde.join(" AND ") : ""} ORDER BY num DESC LIMIT ?`;
+    return (this.ctx.db.prepare(sql).all(...args) as Array<{ id: string; dados: string }>).map(
+      (l) => this.ativos.get(l.id)?.ex ?? (JSON.parse(l.dados) as Execucao),
+    );
+  }
+
+  // ------------------------------------------------------------------ eventos
+
+  private ultimoSeq(id: string): number {
+    return (this.ctx.db.prepare("SELECT MAX(seq) AS m FROM eventos_execucao WHERE execucao = ?").get(id) as { m: number | null }).m ?? 0;
+  }
+
+  /**
+   * Grava o evento, aplica ao objeto, salva e repassa: ao SSE da execução e ao global (`execucao` e `muda`).
+   * Serve aos eventos do motor e aos da ponte (estado, decisão, resposta), de execuções ativas ou não.
+   */
+  registrar(id: string, ev: EventoDaExecucao, op: "criou" | "mudou" = "mudou"): void {
+    if (this.fechando) return;
+    const a = this.ativos.get(id);
+    const ex = a?.ex ?? this.obter(id);
+    if (!ex) return;
+    const seq = a ? ++a.seq : this.ultimoSeq(id) + 1;
+    const quando = Date.now();
+    this.ctx.db.prepare("INSERT INTO eventos_execucao (execucao, seq, tipo, quando, dado) VALUES (?, ?, ?, ?, ?)").run(id, seq, ev.tipo, quando, JSON.stringify(ev));
+    aplicar(ex, ev, quando);
+    this.salvar(ex);
+    this.canal.emit(id, { ...ev, seq, quando } as RegistroDeEvento);
+    const loja = this.paraLoja(ex);
+    this.ctx.eventos.emitir("execucao", loja);
+    this.ctx.eventos.mudou({ recurso: "execucoes", id, op, dado: loja });
+  }
+
+  private salvar(ex: Execucao) {
+    this.ctx.db
+      .prepare("UPDATE execucoes SET estado = ?, inicio = ?, fim = ?, titulo = ?, dados = ? WHERE id = ?")
+      .run(ex.estado, ex.inicio, ex.fim ?? null, ex.titulo, JSON.stringify(ex), ex.id);
+  }
+
+  /** Todo o passo a passo depois de `seq` (quem abre a execução depois vê desde o começo). */
+  eventosDe(id: string, depois = 0): RegistroDeEvento[] {
+    const linhas = this.ctx.db
+      .prepare("SELECT seq, quando, dado FROM eventos_execucao WHERE execucao = ? AND seq > ? ORDER BY seq")
+      .all(id, depois) as Array<{ seq: number; quando: number; dado: string }>;
+    return linhas.map((l) => ({ ...(JSON.parse(l.dado) as EventoDaExecucao), seq: l.seq, quando: l.quando }));
+  }
+
+  ouvir(id: string, f: (r: RegistroDeEvento) => void): () => void {
+    this.canal.on(id, f);
+    return () => this.canal.off(id, f);
+  }
+
+  existe(id: string): boolean {
+    return this.ativos.has(id) || !!this.ctx.db.prepare("SELECT 1 FROM execucoes WHERE id = ?").get(id);
+  }
+
+  // ------------------------------------------------------------------ fila e motor
+
+  /** Liga a fila (depois que todos os módulos registraram os serviços, inclusive o motor de outra frente). */
+  ligar() {
+    this.pronto = true;
+    this.bombear();
+  }
+
+  private rodando(): number {
+    let n = 0;
+    for (const a of this.ativos.values()) if (a.ex.estado === "rodando") n++;
+    return n;
+  }
+
+  bombear() {
+    if (!this.pronto || this.fechando) return;
+    while (this.fila.length && this.rodando() < MAXIMO_RODANDO) {
+      const id = this.fila.shift()!;
+      const a = this.ativos.get(id);
+      if (!a || a.ex.estado !== "fila") continue;
+      void this.rodar(a);
+    }
+  }
+
+  private motor(): Motor | string {
+    const nome = this.ctx.config.motor;
+    const m = this.ctx.servicos.get(`motor:${nome}`) as Motor | undefined;
+    if (m) return m;
+    return nome === "claude" ? MSG_SEM_CLAUDE : `O motor "${nome}" não está registrado na ponte.`;
+  }
+
+  private async rodar(a: EmCurso) {
+    const id = a.ex.id;
+    this.registrar(id, { tipo: "estado", estado: "rodando" });
+    const motor = this.motor();
+    let fim: Extract<EventoDoMotor, { tipo: "fim" }> | undefined;
+    let falha: unknown;
+    if (typeof motor === "string") {
+      this.registrar(id, { tipo: "erro", mensagem: motor });
+      falha = new Error(motor);
+    } else {
+      const servicos: ServicosDoMotor = {
+        pedirAprovacao: (ferramenta, entrada, sinal) => this.aprovacoes.criarEEsperar(a.ex, ferramenta, entrada, sinal),
+        perguntar: (perguntas, sinal) => this.perguntar(a, perguntas, sinal),
+      };
+      try {
+        const em = { execucao: a.ex, pedido: a.pedido, colunas: a.colunas, opcoes: { ...(a.extra.maxTurnos ? { maxTurnos: a.extra.maxTurnos } : {}), ...(a.extra.allowedTools ? { allowedTools: a.extra.allowedTools } : {}) } };
+        for await (const ev of motor.executar(em, a.ctrl.signal, servicos)) {
+          if (this.fechando || a.encerrarComo) break;
+          this.registrar(id, ev);
+          if (ev.tipo === "fim") fim = ev;
+        }
+      } catch (e) {
+        falha = e;
+      }
+    }
+    if (this.fechando) return;
+    await this.finalizar(a, fim, falha);
+  }
+
+  private async finalizar(a: EmCurso, fim: Extract<EventoDoMotor, { tipo: "fim" }> | undefined, falha: unknown) {
+    const ex = a.ex;
+    const id = ex.id;
+    let estado: EstadoDaExecucao;
+    let motivo: string | undefined;
+    if (a.encerrarComo) estado = a.encerrarComo;
+    else if (falha) {
+      estado = "erro";
+      motivo = ex.erro ?? (falha instanceof Error ? falha.message : String(falha));
+    } else if (fim) {
+      estado = fim.ok ? "feito" : "erro";
+      if (!fim.ok) motivo = ex.erro ?? fim.texto ?? fim.subtipo ?? "O Claude não conseguiu terminar.";
+    } else {
+      estado = "erro";
+      motivo = ex.erro ?? "O motor parou sem dizer o resultado.";
+    }
+    if (ex.estado !== estado) this.registrar(id, { tipo: "estado", estado, ...(motivo ? { erro: motivo } : {}) });
+    this.aprovacoes.cancelarPendentes(id);
+
+    try {
+      await this.entregaDoFim(a, estado, motivo);
+    } catch (e) {
+      console.error("[execuções] não deu para publicar a entrega do fim:", e);
+    }
+    const git = this.ctx.servicos.get("git") as ServicoGit | undefined;
+    if (git && estado !== "cancelado") await git.commitDaExecucao(ex).catch(() => null);
+
+    this.ativos.delete(id);
+    for (const r of a.esperando) r(ex);
+    this.bombear();
+  }
+
+  /**
+   * A entrega sem `entregar` (§6.5): uma skill (ou rotina) que terminou sem entrega vira `resposta` com o texto do
+   * `result`; uma falha vira `problema` com o motivo. Depois, o aviso no sino, que fala do resultado.
+   */
+  private async entregaDoFim(a: EmCurso, estado: EstadoDaExecucao, motivo?: string) {
+    const ex = a.ex;
+    if (estado === "feito" && !ex.entrega && (ex.fluxo.startsWith("/") || ex.rotina)) {
+      const texto = (ex.texto ?? "").trim();
+      const primeira = texto.split("\n").find((l) => l.trim())?.replace(/^#+\s*/, "") ?? "";
+      await this.entregas.criar({
+        execucao: ex.id,
+        tipo: "resposta",
+        titulo: `Pronto: ${ex.titulo}`,
+        resumo: primeira.length > 140 ? primeira.slice(0, 138) + "…" : primeira || "Feito.",
+        md: texto || "Feito.",
+      });
+    }
+    if (estado === "erro") {
+      const atual = ex.entrega ? this.entregas.obter(ex.entrega) : undefined;
+      if (atual?.tipo !== "problema") {
+        const etapa = ex.etapas.find((e) => e.estado === "erro");
+        const onde = etapa ? `em **${etapa.nome}**` : "antes de terminar";
+        await this.entregas.criar({
+          execucao: ex.id,
+          tipo: "problema",
+          titulo: `Não consegui terminar: ${ex.titulo}`,
+          resumo: motivo ?? "A execução falhou.",
+          md: `## O que aconteceu\nO trabalho parou ${onde}.\n\n> ${(motivo ?? "A execução falhou.").replace(/\n/g, "\n> ")}\n\n## O que fazer\nClique em **Tentar de novo**. Se repetir, os registros da execução mostram o motivo.`,
+          onde: [["Ver a execução", `atividade/${ex.id}`]],
+        });
+      }
+    }
+    if ((estado === "feito" || estado === "erro") && ex.entrega) {
+      const en = this.entregas.obter(ex.entrega);
+      if (!en) return;
+      const ok = ex.etapas.find((e) => e.aprova);
+      const txt =
+        estado === "feito" && ex.decisao?.tipo === "aprovado" && ok?.aprova
+          ? `<b>Feito: ${escapar(ok.aprova)}</b><br>${escapar(en.titulo)}`
+          : `<b>${escapar(en.titulo)}</b><br>${escapar(en.resumo)}`;
+      this.notificacoes.criar({ txt, rota: `entregas/${ex.id}`, tipo: estado === "erro" ? "problema" : "entrega" });
+    }
+  }
+
+  // ------------------------------------------------------------------ o que a ponte decide por fora
+
+  /** A aprovação parou a execução: a vaga dela fica livre para a fila (como `passo()`, que só conta "rodando"). */
+  parou(_id: string) {
+    this.bombear();
+  }
+
+  recusou(id: string) {
+    const a = this.ativos.get(id);
+    if (!a) return;
+    a.encerrarComo = "cancelado";
+    queueMicrotask(() => a.ctrl.abort());
+  }
+
+  decisaoPrevia(id: string, ferramenta: string): DecisaoPrevia | undefined {
+    const a = this.ativos.get(id);
+    if (!a?.decisoesPrevias.length) return undefined;
+    const k = a.decisoesPrevias.findIndex((d) => d.ferramenta === ferramenta);
+    return k >= 0 ? a.decisoesPrevias.splice(k, 1)[0] : undefined;
+  }
+
+  cancelar(id: string): boolean {
+    const a = this.ativos.get(id);
+    if (!a || !["fila", "rodando", "aguardando"].includes(a.ex.estado)) return false;
+    const naFila = a.ex.estado === "fila";
+    a.encerrarComo = "cancelado";
+    this.registrar(id, { tipo: "estado", estado: "cancelado" });
+    this.aprovacoes.cancelarPendentes(id);
+    a.ctrl.abort();
+    if (naFila) {
+      this.fila = this.fila.filter((x) => x !== id);
+      this.ativos.delete(id);
+      for (const r of a.esperando) r(a.ex);
+    }
+    return true;
+  }
+
+  /**
+   * Roda de novo, com o mesmo pedido e a **mesma origem** (o que era de rotina para de novo em Aprovações).
+   * De uma `interrompida`, leva junto as decisões que você já tomou (ou a que vem no corpo) e as aplica na hora.
+   */
+  reexecutar(id: string, decisao?: PedidoDeDecisao): Execucao {
+    const l = this.ctx.db.prepare("SELECT * FROM execucoes WHERE id = ?").get(id) as LinhaDeExecucao | undefined;
+    if (!l) throw naoAchou("Esta execução não existe.");
+    const velha = this.obter(id)!;
+    const previas: DecisaoPrevia[] = [];
+    if (velha.estado === "interrompida") {
+      const pendente = this.aprovacoes.listar({ execucao: id, estado: "pendente" })[0];
+      if (decisao && pendente) this.aprovacoes.decidir(pendente.id, decisao);
+      for (const ap of this.aprovacoes.listar({ execucao: id }).reverse()) {
+        if (ap.estado !== "aprovada" && ap.estado !== "recusada") continue;
+        previas.push({
+          ferramenta: ap.ferramenta,
+          aprovado: ap.estado === "aprovada",
+          ...(ap.entradaEditada ? { entradaEditada: ap.entradaEditada } : {}),
+          ...(ap.nota ? { nota: ap.nota } : {}),
+          ...(ap.resposta !== null ? { resposta: ap.resposta } : {}),
+        });
+      }
+    }
+    const pedido = JSON.parse(l.pedido) as PedidoDeExecucao;
+    const extra = JSON.parse(l.extra) as ExtraDaExecucao;
+    const nova = this.abrir({ ...pedido, sessao: null }, extra, velha, previas);
+    return nova;
+  }
+
+  /** Abre uma execução de ajuste a partir de uma entrega (mesmo modelo, mesma origem). */
+  ajustar(entregaDaExecucao: string, texto: string): Execucao {
+    const l = this.ctx.db.prepare("SELECT * FROM execucoes WHERE id = ?").get(entregaDaExecucao) as LinhaDeExecucao | undefined;
+    if (!l) throw naoAchou("Esta entrega não veio de uma execução que ainda existe.");
+    const velha = JSON.parse(l.dados) as Execucao;
+    const pedido = JSON.parse(l.pedido) as PedidoDeExecucao;
+    const extra = JSON.parse(l.extra) as ExtraDaExecucao;
+    const base = velha.fluxo.startsWith("/") ? velha.fluxo : velha.titulo;
+    return this.abrir({ ...pedido, pedido: `${base} ${texto.trim()}`, sessao: null }, extra);
+  }
+
+  // ------------------------------------------------------------------ perguntas (§6.7)
+
+  private perguntar(a: EmCurso, perguntas: unknown, sinal: AbortSignal): Promise<unknown> {
+    // numa rotina (ou tarefa), ninguém está no chat: a pergunta vira uma aprovação do tipo "pergunta"
+    if (a.ex.origem === "rotina" || a.ex.origem === "tarefa") return this.aprovacoes.perguntar(a.ex, perguntas, sinal);
+    const id = `p-${randomUUID().slice(0, 8)}`;
+    this.registrar(a.ex.id, { tipo: "pergunta", id, perguntas });
+    return new Promise((resolver, rejeitar) => {
+      const aoAbortar = () => {
+        a.pergunta = undefined;
+        rejeitar(Object.assign(new Error("A execução foi cancelada."), { name: "AbortError" }));
+      };
+      sinal.addEventListener("abort", aoAbortar, { once: true });
+      a.pergunta = {
+        id,
+        resolver: (r) => {
+          sinal.removeEventListener("abort", aoAbortar);
+          resolver(r);
+        },
+      };
+    });
+  }
+
+  /** `POST /api/execucoes/:id/responder`. */
+  responder(id: string, r: { pergunta?: string; respostas: unknown }): Execucao {
+    const a = this.ativos.get(id);
+    if (!a && !this.existe(id)) throw naoAchou("Esta execução não existe.");
+    if (a?.pergunta && (!r.pergunta || r.pergunta === a.pergunta.id)) {
+      const p = a.pergunta;
+      a.pergunta = undefined;
+      this.registrar(id, { tipo: "resposta", pergunta: p.id, respostas: r.respostas });
+      p.resolver(r.respostas);
+      return a.ex;
+    }
+    const ap = this.aprovacoes.listar({ execucao: id, estado: "pendente" }).find((x) => x.tipo === "pergunta" && (!r.pergunta || r.pergunta === x.id));
+    if (ap) {
+      this.aprovacoes.decidir(ap.id, { decisao: "aprovar", resposta: r.respostas });
+      return this.obter(id)!;
+    }
+    throw conflito("Não há pergunta esperando resposta nesta execução.");
+  }
+
+  // ------------------------------------------------------------------ ciclo da ponte
+
+  /**
+   * No startup: a espera sobrevive à tela, não ao processo. O que estava rodando ou aguardando vira `interrompida`
+   * (a aprovação continua pendente, com o rascunho); o que estava na fila volta para a fila.
+   */
+  recuperar() {
+    const linhas = this.ctx.db
+      .prepare("SELECT * FROM execucoes WHERE estado IN ('fila', 'rodando', 'aguardando') ORDER BY num")
+      .all() as unknown as LinhaDeExecucao[];
+    for (const l of linhas) {
+      if (l.estado === "fila") {
+        const ex = JSON.parse(l.dados) as Execucao;
+        this.ativos.set(ex.id, this.emCurso(ex, JSON.parse(l.pedido) as PedidoDeExecucao, JSON.parse(l.extra) as ExtraDaExecucao));
+        this.fila.push(ex.id);
+      } else {
+        this.registrar(l.id, { tipo: "estado", estado: "interrompida", erro: "A ponte reiniciou no meio da execução." });
+      }
+    }
+  }
+
+  fechar() {
+    this.fechando = true;
+    this.aprovacoes.esquecer();
+    for (const a of this.ativos.values()) a.ctrl.abort();
+    this.canal.removeAllListeners();
+  }
+}
