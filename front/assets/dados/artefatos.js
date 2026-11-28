@@ -2,21 +2,28 @@
 // feito a partir de notas, guardado em artefatos/ com uma nota companheira (as propriedades e as anotações).
 // Vivo lê as notas toda vez que abre; retrato fica congelado numa data. É o único que pode sair do LifeOS:
 // publicar passa por Aprovações, com revisão de privacidade, e sai sempre como retrato. Pode ser promovido a app.
-// Fica em memória, como o resto do protótipo.
+//
+// Com a ponte (`ponte.ligada`), os artefatos vêm do cofre: `GET /api/estado` (fatia `artefatos`) pelo cliente
+// `clientes/artefatos.js`, que chama `daPonte.carregar`/`daPonte.aplicar`. Cada versão roda na origem isolada
+// (`http://127.0.0.1:<portaArtefatos>/v/<slug>/<n>`, `urlDaVersao`), e as ações tipo A vão direto à ponte, com escrita
+// otimista. Sem a ponte, fica em memória com os dados de exemplo, como o protótipo.
 import { artefatosGerados } from './_volume.js';
 import { loja } from '../loja.js';
+import { ponte } from '../ponte.js';
 import { ARQUIVOS, COMMITS, PASTAS, GAVETAS, P, iso, arquivo, conteudo, registrar, diffLinhas, registrarVivo, registrarRota } from './memoria.js';
 import { TIPOS_ENTREGA } from './entregas.js';
 import { ACOES, REGRAS } from './agenda.js';
 import { documento, docDeNota, docDeTabela } from './artefatos-docs.js';
 
+const LIGADA = ponte.ligada;
 const H = 36e5, D = 24 * H, agora = Date.now();
 const antes = (ms) => agora - ms;
 const MES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
 // o protótipo vive em 26 nov 2026: as datas por extenso contam a partir dele
 const D0 = new Date(2026, 10, 26).getTime();
 const meiaNoite = (t) => { const d = new Date(t); return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime(); };
-const fixa = (t) => new Date(D0 - Math.round((meiaNoite(Date.now()) - meiaNoite(t)) / D) * D);
+// com a ponte, a data é a real
+const fixa = (t) => (LIGADA ? new Date(t) : new Date(D0 - Math.round((meiaNoite(Date.now()) - meiaNoite(t)) / D) * D));
 export const dataCurta = (t) => { const d = fixa(t); return `${d.getDate()} ${MES[d.getMonth()]}`; };
 const dataLonga = (t) => { const d = fixa(t); return `${d.getDate()} ${MES[d.getMonth()]} ${d.getFullYear()}`; };
 const isoFixa = (t) => iso(fixa(t).getTime());
@@ -41,7 +48,7 @@ function notaPronta(c, txt, props, { quando, autor = 'v', via = '', msg = 'nota 
   ARQUIVOS.push(a);
   return a;
 }
-notaPronta('casa/apartamentos.md', `# Apartamentos que visitamos
+if (!LIGADA) notaPronta('casa/apartamentos.md', `# Apartamentos que visitamos
 
 O contrato do Ed. Aurora vence em dezembro. Antes de renovar, visitamos dois apartamentos de dois quartos perto do metrô. Teto de moradia: R$ 4.600 por mês ([[financas/contas-fixas.md]]).
 
@@ -58,7 +65,7 @@ O contrato do Ed. Aurora vence em dezembro. Antes de renovar, visitamos dois apa
 Decidimos com a [[pessoas/ana.md]]. A comparação lado a lado é o artefato [[artefatos/Comparar apartamentos.md]].
 `, [P('tipo', 'texto', 'comparacao'), P('tags', 'lista', ['casa', 'apartamento']), P('decisao', 'texto', 'renovar o Ed. Aurora'), P('teto', 'numero', 4600), P('dominio', 'texto', 'casa'),
   P('criada', 'data', '2026-11-08'), P('atualizada', 'data', '2026-11-14')], { quando: antes(12 * D), msg: 'decidimos renovar o Ed. Aurora' });
-notaPronta(`${PASTA}/CLAUDE.md`, `# Artefatos
+if (!LIGADA) notaPronta(`${PASTA}/CLAUDE.md`, `# Artefatos
 
 - Um artefato é **feito de notas** e nunca é a fonte de nada: o dado continua na nota. Se uma nota muda, o artefato vivo muda junto.
 - Cada artefato tem uma nota companheira aqui, com as propriedades (tipo, modo, versão, de onde saiu) e as suas anotações.
@@ -72,7 +79,7 @@ notaPronta(`${PASTA}/CLAUDE.md`, `# Artefatos
 // ------------------------------------------------------------------ os artefatos
 const V = (n, quando, autor, nota, v) => ({ n, quando, autor, nota, v: v ?? n });
 const DIAS_DIARIO = Array.from({ length: 15 }, (_, k) => `diario/2026-11-${String(12 + k).padStart(2, '0')}.md`);
-export const ARTEFATOS = [
+export const ARTEFATOS = LIGADA ? [] : [
   { id: 'apartamentos', titulo: 'Comparar apartamentos', tipo: 'pagina', dominio: 'casa', feito: 'pedido seu', fixado: true, modo: 'retrato', retratoEm: antes(12 * D),
     descricao: 'Renovar o Ed. Aurora ou mudar: o apartamento de hoje e os dois que visitamos, lado a lado, contra o teto de moradia, com a nota da Ana.',
     fontes: ['casa/apartamentos.md', 'pessoas/ana.md', 'financas/contas-fixas.md'],
@@ -107,22 +114,33 @@ export const ARTEFATOS = [
     fontes: ['trabalho/proposta-cliente.md', 'trabalho/reunioes/2026-11-24-kickoff.md', 'ideias/Proposta boa cabe em uma página.md'],
     versoes: [V(1, antes(28 * H), 'c', 'rascunho a partir da nota da proposta'), V(2, antes(20 * H), 'v', 'limpei e congelei para mandar ao cliente')] },
 ];
-for (const g of artefatosGerados(392, ARQUIVOS.map((x) => x.c))) { // o volume (dados/_volume.js): cada um feito de uma nota
+if (!LIGADA) for (const g of artefatosGerados(392, ARQUIVOS.map((x) => x.c))) { // o volume (dados/_volume.js): cada um feito de uma nota
   const t0 = antes(g.dias * D);
   ARTEFATOS.push({ id: g.id, titulo: g.titulo, tipo: g.tipo, dominio: g.dominio, feito: g.feito, modo: g.modo, ...(g.modo === 'retrato' ? { retratoEm: t0 } : {}), descricao: g.descricao, fontes: g.fontes, gerador: { kind: 'nota', c: g.fontes[0] },
     versoes: Array.from({ length: g.versoes }, (_, k) => V(k + 1, t0 - (g.versoes - 1 - k) * 2 * D, k ? 'v' : 'c', k ? 'pedi um ajuste' : 'primeira versão, a partir da nota')) });
 }
 for (const a of ARTEFATOS) { a.nota = `${PASTA}/${a.titulo}.md`; a.criado = a.versoes[0].quando; a.historico ||= []; a.livre ||= ''; }
-ARTEFATOS.find((a) => a.id === 'apartamentos').historico.push({ quando: antes(12 * D), txt: 'publicado por link para a Ana (aprovado por você)' });
-ARTEFATOS.find((a) => a.id === 'apartamentos').livre = '- A Ana abriu 6 vezes. Decidimos ficar e renovar no dia seguinte.';
-ARTEFATOS.find((a) => a.id === 'gastos-novembro').livre = '- Lazer passou da meta por causa do show. Em dezembro volta para R$ 500.';
+if (!LIGADA) {
+  ARTEFATOS.find((a) => a.id === 'apartamentos').historico.push({ quando: antes(12 * D), txt: 'publicado por link para a Ana (aprovado por você)' });
+  ARTEFATOS.find((a) => a.id === 'apartamentos').livre = '- A Ana abriu 6 vezes. Decidimos ficar e renovar no dia seguinte.';
+  ARTEFATOS.find((a) => a.id === 'gastos-novembro').livre = '- Lazer passou da meta por causa do show. Em dezembro volta para R$ 500.';
+}
 
 export const artefato = (id) => ARTEFATOS.find((a) => a.id === id) || null;
-export const artefatoDaNota = (c) => ARTEFATOS.find((a) => a.nota === c) || null;
+export const artefatoDaNota = (c) => ARTEFATOS.find((a) => a.nota === c)
+  || (LIGADA && /^artefatos\/[a-z0-9-]+\/?$/.test(String(c)) ? artefato(String(c).split('/')[1]) : null) || null; // a rota `memoria/artefatos/<slug>` das entregas
 export const ultima = (a) => a.versoes[a.versoes.length - 1];
 /** A execução que está publicando o artefato agora (esperando o seu ok ou terminando), se houver. */
-export const publicando = (a) => loja.execucoes.find((r) => r.artId === a.id && r.fluxo === '/publicar-artefato' && ['fila', 'rodando', 'aguardando'].includes(r.estado)) || null;
-export const ajustando = (a) => loja.execucoes.find((r) => r.artId === a.id && r.fluxo === '/ajustar-artefato' && ['fila', 'rodando'].includes(r.estado)) || null;
+// com a ponte: os pedidos feitos desta tela (a execução não sabe de qual artefato é) e a aprovação pendente que a ponte achou
+const PEDIDOS = new Map(); // `<fluxo>:<slug>` → a execução (a provisória vira a da ponte no mesmo objeto)
+const doPedido = (fluxo, a, estados) => { const r = PEDIDOS.get(`${fluxo}:${a.id}`); return r && estados.includes(r.estado) ? r : null; };
+export const publicando = (a) => {
+  if (!LIGADA) return loja.execucoes.find((r) => r.artId === a.id && r.fluxo === '/publicar-artefato' && ['fila', 'rodando', 'aguardando'].includes(r.estado)) || null;
+  if (a.esperando) return loja.exec(a.esperando.execucao) || { id: a.esperando.execucao, estado: 'aguardando', publicarCom: a.esperando.com, fluxo: '/publicar-artefato' };
+  return doPedido('/publicar-artefato', a, ['fila', 'rodando', 'aguardando']);
+};
+export const ajustando = (a) => (LIGADA ? doPedido('/ajustar-artefato', a, ['fila', 'rodando'])
+  : loja.execucoes.find((r) => r.artId === a.id && r.fluxo === '/ajustar-artefato' && ['fila', 'rodando'].includes(r.estado)) || null);
 /** Os artefatos, do mais recente para o mais antigo (fixados primeiro). */
 export const artefatos = () => [...ARTEFATOS].sort((x, y) => (!!y.fixado - !!x.fixado) || ultima(y).quando - ultima(x).quando);
 /** As notas que incorporam o artefato com ![[…]] */
@@ -156,6 +174,7 @@ export function docDe(a, { tema = 'escuro', versao = null, publico = false } = {
 // ------------------------------------------------------------------ a nota companheira (viva: muda quando o artefato muda)
 const quemV = (x) => (x.autor === 'c' ? 'Claude' : 'você');
 function textoDaNota(art) {
+  if (typeof art.corpo === 'string') return art.corpo; // com a ponte, depois de abrir: o corpo de verdade da nota companheira
   const p = publicando(art), c = art.compartilhado;
   return `# ${art.titulo}
 
@@ -184,6 +203,7 @@ function propsDe(art) {
 }
 function nota(art) {
   let a = arquivo(art.nota);
+  if (a && !a.props) a.props = [];
   if (!a) {
     const u = ultima(art);
     a = notaPronta(art.nota, '', propsDe(art), { quando: u.quando, autor: u.autor, via: u.autor === 'c' ? (art.feito === 'pedido seu' ? '/artefato' : art.feito) : '', msg: `v${u.n}: ${u.nota}` });
@@ -249,6 +269,13 @@ O que nunca sai: as notas, o resto da memória, o seu e-mail.`;
 /** Pede ao Claude um artefato novo. `gerador`: { kind: 'nota', c } | { kind: 'tabela', pasta, coluna } | { kind: 'pedido', texto }. Devolve a execução. */
 export function criarArtefato({ titulo, tipo = 'pagina', fontes = [], gerador, descricao = '', dominio = null }) {
   const t = String(titulo || '').trim() || 'Artefato sem nome';
+  if (LIGADA) { // a skill /artefato escreve artefatos/<slug>/v1.html e artefato.md; a galeria vê pela ponte
+    const de = gerador?.kind === 'tabela' ? `a coluna ${gerador.coluna} das notas de ${gerador.pasta}/` : fontes.map((c) => `[[${c}]]`).join(', ');
+    const pedido = `/artefato ${descricao || t} (forma: ${TIPOS_ART[tipo]?.[0] || 'a que servir'}${de ? `; feito de: ${de}` : ''}${gerador?.kind === 'pedido' || !descricao ? '' : `; título: ${t}`})`;
+    const r = loja.criar(pedido, { modelo: 'Sonnet', origem: 'voce', contexto: gerador?.kind === 'tabela' ? [gerador.pasta + '/'] : fontes });
+    r.titulo = 'Artefato: ' + (t.length > 48 ? t.slice(0, 46) + '…' : t);
+    return r;
+  }
   const r = loja.criar('/artefato ' + t, { modelo: 'Sonnet' });
   r.titulo = 'Artefato: ' + (t.length > 48 ? t.slice(0, 46) + '…' : t);
   r.artPedido = { titulo: t, tipo, fontes, gerador, descricao, dominio };
@@ -276,6 +303,13 @@ loja.registrarEntrega('/artefato', (r) => {
 /** Pede um ajuste: vira uma versão nova quando o Claude termina. */
 export function pedirAjuste(art, texto) {
   const t = String(texto || '').trim(); if (!t) return null;
+  if (LIGADA) { // a skill /ajustar-artefato escreve a vN+1 (nunca sobrescreve); a versão nova chega pelo `muda` de artefatos
+    const n = ultima(art).n;
+    const r = loja.criar(`/ajustar-artefato ${art.id}: ${t}`, { modelo: 'Sonnet', origem: 'voce', contexto: [art.nota, `${PASTA}/${art.id}/v${n}.html`] });
+    r.titulo = `Ajustar: ${art.titulo}`;
+    PEDIDOS.set(`/ajustar-artefato:${art.id}`, r); loja.avisar();
+    return r;
+  }
   const r = loja.criar('/ajustar-artefato ' + art.titulo, { modelo: 'Sonnet' });
   r.titulo = `Ajustar: ${art.titulo}`; r.artId = art.id; r.ajuste = t; r.dominio = art.dominio;
   loja.avisar();
@@ -294,6 +328,13 @@ loja.registrarEntrega('/ajustar-artefato', (r) => {
 
 /** Vivo → retrato (congela os dados de hoje) ou retrato → vivo (volta a ler as notas, numa versão nova). */
 export function alternarModo(art) {
+  if (LIGADA) {
+    const antes = { modo: art.modo, retratoEm: art.retratoEm };
+    const vivo = art.modo !== 'vivo';
+    Object.assign(art, { modo: vivo ? 'vivo' : 'retrato', retratoEm: vivo ? null : Date.now() }); sincronizar(art); loja.avisar();
+    naPonte(`/api/artefatos/${encodeURIComponent(art.id)}/modo`, { vivo }, () => { Object.assign(art, antes); sincronizar(art); }, vivo ? 'Não deu para atualizar o artefato' : 'Não deu para congelar o artefato');
+    return vivo ? `Atualizado com as notas de hoje: virou a v${ultima(art).n + 1}, viva.` : `Congelado como retrato de ${dataLonga(Date.now())}. Não muda mais quando as notas mudarem.`;
+  }
   if (art.modo === 'vivo') {
     art.modo = 'retrato'; art.retratoEm = Date.now();
     anotar(art, `congelei ${art.titulo} como retrato`, ['-modo: vivo', '+modo: retrato']);
@@ -305,11 +346,21 @@ export function alternarModo(art) {
   anotar(art, `${art.titulo} voltou a ser vivo (v${n})`, ['-modo: retrato', '+modo: vivo', `+versao: ${n}`]);
   return `Atualizado com as notas de hoje: virou a v${n}, viva.`;
 }
-export function fixar(art) { art.fixado = !art.fixado; loja.avisar(); return art.fixado; }
+export function fixar(art) {
+  art.fixado = !art.fixado; loja.avisar();
+  if (LIGADA) naPonte(`/api/artefatos/${encodeURIComponent(art.id)}/fixar`, { fixado: art.fixado }, () => { art.fixado = !art.fixado; }, 'Não deu para fixar o artefato');
+  return art.fixado;
+}
 
 /** Publicar por link: o Claude faz a revisão de privacidade e para em Aprovações. Devolve a execução. */
 export function publicar(art, { com = 'quem tiver o link', expira = null } = {}) {
   const ja = publicando(art); if (ja) return ja;
+  if (LIGADA) { // /publicar-artefato faz a revisão e chama mcp__lifeos__publicar_artefato, que sempre para em Aprovações
+    const r = loja.criar(`/publicar-artefato ${art.id} · para: ${com} · validade: ${expira || 'sem prazo'}`, { modelo: 'Sonnet', origem: 'voce', contexto: [art.nota, `${PASTA}/${art.id}/v${ultima(art).n}.html`] });
+    r.titulo = `Publicar: ${art.titulo}`; r.publicarCom = com; r.artId = art.id; // Aprovações mostra a prévia pelo artId
+    PEDIDOS.set(`/publicar-artefato:${art.id}`, r); loja.avisar();
+    return r;
+  }
   const r = loja.criar('/publicar-artefato ' + art.titulo, { modelo: 'Sonnet' });
   r.titulo = `Publicar: ${art.titulo}`; r.artId = art.id; r.publicarCom = com; r.publicarAte = expira; r.dominio = art.dominio;
   r.etapas.find((e) => e.aprova).aprova = `Publicar por link: ${art.titulo}`;
@@ -326,6 +377,11 @@ const entregaPublicar = (r) => {
 loja.registrarEntrega('/publicar-artefato', entregaPublicar);
 export function revogar(art) {
   const c = art.compartilhado; if (!c) return;
+  if (LIGADA) { // despublicar é tipo A (o clique é o ok): apaga só o gist que a ponte criou
+    art.compartilhado = null; sincronizar(art); loja.avisar();
+    naPonte(`/api/artefatos/${encodeURIComponent(art.id)}/despublicar`, {}, () => { art.compartilhado = c; sincronizar(art); }, 'Não deu para revogar o link');
+    return;
+  }
   art.compartilhado = null; art.historico.push({ quando: Date.now(), txt: `link revogado (era para ${c.com}, ${c.vistas} visitas)` });
   anotar(art, `revoguei o link de ${art.titulo}`, ['-compartilhado: true', '+compartilhado: false', `-link: ${c.link}`]);
 }
@@ -352,6 +408,7 @@ export function incorporar(art, c) {
   const a = arquivo(c); if (!a || c === art.nota) return false;
   const ant = conteudo(a, loja); if (ant.includes(`![[${art.nota}`)) return false;
   a.txt = ant.replace(/\s*$/, '\n') + `\n![[${art.nota}]]\n`; a.editada = true;
+  if (LIGADA) naPonte(`/api/artefatos/${encodeURIComponent(art.id)}/incorporar`, { nota: c }, () => { a.txt = ant; }, 'Não deu para incorporar o artefato');
   registrar(c, `incorporei o artefato ${art.titulo}`, diffLinhas(ant, a.txt)); loja.avisar();
   return true;
 }
@@ -359,7 +416,8 @@ export function incorporar(art, c) {
 export const pedidoDeApp = (art) => `${art.titulo}: uma tela permanente a partir do artefato, lendo ${[...new Set(art.fontes.map((c) => c.split('/')[0]))].slice(0, 3).join(', ')}/ e atualizada por uma skill`;
 
 // ------------------------------------------------------------------ sementes: uma publicação esperando você e uma já aprovada
-{
+// (só sem a ponte: com ela, nada chama `loja.criar` na hora do import)
+if (!LIGADA) {
   const comoSemente = (r, inicio) => { const L = loja.execucoes; L.splice(L.indexOf(r), 1); r.inicio = inicio; const k = L.findIndex((x) => x.inicio < inicio); L.splice(k < 0 ? L.length : k, 0, r); };
   const lis = artefato('lisboa-roteiro');
   const r = publicar(lis, { com: 'Ana', expira: '26 mar 2027' });
@@ -378,4 +436,102 @@ export const pedidoDeApp = (art) => `${art.titulo}: uma tela permanente a partir
   // dois artefatos já aparecem dentro de notas (incorporados com ![[…]])
   for (const [c, id] of [['viagens/lisboa-2027.md', 'preco-passagem'], ['financas/metas.md', 'guardar-lisboa']]) { const a = arquivo(c), art = artefato(id); if (a && !a.txt.includes(art.nota)) a.txt = a.txt.replace(/\s*$/, '\n') + `\n![[${art.nota}]]\n`; }
   sincronizar(lis);
+}
+
+// ------------------------------------------------------------------ a ponte (só com ela): o cache, a origem isolada e as ações tipo A
+let ORIGEM = null; // `http://127.0.0.1:<portaArtefatos>`, da fatia `artefatos`
+/** A origem isolada dos artefatos, ou `null` sem a ponte. */
+export const origemDosArtefatos = () => ORIGEM;
+
+/** Uma ação tipo A: a tela já mudou; se a ponte recusar, `desfazer()` e o toast de erro da casca. Devolve a resposta (ou null). */
+async function naPonte(caminho, corpo, desfazer, mensagem) {
+  try { return await ponte.post(caminho, corpo); } catch (e) {
+    try { desfazer(); } catch { /* ok */ }
+    loja.avisar(); loja.avisar('erro', { mensagem: `${mensagem}: ${e?.message || 'a ponte recusou.'}`, erro: e });
+    return null;
+  }
+}
+
+const doItem = (x) => ({ ...x, ponte: true, historico: x.historico || [], livre: x.livre || '', fontes: x.fontes || [], versoes: x.versoes?.length ? x.versoes : [{ n: 1, quando: Date.now(), autor: 'c', nota: 'primeira versão' }] });
+function trocar(art, x) {
+  const corpo = art.corpo; // o corpo vem do detalhe; o `muda` traz só o leve: o de antes fica até o novo chegar
+  for (const k of Object.keys(art)) delete art[k];
+  Object.assign(art, doItem(x));
+  if (corpo !== undefined && x.corpo === undefined) Object.assign(art, { corpo, corpoVelho: true });
+  sincronizar(art);
+}
+
+/** O que o cliente (`clientes/artefatos.js`) chama: a fatia do `/api/estado` e cada `muda` do recurso `artefatos`. */
+export const daPonte = {
+  carregar(fatia) {
+    if (!fatia) return;
+    ORIGEM = fatia.origem || ORIGEM;
+    ARTEFATOS.length = 0;
+    for (const x of fatia.itens || []) { const a = doItem(x); ARTEFATOS.push(a); sincronizar(a); }
+  },
+  aplicar({ op, id, dado }) {
+    const k = ARTEFATOS.findIndex((a) => a.id === id);
+    if (op === 'removeu') { if (k >= 0) ARTEFATOS.splice(k, 1); return; }
+    if (!dado) return;
+    if (k >= 0) {
+      const art = ARTEFATOS[k], antes = ultima(art).n;
+      trocar(art, dado);
+      // a versão nova chegou: o pedido de ajuste terminou, e o corpo da nota companheira mudou
+      if (ultima(art).n !== antes) PEDIDOS.delete(`/ajustar-artefato:${id}`);
+      if (dado.esperando || dado.compartilhado) PEDIDOS.delete(`/publicar-artefato:${id}`);
+    } else { const a = doItem(dado); ARTEFATOS.push(a); sincronizar(a); }
+  },
+};
+
+/** Busca a nota companheira de verdade (o corpo) para a página do artefato. */
+const CARREGANDO = new Map();
+export function carregarDetalhe(art) {
+  if (!LIGADA || !art?.ponte || (typeof art.corpo === 'string' && !art.corpoVelho)) return Promise.resolve(art);
+  if (CARREGANDO.has(art.id)) return CARREGANDO.get(art.id);
+  const p = ponte.get(`/api/artefatos/${encodeURIComponent(art.id)}`).then((d) => {
+    const a = artefato(d.id); if (!a) return null;
+    Object.assign(a, { corpo: d.corpo, corpoVelho: false, de: d.de, publicos: d.publicos || [] }); sincronizar(a); loja.avisar();
+    return a;
+  }).catch(() => art).finally(() => CARREGANDO.delete(art.id));
+  CARREGANDO.set(art.id, p);
+  return p;
+}
+
+/** O endereço de uma versão na origem isolada (`publico`: o retrato revisado, se a ponte já gravou um). */
+export function urlDaVersao(art, { versao = null, publico = false, tema = 'escuro' } = {}) {
+  if (!ORIGEM || !art?.ponte) return null;
+  const n = versao || ultima(art).n;
+  const pub = publico && (art.publicos || []).includes(art.compartilhado?.versao || n) ? (art.compartilhado?.versao || n) : null;
+  return `${ORIGEM}/v/${encodeURIComponent(art.id)}/${pub ? 'publico-' + pub : n}?tema=${encodeURIComponent(tema)}`;
+}
+
+/** A prévia exata de uma publicação esperando em Aprovações (`id` da aprovação ou da execução): a URL com o token. */
+const PREVIAS = new Map();
+export function urlDaPrevia(id) {
+  if (!LIGADA || !id) return Promise.resolve(null);
+  if (!PREVIAS.has(id)) PREVIAS.set(id, ponte.get(`/api/artefatos/previa/${encodeURIComponent(id)}`).then((r) => r.url, () => { PREVIAS.delete(id); return null; }));
+  return PREVIAS.get(id);
+}
+
+/** Exportar (tipo A): `{ nome, html }` para baixar. `revisado`: o retrato que a ponte gravou ao publicar. */
+export function exportarDaPonte(art, { revisado = false } = {}) {
+  return ponte.post(`/api/artefatos/${encodeURIComponent(art.id)}/exportar`, { revisado });
+}
+
+/** "Virar widget no Início": a lista `inicio_artefatos` das preferências (a frente Início lê). Devolve se ficou. */
+export const CHAVE_WIDGET = 'inicio_artefatos';
+export const ehWidget = (art) => (loja.estadoDaPonte?.preferencias?.[CHAVE_WIDGET] || []).includes(art.id);
+export async function alternarWidget(art) {
+  const prefs = loja.estadoDaPonte?.preferencias || {};
+  const antes = Array.isArray(prefs[CHAVE_WIDGET]) ? prefs[CHAVE_WIDGET] : [];
+  const fica = !antes.includes(art.id);
+  const novas = fica ? [...antes, art.id] : antes.filter((x) => x !== art.id);
+  if (loja.estadoDaPonte) loja.estadoDaPonte.preferencias = { ...prefs, [CHAVE_WIDGET]: novas };
+  loja.avisar();
+  try { await ponte.put('/api/preferencias', { [CHAVE_WIDGET]: novas }); } catch (e) {
+    if (loja.estadoDaPonte) loja.estadoDaPonte.preferencias = { ...loja.estadoDaPonte.preferencias, [CHAVE_WIDGET]: antes };
+    loja.avisar(); loja.avisar('erro', { mensagem: `Não deu para mudar o Início: ${e?.message || 'a ponte recusou.'}`, erro: e });
+    return !fica;
+  }
+  return fica;
 }
