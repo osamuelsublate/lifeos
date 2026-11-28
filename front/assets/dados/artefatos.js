@@ -461,6 +461,25 @@ function trocar(art, x) {
   sincronizar(art);
 }
 
+/**
+ * Rotas antigas para um artefato: `memoria/artefatos/<Título>.md` (o protótipo, o tour e as entregas do motor
+ * simulado) e `memoria/artefatos/<slug>` (o `onde` das skills) viram a nota companheira de verdade,
+ * `memoria/artefatos/<slug>/artefato.md`, antes de a página desenhar.
+ */
+export function rotaDoArtefato(hash) {
+  const m = /^#\/memoria\/(historico\/)?artefatos\/([^/?#]+?)(\.md)?\/?$/.exec(hash || '');
+  if (!m || !ARTEFATOS.length) return null;
+  let nome = m[2]; try { nome = decodeURIComponent(nome); } catch { /* ok */ }
+  const a = m[3] ? ARTEFATOS.find((x) => x.titulo === nome) : artefato(nome);
+  return a ? `#/memoria/${m[1] || ''}${a.nota}` : null;
+}
+function corrigirRota() {
+  const nova = rotaDoArtefato(location.hash);
+  if (nova && nova !== location.hash) history.replaceState(history.state, '', nova);
+}
+// na fase de captura, o `hashchange` daqui roda antes do da casca: ela já lê o endereço certo
+if (LIGADA) addEventListener('hashchange', corrigirRota, true);
+
 /** O que o cliente (`clientes/artefatos.js`) chama: a fatia do `/api/estado` e cada `muda` do recurso `artefatos`. */
 export const daPonte = {
   carregar(fatia) {
@@ -468,6 +487,7 @@ export const daPonte = {
     ORIGEM = fatia.origem || ORIGEM;
     ARTEFATOS.length = 0;
     for (const x of fatia.itens || []) { const a = doItem(x); ARTEFATOS.push(a); sincronizar(a); }
+    corrigirRota(); // a primeira tela ainda não desenhou
   },
   aplicar({ op, id, dado }) {
     const k = ARTEFATOS.findIndex((a) => a.id === id);

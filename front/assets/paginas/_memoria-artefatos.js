@@ -49,7 +49,16 @@ function montar(f) {
 export const montarArtefatos = (raiz = document) => raiz.querySelectorAll?.('iframe[data-art], iframe[data-art-previa]').forEach(montar);
 // miniaturas: o documento é desenhado em 1000×700 e reduzido ao tamanho do cartão
 const ro = new ResizeObserver((es) => { for (const e of es) e.target.style.setProperty('--k', (e.contentRect.width / 1000).toFixed(4)); });
-const vigiar = (raiz) => raiz.querySelectorAll?.('.art-thumb:not([data-ro])').forEach((t) => { t.dataset.ro = '1'; ro.observe(t); });
+// a galeria tem centenas de cartões: a caixa de cada miniatura só nasce quando o cartão chega perto da tela
+const perto = new IntersectionObserver((es) => {
+  for (const e of es) {
+    if (!e.isIntersecting) continue;
+    const t = e.target; perto.unobserve(t);
+    const a = artefato(t.dataset.artMini); if (!a || t.querySelector('iframe')) continue;
+    t.insertAdjacentHTML('beforeend', `<iframe data-art="${atr(a.id)}" title="${atr(a.titulo)}" tabindex="-1" aria-hidden="true"></iframe>`);
+  }
+}, { rootMargin: '600px 0px' });
+const vigiar = (raiz) => raiz.querySelectorAll?.('.art-thumb:not([data-ro])').forEach((t) => { t.dataset.ro = '1'; ro.observe(t); if (t.dataset.artMini) perto.observe(t); });
 new MutationObserver((ms) => { for (const m of ms) for (const n of m.addedNodes) if (n.nodeType === 1) { if (n.matches?.('iframe[data-art], iframe[data-art-previa]')) montar(n); montarArtefatos(n); vigiar(n); if (n.matches?.('.art-thumb')) vigiar(n.parentNode); } })
   .observe(document.body, { childList: true, subtree: true });
 // trocar o tema: as caixas abertas mudam na hora (o documento ouve a mensagem) e as próximas já nascem no tema novo
@@ -158,7 +167,7 @@ export function artefatosDoCofre(ctx) {
       <div class="art-filtros" data-tour="mem.art-filtros"><div class="seg" id="art-f" data-tour="mem.art-f">${FILTROS.map(([k, n, fn]) => { const q = base.filter(fn).length; return `<button class="${E.art.f === k ? 'on' : ''}" data-art-f="${k}">${n}<sup class="pot ${q ? '' : 'zero'}">${q}</sup></button>`; }).join('')}</div>
         <div class="seg direita" id="art-t" data-tour="mem.art-t"><button class="${E.art.tipo ? '' : 'on'}" data-art-t="" title="Todas as formas">${svg('grid')}</button>${tipos.map((t) => `<button class="${E.art.tipo === t ? 'on' : ''}" data-art-t="${t}" title="${TIPOS_ART[t][0]}">${svg(TIPOS_ART[t][1])}</button>`).join('')}</div></div>
       <div class="art-grade" data-tour="mem.art-galeria">${lista.map((a) => `<a class="art-card" href="#/memoria/${atr(a.nota)}" data-nota="${atr(a.nota)}" data-tour="mem.art-card">
-          <div class="art-thumb"><iframe data-art="${atr(a.id)}" title="${atr(a.titulo)}" tabindex="-1" loading="lazy" aria-hidden="true"></iframe></div>
+          <div class="art-thumb" data-art-mini="${atr(a.id)}"></div>
           <div class="art-card-pe"><b>${svg(TIPOS_ART[a.tipo][1])}<span>${esc(a.titulo)}</span></b>
             <div class="art-card-meta">${chips(a, false)}<span class="suave">${dataCurta(ultima(a).quando)}</span></div></div>
           <button class="btn-ic nu art-fixa ${a.fixado ? 'on' : ''}" data-art-fixa="${atr(a.id)}" title="${a.fixado ? 'Tirar dos fixados' : 'Fixar no topo da galeria'}">${svg('pin')}</button></a>`).join('')
