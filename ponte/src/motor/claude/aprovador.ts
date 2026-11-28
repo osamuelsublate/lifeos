@@ -1,7 +1,8 @@
 import type { CanUseTool, PermissionResult } from "@anthropic-ai/claude-agent-sdk";
-import { decidir, FERRAMENTAS_DE_PUBLICAR } from "../../contrato/aprovacao.ts";
+import { FERRAMENTAS_DE_PUBLICAR } from "../../contrato/aprovacao.ts";
 import type { ExecucaoEmCurso, ServicosDoMotor } from "../../contrato/execucao.ts";
 import { resumoDaAcao } from "./nomes.ts";
+import { decidirNaExecucao } from "./trava.ts";
 
 /**
  * O `canUseTool` do MotorClaude (prompt §6.4 e §6.7), conferido em
@@ -14,7 +15,8 @@ import { resumoDaAcao } from "./nomes.ts";
  *   (ou `response` com uma resposta livre que não responde a nenhuma pergunta).
  *
  * Só chega aqui o que nada decidiu antes (ganchos, `deny`, `ask`, modo, `allow`): por isso o que pede aprovação nunca
- * entra em `allowedTools`. A decisão em si é a função `decidir()` do contrato, a mesma do MotorSimulado.
+ * entra em `allowedTools`. A decisão em si é `decidirCom()` do contrato (a mesma do MotorSimulado), com o caminho da
+ * entrada já resolvido (links simbólicos) e as restrições da execução antes (Bash, apagar, lote; ver trava.ts).
  */
 
 export interface AvisosDoAprovador {
@@ -41,7 +43,7 @@ export class Licencas {
   }
 }
 
-export function criarAprovador(ex: ExecucaoEmCurso, servicos: ServicosDoMotor, avisos: AvisosDoAprovador, licencas: Licencas): CanUseTool {
+export function criarAprovador(ex: ExecucaoEmCurso, raiz: string, servicos: ServicosDoMotor, avisos: AvisosDoAprovador, licencas: Licencas): CanUseTool {
   return async (ferramenta, entrada, opcoes): Promise<PermissionResult> => {
     const { signal, toolUseID } = opcoes;
 
@@ -54,9 +56,9 @@ export function criarAprovador(ex: ExecucaoEmCurso, servicos: ServicosDoMotor, a
       return { behavior: "allow", updatedInput: { ...entrada, questions: perguntas, ...r } };
     }
 
-    const veredito = decidir(ex.execucao.origem, ferramenta, ex.colunas);
-    if (veredito === "negar") return { behavior: "deny", message: "Bloqueado para esta execução (coluna Nunca das permissões)." };
-    if (veredito === "liberar") return { behavior: "allow", updatedInput: entrada };
+    const d0 = decidirNaExecucao(ex, ferramenta, entrada, raiz);
+    if (d0.veredito === "negar") return { behavior: "deny", message: d0.motivo ?? "Bloqueado para esta execução." };
+    if (d0.veredito === "liberar") return { behavior: "allow", updatedInput: entrada };
 
     const resumo = resumoDaAcao(ferramenta, entrada);
     avisos.aoPedirAprovacao(toolUseID, ferramenta, entrada, resumo);

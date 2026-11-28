@@ -1,13 +1,15 @@
 import type { HookCallback, HookCallbackMatcher, HookEvent, HookJSONOutput } from "@anthropic-ai/claude-agent-sdk";
-import { existsSync, realpathSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
-import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { isAbsolute, relative, resolve, sep } from "node:path";
 import { analisarNota } from "../../cofre/formato.ts";
+import { travaDeCaminho } from "../../contrato/aprovacao.ts";
 import type { EventoDoMotor, ExecucaoEmCurso } from "../../contrato/execucao.ts";
 import { validarFrontmatter } from "../../contrato/notas.ts";
 import type { ServicoGit } from "../../contrato/servicos.ts";
 import { lerDonos, type DonoDeApp } from "./manifesto.ts";
 import { talvez } from "./servicos.ts";
+import { comCaminhoReal, real, restricaoDaExecucao } from "./trava.ts";
 
 /**
  * Os ganchos em código (`options.hooks`), conferidos em https://code.claude.com/docs/en/agent-sdk/hooks.md e nos
@@ -20,39 +22,26 @@ import { talvez } from "./servicos.ts";
  *   protege as notas de app mesmo com `Edit(/**)` liberado no `settings.json` do cofre;
  * - `PostToolUse`: `input.tool_response` é a saída; devolver `{ decision: "block", reason }` mostra o motivo ao
  *   Claude (a ferramenta já rodou), e `hookSpecificOutput.additionalContext` acrescenta o texto ao resultado;
- * - o matcher `"Write|Edit|NotebookEdit"` é uma lista de nomes exatos (só letras e `|`);
+ * - o matcher `"Write|Edit|MultiEdit|NotebookEdit"` é uma lista de nomes exatos (só letras e `|`); sem matcher, o
+ *   gancho roda para toda ferramenta (é assim o `PreToolUse`, segunda camada da trava de docs/contrato.md §5);
  * - os ganchos em código também disparam dentro de subagentes.
  *
- * O gancho cobre as ferramentas de arquivo. Escrita por `Bash` fica com as regras `deny` (`Bash(rm *)`…) e com o
- * modo `default`, que pede permissão.
+ * `Bash` não existe para o Claude no LifeOS: sai do contexto por `disallowedTools`, e este gancho e o `canUseTool`
+ * negam de novo se chegar.
  */
 
-export const FERRAMENTAS_DE_ARQUIVO = "Write|Edit|NotebookEdit";
+export const FERRAMENTAS_DE_ARQUIVO = "Write|Edit|MultiEdit|NotebookEdit";
+const ESCREVE = new Set(["Write", "Edit", "MultiEdit", "NotebookEdit"]);
+
+const negar = (motivo: string): HookJSONOutput => ({
+  hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: motivo },
+});
 
 /** O caminho que uma chamada de Write/Edit/NotebookEdit quer escrever. */
 export function caminhoDaEntrada(entrada: unknown): string | null {
   const e = (entrada ?? {}) as Record<string, unknown>;
   for (const k of ["file_path", "notebook_path", "path"]) if (typeof e[k] === "string" && e[k]) return e[k] as string;
   return null;
-}
-
-/** Resolve seguindo links simbólicos até o ancestral que existe (o arquivo pode ainda não existir). */
-function real(p: string): string {
-  let atual = p;
-  const resto: string[] = [];
-  while (!existsSync(atual)) {
-    const pai = dirname(atual);
-    if (pai === atual) break;
-    resto.unshift(basename(atual));
-    atual = pai;
-  }
-  let base: string;
-  try {
-    base = realpathSync(atual);
-  } catch {
-    base = atual;
-  }
-  return resto.length ? join(base, ...resto) : base;
 }
 
 export interface Alvo {
@@ -117,14 +106,22 @@ export function criarGanchos(d: DependenciasDosGanchos): Partial<Record<HookEven
   /** `tool_use_id` → o arquivo existia antes (para "criou" × "mudou"). */
   const existia = new Map<string, boolean>();
 
+  /**
+   * Sem matcher: roda para toda ferramenta, antes das regras `allow`. É a segunda camada da trava do `canUseTool`
+   * (Bash, apagar, lote, caminho), e a única para o que o `settings.json` do cofre libera (`Read(/**)`, `Edit(/**)`).
+   */
   const antes: HookCallback = async (input) => {
     if (input.hook_event_name !== "PreToolUse") return {};
-    const caminho = caminhoDaEntrada(input.tool_input);
+    const restricao = restricaoDaExecucao(d.ex, input.tool_name);
+    if (restricao) return negar(restricao);
+    const entrada = (input.tool_input ?? {}) as Record<string, unknown>;
+    const trava = travaDeCaminho(input.tool_name, comCaminhoReal(entrada, d.raiz), { raizDoCofre: real(d.raiz) });
+    if (trava) return negar(trava);
+    if (!ESCREVE.has(input.tool_name)) return {};
+    const caminho = caminhoDaEntrada(entrada);
     if (!caminho) return {};
     const motivo = motivoParaRecusar(d.raiz, caminho, d.ex.execucao.fluxo, await donos());
-    if (motivo) {
-      return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: motivo } };
-    }
+    if (motivo) return negar(motivo);
     const alvo = dentroDoCofre(d.raiz, caminho);
     if (alvo) existia.set(input.tool_use_id, existsSync(alvo.absoluto));
     return {};
@@ -171,7 +168,7 @@ export function criarGanchos(d: DependenciasDosGanchos): Partial<Record<HookEven
   };
 
   return {
-    PreToolUse: [{ matcher: FERRAMENTAS_DE_ARQUIVO, hooks: [antes] }],
+    PreToolUse: [{ hooks: [antes] }],
     PostToolUse: [{ matcher: FERRAMENTAS_DE_ARQUIVO, hooks: [depois] }],
     Stop: [{ hooks: [fim] }],
   };

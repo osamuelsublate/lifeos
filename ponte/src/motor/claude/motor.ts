@@ -3,14 +3,17 @@ import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import type { EventoDoMotor, ExecucaoEmCurso, Motor, ServicosDoMotor } from "../../contrato/execucao.ts";
 import type { Contexto } from "../../nucleo/contexto.ts";
+import { casa, FERRAMENTAS_DE_PUBLICAR, SEMPRE_NEGADAS } from "../../contrato/aprovacao.ts";
+import { ehFerramentaDeApagar } from "../../contrato/execucao.ts";
 import { criarAprovador, Licencas } from "./aprovador.ts";
 import { conectoresDescobertos, TradutorDoStream } from "./etapas.ts";
-import { criarServidorLifeos } from "./ferramentas.ts";
+import { criarServidorLifeos, FERRAMENTAS_DO_LIFEOS } from "./ferramentas.ts";
 import { Fila } from "./fila.ts";
 import { criarGanchos } from "./ganchos.ts";
 import { comandoEquivalente, montarAppend, montarPrompt } from "./prompt.ts";
 import { executorPadrao, type Executor } from "./publicar.ts";
 import { RegistroDoMotor } from "./registro.ts";
+import { apagarPermitido } from "./trava.ts";
 
 /**
  * O motor de verdade: o Claude Agent SDK (prompt §6.2). As opções do `query()` foram conferidas em
@@ -19,7 +22,8 @@ import { RegistroDoMotor } from "./registro.ts";
  * - `permissionMode: "default"` (nunca `bypassPermissions`): o que pede aprovação e não casa com `allow` cai no
  *   `canUseTool`;
  * - `allowedTools` **aprova sem perguntar e não restringe**: entra só o que é livre (ou o lote de `/aplicar-acoes`);
- * - `disallowedTools`: a coluna Nunca + as negações de segurança (§13);
+ * - `disallowedTools`: Bash, a coluna Nunca, as de apagar dos conectores e as negações de segurança (§13);
+ * - `tools` só com `extra.ferramentas` (o lote `/aplicar-acoes`): restringe as embutidas;
  * - `systemPrompt`: sem ele o SDK usa um prompt mínimo, então vai o preset `claude_code` com `append`;
  * - `settingSources` fica de fora: o padrão carrega user, project e local (CLAUDE.md, settings, skills);
  * - `env` **substitui** o ambiente do subprocesso: espalhamos `process.env`;
@@ -85,10 +89,28 @@ export class MotorClaude implements Motor {
     return comandoEquivalente(ex, { teto: this.teto(ex), maxTurnos: this.maxTurnos(ex) });
   }
 
-  /** As negações que valem para toda execução (prompt §13), em cima da coluna Nunca. */
+  /** As negações que valem para toda execução (prompt §13 e docs/contrato.md §5), em cima da coluna Nunca. */
   negadasSempre(): string[] {
     const config = this.o.ctx.config.pastaDeConfig.replace(/\/+$/, "");
-    return ["Bash(rm *)", "Bash(git push *)", "Read(./.env*)", `Read(/${config}/**)`, "Edit(/.git/**)", "Edit(/.lixeira/**)"];
+    return [...SEMPRE_NEGADAS, "Read(./.env*)", `Read(/${config}/**)`, "Edit(/.git/**)", "Edit(/.lixeira/**)"];
+  }
+
+  /**
+   * O que sai do contexto desta execução (`disallowedTools`): Bash, a coluna Nunca, `extra.semFerramentas`, as
+   * ferramentas de apagar dos conectores já descobertos (menos no lote `/aplicar-acoes` que apaga a pedido da pessoa)
+   * e, num lote com `extra.ferramentas`, as ferramentas MCP conhecidas que não estão na lista (a opção `tools` só
+   * restringe as embutidas; conferido em custom-tools.md, 28/11/2026).
+   */
+  semFerramentas(ex: ExecucaoEmCurso, conhecidas: string[]): string[] {
+    const apagar = conhecidas.filter((t) => ehFerramentaDeApagar(t) && !apagarPermitido(ex, t));
+    const lista = ex.extra?.ferramentas;
+    const foraDoLote = lista ? conhecidas.filter((t) => t.startsWith("mcp__") && !lista.some((r) => casa(t, r))) : [];
+    return [...new Set([...this.negadasSempre(), ...ex.colunas.nunca, ...(ex.extra?.semFerramentas ?? []), ...apagar, ...foraDoLote])];
+  }
+
+  /** As ferramentas MCP que a ponte conhece: as do `lifeos` e as do último `system/init`. */
+  private conhecidas(): string[] {
+    return [...new Set([...FERRAMENTAS_DO_LIFEOS.map((n) => `mcp__lifeos__${n}`), ...(this.registro.inicio()?.conectores ?? [])])];
   }
 
   /** As opções do `query()` de uma execução (exportado para os testes conferirem uma a uma). */
@@ -96,7 +118,11 @@ export class MotorClaude implements Motor {
     ex: ExecucaoEmCurso,
     partes: Pick<Options, "canUseTool" | "hooks" | "mcpServers"> & { abortController: AbortController },
   ): Options {
-    const livres = ex.extra?.allowedTools ?? ex.colunas.livre;
+    // allowedTools aprova sem perguntar: só o que é livre, e nunca shell, apagar ou publicar
+    const livres = [...ex.colunas.livre, ...(ex.extra?.allowedTools ?? [])].filter((r) => {
+      const nome = r.replace(/\(.*\)$/, "");
+      return !SEMPRE_NEGADAS.has(nome) && !FERRAMENTAS_DE_PUBLICAR.has(nome) && !ehFerramentaDeApagar(nome);
+    });
     const opcoes: Options = {
       cwd: this.o.ctx.config.pastaDoCofre,
       systemPrompt: { type: "preset", preset: "claude_code", append: montarAppend(ex) },
@@ -106,13 +132,15 @@ export class MotorClaude implements Motor {
       maxTurns: this.maxTurnos(ex),
       permissionMode: "default",
       allowedTools: [...new Set(livres)],
-      disallowedTools: [...new Set([...ex.colunas.nunca, ...this.negadasSempre()])],
+      disallowedTools: this.semFerramentas(ex, this.conhecidas()),
       abortController: partes.abortController,
       env: { ...process.env, LIFEOS_EXECUCAO: ex.execucao.id },
       ...(partes.mcpServers ? { mcpServers: partes.mcpServers } : {}),
       ...(partes.canUseTool ? { canUseTool: partes.canUseTool } : {}),
       ...(partes.hooks ? { hooks: partes.hooks } : {}),
     };
+    // `tools` restringe as ferramentas embutidas que o Claude vê (as MCP não: ver semFerramentas)
+    if (ex.extra?.ferramentas) opcoes.tools = ex.extra.ferramentas.filter((t) => !t.startsWith("mcp__"));
     if (ex.pedido.sessao) opcoes.resume = ex.pedido.sessao;
     if (ex.pedido.esforco) opcoes.effort = ex.pedido.esforco;
     return opcoes;
@@ -145,6 +173,7 @@ export class MotorClaude implements Motor {
     const ctxFerramentas = { servicos: this.o.ctx.servicos, ...(this.o.ctx.eventos ? { eventos: this.o.ctx.eventos } : {}) };
     const canUseTool = criarAprovador(
       ex,
+      raiz,
       servicos,
       {
         aoPerguntar: (id, perguntas) => emitir([{ tipo: "pergunta", id, perguntas }]),
@@ -163,7 +192,7 @@ export class MotorClaude implements Motor {
         canUseTool,
         hooks: criarGanchos({ raiz, ex, ctx: this.o.ctx, emitir }),
         mcpServers: {
-          lifeos: criarServidorLifeos({ ctx: ctxFerramentas, ex, raiz, emitir, licencas, exec: this.exec }, this.o.ctx.versao),
+          lifeos: criarServidorLifeos({ ctx: ctxFerramentas, ex, raiz, emitir, licencas, exec: this.exec, fuso: this.o.ctx.config.fuso }, this.o.ctx.versao),
         },
       });
       const q = query({ prompt: montarPrompt(ex, !!sessaoAnterior), options: opcoes });

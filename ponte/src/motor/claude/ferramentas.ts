@@ -3,6 +3,8 @@ import { existsSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { z } from "zod";
+import { RepositorioDeRotinas, regraDaAcao } from "../../agendador/rotinas.ts";
+import { SEMPRE_NEGADAS } from "../../contrato/aprovacao.ts";
 import { TIPOS_ENTREGA } from "../../contrato/notas.ts";
 import type { EventoDoMotor, ExecucaoEmCurso } from "../../contrato/execucao.ts";
 import {
@@ -16,6 +18,7 @@ import {
 } from "../../contrato/servicos.ts";
 import type { Licencas } from "./aprovador.ts";
 import { caminhoDoManifesto, escreverYaml, lerYaml, validarManifesto } from "./manifesto.ts";
+import { dentroDoCofre } from "./ganchos.ts";
 import { despublicarArtefato, publicarArtefato, type Executor } from "./publicar.ts";
 import { talvez, type ServicoTarefas } from "./servicos.ts";
 
@@ -36,6 +39,8 @@ export interface DependenciasDasFerramentas {
   emitir(evs: EventoDoMotor[]): void;
   licencas: Licencas;
   exec: Executor;
+  /** Para a data das regras ensinadas. */
+  fuso?: string;
 }
 
 type Resultado = { content: Array<{ type: "text"; text: string }>; isError?: boolean };
@@ -172,6 +177,7 @@ export function criarFerramentas(d: DependenciasDasFerramentas): SdkMcpToolDefin
     {
       slug: z.string().min(1),
       manifesto: z.record(z.string(), z.unknown()).optional().describe("O manifesto inteiro; sem ele, a ponte lê o app.yaml do slug"),
+      claude_md: z.string().optional().describe("O CLAUDE.md da pasta do app novo (a ponte grava; o Claude não escreve CLAUDE.md)"),
     },
     async (a) =>
       protegido(async () => {
@@ -199,8 +205,92 @@ export function criarFerramentas(d: DependenciasDasFerramentas): SdkMcpToolDefin
           await writeFile(abs, texto, "utf8");
         }
         d.emitir([{ tipo: "arquivo", caminho, op: existia ? "mudou" : "criou" }]);
+        let nota = "";
+        if (a.claude_md?.trim()) {
+          const doApp = `${v.manifesto.pasta}CLAUDE.md`;
+          const absDoApp = join(d.raiz, doApp);
+          if (!dentroDoCofre(d.raiz, absDoApp)) return falha("A pasta do app sai do cofre.");
+          if (existsSync(absDoApp)) {
+            if ((await readFile(absDoApp, "utf8")) !== a.claude_md) {
+              nota = ` O ${doApp} já existia e não foi trocado (para acrescentar uma regra, use mcp__lifeos__regra_ensinar).`;
+            }
+          } else {
+            const conteudo = a.claude_md.endsWith("\n") ? a.claude_md : a.claude_md + "\n";
+            if (cofre) await cofre.gravarTexto(doApp, conteudo, autor);
+            else {
+              await mkdir(dirname(absDoApp), { recursive: true });
+              await writeFile(absDoApp, conteudo, "utf8");
+            }
+            d.emitir([{ tipo: "arquivo", caminho: doApp, op: "criou" }]);
+          }
+        }
         ctx.eventos?.mudou({ recurso: "apps", id: a.slug, op: existia ? "mudou" : "criou", dado: v.manifesto });
-        return ok(`App registrado: ${v.manifesto.nome} (${caminho}).`);
+        return ok(`App registrado: ${v.manifesto.nome} (${caminho}).${nota}`);
+      }),
+  );
+
+  const acaoDaRotina = z.union([z.string().min(1), z.object({ txt: z.string().optional(), ferramenta: z.string().optional() })]);
+  const rotinaCriar = tool(
+    "rotina_criar",
+    "Cria uma rotina em .lifeos/rotinas/<id>.yaml, sempre pausada (a pessoa liga quando quiser). Bash não entra em coluna nenhuma.",
+    {
+      id: z.string().optional().describe("Sem ele, sai do nome"),
+      nome: z.string().min(1),
+      descricao: z.string().optional(),
+      skill: z.string().min(1).describe("O prompt: /nome-da-skill e, se quiser, argumentos"),
+      quando: z.record(z.string(), z.unknown()).describe('{ frequencia: diaria|dias_uteis|semanal|mensal, dias?, hora: "HH:MM" }'),
+      modelo: z.enum(["haiku", "sonnet", "opus", "fable"]).optional(),
+      teto_usd: z.number().positive().optional(),
+      livre: z.array(acaoDaRotina).optional(),
+      aprovacao: z.array(acaoDaRotina).optional(),
+      nunca: z.array(acaoDaRotina).optional(),
+      avisa: z.union([z.string(), z.array(z.string())]).optional(),
+      perdida: z.enum(["rodar", "pular"]).optional(),
+    },
+    async (a) =>
+      protegido(async () => {
+        for (const col of ["livre", "aprovacao", "nunca"] as const) {
+          for (const acao of a[col] ?? []) {
+            const regra = regraDaAcao(acao);
+            if (regra && SEMPRE_NEGADAS.has(regra.replace(/\(.*\)$/, "").trim())) {
+              return falha(`Rotina recusada: ${regra} não entra em coluna nenhuma (o LifeOS não dá shell ao Claude).`);
+            }
+          }
+        }
+        const { id, ...campos } = a;
+        const lida = new RepositorioDeRotinas(d.raiz).criar({ ...campos, ligada: false }, id);
+        d.emitir([{ tipo: "arquivo", caminho: lida.arquivo, op: "criou" }]);
+        ctx.eventos?.mudou({ recurso: "rotinas", id: lida.id, op: "criou", dado: lida.dado });
+        return ok(`Rotina criada, pausada: ${lida.id} (${lida.arquivo}).`);
+      }),
+  );
+
+  const regraEnsinar = tool(
+    "regra_ensinar",
+    'Acrescenta uma regra que a pessoa ensinou na seção "Regras ensinadas" do CLAUDE.md de uma pasta (ex.: email). Uma linha.',
+    { pasta: z.string().min(1).describe("A pasta no cofre, ex.: email"), texto: z.string().min(1).max(300).describe("A regra, em uma linha") },
+    async (a) =>
+      protegido(async () => {
+        const pasta = a.pasta.trim().replace(/^\.\//, "").replace(/\/+$/, "");
+        if (!pasta || pasta === "." || pasta.split("/").some((p) => p === "" || p.startsWith("."))) {
+          return falha("Pasta inválida: use uma pasta do cofre (ex.: email), sem pastas ocultas.");
+        }
+        const caminho = `${pasta}/CLAUDE.md`;
+        const abs = join(d.raiz, caminho);
+        const alvo = dentroDoCofre(d.raiz, abs);
+        if (!alvo || alvo.relativo !== caminho) return falha("Essa pasta sai do cofre.");
+        const linha = `- ${hojeEm(d.fuso)} · ${a.texto.replace(/\s+/g, " ").replace(/<!--|-->/g, "").trim()}`;
+        const existia = existsSync(abs);
+        const atual = existia ? await readFile(abs, "utf8") : `# ${pasta}\n`;
+        const novo = acrescentarRegra(atual, linha);
+        const cofre = talvez<ServicoCofre>(ctx, "cofre");
+        if (cofre) await cofre.gravarTexto(caminho, novo, autor);
+        else {
+          await mkdir(dirname(abs), { recursive: true });
+          await writeFile(abs, novo, "utf8");
+        }
+        d.emitir([{ tipo: "arquivo", caminho, op: existia ? "mudou" : "criou" }]);
+        return ok(`Regra guardada em ${caminho}.`);
       }),
   );
 
@@ -260,7 +350,42 @@ export function criarFerramentas(d: DependenciasDasFerramentas): SdkMcpToolDefin
       }),
   );
 
-  return [entregar, notificar, propor, tarefasCriar, tarefasAtualizar, appRegistrar, acaoResultado, publicar, despublicar];
+  return [entregar, notificar, propor, tarefasCriar, tarefasAtualizar, appRegistrar, rotinaCriar, regraEnsinar, acaoResultado, publicar, despublicar];
+}
+
+/** Os nomes das ferramentas do servidor `lifeos` (sem o prefixo `mcp__lifeos__`). */
+export const FERRAMENTAS_DO_LIFEOS = [
+  "entregar",
+  "notificar",
+  "propor",
+  "tarefas_criar",
+  "tarefas_atualizar",
+  "app_registrar",
+  "rotina_criar",
+  "regra_ensinar",
+  "acao_resultado",
+  "publicar_artefato",
+  "despublicar_artefato",
+];
+
+/** `AAAA-MM-DD` no fuso da pessoa. */
+export function hojeEm(fuso = "America/Sao_Paulo", agora = new Date()): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: fuso, year: "numeric", month: "2-digit", day: "2-digit" }).format(agora);
+}
+
+/** Põe a linha no fim da seção "## Regras ensinadas" (cria a seção no fim do arquivo, se não existe). */
+export function acrescentarRegra(texto: string, linha: string): string {
+  const linhas = texto.replace(/\s+$/, "").split("\n");
+  const i = linhas.findIndex((l) => /^##\s+Regras ensinadas\s*$/i.test(l));
+  if (i < 0) return `${linhas.join("\n")}\n\n## Regras ensinadas\n\n${linha}\n`;
+  let fim = linhas.findIndex((l, k) => k > i && /^#{1,2}\s/.test(l));
+  if (fim < 0) fim = linhas.length;
+  let pos = fim;
+  while (pos - 1 > i && linhas[pos - 1]!.trim() === "") pos--;
+  const antes = linhas.slice(0, pos);
+  if (pos - 1 === i) antes.push("");
+  const depois = fim < linhas.length ? ["", ...linhas.slice(fim)] : [];
+  return [...antes, linha, ...depois].join("\n") + "\n";
 }
 
 /** As ferramentas que nunca passam por `allowedTools`: publicar sempre pergunta (`permission_policy: "always_ask"`). */

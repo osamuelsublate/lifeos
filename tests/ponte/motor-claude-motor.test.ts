@@ -83,7 +83,7 @@ describe("motor-claude: MotorClaude.executar com o query injetado", () => {
     expect(o.env).toMatchObject({ LIFEOS_EXECUCAO: "x7", PATH: process.env.PATH });
     expect(o.allowedTools).toEqual(["Read", "mcp__claude_ai_Google_Calendar__list_events"]);
     expect(o.allowedTools).not.toContain("mcp__claude_ai_Gmail__send_message");
-    expect(o.disallowedTools).toEqual(expect.arrayContaining(["mcp__claude_ai_Google_Calendar__delete_event", "Bash(rm *)", "Bash(git push *)", "Read(./.env*)", `Read(/${config.pastaDeConfig}/**)`]));
+    expect(o.disallowedTools).toEqual(expect.arrayContaining(["mcp__claude_ai_Google_Calendar__delete_event", "Bash", "BashOutput", "KillShell", "Read(./.env*)", `Read(/${config.pastaDeConfig}/**)`]));
     expect(o.systemPrompt).toEqual({ type: "preset", preset: "claude_code", append: expect.stringContaining(REGRAS_DO_LIFEOS) });
     const append = (o.systemPrompt as { append: string }).append;
     expect(append).toContain("A pessoa está vendo: Início › Hoje.");
@@ -94,16 +94,50 @@ describe("motor-claude: MotorClaude.executar com o query injetado", () => {
     expect(typeof o.canUseTool).toBe("function");
   });
 
-  it("o lote /aplicar-acoes usa extra.allowedTools e extra.maxTurnos", async () => {
+  function comConectoresConhecidos(motor: MotorClaude) {
+    motor.registro.gravarInicio({
+      versao: "2.1.332",
+      conectores: ["mcp__claude_ai_Google_Calendar__list_events", "mcp__claude_ai_Google_Calendar__update_event", "mcp__claude_ai_Google_Calendar__delete_event", "mcp__claude_ai_Gmail__send_message"],
+      servidores: [],
+      skills: [],
+      em: "2026-11-28T10:00:00.000Z",
+    });
+  }
+
+  it("toda execução tira Bash e as ferramentas de apagar dos conectores conhecidos; allowedTools nunca leva Bash nem publicar", async () => {
     const { query, chamadas } = falso(async function* () {
       yield* fixture("subagentes");
     });
     const motor = new MotorClaude({ ctx: { config, servicos: new Map() }, query, arquivoDeEstado: null });
-    const allowedTools = ["mcp__claude_ai_Google_Calendar__update_event", "mcp__lifeos__acao_resultado"];
-    await coletar(motor.executar(execucao({ pedido: '/aplicar-acoes [{"id":"a-1"}]', modelo: "haiku" }, { allowedTools, maxTurnos: 6 }), new AbortController().signal, servicos()));
-    expect(chamadas[0]!.options.allowedTools).toEqual(allowedTools);
-    expect(chamadas[0]!.options.maxTurns).toBe(6);
-    expect(chamadas[0]!.options.model).toBe("haiku");
+    comConectoresConhecidos(motor);
+    const ex = execucao({}, { semFerramentas: ["WebSearch"] });
+    ex.colunas.livre.push("Bash", "Bash(git log *)", "mcp__lifeos__publicar_artefato");
+    await coletar(motor.executar(ex, new AbortController().signal, servicos()));
+    const o = chamadas[0]!.options;
+    expect(o.disallowedTools).toEqual(expect.arrayContaining(["Bash", "mcp__claude_ai_Google_Calendar__delete_event", "WebSearch"]));
+    expect(o.disallowedTools).not.toContain("mcp__claude_ai_Gmail__send_message");
+    expect(o.allowedTools).toEqual(["Read", "mcp__claude_ai_Google_Calendar__list_events"]);
+    expect(o.tools).toBeUndefined();
+  });
+
+  it("o lote /aplicar-acoes restringe com extra.ferramentas: tools (embutidas) + disallowedTools (MCP fora da lista); apagar só se a lista traz", async () => {
+    const { query, chamadas } = falso(async function* () {
+      yield* fixture("subagentes");
+    });
+    const motor = new MotorClaude({ ctx: { config, servicos: new Map() }, query, arquivoDeEstado: null });
+    comConectoresConhecidos(motor);
+    const ferramentas = ["mcp__claude_ai_Google_Calendar__update_event", "mcp__claude_ai_Google_Calendar__delete_event", "mcp__lifeos__acao_resultado"];
+    const ex = execucao({ pedido: '/aplicar-acoes [{"id":"a-1","tipo":"evento_apagar"}]', modelo: "haiku" }, { ferramentas, maxTurnos: 6 });
+    ex.execucao.fluxo = "/aplicar-acoes";
+    ex.colunas.nunca = []; // a coluna Nunca vence até o lote (o lado seguro)
+    await coletar(motor.executar(ex, new AbortController().signal, servicos()));
+    const o = chamadas[0]!.options;
+    expect(o.tools).toEqual([]); // nenhuma embutida
+    expect(o.disallowedTools).toEqual(expect.arrayContaining(["mcp__claude_ai_Gmail__send_message", "mcp__claude_ai_Google_Calendar__list_events", "mcp__lifeos__entregar"]));
+    expect(o.disallowedTools).not.toContain("mcp__claude_ai_Google_Calendar__delete_event");
+    expect(o.disallowedTools).not.toContain("mcp__lifeos__acao_resultado");
+    expect(o.maxTurns).toBe(6);
+    expect(o.model).toBe("haiku");
   });
 
   it("rotina: a aprovação no meio do stream vira 'Aguardar você' + evento aprovacao, e segue", async () => {

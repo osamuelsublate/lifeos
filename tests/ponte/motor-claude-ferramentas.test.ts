@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { analisarNota } from "../../ponte/src/cofre/formato.ts";
 import type { EventoDoMotor, ExecucaoEmCurso } from "../../ponte/src/contrato/execucao.ts";
 import { Licencas } from "../../ponte/src/motor/claude/aprovador.ts";
-import { criarFerramentas, criarServidorLifeos } from "../../ponte/src/motor/claude/ferramentas.ts";
+import { acrescentarRegra, criarFerramentas, criarServidorLifeos, FERRAMENTAS_DO_LIFEOS, hojeEm } from "../../ponte/src/motor/claude/ferramentas.ts";
 import { lerYaml } from "../../ponte/src/motor/claude/manifesto.ts";
 import type { Executor } from "../../ponte/src/motor/claude/publicar.ts";
 
@@ -44,8 +44,9 @@ describe("motor-claude: o servidor MCP lifeos", () => {
   it("tem as ferramentas da §6.5 e publicar sempre pergunta (always_ask)", () => {
     const { f } = montar();
     expect(Object.keys(f).sort()).toEqual(
-      ["acao_resultado", "app_registrar", "despublicar_artefato", "entregar", "notificar", "propor", "publicar_artefato", "tarefas_atualizar", "tarefas_criar"].sort(),
+      [...FERRAMENTAS_DO_LIFEOS].sort(),
     );
+    expect(FERRAMENTAS_DO_LIFEOS).toEqual(expect.arrayContaining(["rotina_criar", "regra_ensinar", "app_registrar", "publicar_artefato"]));
     const s = criarServidorLifeos({ ctx: { servicos: new Map() }, ex, raiz, emitir: () => {}, licencas: new Licencas(), exec: vi.fn() });
     expect(s.type).toBe("sdk");
     expect(s.name).toBe("lifeos");
@@ -132,6 +133,68 @@ describe("motor-claude: o servidor MCP lifeos", () => {
     expect(lerYaml(readFileSync(join(raiz, ".lifeos/apps/leituras/app.yaml"), "utf8"))).toMatchObject({ pasta: "leituras/", skill: "/leituras" });
     const outro = await chamar("app_registrar", { slug: "outro", manifesto });
     expect(texto(outro)).toContain("não é o da pasta");
+  });
+
+  it("app_registrar grava o CLAUDE.md da pasta do app novo, e não troca um que já existe", async () => {
+    const { chamar, eventos } = montar();
+    const r = await chamar("app_registrar", { slug: "leituras", manifesto, claude_md: "# Leituras\n\nUma nota por livro. Dona: /leituras." });
+    expect(r.isError).toBeUndefined();
+    expect(readFileSync(join(raiz, "leituras/CLAUDE.md"), "utf8")).toBe("# Leituras\n\nUma nota por livro. Dona: /leituras.\n");
+    expect(eventos).toContainEqual({ tipo: "arquivo", caminho: "leituras/CLAUDE.md", op: "criou" });
+    const de_novo = await chamar("app_registrar", { slug: "leituras", manifesto, claude_md: "# Outro" });
+    expect(texto(de_novo)).toContain("já existia e não foi trocado");
+    expect(readFileSync(join(raiz, "leituras/CLAUDE.md"), "utf8")).toContain("Uma nota por livro");
+  });
+
+  it("rotina_criar grava a rotina sempre pausada e recusa Bash em qualquer coluna", async () => {
+    const { chamar, eventos } = montar();
+    const r = await chamar("rotina_criar", {
+      nome: "Leituras da semana",
+      skill: "/leituras",
+      quando: { frequencia: "semanal", dias: ["dom"], hora: "18:00" },
+      modelo: "sonnet",
+      teto_usd: 0.2,
+      livre: ["Read", "mcp__lifeos__entregar"],
+      aprovacao: [],
+      nunca: ["WebFetch"],
+      ligada: true, // ignorado: a ponte força pausada
+    });
+    expect(r.isError, texto(r)).toBeUndefined();
+    const y = lerYaml(readFileSync(join(raiz, ".lifeos/rotinas/leituras-da-semana.yaml"), "utf8")) as Record<string, unknown>;
+    expect(y).toMatchObject({ nome: "Leituras da semana", skill: "/leituras", ligada: false, modelo: "sonnet", cron: expect.any(String) });
+    expect(eventos).toEqual([{ tipo: "arquivo", caminho: ".lifeos/rotinas/leituras-da-semana.yaml", op: "criou" }]);
+
+    for (const col of ["livre", "aprovacao", "nunca"]) {
+      const b = await chamar("rotina_criar", { nome: `Com Bash ${col}`, skill: "/x", quando: { frequencia: "diaria", hora: "07:00" }, [col]: ["Bash(git log *)"] });
+      expect(b.isError, col).toBe(true);
+      expect(texto(b)).toContain("Bash");
+    }
+    const invalida = await chamar("rotina_criar", { nome: "Sem hora", skill: "/x", quando: { frequencia: "nunca" } });
+    expect(invalida.isError).toBe(true);
+  });
+
+  it("regra_ensinar acrescenta na seção Regras ensinadas do CLAUDE.md da pasta", async () => {
+    mkdirSync(join(raiz, "email"), { recursive: true });
+    writeFileSync(
+      join(raiz, "email/CLAUDE.md"),
+      "# E-mail\n\n## Regras ensinadas\n\n<!-- uma por linha -->\n- 2026-11-12 · e-mails de a@exemplo.com → precisa de você\n\n## Outra seção\n\ntexto\n",
+    );
+    const { chamar, eventos } = montar();
+    const r = await chamar("regra_ensinar", { pasta: "email/", texto: "e-mails de\nnews@exemplo.com → newsletters" });
+    expect(r.isError).toBeUndefined();
+    const t = readFileSync(join(raiz, "email/CLAUDE.md"), "utf8");
+    expect(t).toBe(
+      `# E-mail\n\n## Regras ensinadas\n\n<!-- uma por linha -->\n- 2026-11-12 · e-mails de a@exemplo.com → precisa de você\n- ${hojeEm()} · e-mails de news@exemplo.com → newsletters\n\n## Outra seção\n\ntexto\n`,
+    );
+    expect(eventos).toEqual([{ tipo: "arquivo", caminho: "email/CLAUDE.md", op: "mudou" }]);
+    for (const pasta of [".", "", "../fora", ".lifeos", ".claude/skills", "email/../.."]) {
+      expect((await chamar("regra_ensinar", { pasta, texto: "x" })).isError, pasta).toBe(true);
+    }
+  });
+
+  it("acrescentarRegra cria a seção quando falta", () => {
+    expect(acrescentarRegra("# Casa\n\nTexto.\n", "- 2026-11-28 · x")).toBe("# Casa\n\nTexto.\n\n## Regras ensinadas\n\n- 2026-11-28 · x\n");
+    expect(acrescentarRegra("# A\n\n## Regras ensinadas\n", "- y")).toBe("# A\n\n## Regras ensinadas\n\n- y\n");
   });
 
   function artefato(versao = 2) {

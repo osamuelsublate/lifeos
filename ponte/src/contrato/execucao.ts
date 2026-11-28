@@ -137,10 +137,12 @@ export interface ExecucaoEmCurso {
   /** A coluna de permissões que vale para esta execução (da skill, da rotina, de Permissões). */
   colunas: ColunasDePermissao;
   /**
-   * O que vem de `ServicoExecucoes.abrir(pedido, extra)` e não é do pedido do front (o front nunca manda isto):
-   * `allowedTools` do lote `/aplicar-acoes` e o teto de turnos da rotina.
+   * O que vem de `ServicoExecucoes.abrir(pedido, extra)` e não é do pedido do front (o front nunca manda isto).
+   * `ferramentas` vira a opção `tools` (restringe as ferramentas embutidas que o Claude vê; as MCP fora da lista o
+   * motor tira por `disallowedTools` e nega no `canUseTool`/gancho); `semFerramentas` soma em `disallowedTools`;
+   * `allowedTools` só pré-aprova (nunca entra nele o que pede aprovação).
    */
-  extra?: { maxTurnos?: number; allowedTools?: string[] };
+  extra?: { maxTurnos?: number; ferramentas?: string[]; semFerramentas?: string[]; allowedTools?: string[]; dataDoDisparo?: string };
 }
 
 export interface ColunasDePermissao {

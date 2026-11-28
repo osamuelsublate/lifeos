@@ -92,11 +92,30 @@ describe("motor-claude: os ganchos em options.hooks", () => {
     return { g, eventos, pre: g.PreToolUse![0]!.hooks[0]!, pos: g.PostToolUse![0]!.hooks[0]!, stop: g.Stop![0]!.hooks[0]! };
   }
 
-  it("matchers: Write|Edit|NotebookEdit no Pre e no Post; Stop sem matcher", () => {
+  it("matchers: Pre sem matcher (toda ferramenta), Post em Write|Edit|MultiEdit|NotebookEdit, Stop sem matcher", () => {
     const { g } = montar();
-    expect(g.PreToolUse![0]!.matcher).toBe("Write|Edit|NotebookEdit");
-    expect(g.PostToolUse![0]!.matcher).toBe("Write|Edit|NotebookEdit");
+    expect(g.PreToolUse![0]!.matcher).toBeUndefined();
+    expect(g.PostToolUse![0]!.matcher).toBe("Write|Edit|MultiEdit|NotebookEdit");
     expect(g.Stop![0]!.matcher).toBeUndefined();
+  });
+
+  it("PreToolUse é a segunda camada da trava: Bash, leitura fora do cofre, CLAUDE.md, .lifeos/, apagar", async () => {
+    const { pre: h } = montar("/leituras");
+    const negado = { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: expect.any(String) } };
+    expect(await chamar(h, pre("Bash", { command: "ls" }))).toEqual(negado);
+    expect(await chamar(h, pre("Read", { file_path: "/etc/hostname" }))).toEqual(negado);
+    expect(await chamar(h, pre("Read", { file_path: join(raiz, "atalho/segredo.md") }))).toEqual(negado);
+    expect(await chamar(h, pre("Grep", { pattern: "x", path: fora }))).toEqual(negado);
+    expect(await chamar(h, pre("Read", { file_path: join(raiz, ".env") }))).toEqual(negado);
+    expect(await chamar(h, pre("Edit", { file_path: join(raiz, "leituras/CLAUDE.md") }))).toEqual(negado);
+    expect(await chamar(h, pre("Write", { file_path: join(raiz, ".lifeos/apps/leituras/app.yaml") }))).toEqual(negado);
+    expect(await chamar(h, pre("Write", { file_path: join(raiz, ".claude/settings.json") }))).toEqual(negado);
+    expect(await chamar(h, pre("mcp__claude_ai_Google_Calendar__delete_event", { eventId: "e" }))).toEqual(negado);
+    // o que pode: ler e escrever dentro do cofre (a skill dona na pasta do app)
+    expect(await chamar(h, pre("Read", { file_path: join(raiz, "leituras/duna.md") }))).toEqual({});
+    expect(await chamar(h, pre("Grep", { pattern: "x" }))).toEqual({});
+    expect(await chamar(h, pre("Write", { file_path: join(raiz, "leituras/duna.md") }))).toEqual({});
+    expect(await chamar(h, pre("mcp__claude_ai_Google_Calendar__list_events", {}))).toEqual({});
   });
 
   it("PreToolUse nega com permissionDecision deny e o motivo", async () => {
