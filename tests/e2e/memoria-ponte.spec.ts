@@ -12,8 +12,6 @@ import { abrir, subirPonte, type PonteDeTeste } from "./casca-ajuda.ts";
 test.describe.configure({ mode: "serial" });
 let ponte: PonteDeTeste;
 test.beforeAll(async () => {
-  // a origem isolada dos artefatos fica na faixa desta frente (sem ela, a ponte tentaria a 7731, a do usuário)
-  process.env.LIFEOS_PORTA_ARTEFATOS = "7866";
   ponte = await subirPonte(7865);
   // a instalação do cofre de demonstração refaz o índice em segundo plano: espera a árvore ficar completa
   let antes = -1;
@@ -154,6 +152,11 @@ test("uma mudança feita fora do app aparece sem recarregar", async ({ page }) =
 test("uma nota com propriedades inválidas aparece com o aviso e o motivo, e entra em Para rever", async ({ page }) => {
   const c = "ideias/nota-com-estagio-errado.md";
   writeFileSync(arquivo(c), "---\ntipo: nota\nestagio: maduro\ntags: [ideias]\n---\n\n# Nota com estágio errado\n\nO estágio não existe.\n");
+  // a página abre depois que o estado da ponte já tem a nota (o SSE dela sai antes da página existir; o que aparece
+  // com a página aberta é o teste de cima)
+  await expect
+    .poll(async () => (await ponte.api("GET", "/api/estado")).notas.arquivos.find((x: { c: string }) => x.c === c)?.valida, { timeout: 15_000 })
+    .toBe(false);
   await abrir(page, ponte, "memoria");
   await expect(page.locator('[data-tour="mem.rever"]')).toContainText("nota-com-estagio-errado", { timeout: 15_000 });
   await expect(page.locator('[data-tour="mem.rever"]')).toContainText("estagio");

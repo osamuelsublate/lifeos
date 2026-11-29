@@ -11,6 +11,8 @@ const AQUI = fileURLToPath(new URL(".", import.meta.url));
 
 export interface PonteDeTeste {
   url: string;
+  /** A origem isolada dos artefatos desta ponte (a porta dela + 1000). */
+  artefatos: string;
   token: string;
   dados: string;
   cofre: string;
@@ -80,6 +82,7 @@ export async function subirPonte(porta: number): Promise<PonteDeTeste> {
   await api("POST", "/api/instalacao", { pasta: cofre, comeco: "demonstracao" });
   return {
     url,
+    artefatos: `http://127.0.0.1:${porta + 1000}`,
     token,
     dados,
     cofre,

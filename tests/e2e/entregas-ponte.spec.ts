@@ -6,7 +6,6 @@ import { abrir, contador, subirPonte, type PonteDeTeste } from "./casca-ajuda.ts
 test.describe.configure({ mode: "serial" });
 let ponte: PonteDeTeste;
 test.beforeAll(async () => {
-  process.env.LIFEOS_PORTA_ARTEFATOS = "7905"; // a origem isolada dos artefatos, na faixa da frente (nunca a 7731 do usuário)
   ponte = await subirPonte(7904);
 });
 test.afterAll(async () => {
@@ -125,7 +124,7 @@ test("o artefato embutido na entrega sai da origem isolada", async ({ page }) =>
   await naLoja(page, (l, [x, a]) => { const r = l.exec(x); r.entrega = { ...r.entrega, id: r.entrega.id + "-a", artefato: a }; l.avisar(); }, [id, slug] as [string, string]);
   const f = page.locator(`[data-tour="entrega.artefato"] iframe[data-art="${slug}"]`);
   await expect(f).toHaveCount(1);
-  await expect.poll(() => f.getAttribute("src")).toMatch(new RegExp(`^http://127\\.0\\.0\\.1:7905/v/${slug}/`));
+  await expect.poll(() => f.getAttribute("src")).toMatch(new RegExp(`^${ponte.artefatos.replace(/\./g, "\\.")}/v/${slug}/`));
   await expect(f).toHaveAttribute("sandbox", "allow-scripts");
   expect(await f.getAttribute("srcdoc")).toBeNull();
 });
