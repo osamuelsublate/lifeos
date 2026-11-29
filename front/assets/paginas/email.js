@@ -92,7 +92,7 @@ function etiquetas(loja, m, { dom = true } = {}) {
         : ex === 'feito' || m.respondido || env?.estado === 'enviado' ? '<span class="gm-et ok">respondido</span>'
           : m.rascunho && !m.feito ? '<span class="gm-et marca">rascunho pronto</span>' : '';
   const pend = caixa.pendente(m.id) ? '<span class="gm-et pend" title="A mudança já vale aqui; falta o Gmail confirmar">pendente</span>' : '';
-  return `${pend}${estado}${dom && d ? `<span class="gm-et dom" style="--dc:${corDe(d.id)}" data-lente="${atr(d.id)}" title="Ver só os e-mails de ${atr(d.nome)}">${d.nome}</span>` : ''}`;
+  return `${pend}${estado}${dom && d ? `<span class="gm-et dom" style="--dc:${corDe(d.id)}" data-lente="${atr(d.id)}" title="Ver só os e-mails de ${atr(d.nome)}">${atr(d.nome)}</span>` : ''}`;
 }
 
 // as opções do adiar (a ponte aceita até um ano à frente)

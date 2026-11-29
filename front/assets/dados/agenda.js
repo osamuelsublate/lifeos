@@ -10,6 +10,7 @@
 import { eventosGerados } from './_volume.js';
 import { loja } from '../loja.js';
 import { ponte } from '../ponte.js';
+import { corSegura } from './dominios.js';
 
 const min = (m) => Date.now() - m * 60e3;
 
@@ -277,7 +278,7 @@ if (!ponte.ligada) eventos.push(...eventosGerados(-21, 14)); // o volume (dados/
 const CAL_DO_DOMINIO = { trabalho: 'trabalho', pessoas: 'pessoal', casa: 'casa', saude: 'saude', lazer: 'lazer', financas: 'casa', estudos: 'pessoal' };
 for (const x of eventos) x.cal ??= CAL_DO_DOMINIO[x.dominio] || 'pessoal';
 export const calendario = (id) => CALENDARIOS.find((c) => c.id === id) || null;
-export const corDoCal = (id) => calendario(id)?.cor || 'var(--neutro)';
+export const corDoCal = (id) => corSegura(calendario(id)?.cor || 'var(--neutro)');
 export function criarCalendario(nome, cor) {
   const n = String(nome || '').trim(); if (!n || CALENDARIOS.some((c) => c.nome.toLowerCase() === n.toLowerCase())) return null;
   let id = n.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'agenda', k = 2;

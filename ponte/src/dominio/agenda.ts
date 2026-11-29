@@ -277,7 +277,7 @@ export function eventoParaApi(ev: EventoLido, agendas: Map<string, Agenda>, fuso
     caminho: ev.caminho,
     agenda: String(fm.agenda ?? ""),
     cal: String(fm.agenda ?? ""),
-    cor: ag?.cor ?? "var(--neutro)",
+    cor: corValida(ag?.cor),
     titulo: String(fm.titulo ?? ""),
     nome: String(fm.titulo ?? ""),
     data: t.data,
@@ -433,7 +433,7 @@ export function criarServicoAgenda(ctx: Contexto) {
         const a = Agenda.safeParse({
           id: o.id,
           nome: typeof o.nome === "string" && o.nome.trim() ? o.nome : o.id,
-          ...(typeof o.cor === "string" && o.cor ? { cor: o.cor } : {}),
+          ...(typeof o.cor === "string" && o.cor ? { cor: corValida(o.cor) } : {}),
           tipo: "google",
           externo_id: typeof o.externo_id === "string" ? o.externo_id : o.id,
         });
@@ -949,3 +949,9 @@ export function criarServicoAgenda(ctx: Contexto) {
   return s;
 }
 export type ServicoAgendaImpl = ReturnType<typeof criarServicoAgenda>;
+
+/** Uma cor que pode ir para o front: `#rgb`…`#rrggbbaa`, `var(--nome)` ou um nome da paleta (letras). O resto vira a neutra. */
+export function corValida(c: unknown): string {
+  const n = typeof c === "string" ? c.trim() : "";
+  return /^#[0-9a-fA-F]{3,8}$/.test(n) || /^var\(--[a-z0-9-]+\)$/.test(n) || /^[a-zA-ZÀ-ú]{2,20}$/.test(n) ? n : "var(--neutro)";
+}

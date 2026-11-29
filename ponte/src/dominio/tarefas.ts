@@ -173,7 +173,7 @@ export function listaParaApi(n: NotaLida) {
     id,
     caminho: n.caminho,
     nome: String(n.fm.nome ?? capitalizar(id)),
-    cor: (n.fm.cor as string | undefined) ?? "var(--neutro)",
+    cor: corValida(n.fm.cor),
     icone: (n.fm.icone as string | undefined) ?? "list",
     ic: (n.fm.icone as string | undefined) ?? "list",
     ordem: typeof n.fm.ordem === "number" ? n.fm.ordem : 0,
@@ -458,4 +458,10 @@ export function criarServicoTarefas(ctx: Contexto): ServicoTarefasImpl {
     },
   };
   return s;
+}
+
+/** Uma cor que pode ir para o front: `#rgb`…`#rrggbbaa`, `var(--nome)` ou um nome da paleta (letras). O resto vira a neutra. */
+export function corValida(c: unknown): string {
+  const n = typeof c === "string" ? c.trim() : "";
+  return /^#[0-9a-fA-F]{3,8}$/.test(n) || /^var\(--[a-z0-9-]+\)$/.test(n) || /^[a-zA-ZÀ-ú]{2,20}$/.test(n) ? n : "var(--neutro)";
 }

@@ -138,12 +138,15 @@ export function cspDoApp(c: Pick<Config, "portaArtefatos">): string {
   return [
     "default-src 'self'",
     // sem 'unsafe-inline': o tema antes de pintar é assets/tema.js; nenhum script em linha nem handler onclick="…"
-    "script-src 'self' https://cdn.jsdelivr.net https://unpkg.com https://cdnjs.cloudflare.com",
+    // só o three.js (o 3D do protótipo), pelo caminho exato: CDNs inteiras deixariam um HTML injetado carregar
+    // qualquer script publicado lá (revisão de segurança de 29/11)
+    "script-src 'self' https://cdn.jsdelivr.net/npm/three@0.170.0/",
     "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
     "font-src 'self' data: https://fonts.gstatic.com",
     "img-src 'self' data: blob:",
     "media-src 'self' blob:",
-    "connect-src 'self' https://cdn.jsdelivr.net https://unpkg.com",
+    "connect-src 'self'",
+    "form-action 'self'",
     `frame-src ${origemDosArtefatos(c)}`,
     "worker-src 'self' blob:",
     "object-src 'none'",

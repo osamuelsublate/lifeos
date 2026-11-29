@@ -168,7 +168,7 @@ export function gravarAoSair() {
   if (!LIGADA || PENDENTE.texto === null) return;
   const token = document.querySelector('meta[name="lifeos-token"]')?.content;
   try {
-    fetch(`/api/diario/${D.HOJE}`, { method: 'PUT', keepalive: true, headers: { 'X-LifeOS-Token': token, 'Content-Type': 'application/json' }, body: JSON.stringify({ texto: PENDENTE.texto }) });
+    fetch(`/api/diario/${D.HOJE}`, { method: 'PUT', keepalive: true, headers: { 'X-LifeOS-Token': token, 'Content-Type': 'application/json' }, body: JSON.stringify({ texto: PENDENTE.texto }) }).catch(() => {});
   } catch { /* a página já foi */ }
 }
 if (LIGADA) addEventListener('pagehide', gravarAoSair);

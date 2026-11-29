@@ -256,7 +256,7 @@ function montar(el, app, vista) {
       <div class="agd-li-sec" data-tour="agd.cal-agendas"><div class="agd-li-t"><span>Agendas de eventos</span><button class="btn-ic nu" id="agd-nova-agenda" title="Nova agenda">${svg('plus')}</button></div>
         ${CALENDARIOS.map((c) => `<label class="agd-li agd-filtro"><input type="checkbox" data-fora-cal="${c.id}" style="accent-color:${c.cor}" ${S.cal.foraCal.has(c.id) ? '' : 'checked'}><span>${esc(c.nome)}</span><button type="button" class="agd-bola-b" id="agd-corcal-${c.id}" data-cor-cal="${c.id}" style="--dc:${c.cor}" title="Mudar a cor da agenda ${atr(c.nome)}"></button></label>`).join('')}</div>
       <div class="agd-li-sec" data-tour="agd.cal-listas"><div class="agd-li-t"><span>Listas de tarefas</span></div>
-        ${DOMINIOS.filter((d) => loja.naLente(d.id)).map((d) => `<label class="agd-li agd-filtro"><input type="checkbox" data-fora="${d.id}" style="accent-color:${cor(d.id)}" ${S.cal.fora.has(d.id) ? '' : 'checked'}><span>${d.nome}</span><button type="button" class="agd-bola-b" id="agd-cor-${d.id}" data-cor-lista="${d.id}" style="--dc:${cor(d.id)}" title="Mudar a cor da lista ${atr(d.nome)}"></button></label>`).join('')}
+        ${DOMINIOS.filter((d) => loja.naLente(d.id)).map((d) => `<label class="agd-li agd-filtro"><input type="checkbox" data-fora="${atr(d.id)}" style="accent-color:${cor(d.id)}" ${S.cal.fora.has(d.id) ? '' : 'checked'}><span>${atr(d.nome)}</span><button type="button" class="agd-bola-b" id="agd-cor-${atr(d.id)}" data-cor-lista="${atr(d.id)}" style="--dc:${cor(d.id)}" title="Mudar a cor da lista ${atr(d.nome)}"></button></label>`).join('')}
         <label class="agd-li agd-filtro" data-tour="agd.cal-habitos"><input type="checkbox" id="agd-cal-hab" ${S.cal.habitos ? 'checked' : ''}>${svg('flame')}<span>Hábitos com horário</span></label>
         <div class="agd-legenda" data-tour="agd.cal-legenda"><span><i class="ev"></i>Evento</span><span><i class="t"></i>Tarefa</span><span><i class="prop"></i>Proposta do Claude</span></div></div>
       <div class="agd-li-sec" data-tour="agd.conflitos"><div class="agd-li-t"><span>Conflitos</span><small>${conflitos.filter((c) => !c.resolvido).length}</small></div>${conflitos.map((c) => conflitoHtml(app, c)).join('')}</div>`;
@@ -554,7 +554,7 @@ function montar(el, app, vista) {
     m?.addEventListener('click', (ev) => { const x = ev.target.closest('[data-prio]'); if (x) defTarefa(t.id, 'prioridade', +x.dataset.prio || 0); });
   }
   function menuLista(b, t) {
-    const m = app.menu(b, `<h4>Mover para</h4><button data-mlista="">${svg('inbox')}Caixa de entrada</button>${DOMINIOS.map((d) => `<button data-mlista="${d.id}"><i class="agd-bola" style="--dc:${cor(d.id)}"></i>${d.nome}${t.dominio === d.id ? svg('check') : ''}</button>`).join('')}`);
+    const m = app.menu(b, `<h4>Mover para</h4><button data-mlista="">${svg('inbox')}Caixa de entrada</button>${DOMINIOS.map((d) => `<button data-mlista="${atr(d.id)}"><i class="agd-bola" style="--dc:${cor(d.id)}"></i>${atr(d.nome)}${t.dominio === d.id ? svg('check') : ''}</button>`).join('')}`);
     m?.addEventListener('click', (ev) => { const x = ev.target.closest('[data-mlista]'); if (x) { defTarefa(t.id, 'dominio', x.dataset.mlista || null); app.toast(`Movida para <b>${esc(dominio(x.dataset.mlista)?.nome || 'Caixa de entrada')}</b>.`); } });
   }
   function menuMais(b, t) {
@@ -582,7 +582,7 @@ function montar(el, app, vista) {
       <div class="janela-corpo pilha"><label class="pilha"><span class="neg">Nome</span><input class="entrada" id="agd-nh-nome" placeholder="Ex.: Alongar" autocomplete="off"></label>
         <div class="linha-flex quebra"><label class="pilha"><span class="neg">Repete</span><select class="entrada" id="agd-nh-rep"><option value="dia">Todo dia</option><option value="uteis">Dias úteis</option><option value="semana">Toda semana</option></select></label>
           <label class="pilha"><span class="neg">Horário (opcional)</span><input class="entrada" type="time" id="agd-nh-ini"></label>
-          <label class="pilha"><span class="neg">Lista</span><select class="entrada" id="agd-nh-dom">${DOMINIOS.map((d) => `<option value="${d.id}" ${d.id === 'saude' ? 'selected' : ''}>${d.nome}</option>`).join('')}</select></label></div>
+          <label class="pilha"><span class="neg">Lista</span><select class="entrada" id="agd-nh-dom">${DOMINIOS.map((d) => `<option value="${atr(d.id)}" ${d.id === 'saude' ? 'selected' : ''}>${atr(d.nome)}</option>`).join('')}</select></label></div>
         <p class="p suave">Com horário, ele aparece no calendário. A sequência começa hoje.</p></div>
       <div class="janela-pe"><button class="btn" data-fechar>Cancelar</button><button class="btn pri" id="agd-nh-ok">Criar</button></div>`);
     const nome = j.el.querySelector('#agd-nh-nome'); nome.focus();

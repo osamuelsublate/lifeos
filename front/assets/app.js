@@ -10,7 +10,8 @@ import { ponte } from './ponte.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
-const esc = (s = '') => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;');
+// escapa também `>` e as aspas: `esc` é usado dentro de atributos em muitas páginas (revisão de segurança de 29/11)
+const esc = (s = '') => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 /** Para valor de atributo (`title="…"`, `data-x="…"`): escapa também as aspas. */
 const escA = (s = '') => esc(s).replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 const LIGADA = ponte.ligada;
@@ -145,10 +146,13 @@ function casar(caminho) {
     const mol = p.rota.split('/').filter(Boolean);
     if (mol.length !== partes.length) continue;
     const params = {};
-    if (mol.every((m, i) => (m[0] === ':' ? ((params[m.slice(1)] = decodeURIComponent(partes[i])), true) : m === partes[i]))) return { p, params };
+    if (mol.every((m, i) => (m[0] === ':' ? ((params[m.slice(1)] = decodificar(partes[i])), true) : m === partes[i]))) return { p, params };
   }
   return null;
 }
+
+/** `decodeURIComponent` sem quebrar a tela: um `%` malformado no hash fica como veio. */
+function decodificar(x) { try { return decodeURIComponent(x); } catch { return x; } }
 
 let limpar = null, rotaAtual = '', tourAtual = null;
 function ir(caminho) { location.hash = '#/' + String(caminho).replace(/^#?\/?/, ''); }

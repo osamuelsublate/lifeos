@@ -212,7 +212,7 @@ function desenhar() {
       <p class="bv-sobre">${guia ? ROTEIRO[guia.k].nome : 'Agora vamos falar desta página'}</p>
       <h2>${md(tour.nome)}</h2>
       <p class="bv-lead">${md(tour.resumo)}</p>
-      <p class="tour-url"><code>${location.pathname.split('/').pop() || 'index.html'}${location.hash || '#/'}</code> · ${regs.length} regiões</p>
+      <p class="tour-url"><code>${escH(location.pathname.split('/').pop() || 'index.html')}${escH(location.hash || '#/')}</code> · ${regs.length} regiões</p>
       <ol class="tour-lista">${regs.map((r, k) => `<li><em>${k + 1}</em><span>${md(r.titulo)}</span>${r.tipo.map((t) => `<span class="tipo ${t}"><b>${t}</b></span>`).join('')}</li>`).join('')}</ol>
       <div class="tour-acoes">${guia ? `${guia.k > 0 ? '<button class="btn" data-t="voltar" title="Tela anterior do tour">←</button>' : ''}<button class="btn" data-t="pular">Pular esta tela</button>`
         : `<button class="btn" data-t="fechar">Fechar</button><button class="btn" data-t="completo" title="Um roteiro por todas as ${ROTEIRO.length} telas do LifeOS">Tour completo</button>`}<button class="btn pri" data-t="prox">Começar →</button></div>`;
@@ -254,3 +254,6 @@ function posicionar() {
   }
   card.style.left = pos[0] + 'px'; card.style.top = pos[1] + 'px';
 }
+
+/** O endereço da tela no cartão do tour, escapado (o hash vem da barra de endereço). */
+function escH(s = '') { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }

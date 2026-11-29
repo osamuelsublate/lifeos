@@ -101,7 +101,9 @@ function lerRegistros(saida: string): CommitResumo[] {
     .filter((r) => r.trim())
     .map((r) => {
       const [hash = "", assunto = "", nome = "", quando = "", trailer = "", resto = ""] = r.split(SEP_CAMPO);
-      const execucao = trailer.trim().split(",")[0]?.trim() || null;
+      // o trailer pode vir de um commit de fora (pull, Obsidian Git): só um id simples vale
+      const bruto = trailer.trim().split(",")[0]?.trim() || "";
+      const execucao = /^[A-Za-z0-9_-]{1,64}$/.test(bruto) ? bruto : null;
       const autor = execucao ? "Claude" : assunto.startsWith("você:") ? "você" : nome;
       const arquivos = resto
         .split("\n")

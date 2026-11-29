@@ -228,5 +228,5 @@ export function guardarArranjo(arranjo) {
 if (LIGADA) addEventListener('pagehide', () => {
   if (!pendente) return;
   const token = document.querySelector('meta[name="lifeos-token"]')?.content;
-  try { fetch('/api/preferencias', { method: 'PUT', keepalive: true, headers: { 'X-LifeOS-Token': token, 'Content-Type': 'application/json' }, body: JSON.stringify({ [CHAVE_ARRANJO]: pendente }) }); } catch { /* a página já foi */ }
+  try { fetch('/api/preferencias', { method: 'PUT', keepalive: true, headers: { 'X-LifeOS-Token': token, 'Content-Type': 'application/json' }, body: JSON.stringify({ [CHAVE_ARRANJO]: pendente }) }).catch(() => {}); } catch { /* a página já foi */ }
 });
