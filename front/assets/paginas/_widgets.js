@@ -87,7 +87,7 @@ function usoReal(el, { app, t }) {
   const top = I.maisUsadosNaSemana(3);
   el.querySelector('#ini-uso').innerHTML = barra('Sessão atual', pl.sessao) + barra('Semana · todos os modelos', pl.semana)
     + (t === 'p' ? '' : barra('Semana · Opus', pl.opus))
-    + (t === 'g' || t === 'm' ? `<div class="wd-pl-top"><span>O que mais usou nesta semana <small class="suave">(custo estimado)</small></span>${top.map(([f, v]) => `<div><code>${app.esc(f)}</code><b>${app.usd(v)}</b></div>`).join('') || '<div class="suave">nada nos últimos 7 dias</div>'}</div>` : '')
+    + (t === 'g' || t === 'm' ? `<div class="wd-pl-top"><span>O que mais usou nesta semana <small class="suave">(custo estimado)</small></span>${top.map(([f, v]) => `<div><code>${app.esc(f)}</code><b>${I.custoEstimado(v)}</b></div>`).join('') || '<div class="suave">nada nos últimos 7 dias</div>'}</div>` : '')
     + `<p class="wd-pl-pe">${pl.nome ? `Plano ${app.esc(pl.nome)} · ` : ''}sem cobrança por uso: os limites reiniciam sozinhos; os custos são estimativas</p>`;
 }
 

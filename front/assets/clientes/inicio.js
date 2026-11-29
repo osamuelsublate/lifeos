@@ -172,6 +172,12 @@ export function medidoresDoPlano() {
   const um = (x) => ({ pct: pct(x?.pct ?? x?.percentual ?? x?.utilizacao), reinicia: reinicio(x?.reinicia ?? x?.resetsAt ?? x?.reiniciaEm) });
   return { nome: d.plano?.nome || d.plano || null, sessao: um(lim.sessao), semana: um(lim.semana), opus: um(lim.opus ?? lim.semanaOpus), lido: USO.lido };
 }
+/** "US$ 0,42": o custo estimado de uma execução da ponte (`total_cost_usd`, em dólares), nunca uma fração do plano. */
+export function custoEstimado(v) {
+  const n = Number(v) || 0;
+  if (n > 0 && n < 0.01) return '< US$ 0,01';
+  return `US$ ${n.toFixed(2).replace('.', ',')}`;
+}
 /** O custo estimado por fluxo nos últimos 7 dias (das execuções), do maior para o menor. */
 export function maisUsadosNaSemana(n = 3) {
   const desde = agoraDaPonte() - 7 * 864e5, por = {};
