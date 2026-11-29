@@ -1595,6 +1595,8 @@ export const paginas = [
   // os artefatos: a pasta artefatos/ abre como galeria; cada nota companheira abre como a página do artefato
   { rota: 'memoria/artefatos', area: 'memoria', render: (el, app) => render(el, { ...app, params: { a: 'artefatos' } }), tour: tourGaleria, classe: 'mem-larga', titulo: () => ['artefatos'] },
   { rota: 'memoria/artefatos/:b', area: 'memoria', render: fixa('artefatos'), tour: tourArtefato, classe: 'mem-larga', titulo: (p) => ['artefatos/' + p.b.replace(/\.md$/, '')] },
+  // no cofre real, a nota companheira é artefatos/<slug>/artefato.md (frente artefatos)
+  { rota: 'memoria/artefatos/:b/:c', area: 'memoria', render: fixa('artefatos'), tour: tourArtefato, classe: 'mem-larga', titulo: (p) => ['artefatos/' + p.b + '/' + p.c.replace(/\.md$/, '')] },
   // a nota do dia mora em diario/ (é a entrada do Diário); o endereço antigo, dia/, leva para lá
   { rota: 'memoria/diario/:b', area: 'memoria', render: fixa('diario'), tour: tourDia, classe: 'mem-larga', titulo: (p) => ['diario/' + p.b.replace(/\.md$/, '')] },
   { rota: 'memoria/dia/:b', area: 'memoria', render: (el, app) => { location.replace('#/memoria/diario/' + app.params.b); return null; }, classe: 'mem-larga', titulo: () => [] },

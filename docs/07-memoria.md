@@ -788,6 +788,33 @@ Em todos, por trás, roda a skill `/artefato` (modelo Sonnet): ler as notas, esc
 
 Um artefato pode ficar no Início como widget. Isso se faz **no Início**, não na Memória: Início → **Widgets** → seção **Artefatos** ("um artefato vivo também pode ficar aqui") → marque o artefato. O widget mostra o artefato rodando e o título leva para a página dele. O arranjo do Início fica em `localStorage` (`lifeos-inicio-v2`). Ver a documentação do Início.
 
+#### Na ponte (o LifeOS real)
+
+- **A galeria** é `artefatos/<slug>/artefato.md` + `vN.html` do cofre: `GET /api/artefatos` (a fatia `artefatos` do
+  `/api/estado`, `{ origem, itens }`) e `GET /api/artefatos/:slug` (com o corpo da nota companheira e `urls`). Cada
+  arquivo que muda em `artefatos/<slug>/` (pela ponte, pelo Claude ou fora do app) vira um `muda` com
+  `recurso: "artefatos"`, `id: <slug>`.
+- **A origem isolada**: um segundo servidor da ponte em `http://127.0.0.1:<LIFEOS_PORTA_ARTEFATOS>` (padrão 7731),
+  só leitura, sem cookie, sem token, sem nenhuma rota da API, `Host` exato. O palco, as miniaturas, o widget e a nota
+  que incorpora usam `<iframe sandbox="allow-scripts" src="http://127.0.0.1:7731/v/<slug>/<n>?tema=escuro">`, sem
+  `allow-same-origin`. A CSP dela bloqueia a rede (só as CDNs do design system: jsdelivr, unpkg, cdnjs), tem
+  `sandbox allow-scripts` e `frame-ancestors` só o app; a do app tem `frame-src` só essa origem.
+- **Vivo**: a ponte põe no HTML servido a API `window.lifeos.notas(...)` com o conteúdo das notas de `de` (e só delas),
+  lido na hora do pedido; o iframe nunca fala com a ponte. **Congelar** grava `retrato.json` (as notas daquele dia),
+  que o retrato passa a ler; **Atualizar** grava a `vN+1` (cópia da atual, sua) e volta a ser vivo.
+- **Ações tipo A**: `POST /api/artefatos/:slug/fixar` `{ fixado }`, `…/modo` `{ vivo }`, `…/incorporar` `{ nota }`,
+  `…/exportar` `{ revisado? }` (`{ nome, html }`: o retrato com as notas embutidas, ou o `publico-vN.html` revisado) e
+  `…/despublicar` (Revogar o link). **Virar widget no Início** (Mais) grava a lista `inicio_artefatos` em
+  `PUT /api/preferencias`; o Início lê.
+- **Tipo B**: Novo artefato, Pedir ajuste e Publicar abrem execuções `/artefato …`, `/ajustar-artefato <slug>: …` e
+  `/publicar-artefato <slug> · para: … · validade: …`. Publicar para em Aprovações (`mcp__lifeos__publicar_artefato`);
+  a página mostra "esperando o seu ok" pela aprovação pendente.
+- **A prévia em Aprovações** (para a tela de Aprovações): `GET /api/artefatos/previa/:id` (`:id` é o da aprovação,
+  `ap-N`, ou o da execução) devolve `{ url }`, `http://127.0.0.1:7731/previa/aprovacao/<token>`: o `html` exato da
+  entrada da aprovação pendente. O token é aleatório, um por aprovação (SQLite, migração 600), e a URL só responde
+  enquanto a aprovação está pendente. No front, basta `<iframe class="art-frame publico" data-art-previa="<id>">`
+  (montado por `paginas/_memoria-artefatos.js`) ou `data-art="<slug>" data-publico="1"` quando o artefato espera.
+
 ### 4.23 Grafo 3D (`#/memoria/grafo`)
 
 **Tipo A.** As notas do cofre como um grafo.

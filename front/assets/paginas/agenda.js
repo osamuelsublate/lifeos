@@ -4,12 +4,14 @@
 // "amanhã 9h !alta #tag ~lista", e o detalhe da tarefa à direita (data, prioridade, descrição, subtarefas, lista, tags, Claude).
 // Tarefa, hábito e compromisso continuam sendo o mesmo modelo (dados/agenda.js); o compromisso se edita no calendário, e a mudança vai para o Google.
 import { loja } from '../loja.js';
+import '../clientes/agenda.js'; // com a ponte: os dados reais e os ganchos que gravam (sem ela, não faz nada)
 import { DOMINIOS, dominio, CORES, corDe, criarDominio, editarDominio, arquivarDominio } from '../dados/dominios.js';
 import {
   HOJE, DIAS, MESES, REPETE, dataDe, isoDe, diaDe, hh, emH, extra, HABITOS, eventos, conflitos, pararNaAprovacao, estadoExec, estadoProposta,
   sincronizar, item, comHorario, darHorario, marcar, definir, novoHabito, habitoNoDia, PRIORIDADES, LEMBRETES, diaDaTarefa, defTarefa,
   novaTarefaCompleta, checkin, marcarHabito, numerosDoHabito, FOCO_LOG, FOCO_TOTAL, registrarFoco,
   novoEvento, editarEvento, removerEvento, devolverEvento, pessoasDe, resolverConflito, CALENDARIOS, calendario, corDoCal, criarCalendario, editarCalendario, ocorreEm, repeticaoTxt,
+  ganchos, aceitarProposta,
 } from '../dados/agenda.js';
 
 const H0 = 7, H1 = 23, ALT = 48; // a grade de horas vai das 07 às 23 h; 48 px por hora
@@ -29,11 +31,25 @@ function agoraH() { const n = new Date(), h = n.getHours() + n.getMinutes() / 60
 const dataCurta = (d) => `${dataDe(d).getDate()} ${MESES[dataDe(d).getMonth()]}`;
 const rotData = (d) => (d === null ? '' : d === HOJE ? 'Hoje' : d === HOJE + 1 ? 'Amanhã' : d === HOJE - 1 ? 'Ontem' : d > HOJE && d <= HOJE + 6 ? cap(DIAS[sem(d)]) : dataCurta(d));
 const dataCheia = (d) => `${SEMANA_CHEIA[sem(d)]}, ${dataDe(d).getDate()} de ${MES_CHEIO[dataDe(d).getMonth()]}`;
+/** De onde vem o evento, para o rótulo: 'google', 'demo' (a agenda de demonstração faz o papel do Google), 'local' ou 'proposta'. */
+function deOnde(x) {
+  if (!ganchos.ligada) return x.origem === 'google' ? 'google' : 'proposta'; // o protótipo: do Google, ou proposto pelo Claude
+  const p = estadoProposta(x); if (p && p !== 'criado') return 'proposta';
+  const c = calendario(x.cal);
+  return c?.demo ? 'demo' : c?.tipo === 'google' || (!c && x.origem === 'google') ? 'google' : 'local';
+}
+const ROTULO_DE = { google: 'Google Agenda', demo: 'Google Agenda · demonstração', local: 'LifeOS', proposta: 'proposto pelo Claude' };
+const SINC_DE = {
+  google: 'Sincronizado com o Google Agenda: o que você muda aqui vai para lá pelo Claude (pendente até ele confirmar).',
+  demo: 'Agenda de demonstração: faz o papel do Google Agenda enquanto ele não está conectado. O que você muda fica no cofre, em agenda/eventos/.',
+  local: 'Agenda local do LifeOS: o evento fica no cofre, em agenda/eventos/.',
+  proposta: 'Proposta do Claude: vira um evento quando você aprova.',
+};
 
 // ------------------------------------------------------------------ o estado da tela (sobrevive à troca de rota)
 const S = {
   lista: 'hoje', agrupar: 'data', verFeitas: false, lado: true, fechados: new Set(), pop: false, editDesc: false,
-  cal: { base: HOJE, fora: new Set(), foraCal: new Set(), habitos: false, sel: null },
+  cal: { base: null, fora: new Set(), foraCal: new Set(), habitos: false, sel: null },
   hab: { sel: 'h-meditar' },
   foco: { modo: 'pomo', tarefa: 1, estado: 'parado', inicio: 0, acum: 0, alvo: 25 * 60 },
 };
@@ -96,9 +112,12 @@ function selo(app, r) {
 }
 function pedir(app, t, texto) {
   const x = extra(t.id);
-  const r = loja.criar(texto, { gatilho: 'tarefa' });
+  // uma tarefa delegada: origem 'tarefa', então o que ela quiser fazer fora do LifeOS para em Aprovações
+  const r = loja.criar(texto, { gatilho: 'tarefa', origem: 'tarefa', ...(t.caminho ? { contexto: [t.caminho] } : {}) });
   r.dominio = t.dominio || null; x.exec = r.id;
-  x.linha.push({ quem: 'voce', ic: 'sparkle', txt: `pediu ao Claude: “${app.esc(r.titulo)}”`, quando: Date.now() });
+  const l = { quem: 'voce', ic: 'sparkle', txt: `pediu ao Claude: “${app.esc(r.titulo)}”`, quando: Date.now(), exec: r.id };
+  x.linha.push(l);
+  r.pronto?.then((n) => { if (n && x.exec === r.id) { x.exec = n.id; l.exec = n.id; loja.avisar(); } });
   feitoPasso('pedir'); loja.avisar();
   app.toast('Pedido enviado ao Claude. Aviso quando o resultado estiver pronto.');
   app.ir('entregas/' + r.id);
@@ -107,6 +126,13 @@ function pedir(app, t, texto) {
 // mostrar no Google é um comando seu e vale na hora; uma sugestão do Claude vira conversa no chat flutuante, e você aplica ali.
 function espelhar(app, t) {
   const d = diaDaTarefa(t), quando = `${d !== null ? rotData(d) : 'sem data'}${t.inicio ? `, ${t.inicio}–${t.fim || hh(emH(t.inicio) + 1)}` : ''}`;
+  if (ganchos.ligada) { // o evento nasce numa agenda do Google (pela fila de ações do Claude) ou na de demonstração
+    const cal = ganchos.agendaDoGoogle?.();
+    if (!cal) return app.toast('Conecte o Google Agenda no Claude: claude.ai → Configurações → Conectores.', 6000, { erro: true });
+    const ini = emH(t.inicio), fim = t.fim ? emH(t.fim) : ini + 1;
+    t.noGoogle = novoEvento({ nome: t.txt, dia: d ?? HOJE, ini, fim, cal, dominio: t.dominio || null, desc: 'Da tarefa do LifeOS.' }); feitoPasso('pedir');
+    return app.toast(`<b>${app.esc(t.txt)}</b> vai aparecer no Google Agenda (${quando}).`);
+  }
   const r = pararNaAprovacao(loja.criar(`/agendar mostrar “${t.txt}” no Google Agenda`, { modelo: 'Haiku' }), `Criar evento no Google Agenda: ${t.txt} · ${quando}`);
   t.noGoogle = r.id; loja.aprovar(r.id); feitoPasso('pedir'); // o seu clique já é o ok
   app.toast(`<b>${app.esc(t.txt)}</b> vai aparecer no Google Agenda (${quando}).`);
@@ -122,8 +148,8 @@ function aplicarConflito(app, c) {
   const { esc } = app;
   app.discutir({ pergunta: `Resolver o conflito de ${c.quando.toLowerCase()}`,
     html: `<b>${esc(c.a)}</b> bate com <b>${esc(c.b)}</b>.<br>Minha sugestão: ${esc(c.sugestao)}`,
-    acoes: [{ rotulo: 'Aplicar', ic: 'check', pri: true, fn: () => { const x = resolverConflito(c.id); feitoPasso('pedir'); return x ? `Pronto: <b>${esc(x.nome)}</b> agora vai das ${hh(x.ini)} às ${hh(x.fim)}. O conflito sumiu do calendário.` : 'Esse conflito já estava resolvido.'; } },
-      { rotulo: 'Pensar em outra saída', fn: () => 'Me conta o que não funciona nessa sugestão, aqui embaixo, e eu procuro outra.' }] });
+    acoes: [{ rotulo: 'Aplicar', ic: 'check', pri: true, fn: () => { const x = resolverConflito(c.id); feitoPasso('pedir'); return x ? `Pronto: <b>${esc(x.nome)}</b> agora vai das ${hh(x.ini)} às ${hh(x.fim)}. O conflito sumiu do calendário.` : c.resolvido ? 'Esse conflito já estava resolvido.' : 'Não achei um horário para mover sozinho: arraste um dos cartões no calendário.'; } },
+      { rotulo: 'Pensar em outra saída', pedir: `Pensar em outra saída para o conflito de ${c.quando.toLowerCase()}: ${c.a} × ${c.b}`, fn: () => 'Me conta o que não funciona nessa sugestão, aqui embaixo, e eu procuro outra.' }] });
 }
 function conflitoHtml(app, c) {
   const ex = estadoExec(c.exec), { svg, esc } = app;
@@ -168,6 +194,7 @@ function miniMes(app, ano, mes, { sel = null, attr = 'data-mini', marca = () => 
 function montar(el, app, vista) {
   const { svg, esc, ha, params } = app;
   sincronizar();
+  if (S.cal.base === null) S.cal.base = HOJE; // o "hoje" só é certo depois de a loja hidratar
   // a rota decide a vista e o que fica aberto
   let selId = null; const folha = vista === 'item' || vista === 'habito';
   if (vista === 'item') {
@@ -179,7 +206,12 @@ function montar(el, app, vista) {
   } else if (vista === 'hoje') { S.lista = 'hoje'; vista = 'tarefas'; }
   else if (vista === 'todas') { S.lista = 'todas'; vista = 'tarefas'; }
   else if (vista === 'lista') { S.lista = params.id; vista = 'tarefas'; }
-  else if (vista === 'mes' || vista === 'semana' || vista === 'dia') { S.cal.modo = vista; try { localStorage.setItem('lifeos-agenda-cal', vista); } catch { /* fica só nesta visita */ } if (vista === 'dia' && params.data) S.cal.base = diaDe(params.data) ?? HOJE; vista = 'cal'; }
+  else if (vista === 'mes' || vista === 'semana' || vista === 'dia') {
+    S.cal.modo = vista;
+    try { if (localStorage.getItem('lifeos-agenda-cal') !== vista) { localStorage.setItem('lifeos-agenda-cal', vista); ganchos.guardarVisao?.(vista); } } catch { /* fica só nesta visita */ }
+    if (vista === 'dia' && params.data) S.cal.base = diaDe(params.data) ?? HOJE;
+    vista = 'cal'; ganchos.abriuCalendario?.();
+  }
   else if (vista === 'habito') { S.hab.sel = params.id; vista = 'habitos'; }
   if (vista !== 'tarefas') S.pop = false;
   if (vista === 'cal') S.cal.sel = null; // no calendário não há coluna de detalhe: clicar num cartão abre a janela dele
@@ -314,21 +346,21 @@ function montar(el, app, vista) {
   function detEvento(x) {
     const prop = estadoProposta(x), c = x.conflito && conflitos.find((y) => y.id === x.conflito), r = x.exec ? loja.exec(x.exec) : null;
     return `<div class="agd-det-barra"><span class="agd-ev-ic" style="--dc:${cor(x.dominio)}">${svg('calendar')}</span>
-        <span class="rotulo ${x.origem === 'google' ? '' : 'marca'}">${x.origem === 'google' ? 'Google Agenda' : 'proposto pelo Claude'}</span><span class="direita"></span>
+        <span class="rotulo ${deOnde(x) === 'proposta' ? 'marca' : ''}">${ROTULO_DE[deOnde(x)]}</span>${x.pendente ? '<span class="rotulo atencao" title="Esperando o Claude confirmar no Google Agenda">pendente</span>' : ''}<span class="direita"></span>
         ${vista === 'cal' ? `<button class="btn-ic nu" data-cal-fecha title="Fechar">${svg('x')}</button>` : `<a class="btn-ic nu agd-det-fechar" href="#/${rotaDaLista(S.lista)}" title="Fechar">${svg('x')}</a>`}</div>
       <div class="agd-det-corpo" data-tour="agd.ev-corpo">
         <h2 class="agd-det-tit fixo">${esc(x.nome)}</h2>
         <div class="agd-det-props">
-          <div><span>${svg('clock')}Quando</span><b>${cap(dataCheia(x.dia))}, ${hh(x.ini)}–${hh(x.fim)}</b></div>
-          ${x.onde ? `<div><span>${svg('pin')}Onde</span><b>${esc(x.onde)}</b></div>` : ''}${x.com ? `<div><span>${svg('users')}Com</span><b>${esc(x.com)}</b></div>` : ''}
+          <div><span>${svg('clock')}Quando</span><b>${cap(dataCheia(x.dia))}${x.ini === null || x.ini === undefined ? ', dia todo' : `, ${hh(x.ini)}–${hh(x.fim)}`}</b></div>
+          ${x.onde ? `<div><span>${svg('pin')}Onde</span><b>${esc(x.onde)}</b></div>` : ''}${pessoasDe(x).length ? `<div><span>${svg('users')}Com</span><b>${esc(pessoasDe(x).map((p) => p.nome).join(', '))}</b></div>` : ''}
           <div><span>${svg('pasta')}Lista</span><b><i class="agd-bola" style="--dc:${cor(x.dominio)}"></i> ${esc(dominio(x.dominio)?.nome || '—')}</b></div></div>
         ${x.nota ? `<p class="agd-ev-nota">${svg('sparkle')}${esc(x.nota)}</p>` : ''}
         ${c ? conflitoHtml(app, c) : ''}
-        ${x.origem === 'google' ? `<section class="agd-claude" data-tour="agd.ev-claude"><h4>${svg('shield')}Do Google Agenda</h4><p class="p suave">Este compromisso é do Google Agenda, sincronizado. Para mudar o horário ou editar, abra-o no calendário: lá você arrasta, estica e edita, e a mudança vai para o Google.</p>
+        ${deOnde(x) !== 'proposta' ? `<section class="agd-claude" data-tour="agd.ev-claude"><h4>${svg('shield')}${deOnde(x) === 'local' ? 'Da agenda do LifeOS' : 'Do Google Agenda'}</h4><p class="p suave">${deOnde(x) === 'local' ? 'Este compromisso é de uma agenda local do LifeOS. Para mudar o horário ou editar, abra-o no calendário: lá você arrasta, estica e edita.' : 'Este compromisso é do Google Agenda, sincronizado. Para mudar o horário ou editar, abra-o no calendário: lá você arrasta, estica e edita, e a mudança vai para o Google.'}</p>
             <button class="btn p" id="agd-remarcar" data-ev="${x.id}">${svg('sparkle')}Propor outro horário</button></section>`
           : `<section class="agd-claude" data-tour="agd.ev-claude"><h4>${svg('sparkle')}Proposta do Claude</h4>${selo(app, r)}
             <p class="p suave">${prop === 'criado' ? 'Aprovado: o bloco já está no Google Agenda.' : prop === 'aguarda' ? 'O bloco espera o seu ok para ir ao Google Agenda.' : prop === 'recusado' ? 'Você recusou este bloco.' : 'O Claude ainda está montando a semana.'}</p>
-            ${prop === 'aguarda' ? `<div class="linha-flex"><a class="btn p" href="#/aprovacoes/${x.exec}">Revisar</a><button class="btn p ok" data-aprova="${x.exec}">${svg('check')}Aprovar</button></div>` : ''}</section>`}
+            ${prop === 'aguarda' ? `<div class="linha-flex"><a class="btn p" href="#/${x.exec ? 'aprovacoes/' + x.exec : x.proposta ? 'memoria/triagem' : 'agenda/dia/' + isoDe(x.dia)}">Revisar</a><button class="btn p ok" ${x.exec ? `data-aprova="${x.exec}"` : `data-aprova-ev="${atr(x.id)}"`}>${svg('check')}Aprovar</button></div>` : ''}</section>`}
         <a class="p" href="#/agenda/dia/${isoDe(x.dia)}">${svg('calgrid')} Ver o dia no calendário</a>
       </div>`;
   }
@@ -353,7 +385,7 @@ function montar(el, app, vista) {
     return { evs: evs.sort((a, b) => a.ini - b.ini), ts: ordenar(ts), hs };
   }
   const chip = (x, tipo) => {
-    if (tipo === 'ev') { const p = estadoProposta(x); return `<button class="agd-chip ev ${p && p !== 'criado' ? 'prop' : ''} ${x.conflito ? 'conf' : ''} ${S.cal.sel === x.id ? 'sel' : ''}" style="--dc:${corDoCal(x.cal)}" draggable="true" data-arrasta="${x.id}" data-cal="${x.id}" data-tour="${p ? 'agd.cal-prop' : 'agd.cal-cartao'}" title="${atr(x.nome)} · evento${x.rep ? ' · ' + atr(repeticaoTxt(x)) : ''}"><b>${hh(x.ini)}</b>${esc(x.nome)}</button>`; }
+    if (tipo === 'ev') { const p = estadoProposta(x); return `<button class="agd-chip ev ${p && p !== 'criado' ? 'prop' : ''} ${x.conflito ? 'conf' : ''} ${x.pendente ? 'pend' : ''} ${S.cal.sel === x.id ? 'sel' : ''}" style="--dc:${corDoCal(x.cal)}" draggable="true" data-arrasta="${atr(x.id)}" data-cal="${atr(x.id)}" data-tour="${p ? 'agd.cal-prop' : 'agd.cal-cartao'}" title="${atr(x.nome)} · evento${x.rep ? ' · ' + atr(repeticaoTxt(x)) : ''}${x.pendente ? ' · pendente: o Claude ainda não confirmou no Google Agenda' : ''}">${x.ini === null || x.ini === undefined ? '' : `<b>${hh(x.ini)}</b>`}${esc(x.nome)}</button>`; }
     if (tipo === 'h') return `<span class="agd-chip hab" style="--dc:${cor(x.dominio)}">${svg('flame')}${esc(x.nome)}</span>`;
     return `<button class="agd-chip t ${x.feita ? 'feita' : ''} ${S.cal.sel === String(x.id) ? 'sel' : ''}" style="--dc:${cor(x.dominio)}" draggable="true" data-arrasta="${x.id}" data-cal="${x.id}" data-tour="agd.cal-cartao" title="${atr(x.txt)} · tarefa"><i class="agd-chk-mini prio-${x.prioridade || 0}" data-feito="${x.id}" title="${x.feita ? 'Reabrir' : 'Concluir'}"></i>${x.inicio ? `<b>${x.inicio}</b>` : ''}${esc(x.txt)}</button>`;
   };
@@ -395,13 +427,15 @@ function montar(el, app, vista) {
             const p = ev ? estadoProposta(i.ref) : null, selv = S.cal.sel === String(i.id);
             const hab = i.deposito === 'habito', tar = i.deposito === 'tarefa', tipo = hab ? 'hábito' : tar ? 'tarefa' : p ? 'proposta do Claude' : 'evento';
             const ex = [i.rep ? svg('repetir') : '', ev && i.ref.link ? svg('link') : '', ev && pessoasDe(i.ref).length ? svg('users') : '', i.ref.anexos?.length ? svg('fileup') : ''].join('');
-            return `<div class="agd-bloco ${i.deposito} ${(fim - ini) * ALT < 36 ? 'curto' : ''} ${p && p !== 'criado' ? 'prop' : ''} ${i.conflito ? 'conf' : ''} ${i.feito && tar ? 'feita' : ''}" style="--dc:${corItem(i)};top:${(ini - H0) * ALT}px;height:${Math.max(20, (fim - ini) * ALT - 2)}px;left:calc(${(i.col || 0) * w}% + 2px);width:calc(${w}% - 4px)"
-              ${hab ? '' : `role="button" tabindex="0" data-cal="${i.id}" data-bloco="${i.id}" data-tour="${p ? 'agd.cal-prop' : 'agd.cal-cartao'}"`} title="${atr(i.titulo)} · ${tipo}${i.rep ? ' · ' + atr(repeticaoTxt(i.ref)) : ''}">
-              <b>${tar ? `<i class="agd-chk-mini prio-${i.ref.prioridade || 0}" data-feito="${i.id}" title="${i.feito ? 'Reabrir' : 'Concluir'}"></i>` : ''}<span>${esc(i.titulo)}</span></b><small>${hh(i.ini)}–${hh(fim)}${p === 'aguarda' ? ' · falta o seu ok' : ''}${ex}</small>${hab ? '' : '<i class="agd-alca" data-alca title="Arraste para mudar a duração"></i>'}</div>`; }).join('')}
+            return `<div class="agd-bloco ${i.deposito} ${(fim - ini) * ALT < 36 ? 'curto' : ''} ${p && p !== 'criado' ? 'prop' : ''} ${i.conflito ? 'conf' : ''} ${ev && i.ref.pendente ? 'pend' : ''} ${i.feito && tar ? 'feita' : ''}" style="--dc:${corItem(i)};top:${(ini - H0) * ALT}px;height:${Math.max(20, (fim - ini) * ALT - 2)}px;left:calc(${(i.col || 0) * w}% + 2px);width:calc(${w}% - 4px)"
+              ${hab ? '' : `role="button" tabindex="0" data-cal="${atr(i.id)}" data-bloco="${atr(i.id)}" data-tour="${p ? 'agd.cal-prop' : 'agd.cal-cartao'}"`} title="${atr(i.titulo)} · ${tipo}${i.rep ? ' · ' + atr(repeticaoTxt(i.ref)) : ''}${ev && i.ref.pendente ? ' · pendente: o Claude ainda não confirmou no Google Agenda' : ''}">
+              <b>${tar ? `<i class="agd-chk-mini prio-${i.ref.prioridade || 0}" data-feito="${i.id}" title="${i.feito ? 'Reabrir' : 'Concluir'}"></i>` : ''}<span>${esc(i.titulo)}</span></b><small>${hh(i.ini)}–${hh(fim)}${p === 'aguarda' ? ' · falta o seu ok' : ''}${ev && i.ref.pendente ? ' · pendente' : ''}${ex}</small>${hab ? '' : '<i class="agd-alca" data-alca title="Arraste para mudar a duração"></i>'}</div>`; }).join('')}
           ${d === HOJE ? `<i class="agd-agora" style="top:${(agora - H0) * ALT}px" title="Agora"></i>` : ''}</div>`).join('')}
       </div></div></div>`;
   }
   function centroCal() {
+    const b = dataDe(S.cal.base), p1 = diaDe(`${b.getFullYear()}-${String(b.getMonth() + 1).padStart(2, '0')}-01`);
+    ganchos.garantirDias?.(p1 - sem(p1), p1 - sem(p1) + 41); // outro mês: a ponte manda sob demanda, e a grade se redesenha
     if (S.cal.modo === 'mes') return calMes();
     if (S.cal.modo === 'semana') { const s0 = S.cal.base - sem(S.cal.base); return calHoras(Array.from({ length: 7 }, (_, k) => s0 + k)); }
     return calHoras([S.cal.base]);
@@ -429,12 +463,12 @@ function montar(el, app, vista) {
       <div class="agd-det-corpo" data-tour="agd.hab-detalhe">
         <p class="suave">${esc(h.meta || '')}${h.nota ? ` · ${esc(h.nota)}` : ''}</p>
         <div class="agd-hab-num" data-tour="agd.hab-num"><div><small>Sequência atual</small><b>${n.atual}</b><span>dias</span></div><div><small>Melhor sequência</small><b>${n.melhor}</b><span>dias</span></div>
-          <div><small>Check-ins</small><b>${n.total}</b><span>no total</span></div><div><small>Taxa de novembro</small><b>${n.taxa}%</b><span>dos dias</span></div></div>
-        <div data-tour="agd.hab-mes">${miniMes(app, 2026, 10, { attr: 'data-nada', marca: (d) => { const c = checkin(h, d); return c === true ? 'sim' : c === false ? 'nao' : ''; } })}</div>
+          <div><small>Check-ins</small><b>${n.total}</b><span>no total</span></div><div><small>Taxa de ${MES_CHEIO[dataDe(HOJE).getMonth()]}</small><b>${n.taxa}%</b><span>dos dias</span></div></div>
+        <div data-tour="agd.hab-mes">${miniMes(app, dataDe(HOJE).getFullYear(), dataDe(HOJE).getMonth(), { attr: 'data-nada', marca: (d) => { const c = checkin(h, d); return c === true ? 'sim' : c === false ? 'nao' : ''; } })}</div>
         <div class="agd-det-props" data-tour="agd.hab-props"><div><span>${svg('repetir')}Repete</span><b>${REPETE[h.repete] || '—'}${h.dias ? ' · ' + h.dias.map((d) => DIAS[d]).join(', ') : ''}</b></div>
           <div><span>${svg('clock')}Horário</span><b>${h.inicio ? `${h.inicio}–${h.fim}` : 'qualquer hora'}</b></div>
           <div><span>${svg('pasta')}Lista</span><b><i class="agd-bola" style="--dc:${cor(h.dominio)}"></i> ${esc(dominio(h.dominio)?.nome || '—')}</b></div></div>
-        <p class="p suave" data-tour="agd.hab-arquivo">Cada check-in fica em <code>habitos/2026-11.md</code>. O Claude lê esse histórico quando planeja a sua semana.</p></div>`;
+        <p class="p suave" data-tour="agd.hab-arquivo">Cada check-in é uma linha em <code>habitos/registro.jsonl</code>, e o hábito mora em <code>habitos/${esc(String(h.id).replace(/^h-/, ''))}.md</code>. O Claude lê esse histórico quando planeja a sua semana.</p></div>`;
   }
 
   // ---------------------------------------------------------------- foco
@@ -461,7 +495,7 @@ function montar(el, app, vista) {
     const min = FOCO_LOG.reduce((s, x) => s + x.min, 0), pomos = FOCO_LOG.filter((x) => x.tipo === 'pomo').length;
     return `<div class="agd-det-barra"><b>Resumo</b></div><div class="agd-det-corpo">
       <div class="agd-hab-num" data-tour="agd.foco-stats"><div><small>Pomos hoje</small><b>${pomos}</b><span>sessões</span></div><div><small>Foco hoje</small><b>${Math.floor(min / 60) ? `${Math.floor(min / 60)} h ` : ''}${min % 60} min</b><span>no total</span></div>
-        <div><small>Total de pomos</small><b>${FOCO_TOTAL.pomos}</b><span>desde set</span></div><div><small>Dias seguidos</small><b>${FOCO_TOTAL.sequencia}</b><span>com foco</span></div></div>
+        <div><small>Total de pomos</small><b>${FOCO_TOTAL.pomos}</b><span>no registro</span></div><div><small>Dias seguidos</small><b>${FOCO_TOTAL.sequencia}</b><span>com foco</span></div></div>
       <section class="agd-ativ" data-tour="agd.foco-log"><h4>${svg('clock')}Registro de hoje</h4>${[...FOCO_LOG].reverse().map((x) => `<div class="agd-ativ-i">${svg(x.tipo === 'pomo' ? 'target' : 'clock')}<span><b>${x.ini}</b> · ${x.min} min · ${esc(x.tarefa)}</span></div>`).join('')}</section></div>`;
   }
 
@@ -497,7 +531,7 @@ function montar(el, app, vista) {
   let tic = null;
   if (vista === 'foco') tic = setInterval(() => {
     if (F.estado !== 'rodando') return;
-    if (F.modo === 'pomo' && decorrido() >= F.alvo) { F.estado = 'parado'; F.acum = 0; registrarFoco(tarefaFoco()?.txt || 'Foco', 25); app.toast('Pomo concluído: 25 minutos de foco. Faça uma pausa de 5.'); desenhar(); return; }
+    if (F.modo === 'pomo' && decorrido() >= F.alvo) { F.estado = 'parado'; F.acum = 0; registrarFoco(tarefaFoco()?.txt || 'Foco', 25, 'pomo', tarefaFoco()); app.toast('Pomo concluído: 25 minutos de foco. Faça uma pausa de 5.'); desenhar(); return; }
     const r = relogio(), t = raiz.querySelector('#agd-tempo'), a = raiz.querySelector('#agd-arco'); if (t) t.textContent = r.txt; if (a) a.setAttribute('stroke-dasharray', r.arco);
   }, 250);
 
@@ -627,7 +661,7 @@ function montar(el, app, vista) {
     if ((x = alvo('[data-cor-cal]'))) { e.preventDefault(); e.stopPropagation(); menuCorLista(x, x.dataset.corCal, true); return; }
     if (alvo('#agd-nova-agenda')) { e.preventDefault(); janelaAgenda(); return; }
     if (alvo('#agd-cal-novo')) { const h = Math.min(H1 - 1, Math.ceil(agoraH() * 2) / 2); janelaCal({ novo: { dia: S.cal.modo === 'dia' ? S.cal.base : HOJE, ini: h, fim: h + 1 } }); return; }
-    if ((x = alvo('[data-cal]')) && vista === 'cal') { janelaCal({ id: x.dataset.cal }); return; }
+    if ((x = alvo('[data-cal]')) && vista === 'cal') { const dz = x.closest('[data-drop-hora], [data-drop-dia]'); janelaCal({ id: x.dataset.cal, de: dz ? +(dz.dataset.dropHora ?? dz.dataset.dropDia) : null }); return; }
     if (vista === 'cal' && (x = alvo('.agd-mes-d')) && !alvo('a, button, .agd-chip')) { janelaCal({ novo: { dia: +x.dataset.dropDia, ini: 9, fim: 10 } }); return; }
     if ((x = alvo('[data-cal]'))) { app.ir('agenda/item/' + x.dataset.cal); return; }
     if (alvo('[data-cal-fecha]')) { S.cal.sel = null; refazer(); return; }
@@ -641,6 +675,7 @@ function montar(el, app, vista) {
     if ((x = alvo('[data-conf]'))) { aplicarConflito(app, conflitos.find((c) => c.id === x.dataset.conf)); return; }
     if ((x = alvo('[data-conf-ok]'))) { const c = conflitos.find((y) => y.id === x.dataset.confOk); loja.aprovar(c.exec); app.toast('Aprovado. O Claude muda a agenda e avisa quando terminar.'); return; }
     if ((x = alvo('[data-aprova]'))) { loja.aprovar(x.dataset.aprova); feitoPasso('aprovar'); app.toast('Aprovado. Os blocos vão para o Google Agenda.'); return; }
+    if ((x = alvo('[data-aprova-ev]'))) { aceitarProposta(x.dataset.aprovaEv); feitoPasso('aprovar'); app.toast('Aprovado: a proposta virou um evento.'); return; }
     if ((x = alvo('#agd-remarcar'))) { remarcar(app, eventos.find((y) => y.id === x.dataset.ev)); return; }
     // hábitos
     if ((x = alvo('[data-habchk]'))) { e.stopPropagation(); marcarHabito(x.dataset.habchk); const h = HABITOS.find((y) => y.id === x.dataset.habchk); if (h.hoje) app.toast(`${esc(h.nome)}: feito hoje. Sequência de ${numerosDoHabito(h).atual} ${numerosDoHabito(h).atual === 1 ? 'dia' : 'dias'}.`); desenhar(); return; }
@@ -650,7 +685,7 @@ function montar(el, app, vista) {
     if ((x = alvo('[data-fmodo]'))) { if (F.estado === 'parado') { F.modo = x.dataset.fmodo; desenhar(); } else app.toast('Pare a sessão antes de trocar de modo.'); return; }
     if (alvo('#agd-foco-vai')) { F.inicio = Date.now(); F.estado = 'rodando'; feitoPasso('foco'); desenhar(); return; }
     if (alvo('#agd-foco-pausa')) { F.acum = decorrido(); F.estado = 'pausado'; desenhar(); return; }
-    if (alvo('#agd-foco-para')) { const m = Math.round(decorrido() / 60); F.estado = 'parado'; F.acum = 0; if (m >= 1) { registrarFoco(tarefaFoco()?.txt || 'Foco', m, F.modo); app.toast(`${m} min de foco registrados.`); } desenhar(); return; }
+    if (alvo('#agd-foco-para')) { const m = Math.round(decorrido() / 60); F.estado = 'parado'; F.acum = 0; if (m >= 1) { registrarFoco(tarefaFoco()?.txt || 'Foco', m, F.modo, tarefaFoco()); app.toast(`${m} min de foco registrados.`); } desenhar(); return; }
     if ((x = alvo('#agd-foco-tarefa'))) { menuFocoTarefa(x); return; }
     if (alvo('a[href^="#/"]')) raiz.classList.remove('gav');
   });
@@ -686,7 +721,7 @@ function montar(el, app, vista) {
     if (g.id === 'agd-cal-hab') { S.cal.habitos = g.checked; desenhar(); return; }
     if (!t) return;
     if (g.id === 'agd-tit') { const v = g.value.replace(/\s+/g, ' ').trim(); if (v && v !== t.txt) defTarefa(t.id, 'txt', v); }
-    else if (g.id === 'agd-desc-ed') { extra(t.id).desc = g.value.trim(); S.editDesc = false; desenhar(); }
+    else if (g.id === 'agd-desc-ed') { extra(t.id).desc = g.value.trim(); S.editDesc = false; loja.avisar(); }
     else if (g.matches('[data-sub]')) { const s = (t.sub || []).map((x, k) => (k === +g.dataset.sub ? { ...x, feito: g.checked } : x)); defTarefa(t.id, 'sub', s); }
     else if (g.matches('[data-subtxt]')) { const v = g.value.trim(), s = (t.sub || []).map((x, k) => (k === +g.dataset.subtxt ? { ...x, txt: v || x.txt } : x)); defTarefa(t.id, 'sub', s); }
     else if (g.id === 'agd-tag-novo') { const v = g.value.trim().replace(/^#/, '').toLowerCase(); if (v && !(t.tags || []).includes(v)) defTarefa(t.id, 'tags', [...(t.tags || []), v]); raiz.querySelector('#agd-tag-novo')?.focus(); }
@@ -695,11 +730,34 @@ function montar(el, app, vista) {
     else if (g.id === 'agd-pop-rep') defTarefa(t.id, 'repete', g.value || null);
     else if (g.id === 'agd-pop-lem') defTarefa(t.id, 'lembrete', g.value === '' ? null : g.value);
   });
-  el.addEventListener('focusout', (e) => { if (e.target.id === 'agd-desc-ed') { const t = tarefaSel(); if (t) extra(t.id).desc = e.target.value.trim(); S.editDesc = false; setTimeout(desenhar, 0); } });
+  el.addEventListener('focusout', (e) => { if (e.target.id === 'agd-desc-ed') { const t = tarefaSel(); if (t) extra(t.id).desc = e.target.value.trim(); S.editDesc = false; setTimeout(() => loja.avisar(), 0); } });
 
   // ---------------------------------------------------------------- calendário: a janela do cartão, como no Google Agenda
   const horaTxt = (h) => (h === null || h === undefined ? '' : hh(h));
-  const avisoMudou = (i) => { if (!i) return; app.toast(`<b>${esc(i.titulo)}</b>: ${i.dia === null ? 'sem data' : rotData(i.dia).toLowerCase()}${i.ini !== null ? `, ${hh(i.ini)}–${hh(i.fim ?? i.ini + 0.5)}` : ''}${i.rep ? ' (a série inteira)' : ''}${i.deposito === 'evento' && i.origem === 'google' ? ' · sincronizado com o Google Agenda' : ''}`); };
+  const ALCANCE = { todos: ' (a série inteira)', este: ' (só este)', seguintes: ' (este e os seguintes)' };
+  const avisoMudou = (i, escopo = 'todos', dia = null) => { if (!i) return; const d = dia ?? i.dia, o = i.deposito === 'evento' ? deOnde(i.ref) : null;
+    app.toast(`<b>${esc(i.titulo)}</b>: ${d === null ? 'sem data' : rotData(d).toLowerCase()}${i.ini !== null ? `, ${hh(i.ini)}–${hh(i.fim ?? i.ini + 0.5)}` : ''}${i.rep || escopo !== 'todos' ? ALCANCE[escopo] : ''}${o === 'google' ? ' · vai para o Google Agenda' : o === 'demo' ? ' · na agenda de demonstração' : ''}`); };
+  /** Mudar um evento que se repete pergunta o alcance, como o Google: 'este', 'seguintes' ou 'todos' (null se você desistir). */
+  function perguntarEscopo(nome, verbo = 'Mudar') {
+    return new Promise((ok) => {
+      let feito = false;
+      const j = app.janela(`<div class="janela-cab">${svg('repetir')}${verbo} um evento que se repete<button class="btn-ic nu direita" data-fechar title="Fechar">${svg('x')}</button></div>
+        <div class="janela-corpo pilha"><p class="p"><b>${esc(nome)}</b> faz parte de uma série. A mudança vale para:</p>
+          <div class="pilha agd-escopo">${[['este', 'Só este'], ['seguintes', 'Este e os seguintes'], ['todos', 'Todos']].map(([k, n], z) => `<button class="btn ${z === 0 ? 'pri' : ''}" data-escopo="${k}">${n}</button>`).join('')}</div></div>
+        <div class="janela-pe"><button class="btn" data-fechar>Cancelar</button></div>`, { classe: 'agd-janela-escopo' });
+      j.el.addEventListener('click', (ev) => { const b = ev.target.closest('[data-escopo]'); if (!b) return; feito = true; j.fechar(); ok(b.dataset.escopo); });
+      j.el.querySelector('[data-escopo]').focus();
+      const mo = new MutationObserver(() => { if (!j.el.isConnected) { mo.disconnect(); if (!feito) ok(null); } });
+      mo.observe(document.body, { childList: true });
+    });
+  }
+  /** Muda o horário de um item; num evento que se repete, pergunta o alcance antes. */
+  function moverItem(id, d, ini, fim, de) {
+    const i = item(id); if (!i) return;
+    const vai = (escopo) => { darHorario(id, d, ini, fim, de, escopo); desenhar(); avisoMudou(item(id), escopo, escopo === 'todos' ? null : d); };
+    if (i.deposito === 'evento' && i.ref.rep && de !== null && de !== undefined) { desenhar(); perguntarEscopo(i.titulo).then((e) => (e ? vai(e) : desenhar())); return; }
+    vai('todos');
+  }
   function menuCorLista(b, id, agenda = false) {
     const d = agenda ? calendario(id) : dominio(id); if (!d) return;
     const m = app.menu(b, `<h4>Cor de ${esc(d.nome)}</h4><div class="agd-cores agd-cores-m">${CORES.map(([n, c]) => `<button type="button" class="agd-cor ${c === d.cor ? 'on' : ''}" data-cor="${atr(c)}" style="--dc:${c}" title="${n}" aria-label="${n}"></button>`).join('')}</div>`, { direita: false });
@@ -722,19 +780,23 @@ function montar(el, app, vista) {
     j.el.querySelector('#agd-na-ok').addEventListener('click', ok);
     nome.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); ok(); } });
   }
-  /** Abre um cartão (evento ou tarefa) para ver e editar, ou cria um novo: { id } ou { novo: { dia, ini, fim } }. */
-  function janelaCal({ id = null, novo = null }) {
+  /**
+   * Abre um cartão (evento ou tarefa) para ver e editar, ou cria um novo: { id, de } ou { novo: { dia, ini, fim } }.
+   * `de` é o dia da ocorrência aberta (numa série, a janela mostra esse dia e, ao salvar, pergunta o alcance).
+   */
+  function janelaCal({ id = null, novo = null, de = null }) {
     const i = id ? item(id) : null; if (id && (!i || i.deposito === 'habito')) return;
     let tipo = i ? (i.deposito === 'evento' ? 'evento' : 'tarefa') : 'evento';
     const x = i?.ref || {}, prop = i && tipo === 'evento' ? estadoProposta(x) : null, conf = x.conflito ? conflitos.find((c) => c.id === x.conflito) : null;
     let pessoas = i && tipo === 'evento' ? pessoasDe(x).map((p) => ({ ...p })) : [];
     let anexos = (x.anexos || []).map((y) => ({ ...y }));
-    const v = { nome: i ? i.titulo : '', dia: i ? i.dia : novo.dia, ini: i ? i.ini : novo.ini, fim: i ? (i.fim ?? (i.ini !== null ? i.ini + 0.5 : null)) : novo.fim };
-    // a repetição: uma das prontas ou "personalizar" (a cada N, em quais dias, até quando)
     const rep0 = x.rep || null, wd = (d) => sem(d ?? HOJE);
+    const ocorr = rep0 && de !== null && ocorreEm(x, de) ? de : null; // a ocorrência aberta (numa série)
+    const v = { nome: i ? i.titulo : '', dia: i ? ocorr ?? i.dia : novo.dia, ini: i ? i.ini : novo.ini, fim: i ? (i.fim ?? (i.ini !== null ? i.ini + 0.5 : null)) : novo.fim };
+    // a repetição: uma das prontas ou "personalizar" (a cada N, em quais dias, até quando)
     const pronta = (rp, d) => (!rp ? '' : rp.vezes || (rp.ate !== null && rp.ate !== undefined) || (rp.cada || 1) > 1 ? 'custom' : rp.freq === 'dia' ? 'dia' : rp.freq === 'mes' ? 'mes' : rp.freq === 'ano' ? 'ano'
       : (rp.dias || []).slice().sort().join() === '0,1,2,3,4' ? 'uteis' : !rp.dias?.length || (rp.dias.length === 1 && rp.dias[0] === wd(d)) ? 'semana' : 'custom');
-    const C = { freq: rep0?.freq || 'semana', cada: rep0?.cada || 1, dias: new Set(rep0?.dias?.length ? rep0.dias : [wd(v.dia)]), fim: rep0?.vezes ? 'vezes' : rep0 && rep0.ate !== null && rep0.ate !== undefined ? 'ate' : 'nunca', ate: rep0?.ate ?? (v.dia ?? HOJE) + 28, vezes: rep0?.vezes || 10 };
+    const C = { freq: rep0?.freq || 'semana', cada: rep0?.cada || 1, dias: new Set(rep0?.dias?.length ? rep0.dias : [wd(x.dia ?? v.dia)]), fim: rep0?.vezes ? 'vezes' : rep0 && rep0.ate !== null && rep0.ate !== undefined ? 'ate' : 'nunca', ate: rep0?.ate ?? (v.dia ?? HOJE) + 28, vezes: rep0?.vezes || 10 };
     const tam = (n) => (n > 1048576 ? (n / 1048576).toFixed(1).replace('.', ',') + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB');
     const j = app.janela(`
       <div class="janela-cab"><span class="agd-jc-tipo" id="agd-jc-tipo"></span><button class="btn-ic nu direita" data-fechar title="Fechar">${svg('x')}</button></div>
@@ -779,13 +841,14 @@ function montar(el, app, vista) {
     const diaAtual = () => diaDe(q('#agd-jc-dia').value) ?? v.dia ?? HOJE;
     const pintar = () => {
       j.el.dataset.tipo = tipo;
-      q('#agd-jc-tipo').innerHTML = tipo === 'evento' ? `${svg('calendar')}${i ? 'Evento' : 'Novo evento'}${prop ? '<span class="rotulo marca">proposto pelo Claude</span>' : '<span class="rotulo">Google Agenda</span>'}` : `${svg('calcheck')}${i ? 'Tarefa' : 'Nova tarefa'}<span class="rotulo">LifeOS</span>`;
+      const onde = prop && prop !== 'criado' ? 'proposta' : deOnde({ ...x, origem: x.origem || 'google', cal: q('#agd-jc-cal').value });
+      q('#agd-jc-tipo').innerHTML = tipo === 'evento' ? `${svg('calendar')}${i ? 'Evento' : 'Novo evento'}<span class="rotulo ${onde === 'proposta' ? 'marca' : ''}">${ROTULO_DE[onde]}</span>${x.pendente ? '<span class="rotulo atencao" title="Esperando o Claude confirmar no Google Agenda">pendente</span>' : ''}` : `${svg('calcheck')}${i ? 'Tarefa' : 'Nova tarefa'}<span class="rotulo">LifeOS</span>`;
       j.el.querySelectorAll('#agd-jc-seg button').forEach((b) => b.classList.toggle('on', b.dataset.tipo === tipo));
       j.el.querySelectorAll('[data-so]').forEach((n) => { n.hidden = n.dataset.so !== tipo; });
       q('#agd-jc-bola').style.setProperty('--dc', cor(q('#agd-jc-lista').value || null));
       q('#agd-jc-bola-cal').style.setProperty('--dc', corDoCal(q('#agd-jc-cal').value));
       q('#agd-jc-pessoas').innerHTML = pessoas.map((p, k) => `<span class="agd-jc-p">${esc(p.nome)}<button type="button" data-tira="${k}" title="Tirar ${atr(p.nome)}">${svg('x')}</button></span>`).join('');
-      q('#agd-jc-anexos').innerHTML = anexos.map((a2, k) => `<span class="agd-jc-p">${svg('file')}${esc(a2.nome)}<small>${tam(a2.tam || 0)}</small><button type="button" data-tira-anexo="${k}" title="Tirar ${atr(a2.nome)}">${svg('x')}</button></span>`).join('');
+      q('#agd-jc-anexos').innerHTML = anexos.map((a2, k) => `<span class="agd-jc-p">${svg('file')}${esc(a2.nome)}${a2.tam ? `<small>${tam(a2.tam)}</small>` : ''}<button type="button" data-tira-anexo="${k}" title="Tirar ${atr(a2.nome)}">${svg('x')}</button></span>`).join('');
       const l = q('#agd-jc-link').value.trim(), ab = q('#agd-jc-abrir'); ab.hidden = !/^https?:\/\//i.test(l); if (!ab.hidden) ab.href = l;
       // repetição: as opções prontas dependem do dia escolhido
       const d = diaAtual(), dt = dataDe(d), sel = q('#agd-jc-rep');
@@ -795,7 +858,7 @@ function montar(el, app, vista) {
       q('#agd-jc-dias-l').hidden = q('#agd-jc-freq').value !== 'semana';
       j.el.querySelectorAll('#agd-jc-dias button').forEach((b) => { const on = C.dias.has(+b.dataset.wd); b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); });
       q('#agd-jc-ate').hidden = q('#agd-jc-fimrep').value !== 'ate'; q('#agd-jc-vezes').hidden = q('#agd-jc-fimrep').value !== 'vezes';
-      q('#agd-jc-sinc').textContent = tipo === 'evento' ? `Sincronizado com o Google Agenda: o que você muda aqui muda lá.${rep0 ? ' Este evento se repete: a mudança vale para a série inteira.' : ''}` : 'Tarefa do LifeOS: entra no calendário quando tem dia; com horário, vira um bloco na grade.';
+      q('#agd-jc-sinc').textContent = tipo === 'evento' ? `${SINC_DE[onde]}${rep0 && i ? ' Este evento se repete: ao salvar ou excluir, você escolhe se vale só para este, para este e os seguintes ou para todos.' : ''}` : 'Tarefa do LifeOS: entra no calendário quando tem dia; com horário, vira um bloco na grade.';
     };
     const repDe = () => { // a repetição escolhida, no formato dos dados
       const d = diaAtual();
@@ -817,7 +880,17 @@ function montar(el, app, vista) {
       if (ini !== null && fim0 !== null && fim0 <= ini) return app.toast('O fim precisa ser depois do começo.');
       let salvo;
       if (tipo === 'evento') {
-        const campos = { nome: n, dia: rep0 && i && dia === i.dia ? x.dia : dia, ini, fim, cal: q('#agd-jc-cal').value, onde: q('#agd-jc-onde').value.trim(), link: q('#agd-jc-link').value.trim(), pessoas, desc: q('#agd-jc-desc').value.trim(), rep: repDe(), anexos };
+        const campos = { nome: n, dia, ini, fim, cal: q('#agd-jc-cal').value, onde: q('#agd-jc-onde').value.trim(), link: q('#agd-jc-link').value.trim(), pessoas, desc: q('#agd-jc-desc').value.trim(), rep: repDe(), anexos };
+        if (i && rep0) { // uma série: pergunta o alcance; "todos" anda a série o mesmo tanto que você mudou o dia da ocorrência
+          const d0 = ocorr ?? x.dia;
+          j.fechar();
+          return perguntarEscopo(n).then((escopo) => {
+            if (!escopo) return;
+            if (escopo === 'todos') editarEvento(i.id, { ...campos, dia: x.dia + (dia - d0) });
+            else editarEvento(i.id, campos, { escopo, de: d0 });
+            desenhar(); avisoMudou(item(i.id), escopo, dia);
+          });
+        }
         salvo = i ? (editarEvento(i.id, campos), i.id) : novoEvento(campos);
       } else {
         const pr = +q('#agd-jc-prio').value, dom = q('#agd-jc-lista').value || null;
@@ -843,18 +916,27 @@ function montar(el, app, vista) {
       const w = al('[data-wd]'); if (w) { const k = +w.dataset.wd; if (C.dias.has(k)) { if (C.dias.size > 1) C.dias.delete(k); } else C.dias.add(k); pintar(); return; }
       if (al('#agd-jc-anexar')) return q('#agd-jc-arq').click();
       if (al('#agd-jc-ok')) return salvar();
-      if (al('#agd-jc-aprova')) { loja.aprovar(x.exec); feitoPasso('aprovar'); j.fechar(); return app.toast('Aprovado. Os blocos vão para o Google Agenda.'); }
+      if (al('#agd-jc-aprova')) { if (x.exec) loja.aprovar(x.exec); else aceitarProposta(x.id); feitoPasso('aprovar'); j.fechar(); return app.toast(x.exec ? 'Aprovado. Os blocos vão para o Google Agenda.' : 'Aprovado: a proposta virou um evento.'); }
       const cf = al('[data-conf]'); if (cf) { j.fechar(); return aplicarConflito(app, conflitos.find((c) => c.id === cf.dataset.conf)); }
       const co = al('[data-conf-ok]'); if (co) { const c = conflitos.find((y) => y.id === co.dataset.confOk); loja.aprovar(c.exec); j.fechar(); return app.toast('Aprovado. O Claude muda a agenda e avisa quando terminar.'); }
       if (al('#agd-jc-excluir')) {
         j.fechar();
-        if (tipo === 'evento') { excluido = removerEvento(i.id); desenhar(); return app.toast(`Evento <b>${esc(i.titulo)}</b> excluído${rep0 ? ' (a série inteira)' : ''}${i.origem === 'google' ? ' do Google Agenda' : ''}. <a href="#" data-volta-ev>Desfazer</a>`, 6000); }
+        if (tipo === 'evento') {
+          const onde = deOnde(x) === 'google' ? ' do Google Agenda' : '';
+          const tira = (escopo) => {
+            const r = removerEvento(i.id, { escopo, de: ocorr ?? x.dia }); desenhar();
+            if (escopo !== 'todos') return app.toast(`Evento <b>${esc(i.titulo)}</b> excluído${ALCANCE[escopo]}${onde}.`, 6000);
+            excluido = r; return app.toast(`Evento <b>${esc(i.titulo)}</b> excluído${rep0 ? ' (a série inteira)' : ''}${onde}. <a href="#" data-volta-ev>Desfazer</a>`, 6000);
+          };
+          if (rep0) return perguntarEscopo(i.titulo, 'Excluir').then((e) => e && tira(e));
+          return tira('todos');
+        }
         defTarefa(String(i.id), 'descartada', true); desenhar(); return app.toast(`Tarefa <b>${esc(i.titulo)}</b> excluída.`);
       }
     });
     j.el.addEventListener('change', (ev) => {
       const t = ev.target;
-      if (t.id === 'agd-jc-arq') { for (const f of t.files) if (!anexos.some((a2) => a2.nome === f.name && a2.tam === f.size)) anexos.push({ nome: f.name, tam: f.size, tipo: f.type }); t.value = ''; return pintar(); }
+      if (t.id === 'agd-jc-arq') { for (const f of t.files) if (!anexos.some((a2) => a2.nome === f.name && a2.tam === f.size)) anexos.push({ nome: f.name, tam: f.size, tipo: f.type, ...(ganchos.ligada ? { arquivo: f } : {}) }); t.value = ''; return pintar(); }
       if (t.id === 'agd-jc-rep') { repSel = t.value; return pintar(); }
       if (['agd-jc-lista', 'agd-jc-cal', 'agd-jc-dia', 'agd-jc-freq', 'agd-jc-fimrep'].includes(t.id)) pintar();
     });
@@ -907,8 +989,7 @@ function montar(el, app, vista) {
     }
     if (!g.moveu) return; // foi só um clique: o clique abre a janela
     sup = true; setTimeout(() => { sup = false; }, 0);
-    if (g.tipo === 'mover') darHorario(g.id, g.dia, g.ini, g.ini + g.dur, g.dia0); else darHorario(g.id, g.dia0, g.ini, g.fim, g.dia0);
-    desenhar(); avisoMudou(item(g.id));
+    if (g.tipo === 'mover') moverItem(g.id, g.dia, g.ini, g.ini + g.dur, g.dia0); else moverItem(g.id, g.dia0, g.ini, g.fim, g.dia0);
   }
   raiz.addEventListener('pointerdown', (e) => {
     if (vista !== 'cal' || e.button !== 0 || e.pointerType === 'touch' || e.target.closest('[data-feito], a')) return;
@@ -922,7 +1003,7 @@ function montar(el, app, vista) {
     e.preventDefault(); // não seleciona texto nem começa o arrasto nativo
     document.addEventListener('pointermove', aoMoverCal); document.addEventListener('pointerup', aoSoltarCal); document.addEventListener('pointercancel', aoSoltarCal);
   });
-  raiz.addEventListener('keydown', (e) => { const b = e.target.closest?.('[data-bloco]'); if (b && vista === 'cal' && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); janelaCal({ id: b.dataset.bloco }); } });
+  raiz.addEventListener('keydown', (e) => { const b = e.target.closest?.('[data-bloco]'); if (b && vista === 'cal' && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); const dz = b.closest('[data-drop-hora]'); janelaCal({ id: b.dataset.bloco, de: dz ? +dz.dataset.dropHora : null }); } });
 
   // ---------------------------------------------------------------- arrastar: reordenar, mover de lista, dar data e horário
   let arrasto = null, arrastoDia = null;
@@ -941,8 +1022,8 @@ function montar(el, app, vista) {
     const ev = eventos.find((x) => x.id === id);
     if (ev) { // um compromisso muda de dia (no mês) ou de dia e hora (na grade), mantendo a duração
       const dur = ev.fim - ev.ini;
-      if (alvo.dataset.dropHora !== undefined) { const d = +alvo.dataset.dropHora, r = alvo.getBoundingClientRect(), h = Math.max(H0, Math.min(H1 - dur, H0 + Math.round(((e.clientY - r.top) / ALT) * 4) / 4)); darHorario(id, d, h, h + dur, arrastoDia); avisoMudou(item(id)); }
-      else if (alvo.dataset.dropDia !== undefined && +alvo.dataset.dropDia !== (arrastoDia ?? ev.dia)) { darHorario(id, +alvo.dataset.dropDia, ev.ini, ev.fim, arrastoDia); avisoMudou(item(id)); }
+      if (alvo.dataset.dropHora !== undefined) { const d = +alvo.dataset.dropHora, r = alvo.getBoundingClientRect(), h = Math.max(H0, Math.min(H1 - dur, H0 + Math.round(((e.clientY - r.top) / ALT) * 4) / 4)); moverItem(id, d, h, h + dur, arrastoDia); }
+      else if (alvo.dataset.dropDia !== undefined && +alvo.dataset.dropDia !== (arrastoDia ?? ev.dia)) moverItem(id, +alvo.dataset.dropDia, ev.ini, ev.fim, arrastoDia);
       return;
     }
     const t = loja.tarefas.find((x) => String(x.id) === String(id)); if (!t) return;
@@ -993,7 +1074,7 @@ const R = {
   // ---- tarefas: o centro
   titulo: { sel: T('titulo'), titulo: 'A lista aberta', tipo: ['A'], voce: 'Mostra o nome da lista e quantas tarefas estão abertas nela. Em Hoje, mostra também a data; na Caixa de entrada, lembra que são as tarefas sem lista.', claude: 'Nada: é a forma de ver.' },
   agrupar: { sel: T('agrupar'), titulo: 'Agrupar e mostrar', tipo: ['A'], voce: 'Abre o menu: agrupar por Data (Atrasadas, Hoje, Amanhã, Próximos 7 dias, Depois, Sem data), por Lista ou por Prioridade; Mostrar ou Esconder as concluídas; e Recolher os grupos. Dentro de cada grupo, a ordem é prioridade mais alta, depois horário, depois data, até você arrastar as tarefas para a sua ordem.', claude: NADA },
-  rapida: { sel: T('rapida'), titulo: 'Adição rápida', tipo: ['A'], voce: 'Escreva a tarefa e dê Enter. O texto entende: `hoje`, `amanhã`, `depois de amanhã`, um dia da semana (`sexta`), uma hora (`9h`, `9h30`, `15:30`), `!alta`, `!média`, `!baixa`, `#tag` e `~lista`. O que foi entendido vira ficha embaixo do campo e sai do título. Sem data no texto, vale a da lista aberta (Hoje ou Amanhã); sem `~lista`, a lista aberta; só a hora vale para hoje e reserva 1 hora.', claude: 'Nada aqui. Se o texto tiver uma skill (ex.: `/compras`), a tarefa ganha o raio: ele pode fazê-la por você.', experimente: 'Escreva "Ligar para o encanador amanhã 9h !alta #casa" e dê Enter.' },
+  rapida: { sel: T('rapida'), titulo: 'Adição rápida', tipo: ['A'], como: 'o texto é entendido aqui mesmo, sem o Claude; a tarefa vira `tarefas/<lista>/<id>.md` no cofre', voce: 'Escreva a tarefa e dê Enter. O texto entende: `hoje`, `amanhã`, `depois de amanhã`, um dia da semana (`sexta`), uma hora (`9h`, `9h30`, `15:30`), `!alta`, `!média`, `!baixa`, `#tag` e `~lista`. O que foi entendido vira ficha embaixo do campo e sai do título. Sem data no texto, vale a da lista aberta (Hoje ou Amanhã); sem `~lista`, a lista aberta; só a hora vale para hoje e reserva 1 hora.', claude: 'Nada aqui. Se o texto tiver uma skill (ex.: `/compras`), a tarefa ganha o raio: ele pode fazê-la por você.', experimente: 'Escreva "Ligar para o encanador amanhã 9h !alta #casa" e dê Enter.' },
   grupos: { sel: T('grupos'), titulo: 'As tarefas', tipo: ['A', 'C'], voce: 'A lista aberta, em grupos. Arraste uma tarefa para cima ou para baixo para reordenar (a linha azul mostra onde ela entra); solta em outro grupo, ela adota a data, a lista ou a prioridade dele; solta numa lista da lateral, muda de lista, de data ou ganha a tag. Lista vazia mostra "Nenhuma tarefa aqui".', claude: 'As tarefas que as rotinas dele criam aparecem aqui, junto com as suas.', experimente: 'Arraste uma tarefa do grupo "Hoje" para o grupo "Amanhã".' },
   grupoCab: { sel: T('grupo-cab'), titulo: 'Os grupos', tipo: ['A'], voce: 'Clique no título de um grupo para recolher ou abrir; o número é quantas tarefas ele tem. Atrasadas vem em vermelho. Concluídas fica no fim, fechado: clique para ver (em Hoje, só as concluídas hoje).', claude: NADA },
   linha: { sel: T('linha'), titulo: 'Uma tarefa', tipo: ['A', 'B'], voce: 'Clique no quadrado para concluir (o aviso traz "Desfazer") ou para reabrir; a cor dele é a prioridade (vermelho alta, amarelo média, azul baixa). Clique na linha para abrir o detalhe. À direita: subtarefas feitas/total, se tem descrição, se repete, até 2 tags, a lista e a data com a hora (em vermelho se atrasou).', claude: 'O raio diz que ele pode fazer a tarefa (ela tem uma skill); o relógio roxo, que algo dela espera o seu ok em Aprovações.' },
@@ -1002,19 +1083,19 @@ const R = {
   detChk: { sel: T('det-chk'), titulo: 'Concluir', tipo: ['A'], voce: 'Marca a tarefa como concluída ou reabre. Concluída, o título fica riscado e ela vai para o grupo Concluídas.', claude: NADA },
   data: { sel: T('data'), titulo: 'Data, horário, repetição e lembrete', tipo: ['A'], voce: 'Clique para abrir o seletor: os atalhos Hoje, Amanhã, Segunda (a próxima) e Sem data; um dia no mês pequeno; horário de início e fim (só o início já reserva 1 hora; com horário, a tarefa vira bloco no calendário); Repetir (não repete, todo dia, dias úteis, toda semana); e Lembrete (na hora, 5 min, 30 min ou 1 dia antes). "Limpar" tira data, horário, repetição e lembrete; "OK", Esc ou um clique fora fecham. O botão mostra a data (em vermelho se atrasou) e os ícones de repetição e de lembrete.', claude: 'Nada aqui. Para ele achar um horário livre, use Pedir ao Claude → Achar um horário na agenda.' },
   prio: { sel: T('prio'), titulo: 'Prioridade', tipo: ['A'], voce: 'Clique na bandeira e escolha Alta, Média, Baixa ou Sem prioridade. A cor da bandeira e do quadrado da tarefa muda junto, e a prioridade mais alta sobe no grupo.', claude: NADA },
-  detMais: { sel: T('det-mais'), titulo: 'Mais ações', tipo: ['A', 'B'], voce: 'Mostrar no Google Agenda (só aparece quando a tarefa tem horário): cria o evento na hora, sem passar por Aprovações, porque o seu clique já é o ok. Duplicar: faz uma cópia com a mesma lista, data, hora, prioridade e tags, e abre a cópia. Ver no calendário: abre o dia da tarefa. Descartar: tira a tarefa das listas sem apagar (ela fica em Concluídas → Descartadas, e lá este menu traz Restaurar).', claude: 'Em Mostrar no Google Agenda, cria o evento pelo conector do Google Agenda.', como: 'no protótipo isto é simulado: uma execução `/agendar` que já nasce aprovada' },
+  detMais: { sel: T('det-mais'), titulo: 'Mais ações', tipo: ['A', 'B'], voce: 'Mostrar no Google Agenda (só aparece quando a tarefa tem horário): cria o evento na hora, sem passar por Aprovações, porque o seu clique já é o ok. Duplicar: faz uma cópia com a mesma lista, data, hora, prioridade e tags, e abre a cópia. Ver no calendário: abre o dia da tarefa. Descartar: tira a tarefa das listas sem apagar (ela fica em Concluídas → Descartadas, e lá este menu traz Restaurar).', claude: 'Em Mostrar no Google Agenda, grava o evento pelo conector do Google Agenda.', como: 'cria o evento (`POST /api/agenda/eventos`) numa agenda do Google: a ponte o põe na fila de ações e o Claude grava pelo conector; o cartão fica "pendente" até ele confirmar. Sem o Google conectado, vai para a agenda de demonstração' },
   detTitulo: { sel: T('det-titulo'), titulo: 'O título', tipo: ['A'], voce: 'Clique no título para editar. Enter ou sair do campo salva; título vazio não é aceito.', claude: NADA },
   desc: { sel: T('desc'), titulo: 'A descrição', tipo: ['A'], voce: 'Clique para escrever; salva quando você sai do campo. Aceita formatação simples: dois asteriscos em volta para negrito, um para itálico, crases para código e linhas começando com hífen e espaço para lista.', claude: 'Quando é ele quem cria a tarefa, escreve aqui o contexto (de onde veio, o prazo).' },
   subs: { sel: T('subs'), titulo: 'Subtarefas', tipo: ['A', 'B'], voce: 'Escreva em "+ Adicionar subtarefa" e dê Enter para criar um passo. Marque a caixinha para concluir, clique no texto para editar e no × (aparece ao passar o mouse) para tirar. O contador feitas/total aparece aqui e na linha da tarefa.', claude: 'Pedir ao Claude → Dividir em subtarefas manda o pedido; a resposta chega em Entregas.' },
   props: { sel: T('props'), titulo: 'Lista, tags e propriedades', tipo: ['A'], voce: 'Lista mostra onde a tarefa mora: clique para abrir "Mover para" e escolher a Caixa de entrada ou outra lista. Em Tags, escreva e dê Enter para adicionar (o campo sugere as que já existem) e clique no × de uma tag para tirar. Quando existem, aparecem também as linhas Repete, Lembrete e Skill (a skill que o Claude roda para esta tarefa).', claude: NADA },
-  claude: { sel: T('claude'), titulo: 'Pedir ao Claude', tipo: ['B'], voce: 'Clique e escolha: rodar a skill da tarefa (se ela tem uma), a sugestão pronta (se há), Dividir em subtarefas, Achar um horário na agenda, Fazer por mim ou Outro pedido…, que abre o chat flutuante já falando desta tarefa. O pedido sai na hora e você vai para a entrega. O selo mostra o estado: o Claude está nisso, o Claude entregou, falta o seu ok, não saiu ou cancelada.', claude: 'Publica o resultado em Entregas. Tarefa delegada que precisa agir fora do LifeOS (pagar, enviar, agendar) para em Aprovações.', como: 'no protótipo isto é simulado: uma execução com o texto do pedido' },
+  claude: { sel: T('claude'), titulo: 'Pedir ao Claude', tipo: ['B'], voce: 'Clique e escolha: rodar a skill da tarefa (se ela tem uma), a sugestão pronta (se há), Dividir em subtarefas, Achar um horário na agenda, Fazer por mim ou Outro pedido…, que abre o chat flutuante já falando desta tarefa. O pedido sai na hora e você vai para a entrega. O selo mostra o estado: o Claude está nisso, o Claude entregou, falta o seu ok, não saiu ou cancelada.', claude: 'Publica o resultado em Entregas. Tarefa delegada que precisa agir fora do LifeOS (pagar, enviar, agendar) para em Aprovações.', como: '`POST /api/execucoes` com `origem: tarefa` e a nota da tarefa no contexto; o pedido fica na linha do tempo da nota' },
   ativ: { sel: T('ativ'), titulo: 'Atividade', tipo: ['A', 'B', 'C'], voce: 'Lê a linha do tempo da tarefa: o que você pediu, o que o Claude fez e o que as rotinas acharam, com há quanto tempo foi. Só aparece quando há algo registrado.', claude: 'Escreve aqui cada passo: o que leu, o que preparou e onde parou.' },
   detPe: { sel: T('det-pe'), titulo: 'Quem criou', tipo: ['A', 'C'], voce: 'Vê quem criou a tarefa e há quanto tempo. Uma tarefa descartada ganha o rótulo "descartada".', claude: 'Quando é uma rotina dele que cria a tarefa, o nome da rotina aparece aqui.' },
   evCorpo: { sel: T('ev-corpo'), titulo: 'Um compromisso aberto', tipo: ['A'], voce: 'Um compromisso aberto por um link (o Início, por exemplo) aparece aqui resumido: quando, onde, com quem, a lista e a nota do Claude. Ele é sincronizado com o Google Agenda e se edita no calendário: clique em "Ver o dia no calendário" e depois no cartão.', claude: 'A nota com o brilho é dele: o que vale lembrar sobre o compromisso.' },
-  evClaude: { sel: T('ev-claude'), titulo: 'Outro horário ou aprovar', tipo: ['B', 'C'], voce: 'Em compromisso do Google: "Propor outro horário" abre o chat flutuante com uma sugestão; "Mover" aplica na hora e "Outro horário" deixa você dizer qual. Em proposta de uma rotina do Claude: mostra o estado e, enquanto ela espera, os botões Revisar (abre em Aprovações) e Aprovar.', claude: 'Sugere o novo horário e move o compromisso quando você aceita no chat.', como: 'no protótipo isto é simulado: a sugestão é a hora cheia seguinte ao fim do compromisso' },
+  evClaude: { sel: T('ev-claude'), titulo: 'Outro horário ou aprovar', tipo: ['B', 'C'], voce: 'Em compromisso do Google: "Propor outro horário" abre o chat flutuante com uma sugestão; "Mover" aplica na hora e "Outro horário" deixa você dizer qual. Em proposta de uma rotina do Claude: mostra o estado e, enquanto ela espera, os botões Revisar (abre em Aprovações) e Aprovar.', claude: 'Sugere o novo horário e move o compromisso quando você aceita no chat.', como: 'a sugestão é a primeira hora cheia depois do fim do compromisso; Mover grava direto, sem passar por Aprovações' },
   // ---- calendário: a barra
   calBarra: { sel: T('cal-barra'), titulo: 'A barra do calendário', tipo: ['A'], voce: 'O título diz o que está na tela: o mês, o intervalo da semana ou o dia. À direita ficam Criar, as setas, Hoje e a troca entre Mês, Semana e Dia.', claude: 'Nada: é navegação.' },
-  calCriar: { sel: T('cal-criar'), titulo: 'Criar', tipo: ['A'], voce: 'Abre a janela de um cartão novo, com 1 hora, na próxima meia hora de hoje (ou do dia aberto, na visão Dia). No topo, escolha Evento ou Tarefa. Evento: título, dia, começo e fim, repetição (não se repete, todo dia, dias úteis, toda semana, todo mês, todo ano ou Personalizar…, com "a cada N", os dias da semana e o término), agenda, pessoas, link (com "Abrir"), local, descrição e anexos. Tarefa: título, dia e horário opcionais, lista, prioridade e anexos. Enter salva; Esc fecha.', claude: 'Nada: o que você cria vale na hora.', como: 'no protótipo isto é simulado: o evento nasce como sincronizado com o Google Agenda, mas fica só na memória da página' },
+  calCriar: { sel: T('cal-criar'), titulo: 'Criar', tipo: ['A'], voce: 'Abre a janela de um cartão novo, com 1 hora, na próxima meia hora de hoje (ou do dia aberto, na visão Dia). No topo, escolha Evento ou Tarefa. Evento: título, dia, começo e fim, repetição (não se repete, todo dia, dias úteis, toda semana, todo mês, todo ano ou Personalizar…, com "a cada N", os dias da semana e o término), agenda, pessoas, link (com "Abrir"), local, descrição e anexos. Tarefa: título, dia e horário opcionais, lista, prioridade e anexos. Enter salva; Esc fecha.', claude: 'Nada: o que você cria vale na hora.', como: 'o evento de uma agenda local vira `agenda/eventos/<id>.md` no cofre; o de uma agenda do Google vai pela fila de ações (o Claude grava pelo conector) e fica "pendente" até ele confirmar. A tarefa vira `tarefas/<lista>/<id>.md`, e os anexos vão para `agenda/anexos/` e `tarefas/anexos/`' },
   calHoje: { sel: T('cal-hoje'), titulo: 'Anterior, Hoje, Próximo', tipo: ['A'], voce: 'As setas dos lados andam um mês, uma semana ou um dia, conforme a visão. "Hoje" volta para a data de hoje.', claude: 'Nada: é navegação.' },
   calModo: { sel: T('cal-modo'), titulo: 'Mês, Semana ou Dia', tipo: ['A'], voce: 'Troca a visão. Mês mostra até 4 cartões por dia; Semana e Dia mostram a grade de horas. A última visão escolhida fica guardada: é ela que abre quando você volta para a Agenda.', claude: 'Nada: é a forma de ver.', como: 'chave `lifeos-agenda-cal` do `localStorage` (mes, semana ou dia)' },
   // ---- calendário: a grade
@@ -1025,15 +1106,15 @@ const R = {
   calColuna: { sel: T('cal-coluna'), titulo: 'Criar no vazio', tipo: ['A'], voce: 'Clique num espaço vazio da coluna do dia para criar um cartão de 1 hora naquele horário, ou clique e arraste para desenhar a duração (mínimo de 30 minutos). Ao soltar, abre a janela para dar o título e escolher Evento ou Tarefa. Também dá para soltar aqui uma tarefa de "Sem data": ela ganha o dia e 1 hora no horário em que caiu. Com o dedo (toque), use o botão Criar.', claude: NADA, experimente: 'Clique e arraste das 15:00 às 16:30 num dia livre.' },
   calDia: { sel: T('cal-dia'), titulo: 'Um dia do mês', tipo: ['A'], voce: 'Clique no espaço vazio do dia para criar um cartão das 09:00 às 10:00; clique no número para abrir a visão Dia; "+N mais" abre o dia quando há mais de 4 cartões. Solte aqui um cartão ou uma tarefa de "Sem data" para dar esta data (o horário do evento se mantém). Dias de outro mês ficam acinzentados; hoje tem o número em destaque.', claude: NADA },
   calCartao: { sel: `.agd-bloco${T('cal-cartao')}, .agd-mes ${T('cal-cartao')}`, titulo: 'Um cartão', tipo: ['A'], voce: 'Clique para abrir a janela e editar tudo; lá ficam "Salvar" e "Excluir" (evento excluído traz "Desfazer" no aviso; tarefa excluída vai para Concluídas → Descartadas). Arraste o cartão para outro horário ou outro dia. Na Semana e no Dia, puxe a borda de baixo para mudar a duração. Em evento que se repete, mover ou editar uma ocorrência muda a série inteira. Em tarefa, a bolinha conclui. Os ícones pequenos avisam: repete, tem link, tem pessoas, tem anexo. Pelo teclado: Tab até o cartão e Enter ou Espaço.', claude: 'Nada: a mudança é sua e vale na hora. Um aviso confirma o novo horário e a sincronização com o Google Agenda.' },
-  calProp: { sel: T('cal-prop'), titulo: 'Uma proposta do Claude', tipo: ['C'], voce: 'Cartão tracejado é um bloco que uma rotina do Claude propôs. Enquanto ele diz "falta o seu ok", clique: a janela traz o motivo, "Revisar" (abre a aprovação) e "Aprovar" (o bloco vai para o Google Agenda). Depois de aprovado e criado, o bloco perde o tracejado e fica como um evento comum. Você também pode mover, editar ou excluir a proposta. Proposta recusada some do calendário.', claude: 'A rotina que planeja a semana monta os blocos e para em Aprovações. Só o que vem de rotina espera: o que você mesmo pede ou cria vale na hora.' },
+  calProp: { sel: T('cal-prop'), titulo: 'Uma proposta do Claude', tipo: ['C'], voce: 'Cartão tracejado é um bloco que uma rotina do Claude propôs. Enquanto ele diz "falta o seu ok", clique: a janela traz o motivo, "Revisar" (abre a aprovação) e "Aprovar" (o bloco vai para o Google Agenda). Depois de aprovado e criado, o bloco perde o tracejado e fica como um evento comum. Você também pode mover, editar ou excluir a proposta. Proposta recusada some do calendário.', claude: 'A rotina que planeja a semana monta os blocos e para em Aprovações; a triagem propõe um evento achado num e-mail ou numa captura. Só o que vem de rotina espera: o que você mesmo pede ou cria vale na hora.', como: 'a proposta da triagem (`GET /api/triagem?tipo=evento`) vira evento ao aprovar (`POST /api/triagem/:id`); o evento gravado com `proposto: true` perde o tracejado' },
   // ---- calendário: a lateral
   mini: { sel: T('mini'), titulo: 'O mês pequeno', tipo: ['A'], voce: 'Clique num dia para levar o calendário até ele: o dia escolhido fica marcado e hoje fica em destaque. As setas trocam o mês. O ponto embaixo do número avisa que o dia tem evento ou tarefa aberta.', claude: 'Nada: é navegação.' },
   semdata: { sel: T('semdata'), titulo: 'Sem data', tipo: ['A'], voce: 'As tarefas abertas que ainda não têm dia, com o total. Arraste uma para um dia do mês ou para a linha "dia todo" (ganha a data), ou para a grade de horas (ganha a data e 1 hora). Clicar abre a janela da tarefa.', claude: 'Nada aqui. Para ele achar o horário por você, abra a tarefa em Tarefas e use Pedir ao Claude.', experimente: 'Arraste uma tarefa daqui para um dia do calendário.' },
-  calAgendas: { sel: T('cal-agendas'), titulo: 'Agendas de eventos', tipo: ['A', 'C'], voce: 'Evento mora numa agenda, como no Google Agenda. Desmarque uma agenda para esconder os eventos dela; o + cria outra (nome e cor; o nome não pode repetir); a bolinha à direita muda a cor, e os eventos dela mudam junto.', claude: 'Cria na agenda certa os eventos que você aprova.' },
+  calAgendas: { sel: T('cal-agendas'), titulo: 'Agendas de eventos', tipo: ['A', 'C'], voce: 'Evento mora numa agenda, como no Google Agenda. Desmarque uma agenda para esconder os eventos dela; o + cria outra (nome e cor; o nome não pode repetir); a bolinha à direita muda a cor, e os eventos dela mudam junto.', claude: 'Cria na agenda certa os eventos que você aprova, e mantém o espelho do Google Agenda em dia.', como: 'as agendas ficam em `agenda/agendas.yaml`; as do Google chegam pelo espelho que o Claude grava em `agenda/espelho/` ao abrir esta tela. No cofre de demonstração, as agendas fazem o papel do Google' },
   calListas: { sel: T('cal-listas'), titulo: 'Listas de tarefas', tipo: ['A'], voce: 'Tarefa mora numa lista de tarefas, que é separada das agendas. Desmarque uma lista para esconder as tarefas dela no calendário; a bolinha à direita muda a cor da lista em todo o LifeOS.', claude: 'Nada: são filtros.' },
   calHabitos: { sel: T('cal-habitos'), titulo: 'Hábitos com horário', tipo: ['A'], voce: 'Marque para ver no calendário os hábitos que têm hora. Eles aparecem apagados e não se arrastam nem se editam aqui (isso é na vista Hábitos). Começa desmarcado.', claude: NADA },
   calLegenda: { sel: T('cal-legenda'), titulo: 'A legenda', tipo: ['A', 'C'], voce: 'Mostra a cara dos três tipos de cartão: Evento (fundo colorido), Tarefa (só o contorno) e Proposta do Claude (tracejada enquanto não é aprovada).', claude: 'As propostas são dele; eventos e tarefas você cria direto.' },
-  conflitos: { sel: T('conflitos'), titulo: 'Conflitos', tipo: ['A', 'B'], voce: 'Lista onde dois compromissos se sobrepõem, cada um com uma sugestão de saída; o número é quantos faltam resolver. "Resolver com o Claude" abre o chat flutuante com a sugestão: "Aplicar" muda o horário na hora e "Pensar em outra saída" continua a conversa. Se você mesmo mover um dos cartões e a sobreposição acabar, o conflito se resolve sozinho.', claude: 'Acha o conflito, sugere a saída e aplica quando você aceita no chat.', como: 'uma sugestão acionada na tela se resolve no chat flutuante; Aprovações é só para o que uma rotina parou' },
+  conflitos: { sel: T('conflitos'), titulo: 'Conflitos', tipo: ['A', 'B'], voce: 'Lista onde dois compromissos se sobrepõem, cada um com uma sugestão de saída; o número é quantos faltam resolver. "Resolver com o Claude" abre o chat flutuante com a sugestão: "Aplicar" muda o horário na hora e "Pensar em outra saída" continua a conversa. Se você mesmo mover um dos cartões e a sobreposição acabar, o conflito se resolve sozinho.', claude: 'Em "Pensar em outra saída", procura outra saída com você no chat.', como: 'a ponte acha as sobreposições de eventos e tarefas com hora (`GET /api/conflitos`), sem o Claude, e o LifeOS sugere passar o segundo para depois do primeiro; "Aplicar" grava o horário novo direto (tipo A). Aprovações é só para o que uma rotina parou' },
   // ---- hábitos
   habCab: { sel: T('hab-cab'), titulo: 'Hábitos de hoje', tipo: ['A'], voce: 'O contador mostra quantos hábitos de hoje já foram feitos, sobre o total que cai hoje.', claude: NADA },
   habNovo: { sel: T('hab-novo'), titulo: 'Novo hábito', tipo: ['A'], voce: 'Abre a janela: nome (obrigatório), repetição (todo dia, dias úteis ou toda semana), horário opcional (com horário, ele reserva 30 minutos e pode aparecer no calendário) e lista. Enter no nome ou "Criar" salva; a sequência começa em zero.', claude: 'Nada: é seu.' },
@@ -1045,13 +1126,13 @@ const R = {
   habNum: { sel: T('hab-num'), titulo: 'Os números do hábito', tipo: ['A'], voce: 'Sequência atual (contando hoje), a melhor sequência, o total de check-ins e a taxa do mês (dias feitos sobre os dias em que o hábito caía).', claude: 'Nada aqui; ele lê os mesmos números quando planeja a semana.' },
   habMes: { sel: T('hab-mes'), titulo: 'O mês do hábito', tipo: ['A'], voce: 'O calendário do mês, dia a dia: em verde, feito; riscado, não feito. É só leitura.', claude: NADA },
   habProps: { sel: T('hab-props'), titulo: 'Repetição, horário e lista', tipo: ['A'], voce: 'Como o hábito repete (e em quais dias da semana), o horário (ou "qualquer hora") e a lista dele. Aqui é só leitura.', claude: NADA },
-  habArquivo: { sel: T('hab-arquivo'), titulo: 'Onde os check-ins ficam', tipo: ['A', 'C'], voce: 'Cada check-in vira uma linha num arquivo da memória, um por mês.', claude: 'Lê esse histórico quando planeja a sua semana.', como: 'no protótipo isto é simulado: os check-ins ficam só na memória da página' },
+  habArquivo: { sel: T('hab-arquivo'), titulo: 'Onde os check-ins ficam', tipo: ['A', 'C'], voce: 'Cada check-in vira uma linha num arquivo da memória, um por mês.', claude: 'Lê esse histórico quando planeja a sua semana.', como: 'o check-in (`POST /api/habitos/:id/checkin`) acrescenta uma linha em `habitos/registro.jsonl`; desfazer grava outra com valor 0' },
   // ---- foco
   focoModo: { sel: T('foco-modo'), titulo: 'Pomo ou cronômetro', tipo: ['A'], voce: 'Pomo conta 25 minutos para trás e encerra sozinho; Cronômetro conta para frente até você parar. Só dá para trocar com o relógio parado.', claude: NADA },
   focoTarefa: { sel: T('foco-tarefa'), titulo: 'No que você está focando', tipo: ['A'], voce: 'Clique para escolher a tarefa da sessão entre as abertas de Hoje e dos Próximos 7 dias (até 10). O nome dela vai para o registro quando a sessão termina.', claude: NADA },
   focoRelogio: { sel: T('foco-relogio'), titulo: 'O relógio', tipo: ['A'], voce: 'No Pomo, mostra o tempo que falta; no Cronômetro, o tempo corrido. O anel enche conforme a sessão anda e muda de cor na pausa. A contagem segue se você for para outra tela.', claude: NADA },
   focoBotoes: { sel: T('foco-botoes'), titulo: 'Começar, pausar, parar', tipo: ['A'], voce: '"Começar" inicia; "Pausar" segura o tempo e "Continuar" retoma; "Parar" encerra e registra os minutos feitos (a partir de 1 minuto). O Pomo que chega ao fim registra 25 minutos sozinho e sugere uma pausa de 5.', claude: NADA, experimente: 'Clique em Começar.' },
-  focoAviso: { sel: T('foco-aviso'), titulo: 'Avisos em espera', tipo: ['A', 'C'], voce: 'Lê o lembrete: durante o foco, os avisos do LifeOS esperam.', claude: 'O que ele terminar nesse tempo chega em Entregas depois.', como: 'no protótipo isto é só o texto: os avisos não são segurados de verdade' },
+  focoAviso: { sel: T('foco-aviso'), titulo: 'Avisos em espera', tipo: ['A', 'C'], voce: 'Lê o lembrete: durante o foco, os avisos do LifeOS esperam.', claude: 'O que ele terminar nesse tempo chega em Entregas depois.', como: 'por enquanto é só o lembrete: os avisos ainda não são segurados. Cada sessão terminada vira uma linha em `foco/registro.jsonl`' },
   focoStats: { sel: T('foco-stats'), titulo: 'Os números do foco', tipo: ['A'], voce: 'Pomos e tempo de foco de hoje, o total de pomos e os dias seguidos com foco.', claude: 'Nada: são contagens.' },
   focoLog: { sel: T('foco-log'), titulo: 'O registro de hoje', tipo: ['A'], voce: 'Cada sessão de hoje, da mais recente para a mais antiga: a hora em que começou, os minutos e a tarefa. O alvo marca um pomo; o relógio, uma sessão de cronômetro.', claude: NADA },
 };

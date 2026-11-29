@@ -190,12 +190,17 @@ export function notasNaPasta(pasta) {
  * Aceita `"slug"`, `"artefato:slug"` ou `{ id|slug, titulo?, tipo?, nota? }`. Devolve `[{ id: slug, titulo, tipo, nota }]`.
  */
 export function widgetsExtra() {
-  const lista = estado().preferencias?.widgets_extra;
-  if (!Array.isArray(lista)) return [];
+  // `inicio_artefatos` é a chave que o "Virar widget no Início" da frente de artefatos grava; `widgets_extra`, a antiga
+  const prefs = estado().preferencias || {};
+  const lista = [...(Array.isArray(prefs.inicio_artefatos) ? prefs.inicio_artefatos : []), ...(Array.isArray(prefs.widgets_extra) ? prefs.widgets_extra : [])];
+  if (!lista.length) return [];
+  const vistos = new Set();
   return lista.map((x) => {
     const o = typeof x === 'string' ? { id: x } : x && typeof x === 'object' ? x : null;
     const slug = String(o?.slug || o?.id || '').replace(/^artefato:/, '').trim();
     if (!slug || !/^[\w.-]+$/.test(slug)) return null;
+    if (vistos.has(slug)) return null;
+    vistos.add(slug);
     return { id: slug, titulo: typeof o.titulo === 'string' && o.titulo.trim() ? o.titulo.trim() : slug, tipo: typeof o.tipo === 'string' ? o.tipo : 'pagina', nota: typeof o.nota === 'string' ? o.nota : `artefatos/${slug}/artefato.md` };
   }).filter(Boolean);
 }

@@ -1,49 +1,157 @@
-// A tela de um app que você acabou de criar pelo "Novo app": a pasta de notas (como tabela), a skill que a mantém e o
-// widget que ele ganhou no Início. Finanças e Treino têm telas próprias (apps-vida.js), que vêm antes desta rota.
+// A tela de um app (`#/apps/:id`): o manifesto desenhado pela biblioteca de blocos (apps-vida.js). Vale para todo app,
+// inclusive Finanças e Treino, que são manifestos do cofre de demonstração. Os dados de cada bloco vêm da ponte já
+// resolvidos (`GET /api/apps/:slug`, pelo cliente em clientes/apps.js); o tour sai dos blocos do manifesto.
 import { APPS } from './_apps.js';
 import { INSTALADOS } from '../dados/apps.js';
-import { ARQUIVOS } from '../dados/memoria.js';
+import { telaDoApp } from '../clientes/apps.js';
+import { DESENHISTAS, AJUDA_PADRAO, tourDe, textoDoDia } from './apps-vida.js';
+
+/** O tour desta rota: um objeto só, cujas regiões são trocadas pelas do app aberto (a casca guarda a referência). */
+const TOUR = { nome: 'Um app', resumo: '', regioes: [] };
+
+const REGIOES_FIXAS = {
+  titulo: { titulo: 'O app', tipo: ['A'], voce: 'Confere o ícone, o nome e a descrição do app. A etiqueta "novo" marca o app que acabou de ser criado.', claude: 'Escolheu o ícone pelo assunto e escreveu a descrição a partir da sua primeira resposta na entrevista.', como: 'o manifesto `.lifeos/apps/<app>/app.yaml`: a tela é uma lista de blocos de uma biblioteca fixa, nunca código' },
+  widget: { titulo: 'Ver o widget no Início', tipo: ['A'], voce: 'Clica para ir ao Início, onde o app tem um widget. Lá você arrasta o widget para onde quiser e puxa as bordas para mudar o tamanho.', claude: 'Criou o widget junto com o app: ele mostra quantas notas a pasta tem, a descrição e as skills.' },
+  pecas: { titulo: 'Do que ele é feito', tipo: ['A'], voce: 'Confere as peças: a pasta de notas, esta tela, a skill (ou as skills) e o widget no Início.', claude: 'Criou todas de uma vez quando você pediu o app.' },
+  combinado: { titulo: 'O que ficou combinado', tipo: ['A', 'C'], voce: 'Relê as respostas da entrevista: o que cada nota guarda, de onde vêm os dados, a tela, o que o Claude faz sozinho, quando roda e o que pede o seu ok.', claude: 'Segue este combinado: roda na frequência escolhida e para antes do que você disse que precisa do seu ok.', como: 'o campo `combinado` do manifesto; as regras ficam no CLAUDE.md da pasta e no SKILL.md da skill' },
+  claude: { titulo: 'O que o Claude faz aqui', tipo: ['B', 'C'], voce: 'Lê como o app se mantém. Para mudar esta tela, peça o ajuste no chat flutuante: o Claude troca os blocos do manifesto.', claude: 'A skill dona lê o que chega (e-mails, capturas, a agenda) e escreve as notas desta pasta.' },
+  naoexiste: { titulo: 'App que não existe', tipo: ['A'], voce: 'Este endereço não é de nenhum app seu (ele pode ter sido tirado). Clique em "Ver os apps" para voltar à lista.', claude: 'Nada.' },
+  carregando: { titulo: 'O app', tipo: ['A'], voce: 'A tela do app está chegando da ponte.', claude: 'Nada.' },
+};
+const regiao = (sel, r) => ({ sel, ...r });
+
+function tourDoApp(m, blocos, generico) {
+  const regs = [regiao('[data-tour="app.titulo"]', REGIOES_FIXAS.titulo)];
+  for (const b of blocos) {
+    const a = b.config.ajuda || AJUDA_PADRAO[b.bloco]?.(b) || { titulo: b.bloco, voce: '' };
+    regs.push(regiao(`[data-tour="${tourDe(b)}"]`, { titulo: a.titulo || b.config.titulo || b.bloco, tipo: a.tipo || ['A'], voce: a.voce, claude: a.claude || 'Mantém os dados pela skill do app.', ...(a.como ? { como: a.como } : {}), ...(a.experimente ? { experimente: a.experimente } : {}) }));
+  }
+  if (generico) {
+    regs.splice(1, 0, regiao('[data-tour="app.widget"]', REGIOES_FIXAS.widget));
+    regs.push(regiao('[data-tour="app.pecas"]', REGIOES_FIXAS.pecas));
+    if (m.combinado) regs.push(regiao('[data-tour="app.combinado"]', REGIOES_FIXAS.combinado));
+    regs.push(regiao('[data-tour="app.claude"]', REGIOES_FIXAS.claude));
+  }
+  return regs;
+}
+function trocarTour(nome, resumo, regioes) { TOUR.nome = nome; TOUR.resumo = resumo; TOUR.regioes.splice(0, TOUR.regioes.length, ...regioes); }
+
+const ROTULOS = { nota: ['pasta', 'cada nota é'], guarda: ['pasta', 'guarda'], fontes: ['database', 'de onde vem'], tela: ['monitor', 'a tela'], sozinho: ['zap', 'o Claude faz sozinho'],
+  quando: ['clock', 'quando roda'], ok: ['shield', 'pede o seu ok'] };
+const comoTexto = (v) => (Array.isArray(v) ? v.join(', ') : v && typeof v === 'object' ? Object.values(v).join(', ') : String(v ?? ''));
 
 function render(el, app) {
-  const { svg, esc, params } = app;
-  const a = APPS.find((x) => x.id === params.id);
-  if (!a) { el.innerHTML = `<div class="caixa" data-tour="appnovo.naoexiste"><div class="vazio">${svg('apps')}<h3>Esse app não existe</h3><p>Ele pode ter sido tirado. Os seus apps estão em Apps.</p><a class="btn" href="#/apps">Ver os apps</a></div></div>`; return null; }
-  const d = INSTALADOS[a.id] || {}, pasta = (d.pasta || a.id + '/').replace(/\/$/, '');
-  const notas = ARQUIVOS.filter((x) => x.c.startsWith(pasta + '/') && !x.c.endsWith('CLAUDE.md'));
-  const props = [...new Set(notas.flatMap((n) => (n.props || []).map((p) => p.k)))].filter((k) => !['tipo', 'tags', 'criada', 'atualizada', 'dominio'].includes(k)).slice(0, 3);
-  const val = (n, k) => { const p = n.props?.find((x) => x.k === k); return p ? (Array.isArray(p.v) ? p.v.join(', ') : String(p.v)) : '—'; };
-  el.innerHTML = `<div class="titulo-pag"><div data-tour="appnovo.titulo"><h1>${svg(a.ic)} ${esc(a.nome)}${a.novo ? ' <span class="rotulo marca">novo</span>' : ''}</h1><p class="suave">${esc(a.desc)}</p></div>
-      <div class="acoes"><a class="btn" data-tour="appnovo.widget" href="#/">${svg('dash')}Ver o widget no Início</a></div></div>
-    <div class="colunas">
-      <section class="caixa" data-tour="appnovo.notas"><div class="caixa-cab">${svg('pasta')}<code>${esc(pasta)}/</code><span class="suave p" style="font-weight:400">${notas.length} ${notas.length === 1 ? 'nota' : 'notas'}</span>
-          <a class="direita p" data-tour="appnovo.memoria" href="#/memoria/${esc(pasta)}" style="font-weight:400">Abrir na Memória</a></div>
-        ${notas.length ? `<div class="mem-rolagem"><table class="mem-base-t"><thead><tr><th>Nota</th>${props.map((k) => `<th>${esc(k)}</th>`).join('')}</tr></thead><tbody>
-          ${notas.map((n) => `<tr><td class="nome"><a href="#/memoria/${esc(n.c)}">${svg('file')}${esc(n.c.split('/').pop().replace(/\.md$/, ''))}</a></td>${props.map((k) => `<td>${esc(val(n, k))}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`
-          : `<div class="vazio">${svg('pasta')}<h3>A pasta está pronta e vazia</h3><p>O que você capturar sobre isso, e o que a skill <code>/${esc(a.id)}</code> trouxer, cai aqui.</p></div>`}</section>
-      <aside class="lateral">
-        <section data-tour="appnovo.pecas"><h3>Do que este app é feito</h3>
-          <ul class="mini-lista"><li>${svg('pasta')}<span>a pasta <code>${esc(pasta)}/</code></span></li><li>${svg('monitor')}<span>esta tela</span></li>
-            ${(d.skills || ['/' + a.id]).map((s) => `<li>${svg('zap')}<span>a skill <code>${esc(s)}</code></span></li>`).join('')}<li>${svg('dash')}<span>um widget no Início</span></li></ul></section>
-        ${d.entrevista ? `<section data-tour="appnovo.combinado"><h3>O que ficou combinado</h3>
-          <ul class="mini-lista ent-combinado"><li>${svg('pasta')}<span>cada nota é ${esc(d.entrevista.item)}: ${esc(d.entrevista.props.join(', '))}</span></li>
-            <li>${svg('database')}<span>${esc(d.entrevista.fontes.join('; '))}</span></li><li>${svg('monitor')}<span>${esc(d.entrevista.tela)}</span></li>
-            ${d.entrevista.autos.map((x) => `<li>${svg('zap')}<span>${esc(x)}</span></li>`).join('')}
-            <li>${svg('clock')}<span>${esc(d.entrevista.quando)}</span></li><li>${svg('shield')}<span>pede o seu ok: ${esc(d.entrevista.aprova.charAt(0).toLowerCase() + d.entrevista.aprova.slice(1))}</span></li></ul></section>` : ''}
-        <section data-tour="appnovo.claude"><h3>O que o Claude faz aqui</h3><p class="p suave">A skill lê o que chega (e-mails, capturas, a agenda) e escreve as notas desta pasta. Você pode pedir um ajuste nesta tela a qualquer momento: vira uma versão nova, como um artefato.</p></section>
-      </aside>
-    </div>`;
-  return null;
+  const { svg, esc, params, loja } = app;
+  const slug = params.id;
+  const estados = new Map(); // a memória de cada bloco entre um desenho e outro (filtro, busca, modo do gráfico)
+  let limpezas = [];
+  let ultimo = null;
+  const limpar = () => { limpezas.forEach((f) => { try { f(); } catch { /* ok */ } }); limpezas = []; };
+
+  function desenhar() {
+    const a = APPS.find((x) => x.id === slug);
+    const t = telaDoApp(slug);
+    if (!a && (t.estado !== 'carregando')) {
+      limpar();
+      trocarTour('Um app', 'Esse endereço não é de um app.', [regiao('[data-tour="app.naoexiste"]', REGIOES_FIXAS.naoexiste)]);
+      el.innerHTML = `<div class="caixa" data-tour="app.naoexiste"><div class="vazio">${svg('apps')}<h3>Esse app não existe</h3><p>Ele pode ter sido tirado. Os seus apps estão em Apps.</p><a class="btn" href="#/apps">Ver os apps</a></div></div>`;
+      return;
+    }
+    if (t.estado !== 'pronto' || !t.dado) {
+      if (t.estado === 'erro') {
+        limpar();
+        trocarTour(a?.nome || 'Um app', '', [regiao('[data-tour="app.titulo"]', REGIOES_FIXAS.titulo)]);
+        el.innerHTML = `<div class="titulo-pag"><div data-tour="app.titulo"><h1>${svg(a?.ic || 'apps')} ${esc(a?.nome || slug)}</h1></div></div>
+          <div class="caixa"><div class="vazio">${svg('info')}<h3>Não deu para abrir este app</h3><p>${esc(t.erro || 'A ponte não respondeu.')}</p><a class="btn" href="#/apps">Ver os apps</a></div></div>`;
+        return;
+      }
+      if (!ultimo) {
+        trocarTour(a?.nome || 'Um app', '', [regiao('[data-tour="app.titulo"]', REGIOES_FIXAS.carregando)]);
+        el.innerHTML = `<div class="titulo-pag"><div data-tour="app.titulo"><h1>${svg(a?.ic || 'apps')} ${esc(a?.nome || slug)}</h1><p class="suave">${esc(a?.desc || '')}</p></div></div>
+          <div class="caixa"><div class="vazio"><span class="ent-pensa"><i></i><i></i><i></i></span><p>Carregando o app…</p></div></div>`;
+      }
+      return;
+    }
+    if (t.dado === ultimo) return;
+    ultimo = t.dado;
+    montar(t.dado, a);
+  }
+
+  function ctxDe(dado) {
+    const c = {
+      app, svg, esc, loja, raiz: el, manifesto: dado.manifesto, hoje: loja.hoje ? loja.hoje() : dado.hoje,
+      estado: (b) => { if (!estados.has(b.i)) estados.set(b.i, {}); return estados.get(b.i); },
+      redesenhar(b, { foco = false } = {}) {
+        const velho = el.querySelector(`.ap-bloco[data-b="${b.i}"]`); if (!velho) return;
+        const ativo = foco && document.activeElement?.matches?.('[data-busca]') ? { pos: document.activeElement.selectionStart } : null;
+        const novo = document.createElement('div'); novo.innerHTML = DESENHISTAS[b.bloco].html(b, c);
+        // os cartões da lateral são vários elementos: troca todos os do bloco
+        const irmaos = [...el.querySelectorAll(`[data-b="${b.i}"]`)].filter((x) => x.classList.contains('ap-bloco'));
+        velho.replaceWith(...novo.childNodes); irmaos.slice(1).forEach((x) => x.remove());
+        if (ativo) { const i = el.querySelector(`[data-b="${b.i}"] [data-busca]`); if (i) { i.focus(); i.setSelectionRange(ativo.pos, ativo.pos); } }
+        const d = DESENHISTAS[b.bloco].depois?.(el, b, c); if (d) limpezas.push(d);
+      },
+    };
+    return c;
+  }
+
+  function montar(dado, a) {
+    limpar();
+    const m = dado.manifesto, blocos = dado.blocos || [], c = ctxDe(dado);
+    const por = (onde) => blocos.filter((b) => b.onde === onde);
+    const generico = !por('lateral').length; // um app sem lateral própria mostra as peças, o combinado e o que o Claude faz
+    trocarTour(m.nome, m.resumo || m.descricao, tourDoApp(m, blocos, generico));
+    const html = (b) => (b.erro ? `<div class="aviso atencao ap-bloco" data-b="${b.i}" data-tour="${tourDe(b)}">${svg('info', 'st atencao')}<div><b>Este bloco não abriu</b><div class="p suave">${esc(b.erro)}</div></div></div>` : DESENHISTAS[b.bloco]?.html(b, c) || '');
+    const d = INSTALADOS[m.slug] || {}, pasta = String(m.pasta || '').replace(/\/$/, ''), skills = m.skills?.length ? m.skills : [m.skill];
+    const novo = a?.novo ? ' <span class="rotulo marca">novo</span>' : '';
+    const sub = m.subtitulo ? textoDoDia(m.subtitulo, c.hoje) : '';
+    const cab = sub ? `<h1>${esc(m.nome)} <span class="n">${esc(sub)}</span>${novo}</h1>` : `<h1>${svg(m.icone || 'apps')} ${esc(m.nome)}${novo}</h1><p class="suave">${esc(m.descricao)}</p>`;
+    const combinado = m.combinado && typeof m.combinado === 'object' ? Object.entries(m.combinado) : [];
+    const lateralGenerica = generico ? `
+      <section data-tour="app.pecas"><h3>Do que este app é feito</h3>
+        <ul class="mini-lista"><li>${svg('pasta')}<span>a pasta <a href="#/memoria/${esc(pasta)}"><code>${esc(pasta)}/</code></a></span></li><li>${svg('monitor')}<span>esta tela</span></li>
+          ${skills.map((s) => `<li>${svg('zap')}<span>a skill <code>${esc(s)}</code></span></li>`).join('')}<li>${svg('dash')}<span>um widget no Início</span></li></ul></section>
+      ${combinado.length ? `<section data-tour="app.combinado"><h3>O que ficou combinado</h3>
+        <ul class="mini-lista ent-combinado">${combinado.map(([k, v]) => { const [ic, rot] = ROTULOS[k] || ['check', k]; return `<li>${svg(ic)}<span>${esc(rot)}: ${esc(comoTexto(v))}</span></li>`; }).join('')}</ul></section>` : ''}
+      <section data-tour="app.claude"><h3>O que o Claude faz aqui</h3><p class="p suave">A skill <code>${esc(m.skill)}</code> lê o que chega (e-mails, capturas, a agenda) e escreve as notas desta pasta. Você pode pedir um ajuste nesta tela a qualquer momento: o Claude troca os blocos do manifesto, como uma versão nova.</p></section>` : '';
+    el.innerHTML = `
+      <div class="titulo-pag"><div data-tour="app.titulo">${cab}</div>
+        <div class="acoes">${por('titulo').map(html).join('')}${generico ? `<a class="btn" data-tour="app.widget" href="#/">${svg('dash')}Ver o widget no Início</a>` : ''}</div></div>
+      ${por('topo').map((b) => `<div class="ap-topo">${html(b)}</div>`).join('')}
+      <div class="colunas" style="margin-top:${por('topo').length ? 24 : 0}px">
+        <div class="pilha g">${por('principal').map(html).join('') || (generico && !blocos.some((b) => b.onde !== 'titulo') ? `<div class="caixa"><div class="vazio">${svg('apps')}<p>Esta tela ainda não tem blocos.</p></div></div>` : '')}</div>
+        <aside class="lateral">${por('lateral').map(html).join('')}${lateralGenerica}</aside>
+      </div>`;
+    void d;
+    for (const b of blocos) { const f = !b.erro && DESENHISTAS[b.bloco]?.depois?.(el, b, c); if (f) limpezas.push(f); }
+    c.blocos = blocos;
+    el._apCtx = c;
+  }
+
+  const bloco = (alvo) => { const c = el._apCtx; const i = Number(alvo?.dataset.b); return c?.blocos?.find((b) => b.i === i) || null; };
+  el.addEventListener('click', (e) => {
+    const alvo = e.target.closest('[data-a][data-b]'); if (!alvo) return;
+    const b = bloco(alvo); if (!b) return;
+    DESENHISTAS[b.bloco]?.clique?.(alvo, b, el._apCtx);
+  });
+  el.addEventListener('change', (e) => {
+    const alvo = e.target.closest('[data-b]'); const b = bloco(alvo); if (!b) return;
+    if (alvo.matches('[data-marcar]')) DESENHISTAS[b.bloco]?.marcou?.(alvo, b, el._apCtx);
+    if (alvo.matches('[data-importar]')) DESENHISTAS[b.bloco]?.mudou?.(alvo, b, el._apCtx);
+  });
+  el.addEventListener('input', (e) => {
+    const alvo = e.target.closest('[data-busca]'); const b = bloco(alvo); if (b) DESENHISTAS[b.bloco]?.digitou?.(alvo, b, el._apCtx);
+  });
+  desenhar();
+  const parar = loja.em('muda', (ev) => {
+    const m = ev?.detail ?? ev;
+    if (m && m.recurso && m.recurso !== 'apps' && m.recurso !== 'execucoes' && m.recurso !== 'aprovacoes') return;
+    if (m?.recurso === 'apps' && m.id && m.id !== slug) return;
+    // execuções e aprovações: só a lista que acompanha uma aprovação precisa redesenhar
+    if (m?.recurso === 'execucoes' || m?.recurso === 'aprovacoes') { const c = el._apCtx; c?.blocos?.filter((b) => b.config.aprovacao).forEach((b) => c.redesenhar(b)); return; }
+    desenhar();
+  });
+  return () => { parar(); limpar(); };
 }
 
-export const paginas = [{ classe: 'tela-cheia', rota: 'apps/:id', area: 'apps', titulo: (p) => [APPS.find((x) => x.id === p.id)?.nome || p.id], render,
-  tour: { nome: 'Um app novo', resumo: 'O app que o Claude acabou de criar: uma pasta de notas, esta tela e a skill que mantém tudo em dia. Ele também ganhou um widget no Início.',
-    regioes: [
-      { sel: '[data-tour="appnovo.titulo"]', titulo: 'O app', tipo: ['A'], voce: 'Confere o ícone, o nome e a descrição que saíram da entrevista. A etiqueta "novo" marca o app que acabou de ser criado.', claude: 'Escolheu o ícone pelo assunto e escreveu a descrição a partir da sua primeira resposta.' },
-      { sel: '[data-tour="appnovo.widget"]', titulo: 'Ver o widget no Início', tipo: ['A'], voce: 'Clica para ir ao Início, onde o app ganhou um widget no topo. Lá você arrasta o widget para onde quiser e puxa as bordas para mudar o tamanho.', claude: 'Criou o widget junto com o app: ele mostra quantas notas a pasta tem, a descrição e as skills.' },
-      { sel: '[data-tour="appnovo.notas"]', titulo: 'As notas do app', tipo: ['A', 'C'], voce: 'Vê as notas da pasta do app numa tabela: o nome da nota e até três propriedades em colunas. O cabeçalho mostra a pasta e quantas notas ela tem. Clica no nome de uma nota para abri-la na Memória. Se a pasta ainda está vazia, a tela avisa que o que você capturar e o que a skill trouxer cai aqui.', claude: 'Escreve aqui o que a skill do app traz. É o dado: existe mesmo sem a tela.', como: 'as colunas são as três primeiras propriedades das notas, fora tipo, tags, datas e domínio' },
-      { sel: '[data-tour="appnovo.memoria"]', titulo: 'Abrir na Memória', tipo: ['A'], voce: 'Clica para abrir a pasta do app na Memória, com todas as notas e o CLAUDE.md dela.', claude: 'Nada: é um atalho.' },
-      { sel: '[data-tour="appnovo.pecas"]', titulo: 'Do que ele é feito', tipo: ['A'], voce: 'Confere as peças: a pasta, esta tela, a skill (ou as skills) e o widget no Início.', claude: 'Criou todas de uma vez quando você pediu o app.' },
-      { sel: '[data-tour="appnovo.combinado"]', titulo: 'O que ficou combinado', tipo: ['A', 'C'], voce: 'Relê as respostas da entrevista: o que cada nota guarda, de onde vêm os dados, a tela, o que o Claude faz sozinho, quando roda e o que pede o seu ok.', claude: 'Segue este combinado: roda na frequência escolhida e para antes do que você disse que precisa do seu ok.', como: 'no produto, isto fica no CLAUDE.md da pasta e no SKILL.md da skill' },
-      { sel: '[data-tour="appnovo.claude"]', titulo: 'O que o Claude faz aqui', tipo: ['B', 'C'], voce: 'Lê como o app se mantém. Para mudar esta tela, peça o ajuste no chat flutuante: vira uma versão nova, como num artefato.', claude: 'A skill lê o que chega (e-mails, capturas, a agenda) e escreve as notas desta pasta.' },
-      { sel: '[data-tour="appnovo.naoexiste"]', titulo: 'App que não existe', tipo: ['A'], voce: 'Este endereço não é de nenhum app seu (no protótipo, um app criado some ao recarregar a página). Clique em "Ver os apps" para voltar à lista.', claude: 'Nada.' },
-    ] } }];
+export const paginas = [{ classe: 'tela-cheia', rota: 'apps/:id', area: 'apps', titulo: (p) => [APPS.find((x) => x.id === p.id)?.nome || p.id], render, tour: TOUR }];

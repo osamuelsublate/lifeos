@@ -266,6 +266,7 @@ const PEDIDO = new WeakMap(); // provisória → o título do pedido (para recon
 // ponte confirma; a ponte guarda o título do pedido
 const TITULO_DA_TELA = new WeakMap();
 let seqProvisoria = 0;
+let DESVIO_DO_RELOGIO = 0;
 /** O "hoje" dos dados de exemplo (só sem a ponte; com ela, a data do sistema no fuso da ponte). */
 const HOJE_DO_PROTOTIPO = '2026-11-26';
 const MODELOS_DA_PONTE = ['haiku', 'sonnet', 'opus', 'fable'];
@@ -411,8 +412,10 @@ export const loja = {
   avisar,
   exec(id) { const k = APELIDOS.get(String(id)) || String(id); return execucoes.find((r) => r.id === k); },
   /** A data de hoje (`AAAA-MM-DD`): a do sistema, no fuso da ponte; sem a ponte, a dos dados de exemplo. */
+  /** O instante de agora pelo relógio da ponte (ms); sem a ponte, o do navegador. */
+  agora() { return Date.now() + (LIGADA ? DESVIO_DO_RELOGIO : 0); },
   hoje(deslocamentoEmDias = 0) {
-    const quando = new Date(Date.now() + deslocamentoEmDias * 864e5);
+    const quando = new Date(this.agora() + deslocamentoEmDias * 864e5);
     if (!LIGADA) { const d = new Date(`${HOJE_DO_PROTOTIPO}T12:00:00`); d.setDate(d.getDate() + deslocamentoEmDias); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }
     try { return new Intl.DateTimeFormat('en-CA', { timeZone: this.estadoDaPonte?.fuso || undefined, year: 'numeric', month: '2-digit', day: '2-digit' }).format(quando); }
     catch { return `${quando.getFullYear()}-${String(quando.getMonth() + 1).padStart(2, '0')}-${String(quando.getDate()).padStart(2, '0')}`; }
@@ -537,6 +540,8 @@ export const loja = {
     let estado = previa ? await previa : null;
     if (!estado || estado instanceof Error) estado = await ponte.get('/api/estado');
     loja.estadoDaPonte = estado;
+    // o relógio da ponte manda: a diferença entre o `agora` dela e o do navegador vale para `loja.agora()` e `hoje()`
+    if (typeof estado?.agora === 'number') DESVIO_DO_RELOGIO = estado.agora - Date.now();
     hidratada = true; marcarHidratada();
     for (const [nome, r] of RECURSOS) { try { r.carregar?.(estado[nome], estado); } catch (err) { console.error('[loja] carregar', nome, err); } }
     if (!sseLigado) {

@@ -1,0 +1,192 @@
+# O app Finanças do cofre de demonstração: só um manifesto, desenhado pela biblioteca de blocos do LifeOS
+# (ponte/src/apps/blocos.ts). As notas e os arquivos ficam em financas/ (o formato está em financas/CLAUDE.md).
+nome: Finanças
+slug: financas
+icone: wallet
+categoria: Finanças
+descricao: Gastos categorizados e contas a pagar
+pasta: financas/
+skill: /check-financas
+skills: [/check-financas, /pagar-contas]
+rotinas: [check-financas, pagar-contas]
+ordem: 1
+subtitulo: "{mes}"
+widget: { largura: 3, altura: 3 }
+resumo: "O mês em uma página: quanto saiu, em quê, o que falta pagar e o que o Claude não soube categorizar. Ele lê e organiza; pagar sempre passa por você."
+tela:
+  - bloco: botao-skill
+    id: rodar
+    rotulo: Rodar /check-financas
+    skill: /check-financas
+    modelo: sonnet
+    icone: zap
+    ajuda:
+      titulo: Rodar /check-financas
+      tipo: [B]
+      voce: Clica para pedir o fechamento agora, sem esperar a rotina de sexta. Um aviso confirma o pedido e você é levado à entrega dele para acompanhar.
+      claude: Lê o extrato importado, sugere a categoria do que chegou sem uma e atualiza o fechamento do mês. O resultado chega em Entregas.
+      como: "a skill `/check-financas`, no Sonnet; a rotina dela roda na sexta, às 18:00"
+
+  - bloco: botao-skill
+    id: perguntar
+    rotulo: Perguntar ao Claude
+    skill: /check-financas
+    principal: true
+    icone: sparkle
+    perguntar: "Sobre minhas finanças de {mes}: "
+    ajuda:
+      titulo: Perguntar ao Claude
+      tipo: [B]
+      voce: Clica para abrir o chat flutuante já com o começo da pergunta sobre o mês escrito. Completa a pergunta e envia com Enter. No celular o botão mostra só o ícone.
+      claude: Responde no chat, vendo esta tela. Se a mensagem for um pedido de trabalho, o resultado chega em Entregas e o chat avisa.
+      experimente: Clique e pergunte quanto falta para estourar Restaurantes.
+
+  - bloco: importar
+    id: extrato
+    formato: extrato
+    fonte: lancamentos/*.csv
+    aviso_dias: 2
+    ajuda:
+      titulo: O extrato
+      tipo: [A, C]
+      voce: "Vê até quando vão os lançamentos e importa o extrato do banco: clique em \"Importar extrato\" e escolha o arquivo CSV ou OFX que o banco exporta. Os lançamentos novos entram na hora, sem repetir os que já estavam. Quando o extrato fica mais de dois dias sem chegar, a faixa fica amarela."
+      claude: Nada na importação (ela é sua, direto na ponte). Depois, o /check-financas sugere a categoria do que chegou sem uma.
+      como: "`POST /api/apps/financas/importar` grava em `financas/lancamentos/AAAA-MM.csv`, no formato de `financas/CLAUDE.md`"
+
+  - bloco: cartoes-numero
+    id: resumo
+    ajuda:
+      titulo: Resumo do mês
+      tipo: [C]
+      voce: "Lê quatro cartões: o gasto no mês (com a barra do quanto do orçamento já foi), o orçamento, quanto ainda sobra e a comparação com o mês passado."
+      claude: Soma os lançamentos a cada fechamento e grava os totais na nota do mês.
+      como: "a nota `financas/AAAA-MM.md`, escrita pelo `/check-financas`; o orçamento fica em `financas/CLAUDE.md`"
+    cartoes:
+      - rotulo: Gasto no mês
+        consulta: { onde: { tipo: financas-mes }, ordenar: -mes, limite: 1 }
+        valor: gasto
+        de: orcamento
+        formato: reais
+        nota: "{pct|pct} do orçamento do mês"
+      - rotulo: Orçamento
+        consulta: { onde: { tipo: financas-mes }, ordenar: -mes, limite: 1 }
+        valor: orcamento
+        formato: reais
+        nota: "definido em financas/CLAUDE.md"
+      - rotulo: Ainda sobra
+        consulta: { onde: { tipo: financas-mes }, ordenar: -mes, limite: 1 }
+        valor: orcamento
+        menos: gasto
+        formato: reais
+        cor: sucesso
+        nota: "o orçamento menos o que já saiu"
+      - rotulo: Contra o mês passado
+        consulta: { onde: { tipo: financas-mes }, ordenar: -mes, limite: 1 }
+        valor: gasto
+        contra: gasto_mes_passado
+        formato: reais
+        nota: "{dif|reais} contra o mesmo período do mês passado"
+
+  - bloco: grafico-barras
+    id: categorias
+    titulo: Gastos por categoria
+    subtitulo: gasto de orçamento
+    consulta: { onde: { tipo: financas-mes }, ordenar: -mes, limite: 1, desdobrar: categorias }
+    rotulo: nome
+    valor: gasto
+    de: orcamento
+    orientacao: horizontal
+    formato: reais
+    alerta: 0.9
+    ajuda:
+      titulo: Por categoria
+      tipo: [A, C]
+      voce: Vê, por categoria, o gasto e o orçamento. A partir de 90% a barra muda de cor e aparece a etiqueta com a porcentagem.
+      claude: Categoriza cada lançamento com as regras de `financas/CLAUDE.md` e soma no fechamento.
+
+  - bloco: tabela-notas
+    id: lancamentos
+    titulo: lançamentos
+    estilo: lista
+    consulta: { fonte: lancamentos/*.csv, ordenar: -data, limite: 400 }
+    lista: { data: data, titulo: descricao, etiqueta: categoria, meta: [conta], valor: valor, formato: reais2 }
+    busca: true
+    pendentes: { campo: categoria, rotulo: Sem categoria }
+    editar:
+      campo: categoria
+      sugestao: sugestao
+      porque: porque
+      opcoes: [Reembolso]
+      opcoes_de: { consulta: { onde: { tipo: financas-mes }, ordenar: -mes, limite: 1, desdobrar: categorias }, campo: nome }
+      regra: true
+    rodape: "Mostrando {n} lançamentos, de {de|data} a {ate|data}, do extrato importado."
+    vazio: Nada bate com esse filtro.
+    ajuda:
+      titulo: Lançamentos
+      tipo: [A, C]
+      voce: "Vê os lançamentos do extrato, filtra e resolve os \"sem categoria\". O título conta quantos estão na tela. \"Todos\" e \"Sem categoria\" alternam a lista (o número diz quantos faltam); o campo filtra pela descrição, pela categoria ou pela conta. Num lançamento sem categoria, \"Aceitar\" fica com a sugestão do Claude, e a setinha abre a lista \"Categoria\" para escolher outra: vale na hora, sem passar por Aprovações."
+      claude: Sugere a categoria e diz por quê. Cada escolha sua vira uma regra em `financas/CLAUDE.md` para os próximos lançamentos parecidos.
+      como: "`PATCH /api/apps/financas/registros` grava a categoria na linha de `financas/lancamentos/AAAA-MM.csv`"
+      experimente: Clique em "Sem categoria" e aceite uma sugestão.
+
+  - bloco: lista-pendencias
+    id: contas
+    onde: lateral
+    titulo: Contas a pagar
+    consulta: { fonte: contas/*.md, ordenar: -vence }
+    item: nome
+    detalhe: "vence {vence|data} · {nota}"
+    valor: valor
+    formato: reais2
+    estado: estado
+    aprovacao: aprovacao
+    estados:
+      aprovar: { icone: relc, cor: feito, texto: aguardando sua aprovação, detalhe: "aguardando sua aprovação · vence {vence|data}" }
+      pagando: { icone: giro, cor: atencao, detalhe: "aprovado: o Claude está pagando" }
+      paga: { icone: okc, cor: sucesso, detalhe: "{nota}" }
+      recusada: { icone: xc, cor: perigo, detalhe: "você recusou: nada foi pago" }
+      aberta: { icone: pontoc, cor: neutro }
+      agendada: { icone: clock, cor: neutro }
+    ajuda:
+      titulo: Contas a pagar
+      tipo: [A, C]
+      voce: "Vê cada conta com o estado (esperando o seu ok, em aberto, agendada, paga, pagando ou recusada), o vencimento e o valor. Na que espera o seu ok, \"Revisar\" abre a aprovação: aprovada, a linha vira \"o Claude está pagando\" e depois \"paga com a sua aprovação\"; recusada, \"nada foi pago\"."
+      claude: Acha os boletos no e-mail, confere o valor e para. Pagar exige a sua aprovação, sempre, e a linha acompanha a decisão em Aprovações.
+      como: "as notas `financas/contas/*.md`; a rotina `/pagar-contas`"
+
+  - bloco: grafico-barras
+    id: semanas
+    onde: lateral
+    titulo: Gasto por semana
+    consulta: { onde: { tipo: financas-mes }, ordenar: -mes, limite: 1, desdobrar: semanas }
+    rotulo: rotulo
+    valor: gasto
+    comparar: mes_passado
+    orientacao: vertical
+    formato: reais
+    legenda: [este mês, mês passado]
+    nota: "A primeira semana é a mais alta todo mês: é quando sai o aluguel."
+    ajuda:
+      titulo: Gasto por semana
+      tipo: [A]
+      voce: Compara cada semana do mês com a mesma semana do mês passado. Pare o mouse numa coluna para ver os dois valores.
+      claude: Nada aqui; os totais de cada semana vêm do fechamento.
+
+  - bloco: cartoes-numero
+    id: meta
+    onde: lateral
+    cartoes:
+      - rotulo: "{nome}"
+        consulta: { fonte: metas/*.md, limite: 1 }
+        valor: tem
+        de: alvo
+        formato: reais
+        cor: sucesso
+        icone: plane
+        nota: "Guardando {por_mes|reais} por mês, fecha em {quando|data}."
+    ajuda:
+      titulo: Meta
+      tipo: [C]
+      voce: Acompanha quanto já guardou, quanto falta e quando a meta fecha.
+      claude: Atualiza o valor guardado no fechamento.
+      como: "a nota `financas/metas/<meta>.md`"
