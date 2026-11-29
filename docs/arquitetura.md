@@ -397,8 +397,9 @@ Uma **execução**:
   com o id da ponte (o endereço aberto com o id provisório é corrigido). Antes da primeira hidratação, `criar` é local
   (é um módulo semeando exemplos ao carregar) e o que ele cria some na hidratação.
 - `aprovar(id, { entradaEditada, nota })`, `recusar(id, { nota })`, `cancelar`, `reexecutar(id, { decisao, … })`,
-  `lerEntrega`, `lerTodas` e `lerNotificacoes` são otimistas: desfazem e disparam `erro` (`{ mensagem }`, a casca
-  mostra o toast) se a ponte recusar.
+  `lerEntrega`, `lerTodas` e `lerNotificacoes` são otimistas: se a ponte recusar, voltam só os campos que a escrita
+  tocou e que ninguém mudou depois (o SSE que chegou no meio fica), disparam `erro` (`{ mensagem }`, a casca mostra o
+  toast) e leem de novo da ponte o que mudou (a execução, as aprovações, as entregas ou as notificações).
 - Novos: `loja.aprovacoes` (a forma da ponte), `loja.estadoDaPonte` (o último `GET /api/estado`), `loja.motor`,
   `loja.hoje(deslocamento)` (a data de hoje no fuso da ponte; sem ela, a dos dados de exemplo), `loja.hidratada()`,
   `loja.atualizar(id)`. `aguardando()` inclui a execução `interrompida` com aprovação pendente.

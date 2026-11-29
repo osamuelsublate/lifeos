@@ -1,5 +1,5 @@
-import { expect, test } from "@playwright/test";
-import { abrir, subirPonte, type PonteDeTeste } from "./casca-ajuda.ts";
+import { expect, test, type Page } from "@playwright/test";
+import { abrir, contador, subirPonte, type PonteDeTeste } from "./casca-ajuda.ts";
 
 /**
  * Aprovações ligadas à ponte: uma rotina simulada para, a revisão monta o rascunho a partir da `entrada` da
@@ -9,7 +9,6 @@ import { abrir, subirPonte, type PonteDeTeste } from "./casca-ajuda.ts";
 test.describe.configure({ mode: "serial" });
 let ponte: PonteDeTeste;
 test.beforeAll(async () => {
-  process.env.LIFEOS_PORTA_ARTEFATOS = "7903"; // a origem isolada dos artefatos, na faixa da frente (nunca a 7731 do usuário)
   ponte = await subirPonte(7902);
 });
 test.afterAll(async () => {
@@ -26,13 +25,21 @@ async function pararNumaRotina(pedido: string) {
     .toBeTruthy();
   return { id, ap };
 }
+/**
+ * A linha da aprovação desta execução (pelo endereço dela): o cofre de demonstração já semeia outras paradas, uma
+ * delas também do /agendar dentista.
+ */
+const linhaDe = (page: Page, id: string) => page.locator("#ap-lista .aprov-item", { has: page.locator(`a.tit[href="#/aprovacoes/${id}"]`) });
 
 test("uma rotina para em Aprovações; aprovar com o texto editado faz a entrega mostrar a decisão editada", async ({ page }) => {
   const { id, ap } = await pararNumaRotina("/agendar dentista");
   await abrir(page, ponte, "aprovacoes");
-  const linha = page.locator("#ap-lista .aprov-item", { hasText: ap.acao });
+  const linha = linhaDe(page, id);
   await expect(linha).toBeVisible();
-  await expect(page.locator('#abas a[data-area="aprovacoes"] .contador')).toHaveText("1");
+  await expect(linha).toContainText(ap.acao);
+  // o contador da aba conta esta parada (e as que a demonstração já trouxe): aprovar desce um
+  const pendentes = await contador(page, "aprovacoes");
+  expect(pendentes).toBeGreaterThan(0);
   await linha.locator("a.tit").click();
   await expect(page).toHaveURL(new RegExp(`#/aprovacoes/${id}$`));
 
@@ -61,7 +68,7 @@ test("uma rotina para em Aprovações; aprovar com o texto editado faz a entrega
   expect(gravada.entradaEditada.texto).toContain("Clínica Sorriso"); // o resto do evento ficou igual
   await expect(page.locator("#ap-estado")).toContainText("Aprovada");
   await expect(page.locator("#ap-depois")).toContainText("aprovou depois de editar o texto");
-  await expect(page.locator('#abas a[data-area="aprovacoes"] .contador')).toHaveCount(0);
+  await expect.poll(() => contador(page, "aprovacoes")).toBe(pendentes - 1);
 
   // a entrega mostra a decisão editada, e continua assim depois de recarregar
   await page.goto(`${ponte.url}/?semtour#/entregas/${id}`);
@@ -74,7 +81,7 @@ test("uma rotina para em Aprovações; aprovar com o texto editado faz a entrega
   // e aparece em Resolvidas, com "você editou antes"
   await page.goto(`${ponte.url}/?semtour#/aprovacoes`);
   await page.locator('#ap-cab [data-aba="resolvidas"]').click();
-  await expect(page.locator("#ap-lista .aprov-item", { hasText: ap.acao })).toContainText("você editou antes");
+  await expect(linhaDe(page, id)).toContainText("você editou antes");
 });
 
 test("recusar com nota: a nota chega à ponte e a entrega diz que você recusou", async ({ page }) => {
@@ -113,7 +120,8 @@ test("a pergunta de uma rotina é respondida em Aprovações", async ({ page }) 
   const { id, ap } = await pararNumaRotina("/criar-app leituras");
   expect(ap.tipo).toBe("pergunta");
   await abrir(page, ponte, "aprovacoes");
-  const linha = page.locator("#ap-lista .aprov-item", { hasText: "Para que você quer o app?" });
+  const linha = linhaDe(page, id);
+  await expect(linha).toContainText("Para que você quer o app?");
   await linha.locator("a.ok").click();
   await expect(page).toHaveURL(new RegExp(`#/aprovacoes/${id}$`));
   await page.locator("#ap-rasc-c button", { hasText: "Organizar uma coleção" }).click();
@@ -134,7 +142,7 @@ test("publicar para mesmo pedido por você, e a revisão mostra a prévia exata 
   const previa = page.locator(`[data-tour="rev.artefato"] iframe[data-art-previa="${ap.id}"]`);
   await expect(previa).toHaveCount(1);
   await expect(previa).toHaveAttribute("sandbox", "allow-scripts");
-  await expect.poll(() => previa.getAttribute("src")).toMatch(/^http:\/\/127\.0\.0\.1:7903\/previa\/aprovacao\//);
+  await expect.poll(() => previa.getAttribute("src")).toMatch(new RegExp(`^${ponte.artefatos.replace(/\./g, "\\.")}/previa/aprovacao/`));
   // não há como editar o que sai: o retrato revisado é o que vai
   await expect(page.locator('#ap-decisao [data-a="editar"]')).toHaveCount(0);
   await expect(page.locator('#ap-decisao [data-a="aprovar"]')).toContainText("Aprovar e publicar");

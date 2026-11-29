@@ -100,6 +100,34 @@ describe("demonstração: a semeadura", () => {
     }
   });
 
+  it("as semeadas (paradas, na fila, \"rodando\") não seguram a Zona de perigo: apagar os dados funciona", async () => {
+    const p = await ponteDaDemonstracao();
+    try {
+      expect(contar(p, "execucoes")).toBeGreaterThan(0);
+      // a fila do servidor não conta as de exemplo como em andamento (nenhuma delas roda)
+      const { corpo: srv } = await p.api("GET", "/api/servidor");
+      expect(srv.fila).toEqual({ rodando: 0, fila: 0, aguardando: 0 });
+      const r = await p.api("POST", "/api/servidor/perigo", { acao: "apagar-dados", confirmacao: "apagar" });
+      expect(r.status, JSON.stringify(r.corpo)).toBe(200);
+      expect(contar(p, "execucoes")).toBe(0);
+      expect(contar(p, "notificacoes")).toBe(0);
+    } finally {
+      await p.fechar();
+    }
+  });
+
+  it("uma execução sua em andamento segura a Zona de perigo, mesmo com as semeadas", async () => {
+    const p = await ponteDaDemonstracao();
+    try {
+      await p.pedir("um pedido novo");
+      const r = await p.api("POST", "/api/servidor/perigo", { acao: "apagar-dados", confirmacao: "apagar" });
+      expect(r.status).toBe(409);
+      expect(r.corpo.erro.mensagem).toMatch(/^Há 1 execuç/);
+    } finally {
+      await p.fechar();
+    }
+  });
+
   it("é idempotente: subir de novo não duplica nada, e as paradas continuam paradas", async () => {
     const antes = await ponteDaDemonstracao();
     const n = { ex: contar(antes, "execucoes"), ap: contar(antes, "aprovacoes"), en: contar(antes, "entregas"), no: contar(antes, "notificacoes") };

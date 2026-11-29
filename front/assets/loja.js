@@ -343,16 +343,29 @@ function confirmar(r, dado) {
 function falhou(mensagem, e) { avisar('erro', { mensagem: `${mensagem}: ${e?.message || 'a ponte recusou.'}`, erro: e }); }
 
 /**
- * A escrita otimista: `mudar()` aplica na hora (e avisa), `chamada()` vai à ponte; se ela recusar, os `alvos`
- * voltam ao que eram e sai o evento `erro` (a casca mostra o toast). Devolve a resposta, ou `null` na falha.
+ * A escrita otimista: `mudar()` aplica na hora (e avisa), `chamada()` vai à ponte; se ela recusar, voltam só os campos
+ * dos `alvos` que `mudar()` tocou e que ninguém mudou depois (o SSE que chegou no meio fica: "já decidida em outra
+ * aba" não pode virar uma pendência fantasma), sai o evento `erro` (a casca mostra o toast) e `depois()` lê de novo da
+ * ponte o que ela tem. Devolve a resposta, ou `null` na falha.
  */
-async function otimista(alvos, mudar, chamada, mensagem) {
+async function otimista(alvos, mudar, chamada, mensagem, depois) {
   const antes = alvos.map((o) => copia(o));
-  mudar(); avisar();
+  mudar();
+  const feito = alvos.map((o) => copia(o));
+  avisar();
   try { return await chamada(); } catch (e) {
-    alvos.forEach((o, k) => restaurar(o, antes[k]));
+    alvos.forEach((o, k) => desfazerTocados(o, antes[k], feito[k]));
     avisar(); falhou(mensagem, e);
+    try { depois?.(); } catch (err) { console.warn('[loja] reler depois da recusa', err); }
     return null;
+  }
+}
+/** Volta ao `antes` cada campo que mudou de `antes` para `feito` e que continua como `feito`. */
+function desfazerTocados(o, antes, feito) {
+  const igual = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  for (const k of new Set([...Object.keys(antes), ...Object.keys(feito)])) {
+    if (igual(antes[k], feito[k]) || !igual(o[k], feito[k])) continue;
+    if (k in antes) o[k] = antes[k]; else delete o[k];
   }
 }
 
@@ -433,20 +446,20 @@ export const loja = {
     const r = this.exec(id); if (!r?.entrega || r.entrega.lida) return;
     if (!LIGADA) { r.entrega.lida = true; avisar(); return; }
     const en = r.entrega;
-    otimista([en], () => { en.lida = true; }, () => ponte.post(`/api/entregas/${encodeURIComponent(en.id || r.id)}/lida`), 'Não deu para marcar como lida');
+    otimista([en], () => { en.lida = true; }, () => ponte.post(`/api/entregas/${encodeURIComponent(en.id || r.id)}/lida`), 'Não deu para marcar como lida', () => atualizar(r.id));
   },
   lerTodas() {
     if (!LIGADA) { execucoes.forEach((r) => { if (r.entrega) r.entrega.lida = true; }); avisar(); return; }
     const alvos = execucoes.filter((r) => r.entrega && !r.entrega.lida).map((r) => r.entrega);
     if (!alvos.length) return;
-    otimista(alvos, () => alvos.forEach((en) => { en.lida = true; }), () => ponte.post('/api/entregas/lidas', {}), 'Não deu para marcar tudo como lido');
+    otimista(alvos, () => alvos.forEach((en) => { en.lida = true; }), () => ponte.post('/api/entregas/lidas', {}), 'Não deu para marcar tudo como lido', () => recarregar('entregas'));
   },
   /** Abrir o sino marca todas as notificações como lidas. */
   lerNotificacoes() {
     const alvos = notificacoes.filter((n) => !n.lida);
     if (!alvos.length) return;
     if (!LIGADA) { alvos.forEach((n) => { n.lida = true; }); avisar(); return; }
-    otimista(alvos, () => alvos.forEach((n) => { n.lida = true; }), () => ponte.post('/api/notificacoes/lidas', {}), 'Não deu para marcar os avisos como lidos');
+    otimista(alvos, () => alvos.forEach((n) => { n.lida = true; }), () => ponte.post('/api/notificacoes/lidas', {}), 'Não deu para marcar os avisos como lidos', () => recarregar('notificacoes'));
   },
   // o que espera o seu ok em Aprovações. Com a ponte, só o que tem aprovação pendente (`r.aprovacao`): uma pergunta do
   // chat também deixa a execução "aguardando", mas é respondida no chat; e a interrompida (a ponte reiniciou) cuja
@@ -485,7 +498,7 @@ export const loja = {
     if (!this.aguardando().includes(r)) return;
     const ap = aprovacoes.find((a) => a.execucao === r.id && a.estado === 'pendente');
     otimista([r, ...(ap ? [ap] : [])], () => decidirLocal(r, true),
-      () => ponte.post(`/api/aprovacoes/${encodeURIComponent(r.id)}`, { decisao: 'aprovar', ...opcoes }).then((x) => { atualizar(r.id); return x; }), 'A aprovação não foi registrada');
+      () => ponte.post(`/api/aprovacoes/${encodeURIComponent(r.id)}`, { decisao: 'aprovar', ...opcoes }).then((x) => { atualizar(r.id); return x; }), 'A aprovação não foi registrada', () => { atualizar(r.id); recarregar('aprovacoes'); });
   },
   recusar(id, opcoes = {}) {
     const r = this.exec(id); if (!r) return;
@@ -498,14 +511,14 @@ export const loja = {
     if (!this.aguardando().includes(r)) return;
     const ap = aprovacoes.find((a) => a.execucao === r.id && a.estado === 'pendente');
     otimista([r, ...(ap ? [ap] : [])], () => decidirLocal(r, false),
-      () => ponte.post(`/api/aprovacoes/${encodeURIComponent(r.id)}`, { decisao: 'recusar', ...opcoes }).then((x) => { atualizar(r.id); return x; }), 'A recusa não foi registrada');
+      () => ponte.post(`/api/aprovacoes/${encodeURIComponent(r.id)}`, { decisao: 'recusar', ...opcoes }).then((x) => { atualizar(r.id); return x; }), 'A recusa não foi registrada', () => { atualizar(r.id); recarregar('aprovacoes'); });
   },
   cancelar(id) {
     const r = this.exec(id); if (!r || !['rodando', 'fila', 'aguardando'].includes(r.estado)) return;
     const mudar = () => { r.etapas.forEach((e) => { if (e.estado === 'rodando' || e.estado === 'aguardando') e.estado = 'erro'; }); r.estado = 'cancelado'; r.fim = Date.now(); };
     if (!LIGADA) { mudar(); avisar(); return; }
     if (r.provisoria) { r.pronto?.then((x) => x && this.cancelar(x.id)); mudar(); avisar(); return; }
-    otimista([r], mudar, () => ponte.post(`/api/execucoes/${encodeURIComponent(r.id)}/cancelar`).then((x) => { upsertExec(x); return x; }), 'Não deu para cancelar');
+    otimista([r], mudar, () => ponte.post(`/api/execucoes/${encodeURIComponent(r.id)}/cancelar`).then((x) => { upsertExec(x); return x; }), 'Não deu para cancelar', () => atualizar(r.id));
   },
   /** Roda de novo (mesmo pedido, mesma origem). Com a ponte: `POST /api/execucoes/:id/reexecutar` (`opcoes`: `decisao`, `entradaEditada`, `nota`). */
   reexecutar(id, opcoes) {
@@ -586,13 +599,17 @@ function agendarMuda(m) {
 
 // ------------------------------------------------------------------ os recursos centrais (só com a ponte)
 /** Junta as entregas da ponte às execuções; a entrega de uma execução que não veio na lista ganha uma execução mínima. */
-function costurarEntregas(lista) {
+/**
+ * Costura as entregas da ponte nas execuções. `preencher`: só põe a entrega onde falta (a lista das execuções já traz a
+ * entrega de cada uma, mais nova que a do `GET /api/estado`: o "lida" dela não pode voltar atrás).
+ */
+function costurarEntregas(lista, { preencher = false } = {}) {
   const principal = new Map();
   for (const e of lista) { const k = String(e.execucao); if (!principal.has(k) || e.id === k) principal.set(k, e); }
   let novas = false;
   for (const [k, e] of principal) {
     const r = execucoes.find((x) => x.id === k);
-    if (r) { if (!r.entrega) r.entrega = daLoja(e); else if (r.entrega.id === e.id) r.entrega.lida = !!e.lida; continue; }
+    if (r) { if (!r.entrega) r.entrega = daLoja(e); else if (r.entrega.id === e.id && !preencher) r.entrega.lida = !!e.lida; continue; }
     execucoes.push(normalizar({ id: k, titulo: e.titulo, fluxo: e.fluxo || 'pedido avulso', gatilho: e.gatilho || 'você', modelo: '', estado: e.tipo === 'problema' ? 'erro' : 'feito',
       inicio: e.quando, fim: e.quando, decisao: e.decisao || null, entrega: daLoja(e), parcial: true }));
     novas = true;
@@ -623,7 +640,7 @@ const CENTRAIS = {
       if (!Array.isArray(lista)) return;
       const ficam = execucoes.filter((x) => x.provisoria);
       trocar(execucoes, [...ficam, ...lista.map((x) => normalizar(copia(x)))]);
-      const ent = loja.estadoDaPonte?.entregas; if (Array.isArray(ent)) costurarEntregas(ent);
+      const ent = loja.estadoDaPonte?.entregas; if (Array.isArray(ent)) costurarEntregas(ent, { preencher: true });
     },
     aplicar({ op, id, dado }) {
       if (op === 'recarregar') return void recarregar('execucoes');
@@ -633,10 +650,17 @@ const CENTRAIS = {
   },
   entregas: {
     lote: true,
-    carregar(lista) { if (Array.isArray(lista)) costurarEntregas(lista); },
+    carregar(lista) {
+      if (!Array.isArray(lista)) return;
+      // a lista guardada é a que costura as entregas das execuções fora das recentes quando elas são lidas de novo
+      if (loja.estadoDaPonte) loja.estadoDaPonte.entregas = lista;
+      costurarEntregas(lista);
+    },
     aplicar({ op, dado }) {
       if (op === 'recarregar') return void recarregar('entregas');
       if (!dado?.execucao) return;
+      const guardadas = loja.estadoDaPonte?.entregas;
+      if (Array.isArray(guardadas)) { const k = guardadas.findIndex((x) => x.id === dado.id); if (k >= 0) guardadas[k] = { ...guardadas[k], ...dado }; else guardadas.unshift(dado); }
       const r = execucoes.find((x) => x.id === String(dado.execucao));
       if (!r) { if (op === 'criou') atualizar(dado.execucao); return; }
       if (r.entrega?.id === dado.id) Object.assign(r.entrega, daLoja(dado));
