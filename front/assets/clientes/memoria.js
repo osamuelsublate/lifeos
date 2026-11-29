@@ -8,6 +8,8 @@
 //   (`loja.avisar('erro')`, que a casca mostra como toast).
 // - As mudanças de fora (um editor, o Claude, um `git pull`) chegam pelo SSE (`muda` com `recurso: "nota"`): a nota
 //   é lida de novo e a tela se redesenha (`muda` com `recurso: "memoria"`).
+// - As gravações de uma nota saem em fila (`gravarNota`): a próxima vai com o `mtime` da resposta anterior, e o SSE
+//   de uma nota com gravação em voo não a relê por cima da mudança que ainda vai sair.
 // Sem a ponte, nada aqui é chamado: `COFRE.ligado` fica falso e a Memória roda com os dados de exemplo.
 import { loja } from '../loja.js';
 import { ponte } from '../ponte.js';
@@ -132,15 +134,52 @@ export function otimista(fazer, desfazer, chamar, erro) {
 const copia = (a) => ({ props: JSON.parse(JSON.stringify(a.props || [])), txt: a.txt, quando: a.quando, autor: a.autor, msg: a.msg, via: a.via, exec: a.exec });
 
 /**
- * Grava as propriedades e o corpo de uma nota já carregada (`PUT /api/nota`). `antes` é a cópia de antes da mudança
- * (o "desfazer"); a mudança já foi feita no cache por quem chama.
+ * As gravações de uma nota saem em fila, uma por vez: a próxima vai com o `mtime` que a anterior trouxe (com o antigo,
+ * a ponte recusaria com "a nota mudou fora do app"). Enquanto uma voa, as mudanças que chegam juntam numa só, que sai
+ * com o texto da tela quando chegar a vez dela. Por nota (o objeto do cache): `{ proxima, sse, nossos }`.
  */
-export function gravarNota(a, antes, { erro = 'A mudança não foi gravada', mesmoAssim = false } = {}) {
+const GRAVANDO = new WeakMap();
+const gravando = (c) => { const a = arquivo(c); return !!a && GRAVANDO.has(a); };
+
+/**
+ * Grava as propriedades e o corpo de uma nota já carregada (`PUT /api/nota`). `antes` é a cópia de antes da mudança
+ * (o "desfazer"); a mudança já foi feita no cache por quem chama. Se a ponte recusar, a nota volta ao que a ponte tem
+ * (o `antes` da primeira mudança que ainda não foi gravada), e as mudanças que esperavam na fila voltam junto, porque
+ * foram feitas em cima da recusada.
+ */
+export function gravarNota(a, antes, opcoes = {}) {
+  const g = GRAVANDO.get(a);
+  if (g) {
+    avisar({ op: 'otimista' });
+    const p = g.proxima || (g.proxima = { opcoes: {}, esperam: [] });
+    p.opcoes = { ...p.opcoes, ...opcoes, mesmoAssim: !!(p.opcoes.mesmoAssim || opcoes.mesmoAssim) };
+    return new Promise((ok) => p.esperam.push(ok));
+  }
+  return gravarAgora(a, antes, opcoes, { sse: [], nossos: [] });
+}
+function gravarAgora(a, antes, { erro = 'A mudança não foi gravada', mesmoAssim = false } = {}, vistos) {
+  const g = { proxima: null, ...vistos };
+  GRAVANDO.set(a, g);
+  let enviado = null;
   return otimista(() => {}, () => Object.assign(a, antes), async () => {
+    enviado = copia(a);
     const n = await ponte.put(`/api/nota?c=${enc(a.c)}`, { fm: fmDeProps(a.props, a.fm || {}), corpo: a.txt ?? '', ...(a.mtime !== undefined ? { mtime: a.mtime } : {}), ...(mesmoAssim ? { mesmoAssim: true } : {}) });
-    aplicarNota(n); COFRE.ligacoes.delete(a.c); avisar({ op: 'gravou', id: a.c });
+    g.nossos.push(n.mtime);
+    // com outra mudança esperando, a tela fica como está (a resposta é a versão de antes dela); só o mtime é o novo
+    if (g.proxima) { a.mtime = n.mtime; avisar({ op: 'gravou', id: a.c }); } else { aplicarNota(n); COFRE.ligacoes.delete(a.c); avisar({ op: 'gravou', id: a.c }); }
     return n;
-  }, erro);
+  }, erro).then((n) => {
+    const prox = g.proxima;
+    GRAVANDO.delete(a);
+    if (prox && n) {
+      gravarAgora(a, enviado, prox.opcoes, { sse: g.sse, nossos: g.nossos }).then((m) => prox.esperam.forEach((ok) => ok(m)));
+      return n;
+    }
+    prox?.esperam.forEach((ok) => ok(null));
+    // um SSE que não era de uma gravação daqui chegou enquanto a fila andava: a nota mudou fora, lê de novo
+    if (g.sse.some((m) => !g.nossos.some((x) => Math.abs(x - m) < 1))) agendarLeitura(a.c);
+    return n;
+  });
 }
 /** Muda uma nota que talvez ainda não esteja carregada: lê, aplica `mudar(a)` e grava (otimista depois da leitura). */
 export async function mudarNota(c, mudar, opcoes) {
@@ -363,6 +402,7 @@ function agendarLeitura(c) {
       if (x.startsWith('entrada/')) entrada = true;
       const a = arquivo(x);
       if (a && !a.daPonte) return;
+      if (gravando(x)) return; // a gravação em voo manda (e lê de novo no fim, se a nota mudou fora)
       await carregarNota(x, { forcar: true }).catch((err) => console.warn('[memória] ler', x, err));
     }));
     limparDerivados();
@@ -419,6 +459,10 @@ loja.recurso('nota', {
       return;
     }
     const a = arquivo(id);
+    // com uma gravação daqui em voo, o SSE (o dela, que chega antes da resposta) não relê a nota por cima da mudança
+    // que ainda vai sair; no fim da fila, um mtime que não foi de nenhuma gravação daqui faz a leitura
+    const g = a && GRAVANDO.get(a);
+    if (g) { if (dado?.mtime !== undefined) g.sse.push(dado.mtime); else g.sse.push(NaN); if (dado?.deFora) a.mudouFora = Date.now(); return; }
     // a escrita que esta tela acabou de fazer volta pelo SSE com o mesmo mtime: nada a ler
     if (a && dado?.mtime !== undefined && a.mtime !== undefined && Math.abs(a.mtime - dado.mtime) < 1) return;
     if (a && dado?.deFora) a.mudouFora = Date.now();
