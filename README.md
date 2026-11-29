@@ -160,7 +160,7 @@ processo do Claude Code de cada execução; `LIFEOS_URL` é do gerador do tutori
   para `git revert`.
 - **Segredos** fora do cofre e do repositório. O pre-commit (`.githooks/pre-commit`) recusa diff com cara de segredo.
 
-Mais em [`docs/arquitetura.md`](docs/arquitetura.md) §20 e em [`docs/contrato.md`](docs/contrato.md) §5.
+Mais em [`docs/arquitetura.md`](docs/arquitetura.md) §25 e em [`docs/contrato.md`](docs/contrato.md) §5.
 
 ## Testes
 
