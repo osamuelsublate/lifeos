@@ -978,6 +978,8 @@ Não há gesto de arrastar nestas telas.
 - O destinatário e o assunto dos e-mails na revisão (vêm de uma tabela de exemplo).
 - O bloco "fora do LifeOS / na memória" de "O que vai acontecer" (vem do registro de exemplo das etapas).
 
+Com a ponte, nada disto é simulado: a contrapartida real de cada item está na Parte 7.
+
 ---
 
 # Parte 5 · O tour destas telas
@@ -1080,3 +1082,87 @@ Estão no código hoje. Ficam registrados para quem for continuar. A regra em si
 | `assets/paginas/aprovacoes.js`, pedir ajuste | O título do ajuste é "Ajustar "<ação>": <texto>", que não começa com o nome de uma skill: vira sempre pedido avulso. |
 | `assets/paginas/aprovacoes.js`, envelope do e-mail | Uma aprovação de envio sem destinatário e assunto próprios mostra os de outra execução de exemplo. |
 | `assets/paginas/aprovacoes.js`, "Nos últimos 7 dias" | Os números somam uma base fixa e não olham a data das decisões. |
+
+## Com a ponte
+
+| Onde | O que acontece |
+|---|---|
+| A espera de uma aprovação | Vive na memória da ponte: se ela reinicia, a execução vira **interrompida** (a aprovação continua pendente, com o rascunho) e a decisão só vale num "Rodar de novo com esta decisão", que abre uma execução nova. |
+| Pedir ajuste em Aprovações | Abre uma execução nova, com a mesma skill e a mesma origem; a aprovação original continua pendente até você decidir sobre ela também. |
+| Depois de aprovar | A decisão vai para o frontmatter da nota da entrega (`decisao`), mas o texto (`md`) não é reescrito; quem conta "Feito: <ação>" é o aviso do sino. |
+| Pedido avulso que termina sem `mcp__lifeos__entregar` | Não vira entrega nem aviso: a resposta fica só no chat (a entrega `resposta` automática é só para skill ou rotina). |
+
+---
+
+# Parte 7 · Com a ponte (o produto)
+
+Tudo acima descreve também o modo sem ponte (a página aberta por outro servidor), que segue igual ao protótipo. Com a
+ponte, as execuções, as entregas, as aprovações e os avisos são dela (`ponte/src/execucoes/`); o front lê o cache da
+`loja` (`front/assets/loja.js`) e os clientes `front/assets/clientes/entregas.js` e `aprovacoes.js`.
+
+## 7.1 A execução
+
+| O quê | Como |
+|---|---|
+| Abrir | `POST /api/execucoes` com `{ pedido, modelo, esforco?, tela?, contexto[], anexos[], sessao?, origem }` (origem `voce`, `sugestao`, `rotina` ou `tarefa`; o `gatilho` da tela sai dela: "você", "sugestão", "rotina", "tarefa"). A primeira palavra com `/` é o `fluxo`; sem ela, o nome da rotina ou "pedido avulso". O título é cortado em 60 caracteres. Os números continuam depois do maior que está no SQLite (começam em 1037). |
+| Ler | A fatia `execucoes` de `GET /api/estado` (as 100 mais recentes); `GET /api/execucoes?skill=&estado=&q=&rotina=&limite=` e `GET /api/execucoes/:id` para as outras. Uma entrega ou aprovação de uma execução fora do cache é buscada na hora ("Abrindo a entrega…"). |
+| A fila | No máximo **duas** rodando (`MAXIMO_RODANDO`); uma execução parada numa aprovação ou numa pergunta libera a vaga. |
+| O motor | `LIFEOS_MOTOR=claude`: o Agent SDK, com o cofre como pasta de trabalho e sempre com teto (`maxBudgetUsd`) e limite de turnos. `LIFEOS_MOTOR=simulado` (a demonstração e os testes): o porte de `FLUXOS`/`passo()`, um tique por `LIFEOS_TIQUE_MS` (1 s); ao rodar de novo, a etapa marcada para falhar passa. Sem o motor real carregado, a execução vira erro com a mensagem pronta. |
+| Os estados | Os seis do protótipo e mais **interrompida**: a ponte reiniciou com a execução rodando ou aguardando (o que estava na fila volta para a fila). |
+| O passo a passo | Cada evento (do motor e da ponte: estado, decisão, resposta) vai para a tabela `eventos_execucao` e para dois SSE: o da execução (`GET /api/execucoes/:id/eventos`, sem nome de evento, com `id:` = `seq`; quem chega depois recebe tudo desde o começo e retoma com `Last-Event-ID`) e o global (`/api/eventos`: `execucao`, `muda`, `entrega`, `notif`, `aprovacao`). |
+| O uso | `custo` e `tokens` vêm do motor (`total_cost_usd` do Claude Code: estimativa, não cobrança). Antes de rodar, os tetos de Configurações → Tetos conferem se a execução cabe: se não cabe, ela não abre e vira um **Problema** "Não comecei: o teto de uso já foi usado", com "Ajustar os tetos" e "Ver o uso". |
+| Cancelar | `POST /api/execucoes/:id/cancelar` (em Atividade): aborta o motor, e a aprovação pendente vira **cancelada**; 409 se a execução já terminou. |
+| Rodar de novo | `POST /api/execucoes/:id/reexecutar`: o mesmo pedido, a mesma origem (o que era de rotina para de novo em Aprovações), sem a sessão do chat; a nova guarda `de` (a original). É o **Tentar de novo** (Entregas) e o **Pedir de novo** (Aprovações). |
+| No histórico | Ao terminar (feita, falhou ou cancelada), o que a execução escreveu no cofre vira **um commit** `"<skill ou pedido> · execução #<id>"` com o trailer `LifeOS-Execucao: <id>` (e "(cancelada)" no assunto, quando é o caso). |
+| Manutenção | `/aplicar-acoes`, `/espelhar-agenda` e `/espelhar-email` (`SKILLS_DE_MANUTENCAO`) não viram entrega nem aviso, nem na falha. |
+
+## 7.2 Quem para em Aprovações
+
+A regra é uma função só (`decidirCom`, em `ponte/src/contrato/aprovacao.ts`), usada pelo motor real (o `canUseTool`) e
+pelo simulado. Para cada ferramenta que o Claude quer usar:
+
+| Ordem | Regra |
+|---|---|
+| 1. Trava de caminho | Ferramenta de arquivo fora do cofre é negada, para qualquer origem; escrever em `.git/`, `.lixeira/`, `.lifeos/`, `.claude/` (inteiro), `.mcp.json` ou em qualquer `CLAUDE.md` é negado; ler `.env*` é negado. |
+| 2. Escrita da execução | Se a execução diz onde pode escrever (`colunas.escrita`: os espelhos e o lote de ações), escrever fora disso é negado. |
+| 3. Nunca | `Bash` (o LifeOS não dá shell ao Claude) e o que está na coluna Nunca: negado, com o motivo para o Claude. |
+| 4. Publicar | `mcp__lifeos__publicar_artefato` **sempre para**, mesmo pedido por você (a revisão de privacidade). |
+| 5. Livres | As ferramentas internas `entregar`, `notificar`, `propor`, `acao_resultado` e `rotina_criar`, as de leitura (`Read`, `Grep`, `Glob`, `TodoWrite`) e o que está na coluna Livre: seguem. `regra_ensinar`, `app_registrar` e `skill_gravar` nunca ficam livres por coluna (`NUNCA_LIVRES`). |
+| 6. O resto | Pede aprovação: num pedido seu ou numa sugestão, **o seu clique já é o ok** e segue; numa rotina ou tarefa, **para**. Ferramenta fora de qualquer coluna conta como "pede aprovação". |
+
+Regras com argumento (`Edit(/diario/**)`) casam pelo argumento. As ferramentas de apagar dos conectores nunca chegam ao
+Claude (vão em `disallowedTools`), menos no lote `/aplicar-acoes` que leva uma exclusão feita por você na tela.
+
+## 7.3 Entregas
+
+| O quê | Como |
+|---|---|
+| De onde vem | O Claude chama `mcp__lifeos__entregar` (`tipo`, `titulo`, `resumo`, `md`, `onde?`, `artefato?`, `dominio?`); tipo desconhecido vira `resposta`. Uma skill ou rotina que termina sem entregar vira uma entrega `resposta` "Pronto: <título>" com o texto final. Uma falha vira um **Problema** (o do motor ou, sem ele, o da ponte: "Não consegui terminar: …", com o motivo, a etapa em que parou e "Ver a execução"). |
+| No cofre | Cada entrega é uma nota `entregas/AAAA-MM-DD-<slug>.md` (data no fuso da ponte; `-2`, `-3` se o nome já existe), `tipo: entrega`, com `tipo_entrega`, `titulo`, `resumo`, `execucao`, `onde`, `dominio`, `criada` e, quando há, `artefato` e `decisao`. É gravada em nome da execução. O SQLite guarda o índice e o "lida". |
+| Os números | A entrega principal tem o número da execução (`#/entregas/<id>`); outra entrega da mesma execução ganha `<id>-2`. Na falha, o Problema passa a ser a principal e a anterior continua guardada com sufixo. |
+| Ler | A fatia `entregas` (as 200 mais recentes), `GET /api/entregas?tipo=&dominio=&q=&lida=&execucao=&limite=` e `GET /api/entregas/:id` (o id da entrega ou o da execução). |
+| Marcar como lida | Abrir a entrega é `POST /api/entregas/:id/lida`; **Marcar tudo como lido** é `POST /api/entregas/lidas`. Otimistas: se a ponte recusar, voltam e sai o aviso. O lido continua depois de recarregar. |
+| O texto | O Markdown simples do leitor da Memória (`##`, tabelas, listas, `- [ ]`, `**`, `*`, `` ` ``, `[[nota]]`), **sem HTML cru**: cada linha é escapada antes das marcas, e os links só levam a `#/memoria/…`. |
+| Onde isso mora / No cofre | O `caminho` da nota da entrega, de verdade. |
+| O artefato embutido | Vem da origem isolada (`http://127.0.0.1:7731/v/<slug>/<n>`), como na Memória. |
+| Pedir ajuste (tipo B) | `POST /api/entregas/:id/ajuste` `{ texto }`: uma execução nova com `"<skill ou pedido> <texto>"`, no mesmo modelo e com a mesma origem. Vazio, a ponte recusa ("Diga o que mudar"). Em Aprovações, sem entrega ainda, o ajuste é um pedido com a mesma skill e a mesma origem. |
+| O aviso | No fim (feita ou falhou), o sino recebe `<b>manchete</b><br>resumo` (ou `<b>Feito: <ação></b>` quando você tinha aprovado), com o que veio de fora escapado, e o SSE `entrega` acende o toast. |
+
+## 7.4 Aprovações
+
+| O quê | Como |
+|---|---|
+| Quando para | A ferramenta caiu no passo 4 ou 6 da regra acima: a ponte grava a aprovação (`ap-<n>`, tipo `acao` ou `publicar`), abre a etapa "Aguardar você" com a frase da ação, põe a execução em **aguardando** e manda ao sino "<b>manchete</b> / Falta o seu ok: <ação>" → `#/aprovacoes/<id>`. |
+| Perguntas numa rotina | Uma pergunta do Claude (`AskUserQuestion`) numa rotina ou tarefa, onde ninguém está no chat, vira uma aprovação do tipo **pergunta** ("Falta a sua resposta"), respondida em Aprovações. Num pedido seu, a pergunta vai ao chat e não passa por aqui. |
+| Ler | A fatia `aprovacoes` (as pendentes e as 50 últimas resolvidas), `GET /api/aprovacoes?estado=pendente\|resolvidas\|aprovada\|recusada\|cancelada&execucao=` e `GET /api/aprovacoes/:id` (o `ap-<n>` ou o número da execução). Os estados: pendente, aprovada, recusada e cancelada (a execução terminou ou foi cancelada antes). |
+| O rascunho | Sai da entrada da ferramenta: o corpo do e-mail (`texto`, `corpo`, `body`, `mensagem`…) ou os pares `chave: valor` do evento ou do pagamento; numa publicação, **o HTML exato** que vai sair. A tela mostra os campos (Para, Assunto, Início, Valor…) a partir da entrada. |
+| Decidir | `POST /api/aprovacoes/:id` `{ decisao: "aprovar" \| "recusar", entradaEditada?, nota?, resposta? }`, otimista (volta, com aviso, se a ponte recusar). Decidir de novo dá 409. A decisão entra no passo a passo da execução e na nota da entrega. |
+| Aprovar com edição | A `entradaEditada` é a que roda de verdade (o Claude recebe a versão editada); só conta como "você editou" se ficou diferente da original. A edição fica guardada por execução no front, então aprovar pela lista, pela revisão ou pela faixa da entrega manda a mesma. |
+| Recusar | O Claude recebe "Recusado pela pessoa" (com a sua nota, se houver) e a execução termina como **cancelada**: as etapas seguintes nunca rodam e a entrega continua lá, com "você recusou". |
+| Interrompida | A aprovação pendente de uma execução que a ponte interrompeu aparece como "Interrompida: espera você", com "a ponte reiniciou". O botão vira **Rodar de novo com esta decisão** (`POST /api/execucoes/:id/reexecutar` com `{ decisao, entradaEditada?, nota? }`): a execução nova, ao chegar à mesma parada com a **mesma ferramenta e a mesma entrada**, usa a decisão sem perguntar de novo. Nunca para publicar: essa sempre pede a revisão outra vez. |
+| A revisão de privacidade | A prévia é o `html` da aprovação pendente, servido pela origem isolada (`GET /api/artefatos/previa/:id` → `/previa/aprovacao/<token>`); o token só vale enquanto a aprovação espera. Depois da decisão, a tela mostra o HTML como texto. Aprovado, só sai aquele HTML (a licença é do hash dele, com o slug). |
+| Os números | "Nos últimos 7 dias" conta as decisões de verdade (aprovadas, editadas, recusadas e o tempo médio até decidir). |
+| O contador da aba | Só as execuções com aprovação pendente (aguardando ou interrompida); uma pergunta do chat não entra. |
+
+Sem a ponte, as duas áreas seguem com as execuções simuladas da loja e as prévias de exemplo de `dados/agenda.js`, como
+no protótipo.
