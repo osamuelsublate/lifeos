@@ -39,6 +39,16 @@ export function tokenDaPrevia(db: Banco, aprovacao: string): string {
 
 /** O `html` da entrada (o retrato revisado), se o token é de uma aprovação de publicar ainda pendente. */
 export function htmlDaPrevia(db: Banco, token: string): string | null {
+  const p = previaDoToken(db, token);
+  return p && p.html ? p.html : null;
+}
+
+/**
+ * O que o token aponta: `null` se não é de uma publicação pendente; `{ html: null }` se é, mas a entrada não trouxe o
+ * HTML (as publicações de exemplo da demonstração e do motor simulado). Nesse caso a origem isolada responde uma página
+ * que diz isso, e não 404: o iframe da revisão não vira erro de página.
+ */
+export function previaDoToken(db: Banco, token: string): { html: string | null } | null {
   let l: Linha | undefined;
   try {
     l = db
@@ -52,8 +62,8 @@ export function htmlDaPrevia(db: Banco, token: string): string | null {
   if (!l || l.estado !== "pendente") return null;
   try {
     const e = JSON.parse(l.entrada) as { html?: unknown };
-    return typeof e.html === "string" && e.html.trim() ? e.html : null;
+    return { html: typeof e.html === "string" && e.html.trim() ? e.html : null };
   } catch {
-    return null;
+    return { html: null };
   }
 }

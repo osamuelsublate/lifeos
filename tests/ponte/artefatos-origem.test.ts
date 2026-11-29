@@ -175,6 +175,17 @@ describe("artefatos: a prévia de uma aprovação", () => {
     expect((await pedir(url.pathname)).status).toBe(404);
   });
 
+  it("uma publicação pendente sem html (a da demonstração) responde a página que explica, e não 404", async () => {
+    p.aprovacaoDePublicar("ap-9", { slug: "gastos" });
+    const url = new URL((await p.api("GET", "/api/artefatos/previa/ap-9")).corpo.url);
+    const r = await pedir(url.pathname);
+    expect(r.status).toBe(200);
+    expect(r.corpo).toContain("não trouxe o HTML");
+    expect(String(r.cab["content-security-policy"])).toContain("sandbox allow-scripts");
+    p.ctx.db.prepare("UPDATE aprovacoes SET estado = 'aprovada' WHERE id = 'ap-9'").run();
+    expect((await pedir(url.pathname)).status).toBe(404);
+  });
+
   it("a URL da prévia só sai pela API com o token da instalação", async () => {
     p.aprovacaoDePublicar("ap-8", { slug: "gastos", html: "<p>y</p>" });
     const r = await p.app.inject({ method: "GET", url: "/api/artefatos/previa/ap-8", headers: { host: `127.0.0.1:${PORTA}` } });
