@@ -1,6 +1,14 @@
 // O porte de `entregaDe()` (semente/fonte/dados/entregas.js) e de `DOMINIO_DO_FLUXO` (dados/dominios.js), com o texto
 // igual ao do protótipo: é o que o MotorSimulado publica como entrega de cada fluxo.
 
+import { rotaDoArtefato, slugDoArtefato } from "../artefatos/slug.ts";
+
+/**
+ * Os artefatos do protótipo que as entregas embutem, pelo título: o slug da pasta (`artefatos/<slug>/`) sai da mesma
+ * função que o gerador do cofre de demonstração usa (o protótipo os chamava por um id antigo, "preco-passagem").
+ */
+const PRECO_DA_PASSAGEM = "Preço da passagem GRU → LIS";
+
 /** O pedaço da execução que `entregaDe` lê. */
 export interface RunSimulada {
   titulo: string;
@@ -79,7 +87,7 @@ const E: Record<string, (r: RunSimulada) => EntregaSimulada> = {
   'Vigia de passagens': () => ({
     tipo: 'achado', titulo: 'SP–Lisboa caiu para R$ 3.480', resumo: 'Menor preço em 30 dias (−9%) e abaixo do seu teto de R$ 3.600',
     md: `## O voo\n| | |\n|---|---|\n| Trecho | GRU → LIS, ida e volta |\n| Datas | 12 a 26 de março de 2027 |\n| Preço | **R$ 3.480** (era R$ 3.820 na semana passada) |\n| Escalas | 1, em Madri (2 h 10) |\n\n## Vale a pena?\nÉ o menor preço dos últimos 30 dias e está R$ 120 abaixo do teto que você definiu. Em 6 das últimas 28 buscas o preço mudou; quedas assim duraram, em média, 2 dias.\n\nEu **não compro passagem**. Se quiser, abro a página do voo para você.`,
-    artefato: 'preco-passagem', onde: [['O gráfico do preço', 'memoria/artefatos/Preço da passagem GRU → LIS.md'], ['viagens/lisboa-2027.md', 'memoria/viagens/lisboa-2027.md']],
+    artefato: slugDoArtefato(PRECO_DA_PASSAGEM), onde: [['O gráfico do preço', rotaDoArtefato(PRECO_DA_PASSAGEM)], ['viagens/lisboa-2027.md', 'memoria/viagens/lisboa-2027.md']],
   }),
   'Vigia de preços': () => ({
     tipo: 'achado', titulo: 'O fone que você quer baixou 12%', resumo: 'R$ 1.319 na loja oficial; o menor preço em 60 dias',

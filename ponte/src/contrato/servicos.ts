@@ -196,6 +196,29 @@ export interface ServicoSemente {
   }>;
 }
 
+/** O que `semear()` e `reiniciar()` da demonstração devolvem. */
+export interface ResultadoDaSemeadura {
+  semeado: boolean;
+  /** Por que não semeou (cofre comum, já semeado, ids ocupados). */
+  motivo?: string;
+  execucoes?: number;
+  entregas?: number;
+  aprovacoes?: number;
+  notificacoes?: number;
+}
+
+/**
+ * `ctx.servicos.get("demonstracao")` — frente demonstração operacional. Grava no SQLite o estado operacional do cofre
+ * de demonstração (`.lifeos/demonstracao/loja.json`): execuções com os ids do protótipo, aprovações, notificações e
+ * entregas. `semear()` é idempotente e nunca mexe num cofre comum; `reiniciar()` (a "zona de perigo" de
+ * Configurações) apaga a demonstração e o que foi criado nela, e semeia de novo.
+ */
+export interface ServicoDemonstracao {
+  ehDemonstracao(): boolean;
+  semear(): ResultadoDaSemeadura;
+  reiniciar(): ResultadoDaSemeadura;
+}
+
 export function servico<T>(ctx: { servicos: Map<string, unknown> }, chave: string): T {
   const s = ctx.servicos.get(chave);
   if (!s) throw new Error(`Serviço "${chave}" não registrado`);

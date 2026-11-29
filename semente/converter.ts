@@ -1,5 +1,7 @@
 import yaml from "js-yaml";
 import { escreverNota } from "../ponte/src/cofre/formato.ts";
+import { slugDeTexto, slugDoArtefato } from "../ponte/src/artefatos/slug.ts";
+import { agParaQuando, Quando, quandoParaCron } from "../ponte/src/agendador/quando.ts";
 import type { EstadoDoPrototipo } from "./extrair.ts";
 import {
   DIAS_SEG, HOJE_PROTOTIPO, dataDeRotulo, dataLocal, deslocarMs, girarDia, hhmm, isoLocal, marcaDiaDaSemana, marcaSemana,
@@ -23,8 +25,8 @@ export interface ArquivoGerado {
 type Prop = { k: string; t: string; v: any; href?: string };
 type Fm = Record<string, unknown>;
 
-export const slug = (s: string) =>
-  s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "nota";
+/** O slug de sempre (o mesmo da ponte: `ponte/src/artefatos/slug.ts`, que as entregas do motor simulado usam). */
+export const slug = slugDeTexto;
 const semTags = (s: string) => s.replace(/<[^>]+>/g, "");
 const titulo1 = (txt: string) => /^#\s+(.+)$/m.exec(txt)?.[1]?.trim() ?? "";
 const pasta = (c: string) => (c.includes("/") ? c.split("/")[0]! : "");
@@ -104,13 +106,19 @@ export function converter(e: EstadoDoPrototipo, { dias = 0 } = {}): { arquivos: 
   for (const a of entregasDoVolume) mapa.set(a.c, unico(`entregas/${a.c.split("/").pop()!.replace(/\.md$/, "")}`));
   const slugsArt = new Set<string>();
   for (const a of e.artefatos) {
-    let s = slug(a.titulo).slice(0, 60), n = 2;
+    let s = slugDoArtefato(a.titulo), n = 2;
     while (slugsArt.has(s)) s = `${slug(a.titulo).slice(0, 56)}-${n++}`;
     slugsArt.add(s);
     a.__slug = s;
     mapa.set(a.nota, `artefatos/${s}/artefato.md`);
   }
   for (const v of mapa.values()) existe.add(v);
+  // o artefato embutido numa entrega: o protótipo fala pelo id antigo ("preco-passagem"); o cofre, pelo slug da pasta
+  const artefatoDaEntrega = (r: any): string | null => {
+    const en = r.entrega;
+    const art = en.artefato ?? (en.tipo === "artefato" ? e.artefatos.find((a: any) => r.titulo.endsWith(a.titulo))?.__slug : null) ?? null;
+    return art ? e.artefatos.find((a: any) => a.id === art || a.__slug === art)?.__slug ?? art : null;
+  };
   const ligar = (corpo: string) => reescreverPorMapa(corpo, mapa);
   const rotaNova = (rota: string) => (rota.startsWith("memoria/") && mapa.has(rota.slice(8)) ? "memoria/" + mapa.get(rota.slice(8)) : rota);
 
@@ -168,8 +176,7 @@ export function converter(e: EstadoDoPrototipo, { dias = 0 } = {}): { arquivos: 
   for (const r of execComEntrega) {
     const en = r.entrega, tipoE = TIPO_ENTREGA.has(en.tipo) ? en.tipo : "criado";
     const status = r.estado === "aguardando" ? "esperando ok" : r.decisao?.tipo === "recusado" ? "recusada" : en.lida ? "lida" : "nova";
-    const art = en.artefato ?? (en.tipo === "artefato" ? e.artefatos.find((a: any) => r.titulo.endsWith(a.titulo))?.__slug : null) ?? null;
-    const artSlug = art ? e.artefatos.find((a: any) => a.id === art || a.__slug === art)?.__slug ?? art : null;
+    const artSlug = artefatoDaEntrega(r);
     const fm: Fm = {
       tipo: "entrega", tipo_entrega: tipoE, titulo: en.titulo, resumo: en.resumo, execucao: r.id,
       onde: (en.onde ?? []).map(([rot, rota]: [string, string]) => [rot, rotaNova(rota)]),
@@ -491,17 +498,10 @@ ${(s.exemplos ?? [s.nome]).map((x: string) => `- \`${x}\``).join("\n")}
   const MODELO = (m: string) => String(m || "sonnet").toLowerCase();
   for (const r of e.rotinas) {
     const ag = r.ag ?? { freq: "dia", hora: "09:00" };
-    const DIAS_CRON = ["seg", "ter", "qua", "qui", "sex", "sab", "dom"];
-    let quando: Record<string, unknown>, cron: string;
-    if (ag.freq === "horas") {
-      quando = { frequencia: "horas", a_cada: ag.cada, ...(ag.inicio ? { a_partir_de: hhmm(ag.inicio) } : {}) };
-      cron = ag.inicio ? `0 ${Array.from({ length: 24 / ag.cada }, (_, i) => ag.inicio + i * ag.cada).join(",")} * * *` : `0 */${ag.cada} * * *`;
-    } else {
-      const [h, m] = String(ag.hora).split(":").map(Number);
-      const dsem = ag.freq === "dia" ? DIAS_CRON : ag.freq === "uteis" ? DIAS_CRON.slice(0, 5) : [DIAS_CRON[ag.dia]!];
-      quando = { frequencia: ag.freq === "dia" ? "diaria" : ag.freq === "uteis" ? "dias_uteis" : "semanal", dias: dsem, hora: ag.hora };
-      cron = `${m} ${h} * * ${ag.freq === "dia" ? "*" : ag.freq === "uteis" ? "1-5" : (ag.dia + 1) % 7}`;
-    }
+    // o `ag` do protótipo no formato do agendador (as mesmas funções da ponte): "a cada 6 h" é `cada: 6`, e o cron sai
+    // de `quandoParaCron`, então a rotina valida e dispara como uma criada pela tela
+    const quando = Quando.parse(agParaQuando(ag));
+    const cron = quandoParaCron(quando);
     saida.push(yml(`.lifeos/rotinas/${r.id}.yaml`, {
       nome: r.nome, skill: r.skill ?? r.fluxo ?? r.nome, quando, cron, modelo: MODELO(r.modelo), teto_usd: 0.5, teto_mes_usd: r.teto ?? null, // o teto do protótipo é por mês
       livre: ["Read", "Grep", "Glob", "mcp__lifeos__entregar"], aprovacao: [], nunca: [], avisa: ["entrega", "problema"], ligada: true, perdida: "rodar",
@@ -516,7 +516,7 @@ ${(s.exemplos ?? [s.nome]).map((x: string) => `- \`${x}\``).join("\n")}
     sobre: "Estado operacional do protótipo (execuções, notificações, uso), no formato da loja. Instantes em milissegundos, já deslocados.",
     execucoes: e.execucoes.map((r: any) => ({
       ...r, __caminho: undefined, inicio: ms(r.inicio), fim: ms(r.fim), decisao: r.decisao ? { ...r.decisao, quando: ms(r.decisao.quando) } : null,
-      entrega: r.entrega ? { ...r.entrega, quando: ms(r.entrega.quando), onde: r.entrega.onde.map(([a, b]: [string, string]) => [a, rotaNova(b)]) } : null,
+      entrega: r.entrega ? { ...r.entrega, quando: ms(r.entrega.quando), onde: r.entrega.onde.map(([a, b]: [string, string]) => [a, rotaNova(b)]), artefato: artefatoDaEntrega(r) } : null,
       notaCofre: r.__caminho ?? null,
     })),
     notificacoes: e.notificacoes.map((n: any) => ({ ...n, quando: ms(n.quando) })),

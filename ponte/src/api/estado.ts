@@ -15,10 +15,20 @@ export function registrarFatia(ctx: Contexto, recurso: string, f: FatiaDoEstado)
 const rotas: ModuloDeRotas = (app, ctx) => {
   app.get("/api/estado", async () => {
     const estado: Record<string, unknown> = { agora: Date.now(), fuso: ctx.config.fuso, motor: ctx.config.motor };
-    for (const [chave, f] of ctx.servicos) {
-      if (!chave.startsWith("estado:")) continue;
-      estado[chave.slice(7)] = await (f as FatiaDoEstado)(ctx);
-    }
+    // as fatias que leem o cofre esperam o disco: todas ao mesmo tempo, e o estado sai na ordem em que se registraram
+    const fatias = [...ctx.servicos].filter(([chave]) => chave.startsWith("estado:"));
+    const ms: Record<string, number> = {};
+    const valores = await Promise.all(
+      fatias.map(async ([chave, f]) => {
+        const t0 = performance.now();
+        const v = await (f as FatiaDoEstado)(ctx);
+        ms[chave.slice(7)] = Math.round(performance.now() - t0);
+        return v;
+      }),
+    );
+    fatias.forEach(([chave], k) => (estado[chave.slice(7)] = valores[k]));
+    // com LIFEOS_LOG=debug, quanto cada fatia levou (a medida do "estado leve")
+    app.log.debug({ fatias: ms }, "GET /api/estado: tempo de cada fatia (ms)");
     return estado;
   });
 };

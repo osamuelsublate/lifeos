@@ -66,6 +66,8 @@ export const ehClaudeMd = (rel: string) => nomeDe(rel).toLowerCase() === "claude
 export class CofreDoDisco implements ServicoCofre {
   private proprios = new Map<string, { mtime: number | null; ate: number }>();
   private nomes: { porCaminho: Map<string, string>; porNome: Map<string, string[]> } | null = null;
+  private montandoNomes: Promise<NonNullable<CofreDoDisco["nomes"]>> | null = null;
+  private geracaoDosNomes = 0;
   private apps: Array<{ slug: string; pasta: string }> | null = null;
 
   constructor(private readonly op: OpcoesDoCofre) {}
@@ -104,7 +106,10 @@ export class CofreDoDisco implements ServicoCofre {
   // ───────────────────────── leitura ─────────────────────────
 
   async lerTexto(caminho: string): Promise<string> {
-    const abs = this.resolver(caminho);
+    return this.lerAbs(this.resolver(caminho));
+  }
+
+  private async lerAbs(abs: string): Promise<string> {
     try {
       return await readFile(abs, "utf8");
     } catch (e) {
@@ -115,9 +120,10 @@ export class CofreDoDisco implements ServicoCofre {
   }
 
   async lerNota(caminho: string): Promise<NotaLida> {
-    const rel = this.relativo(caminho);
-    const texto = await this.lerTexto(rel);
-    const st = await stat(this.abs(rel));
+    this.exigirCofre();
+    const { abs, rel } = resolverNoCofre(this.raiz, caminho); // conferido uma vez só
+    const texto = await this.lerAbs(abs);
+    const st = await stat(abs);
     return this.montarNota(rel, texto, st.mtimeMs);
   }
 
@@ -133,9 +139,22 @@ export class CofreDoDisco implements ServicoCofre {
     return { caminho: rel, fm, corpo: bruta.corpo, validacao, ligacoes, mtime, donoApp: await this.donoApp(rel) };
   }
 
-  /** As notas `.md` do cofre, por caminho e por nome (cache; cai a cada mudança). */
-  private async mapaDeNomes() {
-    if (this.nomes) return this.nomes;
+  /**
+   * As notas `.md` do cofre, por caminho e por nome (cache; cai a cada mudança). Quem chega enquanto o mapa está sendo
+   * montado espera o mesmo (ler 1.378 tarefas em paralelo não pode virar 1.378 voltas pelo cofre inteiro).
+   */
+  private mapaDeNomes(): Promise<NonNullable<CofreDoDisco["nomes"]>> {
+    if (this.nomes) return Promise.resolve(this.nomes);
+    if (this.montandoNomes) return this.montandoNomes;
+    const p = this.montarMapaDeNomes().finally(() => {
+      if (this.montandoNomes === p) this.montandoNomes = null;
+    });
+    this.montandoNomes = p;
+    return p;
+  }
+
+  private async montarMapaDeNomes() {
+    const geracao = this.geracaoDosNomes;
     const todos = await this.listar("", { recursivo: true, extensao: ".md" });
     const porNome = new Map<string, string[]>();
     for (const c of todos) {
@@ -143,8 +162,10 @@ export class CofreDoDisco implements ServicoCofre {
       porNome.set(n, [...(porNome.get(n) ?? []), c]);
     }
     for (const lista of porNome.values()) lista.sort((a, b) => a.split("/").length - b.split("/").length || a.localeCompare(b));
-    this.nomes = { porCaminho: new Map(todos.map((c) => [c.toLowerCase(), c])), porNome };
-    return this.nomes;
+    const nomes = { porCaminho: new Map(todos.map((c) => [c.toLowerCase(), c])), porNome };
+    // algo mudou enquanto a volta andava: este mapa serve a quem esperava, mas não fica no cache
+    if (geracao === this.geracaoDosNomes) this.nomes = nomes;
+    return nomes;
   }
 
   /** `[[alvo]]` → caminho da nota (como o Obsidian: caminho inteiro, senão o nome mais raso). */
@@ -289,7 +310,11 @@ export class CofreDoDisco implements ServicoCofre {
   /** Avisa que algo mudou (por aqui ou de fora): limpa os caches certos. */
   invalidar(rel: string) {
     // o mapa de nomes é só das notas `.md`: gravar um JSON, CSV ou YAML (preferências, extrato, registro) não o muda
-    if (!/\.(json|jsonl|csv|ya?ml)$/i.test(rel)) this.nomes = null;
+    if (!/\.(json|jsonl|csv|ya?ml)$/i.test(rel)) {
+      this.nomes = null;
+      this.montandoNomes = null;
+      this.geracaoDosNomes++;
+    }
     if (rel === ".lifeos" || rel.startsWith(".lifeos/apps") || rel === ".lifeos/apps") this.apps = null;
   }
 

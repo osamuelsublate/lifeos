@@ -73,6 +73,8 @@ export interface Execucao {
   dominio?: string | null;
   /** A data do disparo (`AAAA-MM-DD`) de uma rotina, que pode ter rodado atrasada. */
   dataDoDisparo?: string | null;
+  /** Execução de exemplo do cofre de demonstração (semeada de `loja.json`): fica no histórico e nunca roda. */
+  demonstracao?: boolean;
 }
 
 /** A entrega como a `loja` do front a guarda dentro da execução (`r.entrega.titulo`). */
