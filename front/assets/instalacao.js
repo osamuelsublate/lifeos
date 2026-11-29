@@ -41,7 +41,7 @@ export async function abrirSeFaltar(app) {
     if (!el) return;
     if (!c?.versao) el.innerHTML = `${svg('info', 'st atencao')} Não achei o Claude Code. Rode <code>npm install</code> de novo na pasta do LifeOS (o pacote do SDK traz o Claude Code).`;
     else if (c.login?.presente) el.innerHTML = `${svg('check', 'st feito')} Claude Code ${esc(c.versao)}, com login${c.login.metodo ? ` (${esc(c.login.metodo)})` : ''}.`;
-    else el.innerHTML = `${svg('info', 'st atencao')} Claude Code ${esc(c.versao)}, <b>sem login</b>. No terminal, rode <code>claude</code> e entre com a sua conta (ou defina <code>ANTHROPIC_API_KEY</code>). O cofre de demonstração funciona sem login.`;
+    else el.innerHTML = `${svg('info', 'st atencao')} Claude Code ${esc(c.versao)}, <b>sem login</b>. No terminal, rode <code>claude auth login</code> e entre com a sua conta (o passo a passo está em <code>docs/instalacao.md</code>). O cofre de demonstração funciona sem login.`;
   }, () => { const el = j.el.querySelector('#ins-claude'); if (el) el.textContent = 'Não deu para conferir o Claude Code agora. Dá para seguir e ver depois em Configurações → Servidor local.'; });
 
   const botao = j.el.querySelector('#ins-criar'), erro = j.el.querySelector('#ins-erro');
