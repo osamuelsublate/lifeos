@@ -1,10 +1,12 @@
 // Só o widget da galáxia no Início: monta, ocupa a largura, passa o cursor, clica, zoom, legenda, temas, celular.
 import { test } from "@playwright/test";
 import { BASE, Teste, caixa, pastaDeSaida } from "./_comum.ts";
+import { arranjoPadrao } from "./inicio-ajuda.ts";
 
 const B = BASE + "?semtour";
 
 test("galaxia", async ({ browser: b }) => {
+  await arranjoPadrao(); // o arranjo também vive nas preferências do cofre: começa do padrão
   const t = new Teste("galaxia");
   const OUT = pastaDeSaida("gx");
   const hash = (pg: import("@playwright/test").Page) => pg.evaluate<string>("location.hash");

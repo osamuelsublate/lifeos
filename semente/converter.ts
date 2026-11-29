@@ -241,7 +241,7 @@ export function converter(e: EstadoDoPrototipo, { dias = 0 } = {}): { arquivos: 
       duracao: dur && dur > 0 ? dur : null, repete: t.repete ? REPETE[t.repete] ?? null : null, lembrete: typeof t.lembrete === "number" ? t.lembrete : null,
       tags: t.tags ?? [], feita: !!t.feita, feita_em: t.feita ? (x.feitaEm ? isoLocal(x.feitaEm) : t.dia ?? null) : null, descartada: !!t.descartada,
       anexos: [], subtarefas: (t.sub ?? []).map((s: any) => ({ txt: s.txt, feita: !!s.feito })), skill: t.skill ?? null,
-      ...(t.prazo ? { prazo: t.prazo } : {}), ...(t.quando === "agora" ? { agora: true } : {}),
+      ...(t.prazo ? { prazo: t.prazo } : {}), ...(t.quando === "agora" ? { quando: "agora" } : {}), ...(x.por ? { por: x.por } : {}),
       criada: x.criada ? isoLocal(x.criada) : t.dia ?? undefined, criada_por: x.por ? (/^você/.test(x.por) ? "voce" : x.por) : "voce",
     };
     const ligadas = (x.arquivos ?? []).map((f: string) => (existe.has(f) ? `[[${f}]]` : `\`${f}/\``));
@@ -328,9 +328,8 @@ export function converter(e: EstadoDoPrototipo, { dias = 0 } = {}): { arquivos: 
   const dia0 = e.dia0 as string;
   const isoDoDia = (d: number) => somarDias(dia0, d);
   saida.push(yml("agenda/agendas.yaml", {
-    agendas: [{ id: "demonstracao", nome: "Demonstração", tipo: "local", cor: "var(--marca)", visivel: true, pasta: "agenda/eventos", demonstracao: true }],
-    calendarios: e.calendarios.map((c: any) => ({ id: c.id, nome: c.nome, cor: c.cor })),
-  }, "# As agendas de eventos. No cofre de demonstração, todos os eventos de exemplo moram na agenda local \"Demonstração\";\n# `calendarios` são as cores do protótipo, pela propriedade `calendario` de cada evento.\n# Conectar o Google acrescenta as agendas `google` e substitui esta.\n"));
+    agendas: e.calendarios.map((c: any) => ({ id: c.id, nome: c.nome, tipo: "local", cor: c.cor, visivel: true, demonstracao: true })),
+  }, "# As agendas de eventos. No cofre de demonstração, as agendas do protótipo (Trabalho, Pessoal, Casa, Saúde, Lazer) são\n# locais e marcadas `demonstracao`: fazem o papel do Google Agenda enquanto ele não está conectado, e o que você muda\n# fica em agenda/eventos/. Conectar o Google acrescenta as agendas `google`.\n"));
   const FREQ: Record<string, string> = { dia: "diaria", semana: "semanal", mes: "mensal", ano: "anual" };
   for (const x of e.eventos) {
     const pessoas: string[] = x.pessoas ? x.pessoas.map((p: any) => p.nome) : x.com ? String(x.com).split(/\s*,\s*/).filter(Boolean) : [];
@@ -341,14 +340,13 @@ export function converter(e: EstadoDoPrototipo, { dias = 0 } = {}): { arquivos: 
     } : null;
     const proposto = ["aguarda", "montando", "criando"].includes(x.proposta);
     const fm: Fm = {
-      tipo: "evento", id: x.id, agenda: "demonstracao", titulo: x.nome,
+      tipo: "evento", id: x.id, agenda: x.cal ?? "pessoal", titulo: x.nome,
       inicio: quandoLocal(isoDoDia(x.dia), hhmm(x.ini)), fim: quandoLocal(isoDoDia(x.dia), hhmm(Math.min(x.fim ?? x.ini + 1, 23.99))),
       dia_todo: false, repete: rep, rrule: null, pessoas, link: x.link || null, local: x.onde || null, anexos: [],
-      origem: x.origem === "lifeos" || x.exec ? "local" : "demonstracao", externo_id: null, proposto,
-      calendario: x.cal ?? null, dominio: x.dominio ?? null,
+      origem: "local", externo_id: null, proposto, dominio: x.dominio ?? null, ...(x.nota ? { nota: x.nota } : {}),
       ...(x.exec ? { execucao: x.exec, estado_proposta: x.proposta } : {}), ...(x.foco ? { foco: true } : {}), ...(x.conflito ? { conflito: x.conflito } : {}),
     };
-    saida.push(nota(`agenda/eventos/${x.id}.md`, fm, `# ${x.nome}\n${x.nota || x.desc ? `\n${x.nota || x.desc}\n` : ""}`));
+    saida.push(nota(`agenda/eventos/${x.id}.md`, fm, `# ${x.nome}\n${x.desc ? `\n${x.desc}\n` : ""}`));
     conta("eventos");
   }
 
@@ -439,8 +437,24 @@ export function converter(e: EstadoDoPrototipo, { dias = 0 } = {}): { arquivos: 
     saida.push(csv("treino/registro.csv", ["data", "exercicio", "series", "reps", "carga_kg"], linhas));
     conta("series_de_treino", linhas.length);
     const recordes = t.recordes.map((r: any) => [r.nome, dataDeRotulo(r.quando) ?? hoje, r.val]);
-    saida.push(nota("treino/recordes.md", { tipo: "treino-recordes", titulo: "Recordes" },
+    // as marcas também no frontmatter: é o que a tela do app (o manifesto) lê
+    const marcas = recordes.map(([exercicio, data, marca]: any) => ({ exercicio, data, marca }));
+    saida.push(nota("treino/recordes.md", { tipo: "treino-recordes", titulo: "Recordes", marcas },
       `# Recordes\n\n| Exercício | Data | Marca |\n|---|---|---|\n${recordes.map((r: any) => `| ${r.join(" | ")} |`).join("\n")}\n`));
+    // a recuperação e o sono da semana (o /treino escreve a partir do diário; a tela não lê fora de treino/)
+    const an = Object.fromEntries(t.aneis.map((a: any) => [a.id, a]));
+    const noites = t.sono.map(([dia, horas, treinou]: any, k: number) => ({ data: somarDias(hoje, k - (t.sono.length - 1)), dia, horas: +Number(horas).toFixed(2), treinou }));
+    saida.push(nota("treino/recuperacao.md", {
+      tipo: "treino-recuperacao", titulo: "Recuperação", data: hoje,
+      recuperacao: an.recup?.valor ?? null, recuperacao_nota: an.recup?.txt ?? "",
+      sono_media: +(noites.reduce((s: number, n: any) => s + n.horas, 0) / Math.max(1, noites.length)).toFixed(2), meta_sono: t.metaSono, noites,
+    }, `# Recuperação\n\nO sono dos últimos 7 dias e a recuperação que o /treino usa para ajustar o volume.\n`));
+    // o volume de cada dia do último ano (0–100), para o Gráfico e o Skyline 3D
+    const sessoes: unknown[][] = [];
+    (t.volume ?? []).forEach((sem: number[], s: number) => sem.forEach((v: number, d: number) => {
+      if (v > 0.02) sessoes.push([somarDias(seg, (s - (t.volume.length - 1)) * 7 + d), Math.round(v * 100)]);
+    }));
+    saida.push(csv("treino/sessoes.csv", ["data", "volume"], sessoes));
   }
 
   // ---------------------------------------------------------------- 13. skills e rotinas do protótipo que o cofre-modelo não tem (o modelo vem por cima)

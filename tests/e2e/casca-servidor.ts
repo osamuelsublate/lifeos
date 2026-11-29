@@ -24,6 +24,18 @@ const deTeste: Motor = {
   nome: "simulado",
   async *executar(em: ExecucaoEmCurso, sinal: AbortSignal, servicos: ServicosDoMotor): AsyncIterable<EventoDoMotor> {
     const p = em.pedido;
+    if (/^demore/i.test(p.pedido.trim())) {
+      // um trabalho longo (um minuto), para o teste do Parar
+      const etapa = { id: "longa", nome: "Trabalho longo", deps: [] as string[] };
+      yield { tipo: "inicio", sessao: `sessao-${em.execucao.id}`, etapas: [etapa] };
+      yield { tipo: "etapa_abriu", etapa };
+      for (let k = 0; k < 120; k++) {
+        await dormir(500, sinal);
+        yield { tipo: "texto", delta: "." };
+      }
+      yield { tipo: "fim", ok: true, subtipo: "success" };
+      return;
+    }
     if (!/^escreva devagar/i.test(p.pedido.trim())) {
       yield* simulado.executar(em, sinal, servicos);
       return;

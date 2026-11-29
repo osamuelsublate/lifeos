@@ -100,6 +100,8 @@ export const EntradaTarefa = z
     desc: z.string(),
     descricao: z.string(),
     por: z.string(),
+    /** Os anexos que ficam (caminhos no cofre): tirar um anexo na tela grava a lista sem ele. Só os que já estavam. */
+    anexos: z.array(z.string()),
   })
   .partial();
 export type EntradaTarefa = z.infer<typeof EntradaTarefa>;
@@ -246,6 +248,10 @@ function aplicar(fm: Record<string, unknown>, e: EntradaTarefa, ctx: Contexto): 
   if (e.descartada !== undefined) n.descartada = e.descartada || undefined;
   if (e.ordem !== undefined) n.ordem = e.ordem ?? undefined;
   if (e.por !== undefined) n.por = e.por;
+  if (e.anexos !== undefined) {
+    const tinha = new Set(Array.isArray(fm.anexos) ? (fm.anexos as unknown[]).map(String) : []);
+    n.anexos = e.anexos.filter((a) => tinha.has(a));
+  }
   return n;
 }
 
@@ -286,7 +292,8 @@ export function criarServicoTarefas(ctx: Contexto): ServicoTarefasImpl {
 
   async function proximoId(c: ServicoCofre): Promise<string> {
     const todas = await lerTarefas(c);
-    const max = Math.max(0, ...todas.map((n) => Number(n.fm.id)).filter((x) => Number.isFinite(x)));
+    // o número do fim do id: `5` e também `t-0005` (o cofre de demonstração), para o novo nunca repetir um que existe
+    const max = Math.max(0, ...todas.map((n) => Number(/(\d+)$/.exec(String(n.fm.id ?? ""))?.[1] ?? NaN)).filter((x) => Number.isFinite(x)));
     return String(max + 1);
   }
 

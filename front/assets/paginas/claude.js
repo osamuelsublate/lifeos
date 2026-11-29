@@ -1,5 +1,18 @@
 // Claude: a visão geral da "máquina". As quatro partes (Skills, Rotinas, Atividade, Insights) ficam na faixa interna que a
 // casca desenha; aqui é o resumo de como o Claude está trabalhando para você. É controle: os resultados moram em Entregas.
+// Com a ponte: as execuções, as skills e as rotinas reais; o uso é o custo estimado (nunca um % inventado do plano).
+import { LIGADA, ehManutencao, custo, usdTxt, TITULO_DO_CUSTO } from '../clientes/claude.js';
+
+const QUEM = { rotina: 'rotina', tarefa: 'de uma tarefa', 'sugestão': 'de uma sugestão' };
+/** O começo da semana (segunda, 00:00) no relógio do navegador. */
+function inicioDaSemana() { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return d.getTime(); }
+/** Os percentuais do plano só quando o Claude Code mandou o dado (`SDKRateLimitEvent`); senão, nada. */
+function limiteDoPlano(loja) {
+  const u = loja.estadoDaPonte?.uso;
+  const l = u && typeof u === 'object' ? (u.limites || u.plano || null) : null;
+  return l && typeof l.sessao?.pct === 'number' ? l : null;
+}
+
 function render(el, app) {
   const { loja, svg, st, ha, usd, esc } = app;
   el.innerHTML = `
@@ -15,19 +28,33 @@ function render(el, app) {
       </aside>
     </div>`;
   const desenhar = () => {
-    const rod = loja.rodando().length, erros = loja.execucoes.filter((r) => r.estado === 'erro').length, ativas = loja.rotinas.filter((r) => r.ligada !== false).length;
+    const doTrabalho = loja.execucoes.filter((r) => !ehManutencao(r)); // o lote das ações e os espelhos ficam de fora
+    const rod = doTrabalho.filter((r) => r.estado === 'rodando' || r.estado === 'fila').length, erros = doTrabalho.filter((r) => r.estado === 'erro').length, ativas = loja.rotinas.filter((r) => r.ligada !== false && !r.erro).length;
+    const semana = LIGADA ? doTrabalho.filter((r) => r.inicio >= inicioDaSemana()) : [];
+    const gastoSemana = LIGADA ? semana.reduce((n, r) => n + (Number(r.custo) || 0), 0) : loja.uso.gastoSemana;
     const C = [
       ['skills', 'zap', 'Skills', `${loja.skills.length} coisas que ele sabe fazer`, 'O manual de cada uma, o que aprendeu e como está configurada.'],
       ['rotinas', 'clock', 'Rotinas', `${ativas} rodando sozinhas`, 'O que ele faz sem você pedir, e em que horário.'],
       ['atividade', 'play', 'Atividade', `${rod} em andamento${erros ? ` · ${erros} ${erros === 1 ? 'falha' : 'falhas'}` : ''}`, 'O passo a passo de cada execução: etapas, registros e uso do plano.'],
-      ['insights', 'bars', 'Insights', `${usd(loja.uso.gastoSemana)} do limite semanal`, 'Quanto do plano foi usado, por onde e como usar menos.'],
+      ['insights', 'bars', 'Insights', LIGADA ? `${usdTxt(gastoSemana)} estimados na semana` : `${usd(loja.uso.gastoSemana)} do limite semanal`, 'Quanto do plano foi usado, por onde e como usar menos.'],
     ];
     el.querySelector('#cl-cartoes').innerHTML = C.map(([rota, ic, nome, num, desc]) => `<a class="cartao" href="#/${rota}"><span class="tit">${svg(ic)}${nome}</span><b class="cl-num">${num}</b><p>${desc}</p></a>`).join('');
-    el.querySelector('#cl-runs').innerHTML = loja.execucoes.slice(0, 6).map((r) => `<div class="item compacto">${st(r.estado)}<div class="corpo"><a class="tit" href="#/atividade/${r.id}">${esc(r.titulo)}</a>
-      <div class="meta"><span>${r.gatilho === 'rotina' ? 'rotina' : r.gatilho === 'tarefa' ? 'de uma tarefa' : 'você pediu'}</span><span><i class="bolinha ${r.modelo.toLowerCase()}"></i> ${r.modelo}</span>${r.entrega ? `<a href="#/entregas/${r.id}">ver o resultado</a>` : ''}</div></div>
-      <div class="fim"><span class="mono some-p">${usd(r.custo)}</span><span>${ha(r.inicio)}</span></div></div>`).join('');
-    el.querySelector('#cl-barra').style.width = Math.min(100, loja.uso.gastoSemana / loja.uso.teto * 100) + '%';
-    el.querySelector('#cl-uso').textContent = `${usd(loja.uso.gastoSemana)} do limite semanal · sessão atual em ${loja.plano.sessao.pct}% · ${loja.uso.cache}% das leituras vieram do cache`;
+    el.querySelector('#cl-runs').innerHTML = doTrabalho.slice(0, 6).map((r) => { const m = esc(r.modelo || ''); return `<div class="item compacto">${st(r.estado)}<div class="corpo"><a class="tit" href="#/atividade/${esc(r.id)}">${esc(r.titulo)}</a>
+      <div class="meta"><span>${QUEM[r.gatilho] || 'você pediu'}</span>${m ? `<span><i class="bolinha ${m.toLowerCase()}"></i> ${m}</span>` : ''}${r.entrega ? `<a href="#/entregas/${esc(r.id)}">ver o resultado</a>` : ''}</div></div>
+      <div class="fim"><span class="mono some-p"${LIGADA ? ` title="${TITULO_DO_CUSTO}"` : ''}>${custo(app, r.custo)}</span><span>${ha(r.inicio)}</span></div></div>`; }).join('')
+      || `<div class="vazio">${svg('play')}<h3>Nada rodou ainda</h3><p>Peça algo no chat ou ligue uma rotina: cada vez que o Claude trabalha aparece aqui.</p></div>`;
+    const barra = el.querySelector('#cl-barra'), uso = el.querySelector('#cl-uso');
+    if (!LIGADA) {
+      barra.style.width = Math.min(100, loja.uso.gastoSemana / loja.uso.teto * 100) + '%';
+      uso.textContent = `${usd(loja.uso.gastoSemana)} do limite semanal · sessão atual em ${loja.plano.sessao.pct}% · ${loja.uso.cache}% das leituras vieram do cache`;
+      return;
+    }
+    // com a ponte: o custo estimado da semana; os percentuais do plano só quando o Claude Code os mandou
+    const lim = limiteDoPlano(loja);
+    barra.parentElement.hidden = !lim;
+    if (lim) barra.style.width = Math.min(100, Number(lim.semana?.pct) || 0) + '%';
+    uso.innerHTML = `<span title="${TITULO_DO_CUSTO}">${usdTxt(gastoSemana)} estimados em ${semana.length} ${semana.length === 1 ? 'execução' : 'execuções'} nesta semana</span> · `
+      + (lim ? `sessão atual em ${lim.sessao.pct}%` : `<span title="O Claude Code ainda não mandou o limite do plano (SDKRateLimitEvent). O LifeOS não calcula um percentual a partir do custo.">sessão atual: —</span>`);
   };
   desenhar();
   el.querySelector('#cl-pedir').addEventListener('click', () => app.abrirPaleta());
@@ -39,11 +66,11 @@ export const paginas = [
     tour: { nome: 'Claude', resumo: 'A máquina por trás do LifeOS: o que o Claude sabe fazer (Skills), o que faz sozinho (Rotinas), o que rodou (Atividade) e quanto do plano usou (Insights). Esta Visão geral resume as quatro e leva a cada uma. É controle: os resultados em si ficam em Entregas.', regioes: [
       { sel: '[data-tour="claude.nav"]', titulo: 'As cinco partes da aba', tipo: ['A'], voce: 'Alterna entre Visão geral, Skills, Rotinas, Atividade e Insights. A faixa aparece no topo das cinco, e cada parte tem o seu endereço. Pelo teclado: `g` e depois `c` (Visão geral), `s` (Skills), `r` (Rotinas) ou `a` (Atividade).', claude: 'Nada: é navegação.', experimente: 'Aperte `g` e depois `s`.' },
       { sel: '[data-tour="claude.titulo"]', titulo: 'O que é esta aba', tipo: ['A'], voce: 'Lê o resumo da aba: aqui você confere e ajusta como o Claude trabalha. O que ele produz não fica aqui: o link "Entregas" leva aos resultados.', claude: 'Nada: é só o front.' },
-      { sel: '[data-tour="claude.pedir"]', titulo: 'Pedir algo', tipo: ['B'], voce: 'Clica para levar o cursor ao chat flutuante, embaixo (o mesmo que a tecla `/` ou Ctrl+K). Escreva o pedido, ou `/` para escolher uma skill, e envie com Enter.', claude: 'Um pedido vira uma execução no modelo escolhido no chat. O resultado chega em Entregas e o próprio chat avisa quando fica pronto.', como: 'cada pedido é um `claude -p` que o servidor local acompanha' },
-      { sel: '[data-tour="claude.partes"]', titulo: 'O resumo de cada parte', tipo: ['A'], voce: 'Vê de relance quantas skills existem, quantas rotinas estão ligadas, quantas execuções estão em andamento (e quantas falharam) e quanto do limite semanal do plano já foi usado. Cada cartão é um link para a parte.', claude: 'Mantém esses números em dia conforme trabalha: eles mudam sozinhos enquanto algo roda.', experimente: 'Clique no cartão Skills.' },
-      { sel: '[data-tour="claude.agora"]', titulo: 'Agora e há pouco', tipo: ['B', 'C'], voce: 'Confere as 6 execuções mais recentes: o ícone é o estado; embaixo vêm quem disparou (rotina, uma tarefa ou você), o modelo e "ver o resultado" (abre a entrega). À direita, quanto do limite da semana ela usou e há quanto tempo. O título abre a execução em Atividade; "Ver toda a atividade" abre a lista completa.', claude: 'Cada linha é uma vez que ele trabalhou: a seu pedido ou numa rotina.', como: 'cada execução é um `claude -p` que o servidor local acompanha' },
+      { sel: '[data-tour="claude.pedir"]', titulo: 'Pedir algo', tipo: ['B'], voce: 'Clica para levar o cursor ao chat flutuante, embaixo (o mesmo que a tecla `/` ou Ctrl+K). Escreva o pedido, ou `/` para escolher uma skill, e envie com Enter.', claude: 'Um pedido vira uma execução no modelo escolhido no chat. O resultado chega em Entregas e o próprio chat avisa quando fica pronto.', como: 'o chat manda `POST /api/execucoes`; a ponte roda o Claude Code (Agent SDK) no seu computador e acompanha o stream' },
+      { sel: '[data-tour="claude.partes"]', titulo: 'O resumo de cada parte', tipo: ['A'], voce: 'Vê de relance quantas skills existem (as pastas de `.claude/skills/`), quantas rotinas estão ligadas, quantas execuções estão em andamento (e quantas falharam) e quanto o Claude custou na semana, em custo estimado. Cada cartão é um link para a parte.', claude: 'Mantém esses números em dia conforme trabalha: eles mudam sozinhos enquanto algo roda.', experimente: 'Clique no cartão Skills.' },
+      { sel: '[data-tour="claude.agora"]', titulo: 'Agora e há pouco', tipo: ['B', 'C'], voce: 'Confere as 6 execuções mais recentes: o ícone é o estado; embaixo vêm quem disparou (rotina, uma tarefa ou você), o modelo e "ver o resultado" (abre a entrega). À direita, o custo estimado e há quanto tempo. O título abre a execução em Atividade; "Ver toda a atividade" abre a lista completa. A manutenção do LifeOS (o lote das ações e os espelhos da agenda e do e-mail) fica de fora.', claude: 'Cada linha é uma vez que ele trabalhou: a seu pedido ou numa rotina.', como: 'as execuções vêm da ponte (`GET /api/estado`) e mudam ao vivo pelo SSE' },
       { sel: '[data-tour="claude.regras"]', titulo: 'As três regras', tipo: ['A'], voce: 'Lembra do que vale sempre: ok seu para agir fora do LifeOS, resultado dentro do LifeOS (em Entregas) e teto de uso por rotina.', claude: 'Segue as três em toda execução.' },
-      { sel: '[data-tour="claude.uso"]', titulo: 'Uso da semana', tipo: ['A'], voce: 'Lê quanto do limite semanal do plano já foi usado (a barra), em quanto está a sessão atual (a janela de 5 horas) e que parte das leituras veio do cache. O uso aparece sempre em % do plano, nunca em dinheiro. O detalhe fica em Insights.', claude: 'Cada execução soma aqui o que consumiu.' },
+      { sel: '[data-tour="claude.uso"]', titulo: 'Uso da semana', tipo: ['A'], voce: 'Lê quanto o Claude custou nesta semana, em custo estimado (é uma estimativa do Claude Code, não uma cobrança: o uso é do seu plano). A sessão atual (a janela de 5 horas) e a barra do limite semanal só aparecem quando o Claude Code manda esse dado; sem ele, o campo fica vazio, porque o LifeOS não inventa um percentual a partir do custo. O detalhe fica em Insights.', claude: 'Cada execução soma aqui o que consumiu.', como: 'o `total_cost_usd` do resultado de cada execução; os percentuais vêm do `SDKRateLimitEvent`' },
       { sel: '[data-tour="topo.comando"]', titulo: 'O chat com o Claude', tipo: ['B'], voce: 'É aqui que "Pedir algo" põe o cursor. A etiqueta à esquerda mostra a tela que vai junto como contexto (dá para tirar no ×); o botão do modelo troca o modelo deste pedido.', claude: 'Responde aqui mesmo e, quando o pedido vira trabalho, avisa quando o resultado chega em Entregas.' },
     ] } },
 ];
