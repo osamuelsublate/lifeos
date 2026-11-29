@@ -93,10 +93,16 @@ describe("instalação", () => {
       },
     });
     expect((await m.pedir("GET", "/api/instalacao")).corpo.demonstracao).toBe(true);
+    m.ctx.config.motor = "claude"; // como numa instalação de verdade, sem LIFEOS_MOTOR
     const com = await m.pedir("POST", "/api/instalacao", { pasta, comeco: "demonstracao" });
     expect(com.status).toBe(200);
     expect(geradas).toEqual([pasta]);
     expect(gitNoCofre(pasta, "show", "--name-only", "--format=", "HEAD")).toContain("ideias/exemplo.md");
+    // no cofre de demonstração, o motor passa a ser o simulado (sem LIFEOS_MOTOR), e fica gravado
+    if (!process.env.LIFEOS_MOTOR) {
+      expect(m.ctx.config.motor).toBe("simulado");
+      expect(JSON.parse(readFileSync(join(m.config, "config.json"), "utf8"))).toMatchObject({ pastaDoCofre: pasta, motor: "simulado" });
+    }
   });
 
   it("recusa a pasta pessoal inteira, um arquivo, e outra pasta quando LIFEOS_COFRE manda", async () => {
