@@ -22,6 +22,7 @@
 7. [Ligações com outras telas e contexto do chat](#7-ligações-com-outras-telas-e-contexto-do-chat)
 8. [O tour desta área](#8-o-tour-desta-área)
 9. [Limites e incoerências conhecidas do protótipo](#9-limites-e-incoerências-conhecidas-do-protótipo)
+10. [Com a ponte (o produto)](#10-com-a-ponte-o-produto)
 
 ---
 
@@ -1213,3 +1214,45 @@ na página: as abas, o painel aberto, as pastas abertas, a ordem, a busca, os aj
 uma pasta.
 
 Já corrigidos no código (e descritos acima como funcionam hoje): renomear nota e pasta; mover a nota aberta leva ao endereço novo; uma nota não vai mais para a raiz do cofre; "Nova nota" lista as pastas e subpastas de Notas; o `CLAUDE.md` não pode ser excluído; o itálico é interpretado; a gaveta dos painéis abre no celular; os textos da galeria e da caixa de entrada.
+
+Limites com a ponte: as notas de um app são só leitura pela Memória (403 "Esta nota é do app …"), a não ser por
+"Editar o arquivo mesmo assim"; a lixeira não se esvazia pela tela (é a pasta `.lixeira/` do cofre, fora do git); e
+numa pasta do Windows aberta pelo WSL (`/mnt/c/…`) o observador não vê o que muda fora do app, então essas mudanças só
+aparecem quando a nota é lida de novo.
+
+## 10. Com a ponte (o produto)
+
+Tudo acima descreve também o modo sem ponte (a página aberta por outro servidor), que segue com os dados de exemplo.
+Com a ponte, a Memória é o cofre de verdade (`~/lifeos`, ou a pasta escolhida na instalação): o cliente
+`front/assets/clientes/memoria.js` troca os dados de exemplo pelo que a ponte lê do disco (`ponte/src/cofre/`) e pelo
+índice dela no SQLite (`ponte/src/indice/`). As escritas tipo A são otimistas: a tela muda na hora e, se a ponte
+recusar, volta ao que era e aparece o aviso de erro.
+
+| O quê | Como |
+|---|---|
+| A árvore | A fatia `notas` de `GET /api/estado` (o mesmo que `GET /api/arvore`): cada nota `.md` e `.csv` fora das pastas ocultas, com título, tipo, gaveta, propriedades, tags, tamanho e se é válida, sem o corpo; e as gavetas com as pastas. Com o cofre recém-instalado e o índice ainda sendo feito, a tela relê a árvore até o total parar de mudar e só então passa ao cofre. |
+| O índice | É cache: ao ligar, a ponte o refaz se está vazio ou é de outra versão, e o mantém em dia a cada `muda` de `nota` (de quem grava ou do observador). |
+| Ler uma nota | O corpo chega quando a nota abre: `GET /api/nota?c=<caminho>` (o frontmatter, o corpo, o `mtime`, a validação pelo tipo e o app dono). Um CSV vem como texto. |
+| Editar | As propriedades e as caixas `- [ ]` gravam na hora por `PUT /api/nota?c=` `{ fm, corpo, mtime }`. O modo Edição é o arquivo inteiro: `GET /api/nota/fonte?c=` e `PUT /api/nota/fonte?c=` `{ texto, mtime }`; um bloco de propriedades que não se lê como YAML é recusado e nada muda. Uma nota que não passa no schema do tipo é gravada mesmo assim, com o aviso e o motivo, e entra em "Para rever" (`GET /api/para-rever`). A propriedade `atualizada`, se existe, ganha a data de hoje. |
+| Conflito | Se a nota mudou fora do app depois que a tela a leu (o `mtime` não bate), a gravação é recusada (409) em vez de sobrescrever; com a nota aberta em edição, a tela avisa assim que a mudança de fora chega. |
+| Notas de app e pastas fixas | Uma nota da pasta de um app é só leitura (403), a não ser com `mesmoAssim` ("Editar o arquivo mesmo assim"). `entrada/` e `ideias/` não saem do lugar nem vão para a lixeira; nenhum `CLAUDE.md` sai do lugar, e o da raiz também não pode ser excluído. A pasta de um app não se move nem se exclui. |
+| Nova nota | `POST /api/nota` `{ pasta, nome }`: a ponte faz `<pasta>/<nome-em-slug>.md` com `tipo: nota`, `titulo`, `tags` (o nome da pasta), `criada` e `atualizada`, e o corpo `# <nome>`. "Criar esta nota" (um link para uma nota que não existe) manda `{ caminho, fm, corpo }`. Nome que já existe: 409. "Pedir ao Claude" na janela é um pedido `Guardar nota em <pasta>/: …` (Haiku). |
+| Nova pasta | `POST /api/pasta` `{ pai, nome }`: a pasta nasce com um `CLAUDE.md` dentro (uma pasta existe enquanto tem um arquivo). |
+| Mover e renomear | `POST /api/mover` `{ de, para }` (ou `{ de, pasta }`) e `POST /api/renomear` `{ c, nome }`. A ponte move no disco e **reescreve as `[[ligações]]` das outras notas** que apontavam para o que mudou de lugar (no texto, nas propriedades e no `de:` dos artefatos), com a mesma resolução do índice; devolve as notas reescritas, que a tela lê de novo. Movida para uma pasta (`{ de, pasta }`), uma nota não vai para a raiz do cofre. Os favoritos acompanham. Tudo entra num commit só, feito na hora. |
+| Excluir e restaurar | `POST /api/excluir` `{ c }`: a nota (ou a pasta inteira) vai para `.lixeira/<id>/`, com um `indice.json` (o caminho, o tipo, quantas notas, quando); nada se apaga de verdade. O toast traz **Desfazer**. `GET /api/lixeira` lista; `POST /api/restaurar` `{ id }` devolve ao mesmo caminho (ou a um ao lado, `-2`, se ele foi ocupado). Os favoritos de quem saiu saem junto. |
+| Favoritos | `POST /api/favoritos` `{ c, favorito }`, na chave `favoritos` de `.lifeos/preferencias.json` (a fatia `favoritos`): valem em qualquer navegador. |
+| Ligações e menções | `GET /api/ligacoes?c=`: as de saída, as de volta e as quebradas, do texto e das propriedades do tipo link. As menções não ligadas são a busca pelos apelidos (`aliases`) da nota; **Ligar** grava a outra nota (`PUT /api/nota`), como sua. |
+| Busca | `GET /api/busca?q=&tipo=&tag=&pasta=&de=&ate=&dominio=&gaveta=&limite=` (50 por padrão, até 500): FTS5 do SQLite no título, nas propriedades e no texto (o título pesa mais), sem acento, sem maiúscula e por prefixo, com `tag:` e `path:` no texto da busca e o filtro de domínio. Volta com o trecho e as linhas que casaram. Sem IA. |
+| Histórico | `GET /api/historico?c=&limite=` é o `git log` do cofre (ou de uma nota) e `GET /api/historico/:commit` o diff. Um commit por execução do Claude (`"<skill> · execução #<id>"`, trailer `LifeOS-Execucao`), que a tela mostra como "Claude" e liga à execução; as suas mudanças vão agrupadas num commit `você: …` depois de 30 s sem mexer. O git é o do sistema, sem shell e nunca com `push`. Cada commit novo chega pelo SSE (`muda` com `recurso: "historico"`). |
+| Mudanças de fora | O observador do cofre (`fs.watch`, pasta por pasta, ignorando `.git/`, `.lixeira/` e `node_modules/`) vê o que muda num editor, num `git pull` ou pelo Claude no terminal e emite `muda` `{ recurso: "nota", id, op, dado: { deFora: true } }`; a tela relê a nota e redesenha, sem recarregar. As escritas da própria ponte não voltam como "de fora". |
+| Caixa de entrada | `GET /api/entrada` (as capturas, com a sugestão de destino de cada uma) e `POST /api/captura` `{ texto, origem?, formato?, anexos[] }`, que grava `entrada/AAAA-MM-DD-HHMMSS-<slug>.md` (`tipo: captura`). Aplicar um destino é tipo A, sem o Claude: `POST /api/entrada/:id/destino` `{ destino, alvo? }`. **tarefa** cria `tarefas/caixa-de-entrada/t-….md`; **registro** acrescenta `- DD/MM · texto` sob "Da caixa de entrada" na nota (ou uma linha `data,texto` num CSV); **rabisco** cria `ideias/<slug>.md` com `estagio: rabisco` e `nasceu_de`; **juntar** acrescenta o texto ao fim da nota, "(anotado em DD/MM)"; **descartar** só marca; uma **pasta** move a captura para lá. A captura fica em `entrada/` com `triada: true` e `destino` (menos quando vai para uma pasta). Já triada: 409. Destino na pasta de um app ou num caminho protegido é recusado. |
+| Triar com o Claude (tipo B) | **Triar agora** é `/triar-entrada` (Haiku): as sugestões chegam como propostas `destino` (`mcp__lifeos__propor`) e nada muda sem você aceitar. **Triar tudo com as sugestões** pede `/triar-entrada` para aplicar todas e leva à entrega. |
+| Triagem | `GET /api/triagem?estado=&tipo=` e `POST /api/triagem/:id` `{ acao: "aceitar" \| "recusar" \| "editar", dados? }` (editar guarda o seu ajuste e a proposta continua esperando). As propostas nascem de `mcp__lifeos__propor` (a skill `/triagem`, Sonnet, pelo botão ou pela rotina) e chegam pelo SSE (`recurso: "propostas"`). Aceitar escreve nas notas como você: **ligar** e **solta** escrevem a ligação na nota de Notas (um registro de app só é apontado); **nota_nova** cria `ideias/<slug>.md` com `estagio: permanente` (e marca a captura de origem como "virou nota permanente"); **duplicada** junta o texto da segunda na primeira ("Também anotei:"), passa as ligações para ela e manda a segunda para a Lixeira; **continuar** e **rever** não mudam nada (só abrem a nota); **evento** cria `agenda/eventos/<id>.md` na agenda local ou vira uma ação no conector. Já resolvida: 409. |
+| Perguntar à memória (tipo B) | A pergunta é uma execução `/perguntar-memoria <pergunta>` (Sonnet); a resposta é a entrega dela, e as notas usadas são as `[[ligações]]` que ela cita. As perguntas ficam na ponte e voltam depois de recarregar. **Salvar como nota** é `POST /api/nota` em `ideias/`, com `tipo: resposta`, `estagio: rabisco` e `notas_usadas`. |
+| Pedir ao Claude (numa nota) | Um pedido `"<o que pediu>: <caminho>"` com a nota no `contexto`; o resultado chega em Entregas. |
+| Grafo 3D | `GET /api/grafo?estrutura=1\|0`: os nós e as ligações do índice (as `[[ligações]]` do texto e as propriedades do tipo link); com `estrutura`, cada nota também liga ao `CLAUDE.md` da pasta. A galáxia do Início é `GET /api/galaxia`. |
+| A nota do dia | O arquivo `diario/AAAA-MM-DD.md`, o mesmo do Diário: editar à mão grava como qualquer nota. |
+| Artefatos | A galeria, a página, as versões, vivo × retrato, a origem isolada, as ações tipo A e a prévia de Aprovações estão em §4.22, "Na ponte (o LifeOS real)". |
+| A origem isolada | O HTML de cada artefato é servido por um segundo servidor da ponte, `http://127.0.0.1:7731` (`LIFEOS_PORTA_ARTEFATOS`), só leitura, sem cookie, token nem API, num `<iframe sandbox="allow-scripts">` sem `allow-same-origin`. A CSP dele só deixa sair para as CDNs do design system, e a do app só emoldura essa origem: o artefato não alcança a página, o cookie, a API nem outras notas. |
+
+Sem a ponte, a Memória roda com os dados de exemplo e nada disto é chamado.
