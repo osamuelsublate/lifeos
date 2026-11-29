@@ -1,5 +1,6 @@
 import yaml from "js-yaml";
 import { escreverNota } from "../ponte/src/cofre/formato.ts";
+import { slugDeTexto, slugDoArtefato } from "../ponte/src/artefatos/slug.ts";
 import type { EstadoDoPrototipo } from "./extrair.ts";
 import {
   DIAS_SEG, HOJE_PROTOTIPO, dataDeRotulo, dataLocal, deslocarMs, girarDia, hhmm, isoLocal, marcaDiaDaSemana, marcaSemana,
@@ -23,8 +24,8 @@ export interface ArquivoGerado {
 type Prop = { k: string; t: string; v: any; href?: string };
 type Fm = Record<string, unknown>;
 
-export const slug = (s: string) =>
-  s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "nota";
+/** O slug de sempre (o mesmo da ponte: `ponte/src/artefatos/slug.ts`, que as entregas do motor simulado usam). */
+export const slug = slugDeTexto;
 const semTags = (s: string) => s.replace(/<[^>]+>/g, "");
 const titulo1 = (txt: string) => /^#\s+(.+)$/m.exec(txt)?.[1]?.trim() ?? "";
 const pasta = (c: string) => (c.includes("/") ? c.split("/")[0]! : "");
@@ -104,13 +105,19 @@ export function converter(e: EstadoDoPrototipo, { dias = 0 } = {}): { arquivos: 
   for (const a of entregasDoVolume) mapa.set(a.c, unico(`entregas/${a.c.split("/").pop()!.replace(/\.md$/, "")}`));
   const slugsArt = new Set<string>();
   for (const a of e.artefatos) {
-    let s = slug(a.titulo).slice(0, 60), n = 2;
+    let s = slugDoArtefato(a.titulo), n = 2;
     while (slugsArt.has(s)) s = `${slug(a.titulo).slice(0, 56)}-${n++}`;
     slugsArt.add(s);
     a.__slug = s;
     mapa.set(a.nota, `artefatos/${s}/artefato.md`);
   }
   for (const v of mapa.values()) existe.add(v);
+  // o artefato embutido numa entrega: o protótipo fala pelo id antigo ("preco-passagem"); o cofre, pelo slug da pasta
+  const artefatoDaEntrega = (r: any): string | null => {
+    const en = r.entrega;
+    const art = en.artefato ?? (en.tipo === "artefato" ? e.artefatos.find((a: any) => r.titulo.endsWith(a.titulo))?.__slug : null) ?? null;
+    return art ? e.artefatos.find((a: any) => a.id === art || a.__slug === art)?.__slug ?? art : null;
+  };
   const ligar = (corpo: string) => reescreverPorMapa(corpo, mapa);
   const rotaNova = (rota: string) => (rota.startsWith("memoria/") && mapa.has(rota.slice(8)) ? "memoria/" + mapa.get(rota.slice(8)) : rota);
 
@@ -168,8 +175,7 @@ export function converter(e: EstadoDoPrototipo, { dias = 0 } = {}): { arquivos: 
   for (const r of execComEntrega) {
     const en = r.entrega, tipoE = TIPO_ENTREGA.has(en.tipo) ? en.tipo : "criado";
     const status = r.estado === "aguardando" ? "esperando ok" : r.decisao?.tipo === "recusado" ? "recusada" : en.lida ? "lida" : "nova";
-    const art = en.artefato ?? (en.tipo === "artefato" ? e.artefatos.find((a: any) => r.titulo.endsWith(a.titulo))?.__slug : null) ?? null;
-    const artSlug = art ? e.artefatos.find((a: any) => a.id === art || a.__slug === art)?.__slug ?? art : null;
+    const artSlug = artefatoDaEntrega(r);
     const fm: Fm = {
       tipo: "entrega", tipo_entrega: tipoE, titulo: en.titulo, resumo: en.resumo, execucao: r.id,
       onde: (en.onde ?? []).map(([rot, rota]: [string, string]) => [rot, rotaNova(rota)]),
@@ -518,7 +524,7 @@ ${(s.exemplos ?? [s.nome]).map((x: string) => `- \`${x}\``).join("\n")}
     sobre: "Estado operacional do protótipo (execuções, notificações, uso), no formato da loja. Instantes em milissegundos, já deslocados.",
     execucoes: e.execucoes.map((r: any) => ({
       ...r, __caminho: undefined, inicio: ms(r.inicio), fim: ms(r.fim), decisao: r.decisao ? { ...r.decisao, quando: ms(r.decisao.quando) } : null,
-      entrega: r.entrega ? { ...r.entrega, quando: ms(r.entrega.quando), onde: r.entrega.onde.map(([a, b]: [string, string]) => [a, rotaNova(b)]) } : null,
+      entrega: r.entrega ? { ...r.entrega, quando: ms(r.entrega.quando), onde: r.entrega.onde.map(([a, b]: [string, string]) => [a, rotaNova(b)]), artefato: artefatoDaEntrega(r) } : null,
       notaCofre: r.__caminho ?? null,
     })),
     notificacoes: e.notificacoes.map((n: any) => ({ ...n, quando: ms(n.quando) })),
