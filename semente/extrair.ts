@@ -85,7 +85,14 @@ export async function extrairEstado({ semVolume = false } = {}): Promise<EstadoD
   const { chromium } = await import("playwright");
   const s = servidor(semVolume);
   const porta = await escutar(s);
-  const navegador = await chromium.launch({ headless: true });
+  let navegador: Awaited<ReturnType<typeof chromium.launch>>;
+  try {
+    navegador = await chromium.launch({ headless: true });
+  } catch (e) {
+    // sem o chromium do Playwright (máquina limpa): fecha o servidor estático, senão a porta fica presa
+    await new Promise((r) => s.close(r));
+    throw e;
+  }
   try {
     const contexto = await navegador.newContext({ timezoneId: FUSO, locale: "pt-BR" });
     const pagina = await contexto.newPage();
