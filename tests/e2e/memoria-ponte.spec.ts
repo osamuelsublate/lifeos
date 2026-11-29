@@ -12,7 +12,9 @@ import { abrir, subirPonte, type PonteDeTeste } from "./casca-ajuda.ts";
 test.describe.configure({ mode: "serial" });
 let ponte: PonteDeTeste;
 test.beforeAll(async () => {
-  ponte = await subirPonte(7863);
+  // a origem isolada dos artefatos fica na faixa desta frente (sem ela, a ponte tentaria a 7731, a do usuário)
+  process.env.LIFEOS_PORTA_ARTEFATOS = "7866";
+  ponte = await subirPonte(7865);
   // a instalação do cofre de demonstração refaz o índice em segundo plano: espera a árvore ficar completa
   let antes = -1;
   await expect
