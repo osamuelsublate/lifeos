@@ -131,15 +131,19 @@ export function galaxia(deNovo = false) {
   if (!GALAXIA || deNovo) GALAXIA = ponte.get('/api/galaxia').then((r) => (Array.isArray(r?.corpos) ? r.corpos : []), (e) => { GALAXIA = null; throw e; });
   return GALAXIA;
 }
-const CONTAS = { entrada: null, triagem: null, lendo: null };
-/** As capturas que esperam destino e as propostas abertas da triagem. `null` enquanto não chegou. */
-export function contasDaMemoria() { if (!CONTAS.lendo && CONTAS.entrada === null) contarMemoria(); return CONTAS; }
+const CONTAS = { entrada: null, triagem: null, lendo: null, lido: false };
+/**
+ * As capturas que esperam destino e as propostas abertas da triagem. `null` enquanto não chegou (ou se a ponte
+ * recusou: sem cofre ainda, a rota dá 409). Lê uma vez; o SSE pede de novo. Sem o `lido`, uma recusa redesenhava o
+ * Início e pedia outra vez, em laço (centenas de 409 por segundo na instalação limpa, antes de escolher o cofre).
+ */
+export function contasDaMemoria() { if (!CONTAS.lendo && !CONTAS.lido) contarMemoria(); return CONTAS; }
 function contarMemoria(deNovo = false) {
   if (CONTAS.lendo && !deNovo) return CONTAS.lendo;
   CONTAS.lendo = Promise.all([ponte.get('/api/entrada').catch(() => null), ponte.get('/api/triagem?estado=pendente').catch(() => null)]).then(([en, tr]) => {
     if (en) CONTAS.entrada = Array.isArray(en.esperando) ? en.esperando.length : Array.isArray(en) ? en.filter((x) => !x.triada).length : 0;
     if (tr) CONTAS.triagem = Array.isArray(tr) ? tr.length : Array.isArray(tr?.propostas) ? tr.propostas.length : 0;
-    CONTAS.lendo = null; avisar('memoria');
+    CONTAS.lendo = null; CONTAS.lido = true; avisar('memoria');
   });
   return CONTAS.lendo;
 }
