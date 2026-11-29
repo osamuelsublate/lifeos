@@ -7,7 +7,9 @@
 //   as propostas de evento da triagem (`GET /api/triagem?tipo=evento`) vêm à parte. Outro mês carrega sob demanda.
 // - Tarefas: sincronização por diferença. Depois de cada `muda` da loja, cada tarefa é comparada com o que a ponte tem
 //   dela; a diferença vira um `PATCH /api/tarefas/:id` (e a tarefa nova, um `POST`). Assim vale para qualquer tela que
-//   mexa em `loja.tarefas` (o Início, o chat, o e-mail). Se a ponte recusar, a tarefa volta e sai o aviso de erro.
+//   mexa em `loja.tarefas` (o Início, o chat, o e-mail). Uma escrita por vez em cada tarefa (o anexo subindo também
+//   conta): o que mudar enquanto ela voa sai depois. Se a ponte recusar, só os campos daquela edição voltam ao que a
+//   ponte confirmou (a foto vem da resposta, nunca da tela) e sai o aviso de erro.
 // - Eventos, agendas, listas, hábitos e foco: os ganchos de dados/agenda.js e dados/dominios.js levam cada mudança à
 //   ponte, com escrita otimista. Evento de agenda do Google vai pela fila de ações (a ponte devolve `pendente: true`);
 //   o SSE `acoes` confirma, ou desfaz com o "antes" e o aviso. Sem conector, a ponte responde 409 e a tela desfaz.
@@ -107,26 +109,60 @@ function campos(t) {
     desc: corpoDa(t), anexos: (t.anexos || []).filter((a) => a.caminho).map((a) => a.caminho),
   };
 }
-/** A tarefa da ponte nos campos da tela (no objeto `t`, que mantém o id da tela). */
-function aplicarTarefa(t, api) {
-  const anexos = anexosDoApi(api.anexos, api.id, t.anexos);
-  for (const k of ['dia', 'inicio', 'fim', 'skill', 'repete', 'lembrete', 'descartada', 'ordem']) delete t[k];
-  Object.assign(t, semVazios({
+/** A tarefa da ponte nos campos da tela, sem mexer em `t`: `{ t, x }` (os campos da tarefa e os do EXTRA). */
+function vistaDaTarefa(t, api) {
+  const v = semVazios({
     txt: api.titulo, quando: api.quando, feita: !!api.feita, dominio: api.lista && api.lista !== CAIXA ? api.lista : null,
     dia: api.data || undefined, inicio: api.hora || undefined, fim: api.hora ? api.fim || undefined : undefined, prioridade: api.prioridade || 0,
     tags: [...(api.tags || [])], sub: (api.subtarefas || []).map((s) => ({ txt: s.txt, feito: !!s.feita })), skill: api.skill || undefined,
     repete: api.repete || undefined, lembrete: api.lembrete ?? undefined, descartada: api.descartada || undefined, ordem: api.ordem ?? undefined,
-    anexos, caminho: api.caminho,
-  }));
-  const c = lerCorpo(api.desc), x = A.extra(t.id);
-  Object.assign(x, { desc: c.desc, pedido: c.pedido || undefined, linha: c.linha, criada: Date.parse(api.criada) || x.criada || Date.now(), por: api.por || 'você' });
+    anexos: anexosDoApi(api.anexos, api.id, t.anexos), caminho: api.caminho,
+  });
+  const c = lerCorpo(api.desc), x0 = A.EXTRA[t.id] || {};
+  const x = { desc: c.desc, pedido: c.pedido || undefined, linha: c.linha, criada: Date.parse(api.criada) || x0.criada || Date.now(), por: api.por || 'você' };
   if (c.exec) x.exec = c.exec;
-  if (api.feita_em) x.feitaEm = Date.parse(api.feita_em) || x.feitaEm;
+  if (api.feita_em) x.feitaEm = Date.parse(api.feita_em) || x0.feitaEm;
+  return { t: v, x };
+}
+/** A tarefa da ponte nos campos da tela (no objeto `t`, que mantém o id da tela). */
+function aplicarTarefa(t, api) {
+  const v = vistaDaTarefa(t, api);
+  for (const k of ['dia', 'inicio', 'fim', 'skill', 'repete', 'lembrete', 'descartada', 'ordem']) delete t[k];
+  Object.assign(t, v.t);
+  Object.assign(A.extra(t.id), v.x);
 }
 function firmar(t, st) { st.base = campos(t); st.sig = json(st.base); }
 const FRENTE = ['txt', 'quando', 'feita', 'dominio', 'dia', 'inicio', 'fim', 'prioridade', 'tags', 'sub', 'skill', 'repete', 'lembrete', 'descartada', 'ordem', 'anexos'];
-const fotoDaTarefa = (t) => { const x = A.EXTRA[t.id] || {}; return { t: copia(Object.fromEntries(FRENTE.filter((k) => k in t).map((k) => [k, k === 'anexos' ? (t.anexos || []).map(({ arquivo, ...a }) => a) : t[k]]))), x: copia({ desc: x.desc, pedido: x.pedido, linha: x.linha, feitaEm: x.feitaEm }) }; };
-function voltarTarefa(t, foto) { for (const k of FRENTE) delete t[k]; Object.assign(t, copia(foto.t)); Object.assign(A.extra(t.id), copia(foto.x)); }
+// A foto é o que a ponte confirmou da tarefa, na forma da tela: é para lá que volta o campo de uma edição recusada.
+// Ela sai sempre de uma resposta da ponte (ou do SSE), nunca da tela, que pode ter uma edição que ainda não foi.
+const semArquivo = (anexos) => (anexos || []).filter((a) => a.caminho).map(({ arquivo, subindo, ...a }) => a);
+const fotoDe = (t, x) => ({ t: copia(Object.fromEntries(FRENTE.filter((k) => k in t).map((k) => [k, k === 'anexos' ? semArquivo(t.anexos) : t[k]]))), x: copia({ desc: x.desc, pedido: x.pedido, linha: x.linha, feitaEm: x.feitaEm }) });
+const fotoDaTarefa = (t) => fotoDe(t, A.EXTRA[t.id] || {});
+const fotoDaApi = (t, api) => { const v = vistaDaTarefa(t, api); return fotoDe(v.t, { ...(A.EXTRA[t.id] || {}), ...v.x }); };
+/** O campo da ponte → os da tela (`x.` é o EXTRA da tarefa). */
+const NA_TELA = {
+  titulo: ['txt'], lista: ['dominio'], data: ['dia'], hora: ['inicio'], fim: ['fim'], prioridade: ['prioridade'], tags: ['tags'], subtarefas: ['sub'],
+  feita: ['feita', 'x.feitaEm'], skill: ['skill'], repete: ['repete'], lembrete: ['lembrete'], descartada: ['descartada'], ordem: ['ordem'],
+  quando: ['quando'], desc: ['x.desc', 'x.pedido', 'x.linha'], anexos: ['anexos'],
+};
+/**
+ * A ponte recusou a edição que mandou `enviado` (os campos `chaves`): só esses campos voltam ao que a ponte tem
+ * (`foto`), e só os que ainda estão como foram mandados (um campo mudado de novo depois fica com o valor novo, que
+ * ainda vai). O que mudou em outros campos enquanto ela voava fica, e sai na próxima sincronização.
+ */
+function desfazerCampos(t, foto, chaves, enviado) {
+  const agora = campos(t), x = A.extra(t.id), voltaram = [];
+  for (const k of chaves) {
+    if (json(agora[k]) !== json(enviado[k])) continue;
+    voltaram.push(k);
+    for (const n of NA_TELA[k] || []) {
+      const [alvo, chave, de] = n.startsWith('x.') ? [x, n.slice(2), foto.x] : [t, n, foto.t];
+      if (chave === 'anexos') { alvo.anexos = [...copia(de.anexos || []), ...(t.anexos || []).filter((a) => a.arquivo && !a.caminho)]; continue; }
+      if (chave in de) alvo[chave] = copia(de[chave]); else delete alvo[chave];
+    }
+  }
+  return voltaram;
+}
 
 let USADOS = null; // durante a hidratação, os ids já dados (para não refazer o conjunto a cada tarefa)
 function idLivre(n) {
@@ -153,8 +189,8 @@ function criarTarefa(t) {
   escrever(ponte.post('/api/tarefas', corpo)).then(async (api) => {
     st.api = String(api.id); st.criando = false; PORAPI.set(st.api, t);
     if (json(campos(t)) === enviado) aplicarTarefa(t, api); else t.caminho = api.caminho;
-    st.base = { ...c, anexos: [] }; st.sig = json(st.base); st.foto = fotoDaTarefa(t);
-    if (t.anexos?.some((a) => a.arquivo)) await subirAnexos(`/api/tarefas/${enc(st.api)}/anexos`, t).then((r) => { if (r) { st.base.anexos = [...r.anexos]; st.sig = json(st.base); } });
+    st.base = { ...c, anexos: [] }; st.sig = json(st.base); st.foto = fotoDaApi(t, api);
+    if (t.anexos?.some((a) => a.arquivo)) await subirAnexosDaTarefa(t, st);
     avisar();
   }, (e) => {
     const k = loja.tarefas.indexOf(t); if (k >= 0) loja.tarefas.splice(k, 1);
@@ -162,20 +198,38 @@ function criarTarefa(t) {
   });
 }
 
+/** O anexo novo sobe com a tarefa "em voo": nenhuma edição sai ao mesmo tempo, e a foto ganha só os anexos confirmados. */
+async function subirAnexosDaTarefa(t, st) {
+  st.voo = true;
+  try {
+    const r = await subirAnexos(`/api/tarefas/${enc(st.api)}/anexos`, t);
+    if (r) {
+      st.base.anexos = [...r.anexos]; st.sig = json(st.base);
+      if (st.foto) st.foto.t.anexos = copia(semArquivo(anexosDoApi(r.anexos, r.id ?? st.api, t.anexos)));
+    }
+  } finally { st.voo = false; avisar(); }
+}
+
 function enviarTarefa(t, st, c) {
   const dif = {};
   for (const k of Object.keys(c)) if (json(c[k]) !== json(st.base[k])) dif[k] = c[k];
   if ('data' in dif || 'hora' in dif || 'fim' in dif) Object.assign(dif, { data: c.data, hora: c.hora, fim: c.fim }); // o tempo vai junto
   if (!Object.keys(dif).length) { st.sig = json(c); return; }
+  // uma edição por vez (a fila é a tarefa): o que mudar enquanto esta voa sai depois, como diferença do que ela gravou
   st.voo = true;
   const enviado = json(c), foto = st.foto;
   escrever(ponte.patch(`/api/tarefas/${enc(st.api)}`, dif)).then((api) => {
     st.voo = false;
     if (json(campos(t)) === enviado) aplicarTarefa(t, api);
-    st.base = { ...c, anexos: api.anexos || c.anexos }; st.sig = json(st.base); st.foto = fotoDaTarefa(t);
+    st.base = { ...c, anexos: api.anexos || c.anexos }; st.sig = json(st.base); st.foto = fotoDaApi(t, api);
     avisar();
   }, (e) => {
-    st.voo = false; if (foto) voltarTarefa(t, foto); firmar(t, st);
+    st.voo = false;
+    // a ponte continua com `st.base`; só os campos desta edição voltam (e o que mudou enquanto ela voava ainda sai)
+    const voltaram = foto ? desfazerCampos(t, foto, Object.keys(dif), c) : [];
+    const agora = campos(t);
+    for (const k of voltaram) st.base[k] = agora[k]; // o campo que voltou fica igual à base: não é mandado de novo
+    st.sig = json(st.base);
     falhou(`Não deu para salvar “${t.txt}”`, e); avisar();
   });
 }
@@ -187,10 +241,7 @@ function sincTarefas() {
     const st = EST.get(t);
     if (!st) { criarTarefa(t); continue; }
     if (st.voo || st.criando || !st.api) continue;
-    if (t.anexos?.some((a) => a.arquivo && !a.caminho && !a.subindo)) {
-      subirAnexos(`/api/tarefas/${enc(st.api)}/anexos`, t).then((r) => { if (r) { st.base.anexos = [...r.anexos]; st.sig = json(st.base); st.foto = fotoDaTarefa(t); } });
-      continue;
-    }
+    if (t.anexos?.some((a) => a.arquivo && !a.caminho && !a.subindo)) { subirAnexosDaTarefa(t, st); continue; }
     const c = campos(t), sig = json(c);
     if (sig !== st.sig) enviarTarefa(t, st, c);
   }
