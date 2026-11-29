@@ -193,16 +193,8 @@ function mostrar(el, app, r) {
   return loja.em('muda', desenhar);
 }
 
-/**
- * O artefato embutido: com a ponte, o `iframe` da origem isolada (`http://127.0.0.1:<porta dos artefatos>/v/:slug/:n`,
- * sem `allow-same-origin`); sem ela (ou enquanto a origem não vem no estado), o `iframe[data-art]` que o módulo de
- * artefatos monta sozinho.
- */
-function artefatoEmbutido(art) {
-  const o = AP.origemDosArtefatos(), [slug, n] = String(art).split('@');
-  return o ? `<iframe class="art-frame" sandbox="allow-scripts" referrerpolicy="no-referrer" src="${escA(`${o}/v/${encodeURIComponent(slug)}/${encodeURIComponent(n || 'atual')}`)}" title="O artefato"></iframe>`
-    : `<iframe class="art-frame" data-art="${escA(slug)}" title="O artefato"></iframe>`;
-}
+/** O artefato embutido: o módulo de artefatos monta o `iframe[data-art]` (com a ponte, da origem isolada `/v/:slug/:n`). */
+const artefatoEmbutido = (art) => `<iframe class="art-frame" data-art="${escA(String(art).split('@')[0])}" title="O artefato"></iframe>`;
 
 export const paginas = [
   { classe: 'tela-cheia', rota: 'entregas', area: 'entregas', titulo: null, render: lista,

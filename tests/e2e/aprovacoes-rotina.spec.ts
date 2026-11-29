@@ -9,6 +9,7 @@ import { abrir, subirPonte, type PonteDeTeste } from "./casca-ajuda.ts";
 test.describe.configure({ mode: "serial" });
 let ponte: PonteDeTeste;
 test.beforeAll(async () => {
+  process.env.LIFEOS_PORTA_ARTEFATOS = "7903"; // a origem isolada dos artefatos, na faixa da frente (nunca a 7731 do usuário)
   ponte = await subirPonte(7902);
 });
 test.afterAll(async () => {
@@ -121,4 +122,20 @@ test("a pergunta de uma rotina é respondida em Aprovações", async ({ page }) 
   expect((await ponte.api("GET", `/api/aprovacoes/${ap.id}`)).resposta).toEqual({ answers: { "Para que você quer o app?": "Organizar uma coleção" } });
   await expect(page.locator("#ap-estado")).toContainText("Respondida");
   await expect.poll(async () => (await ponte.api("GET", `/api/execucoes/${id}`)).estado, { timeout: 30_000 }).not.toBe("aguardando");
+});
+
+test("publicar para mesmo pedido por você, e a revisão mostra a prévia exata da origem isolada", async ({ page }) => {
+  const ex = await ponte.api("POST", "/api/execucoes", { pedido: "/publicar-artefato preco-passagem", origem: "voce" });
+  const id = String(ex.id);
+  let ap: any;
+  await expect.poll(async () => (ap = (await ponte.api("GET", "/api/aprovacoes?estado=pendente")).find((a: any) => a.execucao === id)), { timeout: 30_000 }).toBeTruthy();
+  expect(ap.tipo).toBe("publicar");
+  await abrir(page, ponte, `aprovacoes/${id}`);
+  const previa = page.locator(`[data-tour="rev.artefato"] iframe[data-art-previa="${ap.id}"]`);
+  await expect(previa).toHaveCount(1);
+  await expect(previa).toHaveAttribute("sandbox", "allow-scripts");
+  await expect.poll(() => previa.getAttribute("src")).toMatch(/^http:\/\/127\.0\.0\.1:7903\/previa\/aprovacao\//);
+  // não há como editar o que sai: o retrato revisado é o que vai
+  await expect(page.locator('#ap-decisao [data-a="editar"]')).toHaveCount(0);
+  await expect(page.locator('#ap-decisao [data-a="aprovar"]')).toContainText("Aprovar e publicar");
 });

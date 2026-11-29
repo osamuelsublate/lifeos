@@ -326,10 +326,3 @@ export function numerosDaSemana(agora = Date.now()) {
     tempo: min === null ? '—' : min < 1 ? 'menos de 1 min' : min < 60 ? `${min} min` : min < 1440 ? `${Math.round(min / 60)} h` : `${Math.round(min / 1440)} d`,
   };
 }
-
-/** A origem isolada dos artefatos (a frente de artefatos põe no `GET /api/estado`); `null` enquanto não houver. */
-export function origemDosArtefatos() {
-  const e = loja.estadoDaPonte;
-  const o = e?.artefatos?.origem || e?.origemDosArtefatos || e?.artefatosOrigem;
-  return typeof o === 'string' && /^http:\/\/127\.0\.0\.1:\d+$/.test(o) ? o : null;
-}

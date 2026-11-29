@@ -5,6 +5,7 @@ import { abrir, subirPonte, type PonteDeTeste } from "./casca-ajuda.ts";
 
 let ponte: PonteDeTeste;
 test.beforeAll(async () => {
+  process.env.LIFEOS_PORTA_ARTEFATOS = "7907"; // a origem isolada dos artefatos, na faixa da frente (nunca a 7731 do usuário)
   ponte = await subirPonte(7906);
 });
 test.afterAll(async () => {

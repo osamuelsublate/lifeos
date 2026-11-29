@@ -156,7 +156,7 @@ function montarRevisao(el, app, inicial) {
             <div class="caixa-corpo" id="ap-rasc-c"></div>
           </section>
           ${publicar || x0.r?.artId ? `<section class="caixa aprov-art" data-tour="rev.artefato"><div class="caixa-cab">${svg('olho')}O que quem tiver o link vai ver<a class="p direita" href="#/memoria/${escA(notaDoArtefato)}" style="font-weight:400">abrir o artefato</a></div>
-            ${previaPublica(x0, esc)}</section>` : ''}
+            <div id="ap-previa"></div></section>` : ''}
           <ol class="tempo hoje-tempo" id="ap-depois" data-tour="rev.depois"></ol>
           <div id="ap-decisao" data-tour="rev.decisao"></div>
         </div>
@@ -224,6 +224,7 @@ function montarRevisao(el, app, inicial) {
         + ((pendente ? editada : x.editado) ? `<p class="p suave" style="margin-top:8px">${svg('pencil')} Você editou este texto. A diferença está em “O que vai acontecer”.</p>` : ''));
     }
     el.querySelector('#ap-rasc-caixa')?.classList.toggle('editando', editando);
+    por(el, '#ap-previa', previaPublica(x, esc)); // a revisão de privacidade (some do ar depois da decisão)
 
     // conversa: depois do rascunho
     const depois = [];
@@ -366,17 +367,16 @@ function montarRevisao(el, app, inicial) {
 }
 
 /**
- * A revisão de privacidade: a prévia **exata** do HTML que vai sair. Com a ponte, numa caixa da origem isolada
- * (`GET /previa/aprovacao/<id>` na porta dos artefatos); enquanto essa origem não vem no estado, o HTML como texto.
- * Sem a ponte, o retrato do protótipo.
+ * A revisão de privacidade: a prévia **exata** do HTML que vai sair. Com a ponte, `iframe[data-art-previa]`, que o
+ * módulo de artefatos monta da origem isolada (`GET /api/artefatos/previa/:id` → `/previa/aprovacao/<token>`); o token
+ * só vale enquanto a aprovação espera, então, depois da decisão, fica o HTML como texto. Sem a ponte, o retrato do protótipo.
  */
 function previaPublica(x, esc) {
   if (!AP.LIGADA) return `<iframe class="art-frame publico" data-art="${escA(x.r?.artId || '')}" data-publico="1" title="Prévia do que vai sair"></iframe>`;
-  const html = typeof x.entrada.html === 'string' ? x.entrada.html : x.ap?.rascunho || '';
-  const o = AP.origemDosArtefatos();
-  if (o && x.ap) return `<iframe class="art-frame publico" sandbox="allow-scripts" referrerpolicy="no-referrer" src="${escA(`${o}/previa/aprovacao/${encodeURIComponent(x.ap.previa || x.ap.id)}`)}" title="Prévia do que vai sair"></iframe>`;
-  return `<div class="caixa-corpo"><p class="p suave">A prévia isolada ainda não está ligada nesta ponte: abaixo, o HTML exato que vai sair, como texto (${html.length.toLocaleString('pt-BR')} caracteres).</p>
-    <pre class="rascunho aprov-html" id="ap-html">${esc(html) || 'sem HTML'}</pre></div>`;
+  if ((x.sit === 'pendente' || x.sit === 'interrompida') && x.ap) return `<iframe class="art-frame publico" data-art-previa="${escA(x.ap.id)}" title="Prévia do que vai sair"></iframe>`;
+  const html = typeof x.entrada.html === 'string' ? x.entrada.html : '';
+  return `<div class="caixa-corpo"><p class="p suave">A prévia só fica no ar enquanto a aprovação espera. ${html ? 'Este é o HTML que foi revisado, como texto:' : 'Esta publicação não trouxe o HTML.'}</p>
+    ${html ? `<pre class="rascunho aprov-html" id="ap-html">${esc(html)}</pre>` : ''}</div>`;
 }
 
 export const paginas = [
