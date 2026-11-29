@@ -2,6 +2,7 @@
 // Ao carregar, enriquece `loja.skills`, `loja.rotinas` e `loja.FLUXOS` uma vez só (os objetos são os mesmos da loja).
 import { skillsGeradas, rotinasGeradas } from './_volume.js';
 import { loja } from '../loja.js';
+import { ponte } from '../ponte.js';
 
 const e = (id, nome, dur, deps, log, extra = {}) => ({ id, nome, dur, deps, log, ...extra });
 
@@ -208,7 +209,7 @@ const SKILLS_NOVAS = [
 const semanas = (usos, k) => Array.from({ length: 12 }, (_, i) => Math.max(0, Math.round((usos / 14) * (0.55 + 0.5 * Math.abs(Math.sin(i * 1.3 + k * 2.1)) + i / 30))));
 
 // ------------------------------------------------------------------ rotinas: horário (ag), custo, histórico, permissões
-// ag: { freq: 'dia' | 'uteis' | 'semana' | 'horas', hora: 'HH:MM', dia: 0..6 (seg = 0), cada: N horas }
+// ag: { freq: 'dia' | 'uteis' | 'semana' | 'mes' | 'horas' | 'manual', hora: 'HH:MM', dia: 0..6 (seg = 0; no mês, 1..31), dias, cada: N horas }
 const ROTINAS_EXTRA = {
   'Resumo do dia': { id: 'resumo-do-dia', skill: '/resumo-do-dia', modelo: 'Sonnet', ag: { freq: 'dia', hora: '07:00' }, custoMes: 0.78, teto: 1.5,
     hist: ['feito', 'feito', 'feito', 'feito', 'feito', 'feito', 'feito'], desc: 'Agenda, tempo e tarefas do dia em Entregas antes de você acordar.',
@@ -254,23 +255,45 @@ export const etapasDe = (fluxo) => (loja.FLUXOS[fluxo] || loja.FLUXOS.generico).
 const DIAS = ['seg', 'ter', 'qua', 'qui', 'sex', 'sáb', 'dom'];
 const DIAS_LONGOS = ['toda segunda', 'toda terça', 'toda quarta', 'toda quinta', 'toda sexta', 'todo sábado', 'todo domingo'];
 export { DIAS };
+const diasDaSemana = (ag) => (Array.isArray(ag.dias) && ag.dias.length ? ag.dias : [ag.dia ?? 0]);
+const diasDoMes = (ag) => (Array.isArray(ag.dias) && ag.dias.length ? ag.dias : [ag.dia ?? 1]);
 export function cron(ag) {
+  if (ag.freq === 'manual') return '';
   if (ag.freq === 'horas') return ag.inicio ? `0 ${Array.from({ length: 24 / ag.cada }, (_, i) => ag.inicio + i * ag.cada).join(',')} * * *` : `0 */${ag.cada} * * *`;
-  const [h, m] = ag.hora.split(':').map(Number);
-  return `${m} ${h} * * ${ag.freq === 'dia' ? '*' : ag.freq === 'uteis' ? '1-5' : (ag.dia + 1) % 7}`;
+  const [h, m] = (ag.hora || '09:00').split(':').map(Number);
+  if (ag.freq === 'mes') return `${m} ${h} ${diasDoMes(ag).join(',')} * *`;
+  return `${m} ${h} * * ${ag.freq === 'dia' ? '*' : ag.freq === 'uteis' ? '1-5' : diasDaSemana(ag).map((d) => (d + 1) % 7).join(',')}`;
 }
 export function frase(ag) {
+  if (ag.freq === 'manual') return 'só quando você pedir';
   if (ag.freq === 'horas') return `a cada ${ag.cada} h`;
-  return `${ag.freq === 'dia' ? 'todo dia' : ag.freq === 'uteis' ? 'dias úteis' : DIAS_LONGOS[ag.dia]} às ${ag.hora}`;
+  if (ag.freq === 'mes') return `todo dia ${diasDoMes(ag).join(', ')} do mês às ${ag.hora}`;
+  if (ag.freq === 'semana' && diasDaSemana(ag).length > 1) return `${diasDaSemana(ag).map((d) => DIAS[d]).join(', ')} às ${ag.hora}`;
+  return `${ag.freq === 'dia' ? 'todo dia' : ag.freq === 'uteis' ? 'dias úteis' : DIAS_LONGOS[diasDaSemana(ag)[0]]} às ${ag.hora}`;
 }
 // [{ dia: 0..6, hora: 'HH:MM' }] na semana
 export function ocorrencias(ag) {
-  const dias = ag.freq === 'uteis' ? [0, 1, 2, 3, 4] : ag.freq === 'semana' ? [ag.dia] : [0, 1, 2, 3, 4, 5, 6];
+  if (!ag || ag.freq === 'manual') return [];
+  let dias = ag.freq === 'uteis' ? [0, 1, 2, 3, 4] : ag.freq === 'semana' ? diasDaSemana(ag) : [0, 1, 2, 3, 4, 5, 6];
+  if (ag.freq === 'mes') { // os dias desta semana cujo dia do mês é um dos da rotina
+    const seg = new Date(); seg.setDate(seg.getDate() - hojeIdx());
+    dias = dias.filter((d) => { const x = new Date(seg); x.setDate(seg.getDate() + d); return diasDoMes(ag).includes(x.getDate()); });
+  }
   const horas = ag.freq === 'horas' ? Array.from({ length: 24 / ag.cada }, (_, i) => String((ag.inicio || 0) + i * ag.cada).padStart(2, '0') + ':00') : [ag.hora];
   return dias.flatMap((dia) => horas.map((hora) => ({ dia, hora })));
 }
 export const hojeIdx = () => (new Date().getDay() + 6) % 7; // seg = 0
 export function proxima(ag) {
+  if (!ag || ag.freq === 'manual') return 'só quando você pedir';
+  if (ag.freq === 'mes') { // até 62 dias à frente
+    const agora = new Date(), [h, m] = ag.hora.split(':').map(Number);
+    for (let d = 0; d < 62; d++) {
+      const x = new Date(agora); x.setDate(agora.getDate() + d); x.setHours(h, m, 0, 0);
+      if (x > agora && diasDoMes(ag).includes(x.getDate())) return `${d === 0 ? 'hoje' : d === 1 ? 'amanhã' : `${x.getDate()}/${x.getMonth() + 1}`} ${ag.hora}`;
+    }
+    return '—';
+  }
+  if (!ocorrencias(ag).length) return '—';
   const agora = new Date(), hoje = hojeIdx(), min = agora.getHours() * 60 + agora.getMinutes();
   const oc = ocorrencias(ag).map((o) => { const [h, m] = o.hora.split(':').map(Number); let d = o.dia - hoje; if (d < 0 || (d === 0 && h * 60 + m <= min)) d += 7; return { ...o, d, t: d * 1440 + h * 60 + m }; })
     .sort((a, b) => a.t - b.t)[0];
@@ -278,6 +301,7 @@ export function proxima(ag) {
 }
 // as últimas n vezes em que o horário caiu (datas reais, da mais recente para a mais antiga)
 export function passadas(ag, n) {
+  if (!ag || ag.freq === 'manual' || ag.freq === 'mes') return [];
   const agora = Date.now(), hoje = hojeIdx(), base = new Date(); base.setHours(0, 0, 0, 0);
   const oc = ocorrencias(ag), saida = [];
   for (let sem = 0; sem < 12 && saida.length < n * 2; sem++) for (const o of oc) {
@@ -299,11 +323,17 @@ export function antigas(semente, n, { cadaHoras = 24, custo = 0.03, estados } = 
 const faltando = (o, padrao) => { for (const k in padrao) o[k] ??= padrao[k]; };
 if (!loja.__skillsSemeadas) {
   loja.__skillsSemeadas = true;
+  semear();
+}
+// com a ponte, as skills e as rotinas vêm do cofre (`.claude/skills/`, `.lifeos/rotinas/`): os exemplos ficam de fora
+// (os FLUXOS ficam: são só o molde das etapas de um pedido antes de a ponte mandar as dela)
+function semear() {
   for (const [k, f] of Object.entries(FLUXOS_NOVOS)) if (f) loja.FLUXOS[k] ??= f;
   loja.FLUXOS['Revisão de hábitos'] ??= loja.FLUXOS['/revisar-habitos'];
   loja.FLUXOS['/resumo-do-dia'] ??= loja.FLUXOS['Resumo do dia'];
   loja.FLUXOS['/vigia-passagens'] ??= loja.FLUXOS['Vigia de passagens'];
   loja.FLUXOS['Pagar contas'] ??= loja.FLUXOS['/pagar-contas'];
+  if (ponte.ligada) return;
   for (const s of SKILLS_NOVAS) if (!loja.skills.some((x) => x.nome === s.nome)) loja.skills.push(s);
   const geradas = skillsGeradas(720, loja.skills.map((x) => x.nome)); loja.skills.push(...geradas); // o volume (dados/_volume.js)
   loja.skills.forEach((s, k) => {

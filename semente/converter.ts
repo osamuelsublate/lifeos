@@ -247,7 +247,7 @@ export function converter(e: EstadoDoPrototipo, { dias = 0 } = {}): { arquivos: 
       duracao: dur && dur > 0 ? dur : null, repete: t.repete ? REPETE[t.repete] ?? null : null, lembrete: typeof t.lembrete === "number" ? t.lembrete : null,
       tags: t.tags ?? [], feita: !!t.feita, feita_em: t.feita ? (x.feitaEm ? isoLocal(x.feitaEm) : t.dia ?? null) : null, descartada: !!t.descartada,
       anexos: [], subtarefas: (t.sub ?? []).map((s: any) => ({ txt: s.txt, feita: !!s.feito })), skill: t.skill ?? null,
-      ...(t.prazo ? { prazo: t.prazo } : {}), ...(t.quando === "agora" ? { agora: true } : {}),
+      ...(t.prazo ? { prazo: t.prazo } : {}), ...(t.quando === "agora" ? { quando: "agora" } : {}), ...(x.por ? { por: x.por } : {}),
       criada: x.criada ? isoLocal(x.criada) : t.dia ?? undefined, criada_por: x.por ? (/^você/.test(x.por) ? "voce" : x.por) : "voce",
     };
     const ligadas = (x.arquivos ?? []).map((f: string) => (existe.has(f) ? `[[${f}]]` : `\`${f}/\``));
@@ -334,9 +334,8 @@ export function converter(e: EstadoDoPrototipo, { dias = 0 } = {}): { arquivos: 
   const dia0 = e.dia0 as string;
   const isoDoDia = (d: number) => somarDias(dia0, d);
   saida.push(yml("agenda/agendas.yaml", {
-    agendas: [{ id: "demonstracao", nome: "Demonstração", tipo: "local", cor: "var(--marca)", visivel: true, pasta: "agenda/eventos", demonstracao: true }],
-    calendarios: e.calendarios.map((c: any) => ({ id: c.id, nome: c.nome, cor: c.cor })),
-  }, "# As agendas de eventos. No cofre de demonstração, todos os eventos de exemplo moram na agenda local \"Demonstração\";\n# `calendarios` são as cores do protótipo, pela propriedade `calendario` de cada evento.\n# Conectar o Google acrescenta as agendas `google` e substitui esta.\n"));
+    agendas: e.calendarios.map((c: any) => ({ id: c.id, nome: c.nome, tipo: "local", cor: c.cor, visivel: true, demonstracao: true })),
+  }, "# As agendas de eventos. No cofre de demonstração, as agendas do protótipo (Trabalho, Pessoal, Casa, Saúde, Lazer) são\n# locais e marcadas `demonstracao`: fazem o papel do Google Agenda enquanto ele não está conectado, e o que você muda\n# fica em agenda/eventos/. Conectar o Google acrescenta as agendas `google`.\n"));
   const FREQ: Record<string, string> = { dia: "diaria", semana: "semanal", mes: "mensal", ano: "anual" };
   for (const x of e.eventos) {
     const pessoas: string[] = x.pessoas ? x.pessoas.map((p: any) => p.nome) : x.com ? String(x.com).split(/\s*,\s*/).filter(Boolean) : [];
@@ -347,14 +346,13 @@ export function converter(e: EstadoDoPrototipo, { dias = 0 } = {}): { arquivos: 
     } : null;
     const proposto = ["aguarda", "montando", "criando"].includes(x.proposta);
     const fm: Fm = {
-      tipo: "evento", id: x.id, agenda: "demonstracao", titulo: x.nome,
+      tipo: "evento", id: x.id, agenda: x.cal ?? "pessoal", titulo: x.nome,
       inicio: quandoLocal(isoDoDia(x.dia), hhmm(x.ini)), fim: quandoLocal(isoDoDia(x.dia), hhmm(Math.min(x.fim ?? x.ini + 1, 23.99))),
       dia_todo: false, repete: rep, rrule: null, pessoas, link: x.link || null, local: x.onde || null, anexos: [],
-      origem: x.origem === "lifeos" || x.exec ? "local" : "demonstracao", externo_id: null, proposto,
-      calendario: x.cal ?? null, dominio: x.dominio ?? null,
+      origem: "local", externo_id: null, proposto, dominio: x.dominio ?? null, ...(x.nota ? { nota: x.nota } : {}),
       ...(x.exec ? { execucao: x.exec, estado_proposta: x.proposta } : {}), ...(x.foco ? { foco: true } : {}), ...(x.conflito ? { conflito: x.conflito } : {}),
     };
-    saida.push(nota(`agenda/eventos/${x.id}.md`, fm, `# ${x.nome}\n${x.nota || x.desc ? `\n${x.nota || x.desc}\n` : ""}`));
+    saida.push(nota(`agenda/eventos/${x.id}.md`, fm, `# ${x.nome}\n${x.desc ? `\n${x.desc}\n` : ""}`));
     conta("eventos");
   }
 
