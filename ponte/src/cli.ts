@@ -1,4 +1,4 @@
-#!/usr/bin/env node
+#!/usr/bin/env -S node --disable-warning=ExperimentalWarning
 import "./nucleo/relogio.ts";
 import { execFile } from "node:child_process";
 import { lerConfig, origemDoApp } from "./nucleo/config.ts";
