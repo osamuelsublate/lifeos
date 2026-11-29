@@ -5,7 +5,6 @@ import { abrir, subirPonte, type PonteDeTeste } from "./casca-ajuda.ts";
 
 let ponte: PonteDeTeste;
 test.beforeAll(async () => {
-  process.env.LIFEOS_PORTA_ARTEFATOS = "7907"; // a origem isolada dos artefatos, na faixa da frente (nunca a 7731 do usuário)
   ponte = await subirPonte(7906);
 });
 test.afterAll(async () => {
@@ -22,7 +21,9 @@ test("uma execução interrompida com aprovação pendente roda de novo com a de
   await expect.poll(async () => (await ponte.api("GET", `/api/execucoes/${id}`)).estado).toBe("interrompida");
 
   await abrir(page, ponte, "aprovacoes");
-  const linha = page.locator("#ap-lista .aprov-item", { hasText: "Dentista" });
+  // pelo endereço desta execução: o cofre de demonstração já semeia outra parada do /agendar dentista
+  const linha = page.locator("#ap-lista .aprov-item", { has: page.locator(`a.tit[href="#/aprovacoes/${id}"]`) });
+  await expect(linha).toContainText("Dentista");
   await expect(linha).toContainText("a ponte reiniciou");
   await expect(linha.locator('[data-a="rodar"]')).toBeVisible();
   await linha.locator("a.tit").click();
