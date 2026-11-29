@@ -358,12 +358,12 @@ export class ServicoUso implements GanchoDeExecucoes {
     }>;
     const a = agregar(this.linhas(desde), aprov, p, this.fuso);
     const cfg = this.cfg();
-    return { ...a, tetos: this.tetos(agora), configTetos: cfg.tetos, plano: this.plano(), hoje };
+    return { ...a, tetos: this.tetos(agora), configTetos: cfg.tetos, limites: this.plano(), hoje };
   }
 
   /**
-   * A fatia `uso` do `/api/estado`, na forma que a casca e o widget do Início já leem (`loja.uso`), mais o `plano`
-   * (`loja.plano`) que o cliente de uso copia. Sem dado, os campos ficam vazios (`null`), nunca inventados.
+   * A fatia `uso` do `/api/estado`, na forma que a casca e o widget do Início já leem (`loja.uso`), mais os `limites`
+   * do plano (`loja.plano`), que o cliente de uso copia e o widget do Início lê. Sem dado, os campos ficam vazios (`null`), nunca inventados.
    */
   fatia(agora = Date.now()) {
     const cfg = this.cfg();
@@ -393,7 +393,8 @@ export class ServicoUso implements GanchoDeExecucoes {
       moeda: "USD",
       semanaDesde: sem.de,
       semanaAte: sem.ate,
-      plano: this.plano(),
+      /** Os limites do plano (`loja.plano`): só de um rate_limit_event. O widget do Início lê `limites.sessao` etc. */
+      limites: this.plano(),
     };
   }
 }

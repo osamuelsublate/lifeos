@@ -1,5 +1,5 @@
 // O uso do plano com a ponte (prompt §8.12): a fatia `uso` do GET /api/estado vai para `loja.uso` (a forma que a casca e o
-// widget do Início já leem) e o `plano` dela para `loja.plano`. Os percentuais do plano só existem quando o Claude Code
+// widget do Início já leem) e os `limites` dela para `loja.plano`. Os percentuais do plano só existem quando o Claude Code
 // mandou um aviso de limite (rate_limit_event); sem ele, ficam `null`. O custo é estimativa, em dólares, e não cobrança.
 import { loja } from '../loja.js';
 import { ponte } from '../ponte.js';
@@ -7,7 +7,7 @@ import { ponte } from '../ponte.js';
 /** O que vem da ponte vai para os objetos que as telas já leem. `plano.semana` é trocado inteiro (o do protótipo tem um getter). */
 function aplicar(f) {
   if (!f || typeof f !== 'object' || Array.isArray(f)) return;
-  const { plano, ...uso } = f;
+  const { limites: plano, ...uso } = f;
   Object.assign(loja.uso, uso);
   if (plano && typeof plano === 'object') {
     const janela = (j) => ({ pct: j?.pct ?? null, reinicia: j?.reinicia ?? null, status: j?.status ?? null });

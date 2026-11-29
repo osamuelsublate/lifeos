@@ -136,19 +136,19 @@ describe("o plano e os tetos (fase 8)", () => {
     p = await ponteDeTeste({ porta: 7940, dubleDoMotor: motorDeCusto(m) });
     await p.execucoes.esperar((await p.pedir("uma pergunta")).id);
     let { corpo: estado } = await p.api("GET", "/api/estado");
-    expect(estado.uso.plano).toMatchObject({ origem: null, sessao: { pct: null, reinicia: null }, semana: { pct: null }, opus: { pct: null } });
+    expect(estado.uso.limites).toMatchObject({ origem: null, sessao: { pct: null, reinicia: null }, semana: { pct: null }, opus: { pct: null } });
     expect(estado.uso.gastoSemana).toBeCloseTo(0.05);
     expect(estado.uso).toMatchObject({ estimativa: true, moeda: "USD", teto: 10 });
     const { corpo: uso } = await p.api("GET", "/api/uso?periodo=7");
-    expect(uso.plano.sessao.pct).toBeNull();
+    expect(uso.limites.sessao.pct).toBeNull();
     expect(uso.rotulo).toBe("estimativa");
 
     m.limite = [{ type: "rate_limit_event", rate_limit_info: { status: "allowed_warning", rateLimitType: "five_hour", utilization: 0.42, resetsAt: 1_800_000_000 } }];
     await p.execucoes.esperar((await p.pedir("outra pergunta")).id);
     ({ corpo: estado } = await p.api("GET", "/api/estado"));
-    expect(estado.uso.plano.origem).toBe("rate_limit_event");
-    expect(estado.uso.plano.sessao).toMatchObject({ pct: 42, reinicia: 1_800_000_000_000, status: "allowed_warning" });
-    expect(estado.uso.plano.semana.pct).toBeNull(); // a janela que não veio continua vazia
+    expect(estado.uso.limites.origem).toBe("rate_limit_event");
+    expect(estado.uso.limites.sessao).toMatchObject({ pct: 42, reinicia: 1_800_000_000_000, status: "allowed_warning" });
+    expect(estado.uso.limites.semana.pct).toBeNull(); // a janela que não veio continua vazia
   });
 
   it("o maxBudgetUsd é o menor teto que sobra", async () => {

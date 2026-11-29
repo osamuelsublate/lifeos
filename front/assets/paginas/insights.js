@@ -309,7 +309,7 @@ function renderReal(el, app) {
     el.querySelector('#ins-tetos').innerHTML = d.tetos.map((t) => { const alto = t.pct >= (d.configTetos?.aviso ?? 80);
       return `<div><div class="ins-teto p"><a href="#/${esc(t.rota)}">${esc(t.nome)}</a><span class="mono ${alto ? 'alto' : 'suave'}" title="${t.pct}% do teto (estimativa)">${dinheiro(t.usado)} de ${dinheiro(t.teto)}</span></div>
         <div class="barra ${alto ? 'ins-alto' : ''}" style="margin-top:4px"><i style="width:${Math.min(100, t.pct)}%"></i></div></div>`; }).join('');
-    const pl = d.plano, janela = (nome, j) => `<div class="ins-teto p" title="${esc(pl.explicacao)}"><span>${nome}</span><span class="mono ${j.pct === null ? 'suave' : j.pct >= 80 ? 'alto' : ''}">${j.pct === null ? '—' : `${j.pct}%`}</span></div>`;
+    const pl = d.limites, janela = (nome, j) => `<div class="ins-teto p" title="${esc(pl.explicacao)}"><span>${nome}</span><span class="mono ${j.pct === null ? 'suave' : j.pct >= 80 ? 'alto' : ''}">${j.pct === null ? '—' : `${j.pct}%`}</span></div>`;
     el.querySelector('#ins-plano').innerHTML = janela('Sessão de 5 horas', pl.sessao) + janela('Semana · todos os modelos', pl.semana) + janela('Semana · Opus', pl.opus)
       + `<p class="p suave" style="margin-top:6px">${esc(pl.explicacao)}</p>`;
 

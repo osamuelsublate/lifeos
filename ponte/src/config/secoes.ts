@@ -81,7 +81,7 @@ export const Modelos = z.object({
 const dolar = (max: number) => z.number().min(0, "o teto não pode ser negativo").max(max);
 export const Tetos = z.object({
   /** O máximo de uma execução (US$, estimativa): vira o `maxBudgetUsd`. */
-  porExecucao: dolar(50).default(0.5),
+  porExecucao: dolar(50).default(1), // o mesmo TETO_PADRAO_USD do MotorClaude
   /** A soma da semana (US$, estimativa). */
   porSemana: dolar(1000).default(10),
   /** O teto de cada rotina no mês (US$), quando a rotina não tem o seu. */

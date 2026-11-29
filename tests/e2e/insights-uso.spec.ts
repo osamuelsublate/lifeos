@@ -42,7 +42,7 @@ test("sem o aviso de limite do Claude Code, os percentuais do plano ficam vazios
   await expect(plano).toContainText("rate_limit_event");
   expect(await plano.textContent()).not.toMatch(/\d+%/);
   const estado = await ponte.api("GET", "/api/estado");
-  expect(estado.uso.plano.sessao.pct).toBeNull();
+  expect(estado.uso.limites.sessao.pct).toBeNull();
   const naLoja = await page.evaluate(async () => (await import("/assets/loja.js")).loja.plano.sessao.pct);
   expect(naLoja).toBeNull();
 });
