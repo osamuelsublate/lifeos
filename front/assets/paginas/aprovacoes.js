@@ -373,11 +373,9 @@ function montarRevisao(el, app, inicial) {
  */
 function previaPublica(x, esc) {
   if (!AP.LIGADA) return `<iframe class="art-frame publico" data-art="${escA(x.r?.artId || '')}" data-publico="1" title="Prévia do que vai sair"></iframe>`;
+  if ((x.sit === 'pendente' || x.sit === 'interrompida') && x.ap) return `<iframe class="art-frame publico" data-art-previa="${escA(x.ap.id)}" title="Prévia do que vai sair"></iframe>`;
   const html = typeof x.entrada.html === 'string' ? x.entrada.html : '';
-  // sem o HTML na entrada (as publicações de exemplo da demonstração), a origem isolada não tem prévia a mostrar: 404
-  if ((x.sit === 'pendente' || x.sit === 'interrompida') && x.ap && html.trim()) return `<iframe class="art-frame publico" data-art-previa="${escA(x.ap.id)}" title="Prévia do que vai sair"></iframe>`;
-  const espera = x.sit === 'pendente' || x.sit === 'interrompida';
-  return `<div class="caixa-corpo"><p class="p suave">${espera ? '' : 'A prévia só fica no ar enquanto a aprovação espera. '}${html ? 'Este é o HTML que foi revisado, como texto:' : 'Esta publicação não trouxe o HTML.'}</p>
+  return `<div class="caixa-corpo"><p class="p suave">A prévia só fica no ar enquanto a aprovação espera. ${html ? 'Este é o HTML que foi revisado, como texto:' : 'Esta publicação não trouxe o HTML.'}</p>
     ${html ? `<pre class="rascunho aprov-html" id="ap-html">${esc(html)}</pre>` : ''}</div>`;
 }
 
