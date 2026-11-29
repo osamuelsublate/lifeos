@@ -844,3 +844,29 @@ conta. `--max-budget-usd` e `--max-turns` existem só em `-p` (o "comando equiva
   modelo) e já traz as `tools` dos conectores do claude.ai. É o que `atualizarConectores()` (`POST
   /api/motor/conectores`) usa; está nos tipos do SDK 0.3.332 (`McpServerStatus.tools`), mas não foi rodado ao vivo
   nesta frente. Sem ele, a lista vem do `system/init` da próxima execução.
+
+### Uso, tetos e Configurações (frente uso, insights e configurações, 28/11/2026)
+
+Conferido nos tipos do `@anthropic-ai/claude-agent-sdk` 0.3.332 (`sdk.d.ts`) e em
+https://code.claude.com/docs/en/agent-sdk/cost-tracking.md. O código está em `ponte/src/uso/` e `ponte/src/config/`.
+
+- **`SDKRateLimitEvent`** (`type: "rate_limit_event"`, `rate_limit_info: { status, resetsAt?, rateLimitType?,
+  utilization? }`, com `rateLimitType` em `five_hour`, `seven_day`, `seven_day_opus`, `seven_day_sonnet`…). O motor
+  passa o último de cada janela em `uso.limite`; a ponte guarda em `uso_limite` (migração 500) e só daí saem os
+  percentuais de `plano` (sessão = `five_hour`, semana = `seven_day`, Opus = `seven_day_opus`). **Não está documentada a
+  escala de `utilization`**: a ponte lê um valor até 1 como fração e acima de 1 como %. `resetsAt` abaixo de 10¹² é
+  lido como segundos. Sem evento, os campos ficam `null` e a tela mostra um traço com a explicação.
+- **Custo**: `total_cost_usd` é estimativa ("An estimate, not a billing statement"). Insights e Tetos mostram dólares
+  rotulados como estimativa e nunca convertem custo em % do plano.
+- **`modelUsage`** (por modelo: `inputTokens`, `outputTokens`, `cacheReadInputTokens`, `cacheCreationInputTokens`,
+  `costUSD`) é cumulativo na sessão: a ponte guarda a parte de cada modelo **na proporção** do custo e dos tokens da
+  execução (que já são a diferença), em `uso_execucao`.
+- **Tetos** (`.lifeos/config.json` → `tetos`): por execução, por semana e por rotina no mês. Um gancho no
+  `ServicoExecucoes` (`antesDeRodar`) confere antes do motor: o que não cabe não abre e vira entrega `problema`; o que
+  abre leva no `maxBudgetUsd` o menor teto que sobra. O fim com `subtype: "error_max_budget_usd"` vira `problema` com o
+  teto no motivo. O aviso ao passar do ponto de aviso (80%) e ao estourar sai uma vez por teto e período
+  (`uso_avisos`).
+- **Permissões** (`.claude/settings.json` do cofre): a tela nunca tira os `deny` de segurança do `cofre-modelo` nem põe
+  em `allow` o que pede aprovação sempre (publicar, pagar, `regra_ensinar`/`app_registrar`/`skill_gravar`, apagar
+  por conector, curingas, escrita em caminho protegido). Como o gancho `PreToolUse` do LifeOS decide antes das regras
+  `allow`, a trava da tela é uma segunda barreira, e não a única.
