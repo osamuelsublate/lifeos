@@ -4,7 +4,11 @@
 // Tudo que o Claude propõe para as notas é PROPOSTA: nada muda sem você aceitar. Fica em memória, como o resto do protótipo.
 import { loja } from '../loja.js';
 import { entrada as entradaDoDiario, diarioHoje, horasTxt, horasNum } from './diario.js';
-import { ARQUIVOS, CAPTURAS, HOJE, P, iso, arquivo, conteudo, criarNota, registrar, diffLinhas, registrarVivo, registrarRota, rotaDaSkill, saidas, entradas, tagsDe, gavetaDe } from './memoria.js';
+import { ARQUIVOS, CAPTURAS, HOJE, P, iso, arquivo, conteudo, criarNota, registrar, diffLinhas, registrarVivo, registrarRota, rotaDaSkill, saidas, entradas, tagsDe, gavetaDe, COFRE } from './memoria.js';
+import * as C from '../clientes/memoria.js';
+// com a ponte, cada função abaixo lê do cache que clientes/memoria.js mantém e escreve pela ponte (tipo A, otimista)
+const LIG = () => COFRE.ligado;
+const semLink = (x) => String(x ?? '').trim().replace(/^!?\[\[|\]\]$/g, '').split('|')[0];
 // a triagem cuida de todas as pastas de Notas (a gaveta sua); Registros e Artefatos ficam com as telas deles
 export const deNotas = (c) => !!c && c.includes('/') && gavetaDe(c.split('/')[0]) === 'notas' && !c.startsWith('entrada/');
 
@@ -44,11 +48,31 @@ const item = (a) => ({ c: a.c, caminho: a.c, titulo: curto(a.c), texto: textoDe(
   triada: !!prop(a, 'triada')?.v, destino: prop(a, 'destino')?.v || '', foi: a.foi || '', sugestao: SUG.get(a.c) || sugerir(textoDe(a)) });
 const capturas = () => ARQUIVOS.filter((a) => a.c.startsWith('entrada/') && a.c.endsWith('.md') && !a.c.endsWith('CLAUDE.md'));
 /** O que falta triar, do mais novo para o mais antigo: [{ caminho, titulo, texto, formato, origem, quando, sugestao: { destino, porque, alvo } }] */
-export const entradaPendente = () => capturas().filter((a) => !prop(a, 'triada')?.v).sort((a, b) => b.quando - a.quando).map(item);
-export const entradaTriada = () => capturas().filter((a) => prop(a, 'triada')?.v).sort((a, b) => (b.triadaEm || 0) - (a.triadaEm || 0)).map(item);
+export const entradaPendente = () => (LIG() ? itensDaPonte(false) : capturas().filter((a) => !prop(a, 'triada')?.v).sort((a, b) => b.quando - a.quando).map(item));
+export const entradaTriada = () => (LIG() ? itensDaPonte(true) : capturas().filter((a) => prop(a, 'triada')?.v).sort((a, b) => (b.triadaEm || 0) - (a.triadaEm || 0)).map(item));
+// os destinos da ponte (`rabisco`) com os nomes desta tela (`ideia`)
+const DA_PONTE = { tarefa: 'tarefa', registro: 'registro', rabisco: 'ideia', ideia: 'ideia', juntar: 'juntar', descartar: 'descartar' };
+const PARA_PONTE = { tarefa: 'tarefa', registro: 'registro', ideia: 'rabisco', juntar: 'juntar', descartar: 'descartar' };
+const ORIGENS = { captura: 'atalho de captura', chat: 'chat', email: 'e-mail', outro: 'app', app: 'app' };
+/** As capturas do cofre (a árvore), com a sugestão do Claude: a proposta `destino` (GET /api/entrada) ou a do frontmatter. */
+function itensDaPonte(triadas) {
+  const api = new Map([...(COFRE.entrada?.esperando || []), ...(COFRE.entrada?.triadas || [])].map((i) => [i.caminho, i]));
+  return capturas().filter((a) => !!prop(a, 'triada')?.v === triadas).map((a) => {
+    const i = api.get(a.c), sug = i?.sugestao || null, destinoFm = prop(a, 'destino_sugerido')?.v;
+    const texto = String(i?.texto ?? (a.carregada ? a.txt : '') ?? '').replace(/^#[^\n]*\n+/, '').trim() || a.titulo || curto(a.c);
+    const destino = DA_PONTE[sug?.destino || destinoFm] || null, origem = String(prop(a, 'origem')?.v || 'app'), disp = prop(a, 'dispositivo')?.v;
+    return { c: a.c, caminho: a.c, titulo: a.titulo || curto(a.c), texto, formato: String(prop(a, 'formato')?.v || 'texto'), origem: disp || ORIGENS[origem] || origem,
+      quando: Date.parse(prop(a, 'criada')?.v) || a.quando, triada: triadas, destino: prop(a, 'destino')?.v || '', foi: a.foi || prop(a, 'destino')?.v || '', proposta: sug?.proposta || null,
+      sugestao: destino ? { destino, porque: sug?.motivo || prop(a, 'porque')?.v || 'Sugestão do Claude.', alvo: semLink(sug?.alvo || prop(a, 'alvo_sugerido')?.v || '') }
+        : { destino: null, porque: 'Ainda sem sugestão: o Claude sugere quando a caixa é triada.', alvo: '' } };
+  }).sort((x, y) => (triadas ? (y.triadaEm || 0) - (x.triadaEm || 0) : 0) || y.quando - x.quando);
+}
 /** Captura qualquer coisa sem pensar onde vai. Devolve o caminho da nota criada em entrada/. */
 export function capturar(texto, { tipo = 'texto', origem = 'app' } = {}) {
   const txt = String(texto || '').trim(); if (!txt) return null;
+  if (LIG()) { // POST /api/captura grava entrada/AAAA-MM-DD-HHMMSS-<slug>.md; a sugestão vem depois, do /triar-entrada
+    return C.criarCaptura(txt).then((a) => a?.c || null, (err) => { loja.avisar('erro', { mensagem: `A captura não foi guardada: ${err.message}` }); return null; });
+  }
   const base = nomeDeArquivo(txt.replace(/^https?:\/\/(www\.)?/i, '').split(/\s+/).slice(0, 6).join(' '), 42);
   let c = `entrada/${base}.md`, n = 2; while (arquivo(c)) c = `entrada/${base} ${n++}.md`;
   const a = criarNota(c, `# ${curto(c)}\n\n${txt}\n`, [P('estagio', 'texto', 'rabisco'), P('formato', 'texto', /^https?:\/\//i.test(txt) ? 'link' : tipo), P('origem', 'texto', origem), P('triada', 'caixa', false)]);
@@ -60,6 +84,16 @@ export function capturar(texto, { tipo = 'texto', origem = 'app' } = {}) {
 /** Aceita a sugestão (ou outro destino/alvo). Devolve { destino, rota, msg } para o aviso. */
 export function triar(c, destino, alvoEscolhido) {
   const a = arquivo(c); if (!a || prop(a, 'triada')?.v) return null;
+  if (LIG()) {
+    const it = itensDaPonte(false).find((x) => x.c === c), d = destino || it?.sugestao.destino; if (!d) return null;
+    const alvo = semLink(alvoEscolhido || (d === it?.sugestao.destino ? it?.sugestao.alvo : '') || '');
+    if ((d === 'registro' || d === 'juntar') && !alvo) { loja.avisar('erro', { mensagem: d === 'registro' ? 'Diga em qual registro guardar: use Mudar destino.' : 'Escolha a nota: use Mudar destino → Juntar a uma nota…' }); return null; }
+    const FOI = { tarefa: 'tarefa na Agenda', registro: `registro em ${alvo}`, ideia: 'rabisco em ideias/', juntar: `juntada a ${curto(alvo)}`, descartar: 'descartada' };
+    const MSG = { tarefa: `Virou tarefa na <a href="#/agenda/tarefas">Agenda</a>: <b>${esc(it?.texto || curto(c))}</b>`, registro: `Registrado em <a href="#/memoria/${atr(alvo)}">${esc(curto(alvo))}</a>`,
+      ideia: 'Virou rabisco em <a href="#/memoria/ideias">ideias</a>, para lapidar', juntar: `Juntada à nota <a href="#/memoria/${atr(alvo)}">${esc(curto(alvo))}</a>`, descartar: 'Descartada. Continua no histórico, se você precisar.' };
+    C.triarCaptura(c, PARA_PONTE[d], alvo, FOI[d]);
+    return { destino: d, rota: d === 'tarefa' ? 'agenda/tarefas' : alvo ? 'memoria/' + alvo : '', msg: MSG[d] };
+  }
   const s = SUG.get(c) || sugerir(textoDe(a)), d = destino || s.destino, txt = textoDe(a).split('\n').filter(Boolean).pop() || curto(c);
   const dia = diaMes(dataFixa(a.quando));
   let rota = '', msg = '', foi = '';
@@ -148,19 +182,41 @@ function soltas() {
   return out;
 }
 /** As propostas abertas, por grupo: { liga: [...], nota: [...], dup: [...], solta: [...] } */
+const GRUPO_DA_PONTE = { ligar: 'liga', nota_nova: 'nota', duplicada: 'dup', solta: 'solta' };
+const lista = (v) => (Array.isArray(v) ? v : v ? [v] : []).map(semLink).filter(Boolean);
+/** Uma proposta da ponte (`mcp__lifeos__propor`) na forma desta tela. */
+function daProposta(p) {
+  const d = p.dados || {}, par = Array.isArray(d.notas) && d.notas.length >= 2 ? d.notas : [p.alvo ?? d.de ?? d.fica, d.para ?? d.sai ?? d.sugerida];
+  return { id: p.id, grupo: GRUPO_DA_PONTE[p.tipo], tipo: p.tipo, estado: p.estado === 'pendente' ? 'aberta' : p.estado === 'aceita' ? 'aceita' : 'dispensada', porque: p.motivo || '',
+    a: semLink(par[0]), b: semLink(par[1]), titulo: String(d.titulo || ''), txt: String(d.texto || ''), de: lista(d.nasceu_de), liga: lista(d.liga_com), execucao: p.execucao };
+}
+const propostas = (estado) => COFRE.propostas.filter((p) => GRUPO_DA_PONTE[p.tipo] && (!estado || (estado === 'aberta' ? p.estado === 'pendente' : p.estado !== 'pendente'))).map(daProposta);
 export function jardim() {
+  if (LIG()) { const ab = propostas('aberta'); return { liga: ab.filter((p) => p.grupo === 'liga'), nota: ab.filter((p) => p.grupo === 'nota'), dup: ab.filter((p) => p.grupo === 'dup'), solta: ab.filter((p) => p.grupo === 'solta').slice(0, 5) }; }
   const ab = PROPOSTAS.filter((p) => p.estado === 'aberta');
   return { liga: ab.filter((p) => p.grupo === 'liga' && deNotas(p.a) && !ligadas(p.a, p.b)), nota: ab.filter((p) => p.grupo === 'nota' && !arquivo(idc(p.titulo))),
     dup: ab.filter((p) => p.grupo === 'dup' && arquivo(p.a) && arquivo(p.b)), solta: soltas() };
 }
-export const jardimFeito = () => PROPOSTAS.filter((p) => p.estado !== 'aberta');
+export const jardimFeito = () => (LIG() ? propostas('feita').filter((p) => p.grupo !== 'solta') : PROPOSTAS.filter((p) => p.estado !== 'aberta'));
 /** Quantas propostas esperam você. */
 export const jardimPendente = () => Object.values(jardim()).reduce((s, l) => s + l.length, 0);
+const esc = (t) => String(t ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;');
+const atr = (t) => esc(t).replace(/"/g, '&quot;');
 const escreverLiga = (de, para) => { const a = arquivo(de); if (!a || saidas(a, loja).includes(para)) return;
   const antes = conteudo(a, loja); a.txt = /\*\*Ver também:\*\*/.test(antes) ? antes.replace(/(\*\*Ver também:\*\*[^\n]*)/, `$1 · [[${para}]]`) : antes.replace(/\s*$/, '\n') + `\n**Ver também:** [[${para}]]\n`;
   a.editada = true; registrar(a.c, `ligação aceita: ${curto(a.c)} → ${curto(para)}`, diffLinhas(antes, a.txt)); };
 /** Aceita uma proposta (id). `alvo` troca o destino de uma ligação. Devolve { msg, rota }. */
 export function aceitarProposta(id, alvo) {
+  if (LIG()) {
+    const p = propostas('aberta').find((x) => x.id === id); if (!p) return null;
+    const dados = p.grupo === 'nota' ? { titulo: p.titulo, texto: p.txt } : alvo ? { notas: [p.a, semLink(alvo)] } : undefined;
+    C.resolverProposta(id, 'aceitar', dados);
+    const b = semLink(alvo || p.b);
+    return { liga: { msg: `Ligação escrita em <a href="#/memoria/${atr(p.a)}">${esc(curto(p.a))}</a>.`, rota: 'memoria/' + p.a },
+      solta: { msg: `Ligada: <b>${esc(curto(p.a))}</b> agora aponta para <b>${esc(curto(b))}</b>.`, rota: 'memoria/' + p.a },
+      nota: { msg: `Nota permanente criada: <b>${esc(p.titulo)}</b>`, rota: 'memoria/ideias' },
+      dup: { msg: `Juntadas em <a href="#/memoria/${atr(p.a)}">${esc(curto(p.a))}</a>. A outra nota foi para a lixeira.`, rota: 'memoria/' + p.a } }[p.grupo];
+  }
   if (id.startsWith('s:')) { const c = id.slice(2), b = alvo || soltas().find((s) => s.a === c)?.b; if (!b) return null; escreverLiga(c, b); loja.avisar(); return { msg: `Ligada: <b>${curto(c)}</b> agora aponta para <b>${curto(b)}</b>.`, rota: 'memoria/' + c }; }
   const p = PROPOSTAS.find((x) => x.id === id); if (!p || p.estado !== 'aberta') return null;
   let r;
@@ -183,6 +239,7 @@ export function aceitarProposta(id, alvo) {
   return r;
 }
 export function dispensarProposta(id) {
+  if (LIG()) { C.resolverProposta(id, 'recusar'); return; }
   if (id.startsWith('s:')) dispensadas.add(id.slice(2)); else { const p = PROPOSTAS.find((x) => x.id === id); if (p) p.estado = 'dispensada'; }
   loja.avisar();
 }
@@ -204,6 +261,7 @@ export const EXEMPLOS = R.map((r) => r.q);
 const citadas = (md) => [...new Set([...md.matchAll(/\[\[([^\]|]+)/g)].map((m) => m[1]))];
 /** Monta a resposta de uma pergunta a partir das notas: { titulo, resumo, md, notas: [caminhos] } */
 export function responder(pergunta) {
+  if (LIG()) return respostaDaPonte(pergunta);
   const q = String(pergunta || '').trim(), pronta = R.find((r) => r.q.toLowerCase() === q.toLowerCase()) || R.find((r) => r.re.test(q));
   if (pronta) return { titulo: q, resumo: `Montada de ${citadas(pronta.md).length} notas suas`, md: pronta.md, notas: citadas(pronta.md) };
   // sem resposta pronta: procura as palavras nas notas e cita as que achou (honesto: é uma busca, não uma conclusão)
@@ -219,13 +277,43 @@ const min = (m) => Date.now() - m * 60e3;
 /** O histórico das perguntas: [{ q, quando, id (execução, se foi feita agora), salva (caminho, se virou nota) }] */
 export const PERGUNTAS = [{ q: R[3].q, quando: min(26 * 60), id: null, salva: null }, { q: R[1].q, quando: min(4 * 1440), id: null, salva: null }];
 const tituloPergunta = (r) => r.titulo.replace(/^\/perguntar-memoria\s*/, '').trim();
+// com a ponte, as perguntas são as execuções de /perguntar-memoria (ficam na ponte: sobrevivem a recarregar)
+const PERG_DE = new Map(); // id da execução → a pergunta inteira (o título da execução é cortado em 60 caracteres)
+const perguntaDe = (r) => PERG_DE.get(r.id) || r.pergunta || tituloPergunta(r);
+const salvaDe = (q) => ARQUIVOS.find((a) => a.c.startsWith('ideias/') && prop(a, 'pergunta')?.v === q)?.c || null;
+/** As perguntas feitas, da mais nova para a mais antiga: [{ q, quando, id, salva }] */
+export function perguntas() {
+  if (!LIG()) return PERGUNTAS;
+  const vistas = new Set();
+  return loja.execucoes.filter((r) => r.fluxo === '/perguntar-memoria' || /^\/perguntar-memoria\b/.test(r.titulo || '')).sort((a, b) => (b.inicio || 0) - (a.inicio || 0))
+    .map((r) => ({ q: perguntaDe(r), quando: r.inicio || Date.now(), id: r.id, salva: salvaDe(perguntaDe(r)) })).filter((p) => p.q && !vistas.has(p.q) && vistas.add(p.q));
+}
+const citadasDe = (md) => [...new Set([...String(md || '').matchAll(/\[\[([^\]|#]+)/g)].map((m) => m[1].trim()))];
+function respostaDaPonte(q) {
+  const p = perguntas().find((x) => x.q === q), r = p?.id ? loja.exec(p.id) : null, en = r?.entrega;
+  if (en) { const notas = citadasDe(en.md).filter((c) => arquivo(c) || arquivo(c + '.md')).map((c) => (arquivo(c) ? c : c + '.md'));
+    return { titulo: q, resumo: en.resumo || `Montada de ${notas.length} notas suas`, md: en.md || '', notas }; }
+  if (r && ['erro', 'cancelado', 'interrompida'].includes(r.estado)) return { titulo: q, resumo: 'sem resposta', notas: [], md: `## Resposta curta\nO Claude não chegou a responder (${r.estado === 'cancelado' ? 'a pergunta foi cancelada' : 'deu erro'}). Pergunte de novo.` };
+  return { titulo: q, resumo: '', notas: [], md: '', esperando: true };
+}
 export function perguntar(q) {
+  if (LIG()) {
+    const t = q.trim(), r = loja.criar('/perguntar-memoria ' + t, { modelo: 'Sonnet', tela: 'Memória › Perguntar à memória' });
+    PERG_DE.set(r.id, t); r.pergunta = t; r.pronto?.then((x) => { if (x) { PERG_DE.set(x.id, t); x.pergunta = t; } });
+    return r;
+  }
   const r = loja.criar('/perguntar-memoria ' + q.trim(), { modelo: 'Sonnet' });
   r.pergunta = q.trim();
   PERGUNTAS.unshift({ q: q.trim(), quando: Date.now(), id: r.id, salva: null });
   return r;
 }
 export function salvarResposta(q) {
+  if (LIG()) {
+    const ja = salvaDe(q); if (ja) return Promise.resolve(ja);
+    const r = respostaDaPonte(q), hoje = loja.hoje(), base = `ideias/${nomeDeArquivo(q)}`;
+    const pedido = (c) => C.criarNota({ caminho: c, fm: { tipo: 'resposta', titulo: q, pergunta: q, estagio: 'rabisco', tags: ['ideia', 'resposta'], notas_usadas: r.notas.length, criada: hoje, atualizada: hoje }, corpo: `# ${q}\n\n${r.md}\n` });
+    return pedido(base + '.md').catch((e) => (e?.status === 409 ? pedido(`${base} ${Date.now() % 1000}.md`) : Promise.reject(e))).then((a) => a.c);
+  }
   const p = PERGUNTAS.find((x) => x.q === q); if (p?.salva && arquivo(p.salva)) return p.salva;
   const r = responder(q);
   let c = idc(nomeDeArquivo(q)), n = 2; while (arquivo(c)) c = idc(`${nomeDeArquivo(q)} ${n++}`);
@@ -244,6 +332,7 @@ const statusDe = (r) => (r.estado === 'aguardando' ? 'esperando ok' : r.decisao?
 /** O caminho da nota (em entregas/) de uma execução que já tem entrega. */
 export function caminhoDaEntrega(run) {
   if (!run?.entrega) return null;
+  if (LIG()) return run.entrega.caminho || null; // a ponte grava a entrega em entregas/AAAA-MM-DD-<slug>.md
   if (!run.notaCofre) { const base = `entregas/${dataFixa(run.entrega.quando)} ${nomeDeArquivo(run.entrega.titulo, 58)}`; let c = base + '.md'; if (arquivo(c) && arquivo(c).exec !== run.id) c = `${base} (${run.id}).md`; run.notaCofre = c; }
   return run.notaCofre;
 }
@@ -256,6 +345,7 @@ function ligadasDaEntrega(en) {
 }
 let marcaEnt = '';
 export function sincronizarEntregas() {
+  if (LIG()) return false; // com a ponte, as entregas já são notas de verdade
   const es = loja.entregas(), marca = es.map((r) => r.id + statusDe(r)).join();
   if (marca === marcaEnt) return false;
   marcaEnt = marca;
@@ -288,7 +378,7 @@ const RE_DIA = /^diario\/(\d{4}-\d{2}-\d{2})\.md$/;
 export const ehNotaDoDia = (c) => RE_DIA.test(c || '');
 export const diasComNota = () => ARQUIVOS.filter((a) => RE_DIA.test(a.c)).map((a) => curto(a.c)).sort();
 /** O caminho da nota de hoje (a entrada de hoje do Diário). */
-export const notaDoDia = () => `diario/${HOJE}.md`;
+export const notaDoDia = () => `diario/${loja.hoje()}.md`;
 /**
  * Tudo de um dia, num objeto só: é o que a aba Diário e a nota da Memória mostram.
  * { data, caminho, hoje, existe, titulo, perguntas: [{ p, r, de?, ic? }], respondido, resumo, exec, humor, sono, sonoH, treinou, temas,
@@ -331,7 +421,7 @@ ${x.entregas.map((r) => `- [[${caminhoDaEntrega(r)}]]${r.estado === 'aguardando'
 ${x.feitos.map((f) => `- ${f}`).join('\n') || '- Nada registrado.'}
 
 ## Anotações
-${x.anotacoes.map((l) => `- ${l}`).join('\n') || (x.hoje ? '*Nada ainda. Escreva na caixa abaixo: é o seu espaço livre.*' : '*Nenhuma anotação neste dia.*')}
+${x.anotacoes.map((l) => `- ${l}`).join('\n') || (x.hoje ? '*Nada ainda. Escreva na aba Diário: é o seu espaço livre.*' : '*Nenhuma anotação neste dia.*')}
 ${x.hoje ? '' : '\nVer [[diario/padroes.md]].\n'}`;
 }
 /** Escreve no espaço livre (Anotações) da nota de um dia. */
@@ -368,7 +458,15 @@ const REVER = [
 ];
 const revistas = new Map(); // caminho → 'revi' | 'adiar'
 /** O que falta rever hoje (escolhido pela triagem, entre todas as pastas de Notas): [{ caminho, titulo, motivo }] */
-export const ressurgir = () => REVER.filter(([c]) => arquivo(c) && deNotas(c) && !revistas.has(c)).map(([c, motivo]) => ({ caminho: c, titulo: curto(c), motivo }));
+const proposDe = (tipo) => COFRE.propostas.filter((p) => p.tipo === tipo && p.estado === 'pendente' && p.alvo && arquivo(p.alvo));
+/** Com a ponte: as propostas `rever` da triagem e as notas cujas propriedades não batem com o tipo ("Para rever"). */
+function reverDaPonte() {
+  const da = proposDe('rever').map((p) => ({ caminho: p.alvo, titulo: curto(p.alvo), motivo: p.motivo, id: p.id }));
+  const invalidas = ARQUIVOS.filter((a) => a.daPonte && a.valida === false && !da.some((x) => x.caminho === a.c))
+    .map((a) => ({ caminho: a.c, titulo: curto(a.c), invalida: true, motivo: `As propriedades não batem com o tipo ${a.tipo || 'nota'}: ${(a.motivos || []).join('; ') || 'confira o frontmatter'}.` }));
+  return [...invalidas, ...da];
+}
+export const ressurgir = () => (LIG() ? reverDaPonte() : REVER.filter(([c]) => arquivo(c) && deNotas(c) && !revistas.has(c)).map(([c, motivo]) => ({ caminho: c, titulo: curto(c), motivo })));
 // continuar de onde parou: o que ficou pela metade nas suas notas, também escolhido pela triagem
 const CONTINUAR = [
   ['viagens/documentos.md', 'A lista parou no meio: o passaporte está ok e o seguro cotado, falta comprar a passagem.'],
@@ -379,8 +477,15 @@ const CONTINUAR = [
   ['leituras/Hábitos atômicos.md', 'As notas de leitura param no começo do livro: faltam os capítulos sobre ambiente.'],
 ];
 /** O que continuar: [{ caminho, titulo, motivo }] (só o que existe e é de Notas) */
-export const continuar = () => CONTINUAR.filter(([c]) => arquivo(c) && deNotas(c)).map(([c, motivo]) => ({ caminho: c, titulo: curto(c), motivo }));
-export function marcarRevista(c, como = 'revi') { revistas.set(c, como); if (como === 'revi') { const a = arquivo(c); if (a) defProp(a, 'revista', 'data', HOJE, 'estagio'); } loja.avisar(); }
+export const continuar = () => (LIG() ? proposDe('continuar').filter((p) => deNotas(p.alvo)).map((p) => ({ caminho: p.alvo, titulo: curto(p.alvo), motivo: p.motivo, id: p.id }))
+  : CONTINUAR.filter(([c]) => arquivo(c) && deNotas(c)).map(([c, motivo]) => ({ caminho: c, titulo: curto(c), motivo })));
+export function marcarRevista(c, como = 'revi') {
+  if (LIG()) {
+    const p = proposDe('rever').find((x) => x.alvo === c);
+    if (p) C.resolverProposta(p.id, como === 'revi' ? 'aceitar' : 'recusar');
+    if (como === 'revi') C.mudarNota(c, (a) => { const r = prop(a, 'revista'); if (r) { r.v = loja.hoje(); r.t = 'data'; } else a.props.push(P('revista', 'data', loja.hoje())); }, { erro: 'A revisão não foi marcada' });
+    return;
+  } revistas.set(c, como); if (como === 'revi') { const a = arquivo(c); if (a) defProp(a, 'revista', 'data', HOJE, 'estagio'); } loja.avisar(); }
 /** Notas que têm a ver com esta (dividem tags) e que ainda não estão ligadas, nem de ida nem de volta. */
 export function relacionadas(c, max = 3) {
   const a = arquivo(c); if (!a || !a.c.endsWith('.md')) return [];
@@ -390,7 +495,12 @@ export function relacionadas(c, max = 3) {
   return ARQUIVOS.filter((b) => b !== a && b.c.endsWith('.md') && !ja.has(b.c) && !/^(entregas|entrada)\//.test(b.c) && !ehNotaDoDia(b.c) && !b.c.endsWith('CLAUDE.md'))
     .map((b) => ({ c: b.c, tags: tagsDe(b, loja).filter((t) => tags.includes(t)) })).filter((x) => x.tags.length).sort((x, y) => y.tags.length - x.tags.length).slice(0, max);
 }
-export function ligar(de, para) { escreverLiga(de, para); loja.avisar(); }
+export function ligar(de, para) {
+  if (LIG()) { C.mudarNota(de, (a) => { if (saidas(a, loja).includes(para)) return false; a.txt = verTambem(a.txt, para); }, { erro: 'A ligação não foi escrita' }); return; }
+  escreverLiga(de, para); loja.avisar();
+}
+/** Acrescenta `**Ver também:** [[para]]` ao corpo (ou à linha que já existe). */
+export const verTambem = (txt, para) => (/\*\*Ver também:\*\*/.test(txt || '') ? txt.replace(/(\*\*Ver também:\*\*[^\n]*)/, `$1 · [[${para}]]`) : String(txt || '').replace(/\s*$/, '\n') + `\n**Ver também:** [[${para}]]\n`);
 
 // ================================================================== as skills desta área: fluxos (as etapas) e entregas (o resultado)
 loja.FLUXOS['/triar-entrada'] ??= { modelo: 'Haiku', esforco: 'baixo', custo: 0.01, etapas: [

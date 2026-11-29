@@ -1,8 +1,9 @@
 // As telas vivas do cofre, usadas pela página da Memória: a tela inicial (nota de hoje, caixa de entrada, triagem,
 // perguntar, para rever hoje), a Caixa de entrada, a Triagem, Perguntar à memória e os extras da nota do dia.
 // Recebe o contexto da página (ajudantes e redesenho) e devolve o HTML de cada tela e quem trata os cliques.
-import { ARQUIVOS, HOJE, ESTAGIOS, arquivo, conteudo, gavetaDe } from '../dados/memoria.js';
-import { DESTINOS, EXEMPLOS, PERGUNTAS, entradaPendente, entradaTriada, capturar, triar, jardim, jardimFeito, jardimPendente, aceitarProposta, dispensarProposta,
+import { ARQUIVOS, ESTAGIOS, arquivo, conteudo, gavetaDe, COFRE } from '../dados/memoria.js';
+import { garantir } from '../clientes/memoria.js';
+import { DESTINOS, EXEMPLOS, perguntas, entradaPendente, entradaTriada, capturar, triar, jardim, jardimFeito, jardimPendente, aceitarProposta, dispensarProposta,
   responder, perguntar, salvarResposta, ressurgir, marcarRevista, relacionadas, ligar, notaDoDia, diasComNota, dataPorExtenso, anotarNoDia, ehNotaDoDia, diaDe } from '../dados/cofre.js';
 
 const IC_FORMATO = { texto: 'pencil', link: 'link', 'áudio': 'wave', foto: 'camera' };
@@ -14,7 +15,8 @@ const diaCurto = (d) => { const [a, m, dd] = d.split('-').map(Number); return `$
 export function vistasDoCofre(ctx) {
   const { app, loja, svg, esc, ha, atr, curto, icArq, md, secao, E, redesenhar } = ctx;
   E.entrada ||= { ver: 'pend' };
-  E.perg ||= { q: PERGUNTAS[0]?.q || null }; // abre na última pergunta feita
+  const HOJE = loja.hoje(); // com a ponte, a data de hoje no fuso dela; sem ela, a do protótipo
+  E.perg ||= { q: perguntas()[0]?.q || null }; // abre na última pergunta feita
   // notas com nome de data (diario/2026-11-24) aparecem com a pasta, para não ficarem ambíguas
   const nomeLegivel = (c) => (/^\d{4}-\d{2}/.test(curto(c)) ? c.replace(/\.(md|csv)$/, '') : curto(c));
   const nota = (c, rot) => `<a class="mem-wl ${arquivo(c) ? '' : 'falta'}" href="#/memoria/${atr(c)}" data-nota="${atr(c)}">${esc(rot || nomeLegivel(c))}</a>`;
@@ -39,24 +41,27 @@ export function vistasDoCofre(ctx) {
   }
 
   function reverHtml() {
-    const rever = ressurgir().filter((r) => r.caminho.includes('/') && gavetaDe(r.caminho.split('/')[0]) === 'notas'); // só o que é seu: a gaveta Notas
+    // só o que é seu (a gaveta Notas); com a ponte, também as notas cujas propriedades não batem com o tipo (de qualquer gaveta)
+    const rever = ressurgir().filter((r) => r.invalida || (r.caminho.includes('/') && gavetaDe(r.caminho.split('/')[0]) === 'notas'));
     return `<section class="mem-rever" data-tour="mem.rever"><div class="mem-secao-cab">${svg('refresh')}<h2>Para rever hoje</h2><span class="contador">${rever.length}</span>
           <span class="suave p">o que a <a href="#/memoria/triagem">triagem</a> escolheu, entre todas as suas notas, para ver hoje</span></div>
         ${rever.length ? `<div class="mem-base">${rever.map((r) => `<div class="mem-rever-i" data-tour="mem.rever-item"><div class="mem-rever-t">${nota(r.caminho)}<p>${esc(r.motivo)}</p></div>
-          <div class="mem-rever-a"><a class="btn p" href="#/memoria/${atr(r.caminho)}">Abrir</a><button class="btn p" data-revi="${atr(r.caminho)}" title="Marcar como revista hoje">${svg('check')}Revi</button><button class="btn p nu" data-adiar="${atr(r.caminho)}" title="Ver de novo outro dia">Adiar</button></div></div>`).join('')}</div>`
+          <div class="mem-rever-a"><a class="btn p" href="#/memoria/${atr(r.caminho)}">Abrir</a>${r.invalida ? `<span class="rotulo atencao" title="Corrija as propriedades no modo Edição: a nota sai daqui sozinha">${svg('info')}propriedades</span>` : `<button class="btn p" data-revi="${atr(r.caminho)}" title="Marcar como revista hoje">${svg('check')}Revi</button><button class="btn p nu" data-adiar="${atr(r.caminho)}" title="Ver de novo outro dia">Adiar</button>`}</div></div>`).join('')}</div>`
           : `<p class="mem-dica mem-rever-vazio">${svg('okc', 'st sucesso')}Você reviu tudo o que voltou hoje.</p>`}</section>`;
   }
 
   // ---------------------------------------------------------------- caixa de entrada
   function entrada() {
+    const triando = loja.execucoes.some((r) => r.fluxo === '/triar-entrada' && ['rodando', 'fila'].includes(r.estado));
     const pend = entradaPendente(), tri = entradaTriada(), ver = E.entrada.ver === 'triadas' ? 'triadas' : 'pend', lista = ver === 'pend' ? pend : tri;
-    const linha = (i) => { const s = i.sugestao, d = DESTINOS[s.destino] || DESTINOS.ideia;
+    const linha = (i) => { const s = i.sugestao, d = DESTINOS[s.destino] || DESTINOS.ideia, sem = !s.destino;
       return `<div class="mem-cap ${i.triada ? 'feita' : ''}" data-cap="${atr(i.c)}" data-tour="mem.cap">${svg(IC_FORMATO[formatoBase(i.formato)] || 'pencil', 'mem-cap-ic')}
         <div class="mem-cap-corpo"><a class="mem-cap-txt" href="#/memoria/${atr(i.c)}" data-nota="${atr(i.c)}">${esc(i.texto)}</a>
           <div class="meta"><span>${esc(i.formato)}</span><span>pelo ${esc(i.origem)}</span><span>${ha(i.quando)}</span></div>
           ${i.triada ? `<div class="mem-cap-sug feita">${svg('okc', 'st sucesso')}<span><b>${esc(i.foi || i.destino)}</b></span></div>`
+            : sem ? `<div class="mem-cap-sug sem">${svg('sparkle')}<span>${esc(s.porque)}</span></div>`
             : `<div class="mem-cap-sug">${svg('sparkle')}<span><b>${d[0]}</b>${s.alvo && arquivo(s.alvo) ? ` em ${nota(s.alvo)}` : ''} · ${esc(s.porque)}</span></div>`}</div>
-        ${i.triada ? '' : `<div class="mem-cap-acoes"><button class="btn p ok" data-aceita="${atr(i.c)}">${svg('check')}Aceitar</button><button class="btn p" data-muda="${atr(i.c)}" id="mem-muda-${atr(i.c.replace(/[^\w]/g, ''))}">Mudar destino</button>
+        ${i.triada ? '' : `<div class="mem-cap-acoes">${sem ? '' : `<button class="btn p ok" data-aceita="${atr(i.c)}">${svg('check')}Aceitar</button>`}<button class="btn p" data-muda="${atr(i.c)}" id="mem-muda-${atr(i.c.replace(/[^\w]/g, ''))}">Mudar destino</button>
           <button class="btn-ic nu" data-descarta="${atr(i.c)}" title="Descartar">${svg('trash')}</button></div>`}</div>`; };
     return `<article class="mem-folha larga">
       <header class="mem-pasta-cab">${svg('inbox')}<div><h1 class="mem-titulo">Caixa de entrada</h1><p class="suave">Jogue aqui qualquer coisa, sem pensar onde vai. O Claude sugere o destino de cada uma; quem decide é você.</p></div></header>
@@ -64,21 +69,21 @@ export function vistasDoCofre(ctx) {
       <p class="mem-dica mem-captura-dica">Também chega pelo celular (texto, áudio e foto), pelo navegador (links) e pelo atalho de captura do LifeOS (tecla c). Áudio vem transcrito e foto vem descrita.</p>
       <div class="mem-base" data-tour="mem.entrada">
         <div class="mem-base-barra"><div class="seg" id="mem-ent-ver" data-tour="mem.ent-ver"><button class="${ver === 'pend' ? 'on' : ''}" data-v="pend">Esperando destino<sup class="pot ${pend.length ? 'marca' : 'zero'}">${pend.length}</sup></button><button class="${ver === 'triadas' ? 'on' : ''}" data-v="triadas">Triadas<sup class="pot ${tri.length ? '' : 'zero'}">${tri.length}</sup></button></div>
-          ${ver === 'pend' && pend.length ? `<button class="btn p direita" id="mem-triar-tudo" data-tour="mem.triar-tudo" title="O Claude aplica a sugestão dele em cada captura; o resultado chega em Entregas">${svg('sparkle')}Triar tudo com as sugestões</button>` : ''}</div>
+          ${ver === 'pend' && pend.length ? `<span class="direita mem-triar" data-tour="mem.triar-tudo">${COFRE.ligado && pend.some((i) => !i.sugestao.destino) ? `<button class="btn p" id="mem-triar-agora" ${triando ? 'disabled' : ''} title="O Claude lê a caixa e sugere um destino para cada captura; nada muda sem você aceitar">${svg(triando ? 'giro' : 'sparkle', triando ? 'gira' : '')}${triando ? 'Lendo a caixa…' : 'Triar agora'}</button>` : ''}<button class="btn p" id="mem-triar-tudo" title="O Claude aplica a sugestão dele em cada captura; o resultado chega em Entregas">${svg('sparkle')}Triar tudo com as sugestões</button></span>` : ''}</div>
         ${lista.map(linha).join('') || `<div class="vazio">${svg(ver === 'pend' ? 'okc' : 'inbox')}<h3>${ver === 'pend' ? 'Caixa vazia' : 'Nada triado ainda'}</h3><p>${ver === 'pend' ? 'Tudo o que você capturou já tem destino.' : 'O que você aceitar ou descartar aparece aqui.'}</p></div>`}
       </div></article>`;
   }
   function mudarDestino(botao, c) {
     const m = app.menu(botao, `<h4>Para onde vai</h4>
       <button data-d="tarefa">${svg('calcheck')}Virar tarefa na Agenda</button>
-      <button data-d="registro" data-a="financas/2026-11.md">${svg('wallet')}Virar gasto em Finanças</button><button data-d="registro" data-a="treino/cargas.csv">${svg('dumbbell')}Virar carga em Treino</button>
+      <button data-d="registro" data-a="financas/${HOJE.slice(0, 7)}.md">${svg('wallet')}Virar gasto em Finanças</button><button data-d="registro" data-a="treino/cargas.csv">${svg('dumbbell')}Virar carga em Treino</button>
       <button data-d="ideia">${svg('sprout')}Virar rabisco em ideias</button><button data-d="juntar" data-a="?">${svg('link')}Juntar a uma nota…</button>
       <hr><button data-d="descartar">${svg('trash')}Descartar</button>`);
     m?.addEventListener('click', (ev) => { const b = ev.target.closest('[data-d]'); if (!b) return;
       if (b.dataset.a === '?') escolherNota('Juntar a qual nota?', (alvo) => aplicar(c, 'juntar', alvo)); else aplicar(c, b.dataset.d, b.dataset.a); });
   }
   function aplicar(c, destino, alvo) {
-    const r = triar(c, destino, alvo); if (!r) return;
+    const r = triar(c, destino, alvo); if (!r) return; // com a ponte: POST /api/entrada/:id/destino, otimista
     app.toast(r.msg); redesenhar.tudo();
   }
   // janela para escolher uma nota pelo nome (juntar, ligar a outra)
@@ -94,7 +99,7 @@ export function vistasDoCofre(ctx) {
   }
 
   // ---------------------------------------------------------------- triagem
-  const trecho = (c) => { const a = arquivo(c); return a ? conteudo(a, loja).replace(/^#.*\n+/, '').split('\n').filter((l) => l.trim() && !/^\*\*(O que sustenta|Liga com|Ver também)/.test(l)).slice(0, 2).join(' ').replace(/\*\*|`|\[\[[^\]]*\]\]/g, '').slice(0, 220) : ''; };
+  const trecho = (c) => { const a = arquivo(c); if (a?.daPonte && !a.carregada) garantir([c]); return a ? conteudo(a, loja).replace(/^#.*\n+/, '').split('\n').filter((l) => l.trim() && !/^\*\*(O que sustenta|Liga com|Ver também)/.test(l)).slice(0, 2).join(' ').replace(/\*\*|`|\[\[[^\]]*\]\]/g, '').slice(0, 220) : ''; };
   function jardimHtml() {
     const j = jardim(), n = jardimPendente(), feitas = jardimFeito(), rodando = loja.execucoes.find((r) => r.fluxo === '/triagem' && ['rodando', 'fila'].includes(r.estado));
     const acoes = (id, sim, nao = 'Dispensar', extra = '') => `<div class="mem-jd-a"><button class="btn p ok" data-jd-ok="${id}">${svg('check')}${sim}</button>${extra}<button class="btn p nu" data-jd-nao="${id}">${nao}</button></div>`;
@@ -130,9 +135,11 @@ export function vistasDoCofre(ctx) {
   // ---------------------------------------------------------------- perguntar à memória
   const execDa = (p) => (p?.id ? loja.exec(p.id) : null);
   function perguntarHtml() {
-    const p = E.perg.q ? PERGUNTAS.find((x) => x.q === E.perg.q) || { q: E.perg.q, quando: Date.now(), id: null } : null, run = execDa(p);
-    const esperando = run && !['feito', 'erro', 'cancelado'].includes(run.estado), r = p && !esperando ? responder(p.q) : null;
-    const nNotas = ARQUIVOS.filter((a) => a.c.endsWith('.md')).length;
+    const p = E.perg.q ? perguntas().find((x) => x.q === E.perg.q) || { q: E.perg.q, quando: Date.now(), id: null } : null, run = execDa(p);
+    // com a ponte, a resposta é a entrega da execução de /perguntar-memoria: espera também o instante entre terminar e a entrega chegar
+    const fim = run && ['feito', 'erro', 'cancelado', 'interrompida'].includes(run.estado), r0 = p && (!run || fim) ? responder(p.q) : null;
+    const esperando = !!run && (!fim || (r0?.esperando && run.estado === 'feito')), r = esperando ? null : r0?.esperando ? { titulo: p.q, resumo: 'sem resposta guardada', notas: [], md: '## Resposta curta\nEsta pergunta não tem resposta guardada. Pergunte de novo.' } : r0;
+    const nNotas = ARQUIVOS.filter((a) => a.c.endsWith('.md') && (!COFRE.ligado || a.daPonte)).length;
     return `<article class="mem-folha larga">
       <header class="mem-pasta-cab">${svg('sparkle')}<div><h1 class="mem-titulo">Perguntar à memória</h1><p class="suave">A resposta é montada das suas notas, e cada afirmação aponta para a nota de onde saiu. Nada é inventado e nada é alterado.</p></div></header>
       <form class="mem-captura" id="mem-perg-form" data-tour="mem.pergunta">${svg('search')}<input id="mem-perg-in" placeholder="O que eu já concluí sobre…" autocomplete="off" aria-label="Pergunta" value="${atr(E.perg.rascunho || '')}"><button class="btn pri">Perguntar</button></form>
@@ -140,7 +147,7 @@ export function vistasDoCofre(ctx) {
       ${!p ? `<div class="mem-perg-vazio" data-tour="mem.perg-vazio">${svg('book')}<p>Escolha uma pergunta acima ou escreva a sua. O Claude lê as ${nNotas} notas do cofre e responde só com o que está nelas.</p></div>`
         : `<section class="mem-resposta" data-tour="mem.resposta"><h2 class="mem-resposta-q">${esc(p.q)}</h2>
           ${esperando ? `<div class="mem-base mem-lendo" data-tour="mem.lendo"><div class="mem-base-barra">${svg('giro', 'st atencao gira')}<b>${run.estado === 'fila' ? 'Na fila: o Claude está terminando outra coisa' : `Lendo ${nNotas} notas…`}</b>
-              <div class="barra direita" style="width:140px"><i style="width:${(run.etapas.filter((e) => e.estado === 'feito').length / run.etapas.length) * 100}%"></i></div></div>
+              <div class="barra direita" style="width:140px"><i style="width:${(run.etapas.filter((e) => e.estado === 'feito').length / Math.max(1, run.etapas.length)) * 100}%"></i></div></div>
               ${run.etapas.map((e) => `<div class="item compacto">${app.st(e.estado)}<div class="corpo"><span class="tit">${esc(e.nome)}</span></div></div>`).join('')}</div>`
             : `<div class="mem-resposta-g"><div class="mem-base"><div class="mem-md mem-resposta-md">${md(r.md.replace(/\[\[([^\]|]+)\]\]/g, (m, c) => (nomeLegivel(c) !== curto(c) ? `[[${c}|${nomeLegivel(c)}]]` : m)))}</div>
                 <div class="mem-resposta-pe" data-tour="mem.resposta-pe"><button class="btn p ${p.salva && arquivo(p.salva) ? '' : 'pri'}" id="mem-perg-salvar">${svg(p.salva && arquivo(p.salva) ? 'okc' : 'file')}${p.salva && arquivo(p.salva) ? 'Abrir a nota salva' : 'Salvar como nota'}</button>
@@ -177,8 +184,9 @@ export function vistasDoCofre(ctx) {
     return secao('cal', 'calgrid', 'Calendário', null, `<div class="mem-cal"><div class="mem-cal-mes">${['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'][mes - 1]} de ${ano}</div>
       <div class="mem-cal-g">${['s', 't', 'q', 'q', 's', 's', 'd'].map((x) => `<b>${x}</b>`).join('')}${cel.join('')}</div><p class="mem-dica">Os dias em destaque têm nota.</p></div>`);
   }
-  const relacionadasHtml = (a) => { const rs = relacionadas(a.c); return rs.length ? secao('relacionadas', 'refresh', 'Relacionadas sem ligação', rs.length, rs.map((r) => `<div class="mem-bl"><a href="#/memoria/${atr(r.c)}" data-nota="${atr(r.c)}">${svg(icArq(r.c))}${esc(nomeLegivel(r.c))}</a>
-      <p>dividem ${r.tags.map((t) => `#${esc(t)}`).join(' ')}</p><button class="btn p" data-rel="${atr(r.c)}">${svg('link')}Ligar</button></div>`).join('')) : ''; };
+  // numa nota de app (só leitura), "Ligar" não escreve nela: a seção só mostra as relacionadas
+  const relacionadasHtml = (a, soLeitura = false) => { const rs = relacionadas(a.c); return rs.length ? secao('relacionadas', 'refresh', 'Relacionadas sem ligação', rs.length, rs.map((r) => `<div class="mem-bl"><a href="#/memoria/${atr(r.c)}" data-nota="${atr(r.c)}">${svg(icArq(r.c))}${esc(nomeLegivel(r.c))}</a>
+      <p>dividem ${r.tags.map((t) => `#${esc(t)}`).join(' ')}</p>${soLeitura ? '' : `<button class="btn p" data-rel="${atr(r.c)}">${svg('link')}Ligar</button>`}</div>`).join('')) : ''; };
 
   // ---------------------------------------------------------------- painéis da direita e barra de status destas telas
   function dir(vista) {
@@ -193,20 +201,20 @@ export function vistasDoCofre(ctx) {
           <div class="mem-lista-p"><a href="#/rotinas">${svg('clock')}<span>domingo, 18:00</span><small>rotina</small></a><a href="#/skills/triagem">${svg('zap')}<span>/triagem</span><small>skill</small></a><a href="#/memoria/ideias/CLAUDE.md">${svg('book')}<span>regras do Zettelkasten</span></a></div>`)
         + secao('jd-feitas', 'okc', 'Já resolvidas', f.length, f.length ? `<div class="mem-hist">${f.map((p) => `<a href="#/memoria/${atr(p.grupo === 'nota' ? 'ideias' : p.a)}"><span>${esc(p.grupo === 'nota' ? p.titulo : `${curto(p.a)} ↔ ${curto(p.b)}`)}</span><small>${p.estado === 'aceita' ? 'aceita' : 'dispensada'}</small></a>`).join('')}</div>` : '<p class="mem-dica">O que você aceitar ou dispensar aparece aqui.</p>'); }
     return `<div class="mem-dir-cab">${svg('sparkle')}<span>Perguntar à memória</span></div>`
-      + secao('pg-hist', 'clock', 'Perguntas anteriores', PERGUNTAS.length, `<div class="mem-hist">${PERGUNTAS.map((p) => `<button data-perg-ver="${atr(p.q)}" class="${p.q === E.perg.q ? 'on' : ''}"><span>${esc(p.q)}</span><small>${ha(p.quando)}${p.salva && arquivo(p.salva) ? ' · virou nota' : ''}</small></button>`).join('')}</div>`)
+      + secao('pg-hist', 'clock', 'Perguntas anteriores', perguntas().length, `<div class="mem-hist">${perguntas().map((p) => `<button data-perg-ver="${atr(p.q)}" class="${p.q === E.perg.q ? 'on' : ''}"><span>${esc(p.q)}</span><small>${ha(p.quando)}${p.salva && arquivo(p.salva) ? ' · virou nota' : ''}</small></button>`).join('')}</div>`)
       + secao('pg-como', 'info', 'Como funciona', null, `<p class="suave">O Claude procura nas notas, lê as que servem e escreve a resposta citando cada uma. Se as notas não falam do assunto, ele diz isso em vez de completar por conta própria.</p>
         <p class="suave">Uma boa resposta pode virar nota: ela entra em <a href="#/memoria/ideias">ideias/</a> como rabisco, já com as ligações.</p>`);
   }
   function status(vista) {
     if (vista === 'entrada') return `<span>${pl(entradaPendente().length, 'captura esperando', 'capturas esperando')}</span><span>${pl(entradaTriada().length, 'triada', 'triadas')}</span><span class="direita mem-status-quem">~/lifeos/entrada</span>`;
     if (vista === 'triagem') return `<span>${pl(jardimPendente(), 'proposta', 'propostas')}</span><span>${pl(jardimFeito().length, 'resolvida', 'resolvidas')}</span><span class="direita mem-status-quem">nada muda sem o seu ok</span>`;
-    return `<span>${ARQUIVOS.filter((a) => a.c.endsWith('.md')).length} notas no cofre</span><span>${pl(PERGUNTAS.length, 'pergunta feita', 'perguntas feitas')}</span>`;
+    return `<span>${ARQUIVOS.filter((a) => a.c.endsWith('.md')).length} notas no cofre</span><span>${pl(perguntas().length, 'pergunta feita', 'perguntas feitas')}</span>`;
   }
   // o que, mudando, pede redesenho do centro (execução que anda, entrega que chega, contadores)
   function assinatura(vista, arq) {
-    if (vista === 'perguntar') { const run = execDa(PERGUNTAS.find((x) => x.q === E.perg.q)); return run ? run.estado + run.etapas.map((e) => e.estado[0]).join('') : ''; }
+    if (vista === 'perguntar') { const run = execDa(perguntas().find((x) => x.q === E.perg.q)); return run ? run.estado + run.etapas.map((e) => e.estado[0]).join('') + (run.entrega ? 'e' : '') : ''; }
     if (vista === 'triagem') return jardimPendente() + (loja.execucoes.some((r) => r.fluxo === '/triagem' && ['rodando', 'fila'].includes(r.estado)) ? 'r' : '');
-    if (vista === 'entrada') return entradaPendente().length + ':' + entradaTriada().length;
+    if (vista === 'entrada') return entradaPendente().length + ':' + entradaTriada().length + (loja.execucoes.some((r) => r.fluxo === '/triar-entrada' && ['rodando', 'fila'].includes(r.estado)) ? 'r' : '');
     if (ehDia(arq)) return conteudo(arq, loja).length;
     if (vista === 'inicio') return [entradaPendente().length, jardimPendente(), ressurgir().length, loja.entregas().length].join();
     return '';
@@ -222,8 +230,10 @@ export function vistasDoCofre(ctx) {
     if ((x = alvo('[data-aceita]'))) { aplicar(x.dataset.aceita); return true; }
     if ((x = alvo('[data-descarta]'))) { aplicar(x.dataset.descarta, 'descartar'); return true; }
     if ((x = alvo('[data-muda]'))) { mudarDestino(x, x.dataset.muda); return true; }
-    if (alvo('#mem-triar-tudo')) { const r = loja.criar('/triar-entrada', { modelo: 'Haiku' }); app.toast('O Claude está triando a caixa. Aviso quando estiver pronto.'); app.ir('entregas/' + r.id); return true; }
-    if (alvo('#mem-jd-rodar')) { loja.criar('/triagem', { modelo: 'Sonnet' }); app.toast('O Claude está relendo o cofre. As propostas novas aparecem aqui.'); redesenhar.centro(); return true; }
+    // B: com a ponte, o pedido diz para aplicar ("Triar tudo com as sugestões"); "Triar agora" só pede as sugestões (mcp__lifeos__propor)
+    if (alvo('#mem-triar-tudo')) { const r = loja.criar(COFRE.ligado ? '/triar-entrada Triar tudo com as sugestões' : '/triar-entrada', { modelo: 'Haiku', tela: 'Memória › Caixa de entrada' }); app.toast('O Claude está triando a caixa. Aviso quando estiver pronto.'); app.ir('entregas/' + r.id); return true; }
+    if (alvo('#mem-triar-agora')) { loja.criar('/triar-entrada', { modelo: 'Haiku', tela: 'Memória › Caixa de entrada' }); app.toast('O Claude está lendo a caixa. As sugestões aparecem aqui; nada muda sem você aceitar.'); redesenhar.centro(); return true; }
+    if (alvo('#mem-jd-rodar')) { loja.criar('/triagem', { modelo: 'Sonnet', tela: 'Memória › Triagem' }); app.toast('O Claude está relendo o cofre. As propostas novas aparecem aqui.'); redesenhar.centro(); return true; }
     if ((x = alvo('[data-jd-ir]'))) { document.querySelector(`[data-tour="mem.jardim-${x.dataset.jdIr}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); return true; }
     if ((x = alvo('[data-jd-ok]'))) { const r = aceitarProposta(x.dataset.jdOk); if (r) app.toast(r.msg); redesenhar.tudo(); return true; }
     if ((x = alvo('[data-jd-nao]'))) { dispensarProposta(x.dataset.jdNao); app.toast('Dispensada. Nada mudou nas notas.'); redesenhar.tudo(); return true; }
@@ -231,14 +241,21 @@ export function vistasDoCofre(ctx) {
     if ((x = alvo('[data-jd-outra]'))) { const id = x.dataset.jdOutra; escolherNota('Ligar a qual nota?', (c) => { const r = aceitarProposta(id, c); if (r) app.toast(r.msg); redesenhar.tudo(); }); return true; }
     if ((x = alvo('[data-perg]'))) { fazerPergunta(x.dataset.perg); return true; }
     if ((x = alvo('[data-perg-ver]'))) { E.perg.q = x.dataset.pergVer; redesenhar.centro(); redesenhar.dir(); return true; }
-    if (alvo('#mem-perg-salvar')) { const c = salvarResposta(E.perg.q); app.toast(`Guardada em <a href="#/memoria/${atr(c)}">ideias</a> como rabisco, com as ligações.`); app.ir('memoria/' + c); return true; }
+    if (alvo('#mem-perg-salvar')) {
+      const salva = perguntas().find((x) => x.q === E.perg.q)?.salva; if (salva && arquivo(salva)) { app.ir('memoria/' + salva); return true; }
+      Promise.resolve(salvarResposta(E.perg.q)).then((c) => { app.toast(`Guardada em <a href="#/memoria/${atr(c)}">ideias</a> como rabisco, com as ligações.`); app.ir('memoria/' + c); },
+        (err) => app.toast(`A resposta não foi salva: ${esc(err.message)}`, 6000));
+      return true;
+    }
     if ((x = alvo('[data-rel]')) && arq) { ligar(arq.c, x.dataset.rel); app.toast(`Ligada: <b>${esc(curto(arq.c))}</b> agora aponta para <b>${esc(curto(x.dataset.rel))}</b>.`); redesenhar.tudo(); return true; }
     return false;
   }
   function enviar(e, arq) {
     const f = e.target;
     if (f.id === 'mem-cap-form') { e.preventDefault(); const i = f.querySelector('input'), t = i.value.trim(); if (!t) { i.focus(); return true; }
-      capturar(t, { origem: 'app' }); E.entrada.ver = 'pend'; app.toast('Capturado. O Claude já sugeriu um destino.'); redesenhar.tudo(); document.getElementById('mem-cap-in')?.focus(); return true; }
+      const r = capturar(t, { origem: 'app' }); E.entrada.ver = 'pend'; i.value = '';
+      if (r instanceof Promise) { app.toast('Capturado. O Claude sugere o destino quando a caixa for triada.'); r.then(() => { redesenhar.tudo(); document.getElementById('mem-cap-in')?.focus(); }); return true; }
+      app.toast('Capturado. O Claude já sugeriu um destino.'); redesenhar.tudo(); document.getElementById('mem-cap-in')?.focus(); return true; }
     if (f.id === 'mem-perg-form') { e.preventDefault(); fazerPergunta(f.querySelector('input').value); return true; }
     if (f.id === 'mem-ini-perg') { e.preventDefault(); const t = f.querySelector('input').value.trim(); if (!t) { f.querySelector('input').focus(); return true; } E.perg.q = t; perguntar(t); app.ir('memoria/perguntar'); return true; }
     if (f.id === 'mem-anotar' && arq) { e.preventDefault(); const t = f.querySelector('textarea').value.trim(); if (!t) { f.querySelector('textarea').focus(); return true; }

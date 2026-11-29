@@ -1200,9 +1200,16 @@ No celular, as regiões da coluna do cofre e da coluna dos painéis só entram n
 
 Registradas para quem for evoluir o código.
 
-1. **"Ligar"** em "Relacionadas sem ligação" escreve na nota aberta mesmo quando ela é uma nota de app (só leitura).
-2. **Nota do dia**: o texto de hoje diz "Escreva na caixa abaixo", mas a Memória não mostra a caixa de anotações; as anotações são escritas na aba Diário.
-3. **Juntar duplicatas** tira a segunda nota do cofre sem passar pela Lixeira.
-4. **Editar à mão a nota do dia** (`⋯` → Editar o arquivo mesmo assim) e salvar faz o texto dela deixar de ser montado na hora.
+Corrigidos com a ponte (onda 3, frente memória):
+
+1. **"Ligar"** em "Relacionadas sem ligação" não aparece mais numa nota de app (só leitura): a seção só mostra as relacionadas.
+2. **Nota do dia**: o texto de hoje diz "Escreva na aba Diário" (a Memória não tem a caixa de anotações).
+3. **Juntar duplicatas** manda a segunda nota para a Lixeira (`.lixeira/` do cofre), de onde dá para restaurar.
+4. **A nota do dia** é um arquivo de verdade (`diario/AAAA-MM-DD.md`): editar à mão grava o arquivo, como qualquer nota.
+
+Com a ponte, o que era "só enquanto a página estiver aberta" passa a ser do cofre: notas, propriedades, pastas, lixeira
+(`.lixeira/`), favoritos (`.lifeos/preferencias.json`), capturas, propostas aceitas e o histórico (o git). Continuam só
+na página: as abas, o painel aberto, as pastas abertas, a ordem, a busca, os ajustes do grafo e o ícone escolhido para
+uma pasta.
 
 Já corrigidos no código (e descritos acima como funcionam hoje): renomear nota e pasta; mover a nota aberta leva ao endereço novo; uma nota não vai mais para a raiz do cofre; "Nova nota" lista as pastas e subpastas de Notas; o `CLAUDE.md` não pode ser excluído; o itálico é interpretado; a gaveta dos painéis abre no celular; os textos da galeria e da caixa de entrada.
