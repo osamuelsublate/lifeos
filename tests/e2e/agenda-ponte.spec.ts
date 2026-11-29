@@ -180,7 +180,7 @@ test("um conflito se resolve pelo chat: Aplicar muda o evento e o conflito some"
   await expect(page.locator("#chat")).toContainText("Resolver o conflito de hoje");
   await page.locator("#chat button", { hasText: "Aplicar" }).click();
   await expect(page.locator("#chat")).toContainText("agora vai das 16:00 às 16:30");
-  await expect.poll(async () => (await evento("e-imobiliaria")).ini).toBe(15.5);
+  await expect.poll(async () => (await evento("e-imobiliaria")).ini).toBe(16);
   await expect.poll(async () => (await ponte.api("GET", "/api/conflitos")).some((x: { id: string }) => x.id === "c1")).toBe(false);
   await expect(lado).toContainText("Resolvido pelo chat");
   await page.reload();
