@@ -146,6 +146,7 @@ describe("servidor local e zona de perigo", () => {
   });
 
   it("voltar a demonstração ao início usa o serviço `demonstracao`; sem ele, 501", async () => {
+    m.ctx.servicos.delete("demonstracao"); // a frente demonstração registra o de verdade: aqui, a ponte sem ele
     const sem = await m.pedir("POST", "/api/servidor/perigo", { acao: "demonstracao", confirmacao: "recomeçar" });
     expect(sem.status).toBe(501);
     expect(sem.corpo.erro.mensagem).toContain("serviço de demonstração");
