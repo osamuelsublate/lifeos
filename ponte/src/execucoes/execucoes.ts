@@ -31,6 +31,27 @@ const PRIMEIRO_ID = 1037;
 
 export type ExtraDaExecucao = NonNullable<Parameters<ServicoExecucoes["abrir"]>[1]>;
 
+/**
+ * Um gancho de outra frente (uso e tetos, `ponte/src/uso/`) no ciclo da execução. Todos são opcionais e síncronos;
+ * um gancho que lança não derruba a execução (o erro vai para o log).
+ */
+export interface GanchoDeExecucoes {
+  /**
+   * Logo antes do motor: o teto (`maxBudgetUsd`) que sobra, o modelo do roteador (gravado na execução, nunca na skill),
+   * ou o motivo para não abrir (a execução vira `erro` com uma entrega `problema`, sem chamar o motor).
+   */
+  antesDeRodar?(ex: Execucao, extra: ExtraDaExecucao): VereditoDoGancho | void;
+  /** Cada evento registrado (do motor e da ponte). */
+  aoEvento?(ex: Execucao, ev: EventoDaExecucao): void;
+  /** O motivo, em português, de um fim sem sucesso (ex.: `error_max_budget_usd`); `undefined` = o de sempre. */
+  motivoDoFim?(ex: Execucao, fim: Extract<EventoDoMotor, { tipo: "fim" }>): string | undefined;
+  /** Depois do estado final e da entrega. */
+  aoTerminar?(ex: Execucao): void;
+}
+export type VereditoDoGancho =
+  | { teto?: number; modelo?: PedidoDeExecucao["modelo"]; esforco?: PedidoDeExecucao["esforco"] }
+  | { recusar: { motivo: string; md?: string; titulo?: string } };
+
 /** Um evento como fica em `eventos_execucao` e como o SSE da execução manda. */
 export type RegistroDeEvento = EventoDaExecucao & { seq: number; quando: number };
 
@@ -43,6 +64,8 @@ interface EmCurso {
   seq: number;
   /** Quando a ponte encerra a execução por fora (cancelar, recusar), este é o estado final. */
   encerrarComo?: EstadoDaExecucao;
+  /** Um gancho recusou abrir (teto estourado): o motivo e a entrega `problema`. */
+  recusada?: { motivo: string; md?: string; titulo?: string };
   decisoesPrevias: DecisaoPrevia[];
   pergunta?: { id: string; resolver: (r: unknown) => void };
   esperando: Array<(ex: Execucao) => void>;
@@ -85,6 +108,8 @@ export class Execucoes implements ServicoExecucoes {
   aprovacoes!: Aprovacoes;
   entregas!: Entregas;
   notificacoes!: Notificacoes;
+  /** Os ganchos de outras frentes (uso e tetos). */
+  readonly ganchos: GanchoDeExecucoes[] = [];
 
   constructor(private readonly ctx: Contexto) {
     this.num = PRIMEIRO_ID - 1;
@@ -209,6 +234,7 @@ export class Execucoes implements ServicoExecucoes {
     const quando = Date.now();
     this.ctx.db.prepare("INSERT INTO eventos_execucao (execucao, seq, tipo, quando, dado) VALUES (?, ?, ?, ?, ?)").run(id, seq, ev.tipo, quando, JSON.stringify(ev));
     aplicar(ex, ev, quando);
+    this.chamarGanchos((g) => g.aoEvento?.(ex, ev));
     this.salvar(ex);
     this.canal.emit(id, { ...ev, seq, quando } as RegistroDeEvento);
     const loja = this.paraLoja(ex);
@@ -270,8 +296,49 @@ export class Execucoes implements ServicoExecucoes {
     return nome === "claude" ? MSG_SEM_CLAUDE : `O motor "${nome}" não está registrado na ponte.`;
   }
 
+  /** Chama `f` em cada gancho; o que um gancho lança fica no log. */
+  private chamarGanchos<T>(f: (g: GanchoDeExecucoes) => T): T[] {
+    const r: T[] = [];
+    for (const g of this.ganchos) {
+      try {
+        r.push(f(g));
+      } catch (e) {
+        console.error("[execuções] gancho:", e);
+      }
+    }
+    return r;
+  }
+
+  /** Os ganchos `antesDeRodar`: o menor teto, o modelo do roteador, ou a recusa (a primeira vence). */
+  private conferirAntes(a: EmCurso) {
+    for (const v of this.chamarGanchos((g) => g.antesDeRodar?.(a.ex, a.extra))) {
+      if (!v) continue;
+      if ("recusar" in v) {
+        a.recusada = v.recusar;
+        return;
+      }
+      if (typeof v.teto === "number" && v.teto > 0) {
+        const teto = Math.min(v.teto, a.extra.teto ?? Infinity);
+        a.extra = { ...a.extra, teto };
+        a.ex.teto = teto;
+      }
+      if (v.modelo) {
+        a.pedido = { ...a.pedido, modelo: v.modelo, ...(v.esforco ? { esforco: v.esforco } : {}) };
+        a.ex.modelo = NOME_DO_MODELO[v.modelo] ?? v.modelo;
+        if (v.esforco) a.ex.esforco = v.esforco;
+      }
+    }
+  }
+
   private async rodar(a: EmCurso) {
     const id = a.ex.id;
+    this.conferirAntes(a);
+    if (a.recusada) {
+      // não abre: nem o motor, nem a vaga da fila; vira `erro` com a entrega `problema` do motivo
+      this.registrar(id, { tipo: "erro", mensagem: a.recusada.motivo });
+      await this.finalizar(a, undefined, new Error(a.recusada.motivo));
+      return;
+    }
     this.registrar(id, { tipo: "estado", estado: "rodando" });
     const motor = this.motor();
     let fim: Extract<EventoDoMotor, { tipo: "fim" }> | undefined;
@@ -310,7 +377,8 @@ export class Execucoes implements ServicoExecucoes {
       motivo = ex.erro ?? (falha instanceof Error ? falha.message : String(falha));
     } else if (fim) {
       estado = fim.ok ? "feito" : "erro";
-      if (!fim.ok) motivo = ex.erro ?? fim.texto ?? fim.subtipo ?? "O Claude não conseguiu terminar.";
+      const doGancho = fim.ok ? undefined : this.chamarGanchos((g) => g.motivoDoFim?.(ex, fim)).find((m) => typeof m === "string" && m);
+      if (!fim.ok) motivo = doGancho ?? ex.erro ?? fim.texto ?? fim.subtipo ?? "O Claude não conseguiu terminar.";
     } else {
       estado = "erro";
       motivo = ex.erro ?? "O motor parou sem dizer o resultado.";
@@ -328,6 +396,7 @@ export class Execucoes implements ServicoExecucoes {
     if (git)
       await git.commitDaExecucao(ex).catch((e) => console.error("[execuções] commit da execução falhou:", e instanceof Error ? e.message : e));
 
+    this.chamarGanchos((g) => g.aoTerminar?.(ex));
     this.ativos.delete(id);
     for (const r of a.esperando) r(ex);
     this.bombear();
@@ -350,6 +419,16 @@ export class Execucoes implements ServicoExecucoes {
         titulo: `Pronto: ${ex.titulo}`,
         resumo: primeira.length > 140 ? primeira.slice(0, 138) + "…" : primeira || "Feito.",
         md: texto || "Feito.",
+      });
+    }
+    if (estado === "erro" && a.recusada && !ex.entrega) {
+      await this.entregas.criar({
+        execucao: ex.id,
+        tipo: "problema",
+        titulo: a.recusada.titulo ?? `Não comecei: ${ex.titulo}`,
+        resumo: a.recusada.motivo,
+        md: a.recusada.md ?? `## O que aconteceu\n${a.recusada.motivo}`,
+        onde: [["Ajustar os tetos", "config/tetos"], ["Ver o uso", "insights"]],
       });
     }
     if (estado === "erro") {
