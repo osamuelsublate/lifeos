@@ -48,7 +48,7 @@ export async function subirPonte(porta: number): Promise<PonteDeTeste> {
     // node direto, com o carregador do tsx: um processo só (matar o processo derruba a porta junto)
     proc = spawn(process.execPath, ["--import", "tsx", "--disable-warning=ExperimentalWarning", join(AQUI, "casca-servidor.ts")], {
       cwd: AQUI,
-      env: { ...process.env, LIFEOS_PORTA: String(porta), LIFEOS_CONFIG: config, LIFEOS_DADOS: dados, LIFEOS_MOTOR: "simulado", LIFEOS_TIQUE_MS: "150", LIFEOS_LOG: "warn" },
+      env: { ...process.env, LIFEOS_PORTA: String(porta), LIFEOS_PORTA_ARTEFATOS: String(porta + 1000), LIFEOS_CONFIG: config, LIFEOS_DADOS: dados, LIFEOS_MOTOR: "simulado", LIFEOS_TIQUE_MS: "150", LIFEOS_LOG: "warn" },
       stdio: ["ignore", "ignore", "inherit"],
     });
     const morreu = new Promise<never>((_, nao) => proc!.once("exit", (c) => nao(new Error(`a ponte de teste saiu (código ${c}); a porta ${porta} está ocupada?`))));
