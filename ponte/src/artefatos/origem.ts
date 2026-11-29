@@ -5,7 +5,7 @@ import { resolverNoCofre } from "../cofre/caminhos.ts";
 import { HOST, type Config } from "../nucleo/config.ts";
 import type { Contexto } from "../nucleo/contexto.ts";
 import { lerArtefato, lerVersao, PASTA, SLUG } from "./galeria.ts";
-import { htmlDaPrevia } from "./previas.ts";
+import { previaDoToken } from "./previas.ts";
 
 /**
  * A origem isolada dos artefatos (prompt §8.7 e §13): um segundo servidor HTTP da ponte, em
@@ -230,8 +230,9 @@ export function tratadorDaOrigem(ctx: Contexto) {
       }
       m = /^\/previa\/aprovacao\/([A-Za-z0-9_-]{16,128})$/.exec(caminho);
       if (m) {
-        const html = htmlDaPrevia(ctx.db, m[1]!);
-        if (html !== null) return responder(res, 200, injetar(html, scriptInjetado({ slug: "previa", versao: 0, vivo: false, retratoDe: null, tema: temaValido(tema), dados: null })), csp, cabeca);
+        const previa = previaDoToken(ctx.db, m[1]!);
+        if (previa?.html) return responder(res, 200, injetar(previa.html, scriptInjetado({ slug: "previa", versao: 0, vivo: false, retratoDe: null, tema: temaValido(tema), dados: null })), csp, cabeca);
+        if (previa) return responder(res, 200, PAGINA_DE_ERRO("Esta publicação não trouxe o HTML revisado: não há prévia para mostrar."), csp, cabeca);
       }
       return responder(res, 404, PAGINA_DE_ERRO("Nada aqui."), csp, cabeca);
     } catch {

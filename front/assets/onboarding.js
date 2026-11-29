@@ -93,7 +93,7 @@ export function ligar(a) {
   addEventListener('scroll', () => veu && posicionar(), true);
   const q = new URLSearchParams(location.search);
   if (q.has('tour')) setTimeout(() => abrirTour(), 900);
-  else if (!q.has('semtour') && !ler('lifeos-visto')) setTimeout(boasVindas, 700);
+  else if (!q.has('semtour') && !ler('lifeos-visto') && !document.querySelector('.instalacao')) setTimeout(boasVindas, 700); // com o assistente da primeira vez aberto, as boas-vindas ficam para depois de criar o cofre
 }
 
 export function marcar(k) {

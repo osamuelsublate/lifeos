@@ -1,5 +1,11 @@
 # Onboarding
 
+Com a ponte, antes de tudo vem o **assistente da primeira vez**: sem cofre escolhido, uma janela pede a pasta e se o
+cofre começa vazio ou com a demonstração (`front/assets/instalacao.js`, `POST /api/instalacao`; ver
+[01-navegacao-e-chat.md](01-navegacao-e-chat.md) §17). As boas-vindas esperam por ele e abrem depois de a página
+recarregar com o cofre criado. O assistente não tem tour: é uma janela só, que se explica, e aparece antes de haver o
+que mostrar.
+
 O onboarding do LifeOS tem quatro partes. Todas usam os dados de exemplo que já estão no app: nada é apagado nem reiniciado para o tour.
 
 | Parte | O que é | Como abrir |

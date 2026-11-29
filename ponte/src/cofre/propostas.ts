@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import { parse as lerYaml } from "yaml";
 import { caminhoProtegidoParaEscrita } from "../contrato/aprovacao.ts";
 import { TIPOS_DE_PROPOSTA, type ServicoAcoes, type ServicoPropostas, type TipoDeProposta } from "../contrato/servicos.ts";
 import type { Banco } from "../db/index.ts";
@@ -275,7 +276,7 @@ export async function aceitarProposta(
       const id = texto(dados.id) || `ev-${Date.now().toString(36)}${randomBytes(2).toString("hex")}`;
       const agenda = texto(dados.agenda) || "local";
       const acoes = ctx.servicos.get("acoes") as ServicoAcoes | undefined;
-      if (agenda !== "local" && acoes) {
+      if (!(await agendaLocal(cofre, agenda)) && acoes) {
         const a = acoes.enfileirar({ op: "evento.criar", alvo: id, dados: { ...dados, id, agenda }, antes: {} });
         if (a.estado === "falhou") throw new ErroDaPonte(409, "sem_conector", a.erro ?? "Conecte a integração no Claude.");
         resultado = { acao: a.id, evento: id };
@@ -294,4 +295,23 @@ export async function aceitarProposta(
   }
   propostas.resolver(p.id, "aceita", resultado);
   return resultado;
+}
+
+/**
+ * A agenda do evento é do cofre? `local`, ou uma agenda de `agenda/agendas.yaml` com `tipo: local` (a "Pessoal" que
+ * a tela manda pelo id). Uma do Google (no arquivo com `tipo: google`, ou só no espelho) vai pela fila de ações.
+ */
+async function agendaLocal(cofre: CofreDoDisco, agenda: string): Promise<boolean> {
+  if (agenda === "local") return true;
+  let lista: unknown;
+  try {
+    if (!(await cofre.existe("agenda/agendas.yaml"))) return false;
+    lista = lerYaml(await cofre.lerTexto("agenda/agendas.yaml"));
+  } catch {
+    return false;
+  }
+  const itens = Array.isArray(lista) ? lista : ((lista as { agendas?: unknown } | null)?.agendas ?? []);
+  if (!Array.isArray(itens)) return false;
+  const a = itens.find((x) => x && typeof x === "object" && (x as { id?: unknown }).id === agenda) as { tipo?: unknown } | undefined;
+  return !!a && (a.tipo === undefined || a.tipo === "local");
 }

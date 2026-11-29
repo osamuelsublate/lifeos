@@ -179,4 +179,28 @@ describe("triagem", () => {
     expect(() => propostas.criar({ tipo: "ligacao" as never, motivo: "", dados: {}, execucao: "4" })).toThrow();
     expect(m.mudancas("propostas").length).toBeGreaterThan(0);
   });
+
+  it("evento proposto numa agenda local do agendas.yaml (pelo id) vira nota; numa do Google, vai para a fila", async () => {
+    escrever(m.cofre, "agenda/agendas.yaml", "- { id: pessoal, nome: Pessoal, tipo: local }\n- { id: trabalho, nome: Trabalho, tipo: google }\n");
+    const local = propostas.criar({
+      tipo: "evento",
+      motivo: "bloco de foco",
+      dados: { titulo: "Foco", agenda: "pessoal", inicio: "2026-12-02T09:00:00-03:00", fim: "2026-12-02T10:00:00-03:00" },
+      execucao: "5",
+    });
+    const r = await decidir(local, "aceitar");
+    expect(r.status).toBe(200);
+    expect(r.corpo.resultado.criada).toMatch(/^agenda\/eventos\/ev-.+\.md$/);
+    expect(readFileSync(join(m.cofre, r.corpo.resultado.criada as string), "utf8")).toContain("agenda: pessoal");
+
+    const google = propostas.criar({
+      tipo: "evento",
+      motivo: "reunião",
+      dados: { titulo: "Reunião", agenda: "trabalho", inicio: "2026-12-02T14:00:00-03:00", fim: "2026-12-02T15:00:00-03:00" },
+      execucao: "5",
+    });
+    const g = await decidir(google, "aceitar");
+    // sem conector, a fila recusa: o evento do Google não vira arquivo no cofre
+    expect(g.status).toBe(409);
+  });
 });

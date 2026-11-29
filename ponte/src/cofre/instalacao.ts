@@ -161,7 +161,7 @@ async function gravarSeFaltar(pasta: string, rel: string, texto: string): Promis
   }
 }
 
-export async function guardarPastaNaConfig(pastaDeConfig: string, pastaDoCofre: string) {
+export async function guardarPastaNaConfig(pastaDeConfig: string, pastaDoCofre: string, extra: Record<string, unknown> = {}) {
   await mkdir(pastaDeConfig, { recursive: true, mode: 0o700 });
   const arq = join(pastaDeConfig, "config.json");
   let atual: Record<string, unknown> = {};
@@ -170,7 +170,7 @@ export async function guardarPastaNaConfig(pastaDeConfig: string, pastaDoCofre: 
   } catch {
     /* primeiro */
   }
-  await writeFile(arq, JSON.stringify({ ...atual, pastaDoCofre }, null, 2) + "\n", { mode: 0o600 });
+  await writeFile(arq, JSON.stringify({ ...atual, ...extra, pastaDoCofre }, null, 2) + "\n", { mode: 0o600 });
 }
 
 /** O serviço da frente semente: gera o cofre de demonstração na pasta. */
@@ -223,7 +223,15 @@ export async function instalar(ctx: Contexto, pedido: { pasta: string; comeco: "
   // o commit agrupado do que você mudou no cofre de antes sai lá, antes da troca (depois, a raiz já é a nova e o
   // lote se perderia, ou cairia no cofre novo)
   if (resolve(ctx.config.pastaDoCofre) !== pasta) await prepararCofre(ctx).git.descarregar();
-  await guardarPastaNaConfig(ctx.config.pastaDeConfig, pasta);
+  // no cofre de demonstração, o motor padrão é o simulado (prompt §11.2): as rotinas de exemplo vêm ligadas e não
+  // devem chamar o Claude de verdade sobre dados de mentira. A variável LIFEOS_MOTOR vence; trocar depois é em
+  // Configurações → Servidor local.
+  const simular = pedido.comeco === "demonstracao" && !process.env.LIFEOS_MOTOR && ctx.servicos.has("motor:simulado");
+  await guardarPastaNaConfig(ctx.config.pastaDeConfig, pasta, simular ? { motor: "simulado" } : {});
+  if (simular && ctx.config.motor !== "simulado") {
+    ctx.config.motor = "simulado";
+    ctx.eventos.mudou({ recurso: "servidor", op: "mudou", dado: { motor: "simulado" } });
+  }
   ctx.config.pastaDoCofre = pasta;
   if (ctx.config.origemDoCofre !== "variavel") ctx.config.origemDoCofre = "arquivo";
   const { cofre } = prepararCofre(ctx);

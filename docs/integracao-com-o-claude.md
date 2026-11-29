@@ -1,702 +1,253 @@
-# Como integrar o LifeOS com o Claude
+# O LifeOS e o Claude: o que foi feito
 
-Este repositório é só o **front**: um painel estático em que tudo o que o Claude faria é simulado por `assets/loja.js`. Este guia descreve como trocar a simulação pelo Claude de verdade, peça por peça.
+O protótipo era só o front, com tudo o que o Claude faria simulado em `assets/loja.js`, e este documento era o guia
+para trocar a simulação pelo Claude de verdade. Agora ele descreve o que **foi feito**, peça por peça, e o que ficou de
+fora. A arquitetura por dentro está em [arquitetura.md](arquitetura.md) (Parte 2); cada tela com a ponte, na seção "Com
+a ponte" do documento da área.
 
-Os fatos sobre o Claude Code e o Claude Agent SDK foram conferidos na documentação oficial (https://code.claude.com/docs) em 27 de novembro de 2026. O produto muda rápido: antes de implementar, confira a página indicada em cada seção. O que não foi possível confirmar está listado no fim.
+Os fatos sobre o Claude Code e o Claude Agent SDK foram conferidos na documentação oficial (https://code.claude.com/docs)
+e nos tipos do pacote instalado, com a data, na seção [Conferido na construção](#conferido-na-construção), no fim.
 
 ## Sumário
 
-1. [As três peças e o que falta](#1-as-três-peças-e-o-que-falta)
-2. [Arquitetura proposta](#2-arquitetura-proposta)
-3. [Mapa: cada conceito do LifeOS e o mecanismo do Claude](#3-mapa-cada-conceito-do-lifeos-e-o-mecanismo-do-claude)
-4. [A memória: uma pasta com `CLAUDE.md`](#4-a-memória-uma-pasta-com-claudemd)
-5. [Skills](#5-skills)
-6. [Pedidos: o chat flutuante e o botão "Rodar"](#6-pedidos-o-chat-flutuante-e-o-botão-rodar)
-7. [Execuções, etapas e Entregas](#7-execuções-etapas-e-entregas)
-8. [Aprovações: só para rotinas](#8-aprovações-só-para-rotinas)
-9. [Rotinas (execuções agendadas)](#9-rotinas-execuções-agendadas)
-10. [Conectores (MCP)](#10-conectores-mcp)
-11. [Uso do plano](#11-uso-do-plano)
-12. [Modelos](#12-modelos)
-13. [A ponte: contrato HTTP e código de exemplo](#13-a-ponte-contrato-http-e-código-de-exemplo)
-14. [O que trocar no front](#14-o-que-trocar-no-front)
-15. [Segurança](#15-segurança)
-16. [Autenticação e termos de uso](#16-autenticação-e-termos-de-uso)
-17. [Ordem sugerida de implementação](#17-ordem-sugerida-de-implementação)
-18. [O que não foi confirmado](#18-o-que-não-foi-confirmado)
+1. [As peças](#1-as-peças)
+2. [Cada conceito do LifeOS e o mecanismo do Claude](#2-cada-conceito-do-lifeos-e-o-mecanismo-do-claude)
+3. [A memória: o cofre com `CLAUDE.md`](#3-a-memória-o-cofre-com-claudemd)
+4. [Skills](#4-skills)
+5. [Pedidos, execuções e Entregas](#5-pedidos-execuções-e-entregas)
+6. [Aprovações e as três colunas](#6-aprovações-e-as-três-colunas)
+7. [Perguntas do Claude](#7-perguntas-do-claude)
+8. [Rotinas](#8-rotinas)
+9. [Conectores e integrações](#9-conectores-e-integrações)
+10. [O servidor MCP `lifeos`](#10-o-servidor-mcp-lifeos)
+11. [Uso, tetos e modelos](#11-uso-tetos-e-modelos)
+12. [Segurança do Claude](#12-segurança-do-claude)
+13. [Autenticação e termos de uso](#13-autenticação-e-termos-de-uso)
+14. [O que ficou de fora](#14-o-que-ficou-de-fora)
+15. [As perguntas que o protótipo deixou em aberto](#15-as-perguntas-que-o-protótipo-deixou-em-aberto)
 
 ---
 
-## 1. As três peças e o que falta
+## 1. As peças
 
-| Peça | O que é | Onde está hoje |
+| Peça | O que é | Onde |
 |---|---|---|
-| **O front** | O painel: mostra tudo e recebe os cliques. Não pensa. | Este repositório. |
-| **Os arquivos (a memória)** | Uma pasta de notas em Markdown (`~/lifeos`), com git. O front lê; o Claude lê e escreve. | No protótipo, dados de exemplo em `assets/dados/`. |
-| **O Claude Code (o motor)** | Faz o trabalho que pede inteligência: quando você pede, ou sozinho, no horário de cada rotina. | No protótipo, simulado por `assets/loja.js`. |
+| **O front** | O protótipo, sem build, agora cliente da ponte: a `loja` é hidratada por `GET /api/estado` e mantida pelo SSE. | `front/` |
+| **O cofre** | A pasta de notas em Markdown, com git (`~/lifeos`). O front lê pela ponte; o Claude lê e escreve. | [cofre.md](cofre.md) |
+| **O motor** | O Claude Agent SDK dentro da ponte (`MotorClaude`), com o cofre como `cwd`. Ou o `MotorSimulado`, que anda sem o Claude. | `ponte/src/motor/` |
+| **A ponte** | Node 22 + Fastify em `127.0.0.1:7730`: a API, o SSE, o SQLite operacional, o agendador, a fila de ações. | `ponte/src/` |
 
-Falta uma quarta peça, pequena: **a ponte**. É um servidor local que o front chama por HTTP. Ela lê e escreve os arquivos, chama o Claude, guarda as execuções, as aprovações pendentes e a agenda das rotinas, e devolve tudo ao front.
+Cada coisa na tela é de um tipo, e o tipo diz quem trabalha:
 
-Um navegador não consegue chamar o Claude Code nem ler a pasta de notas sozinho. Por isso a ponte é obrigatória, e é nela que mora quase toda a integração.
-
-Cada coisa na tela do LifeOS é de um destes tipos, e eles dizem quem trabalha:
-
-| Tipo | Nome | Quem faz | Passa pelo Claude? |
-|---|---|---|---|
-| **A** | Só o front | A ponte lê ou grava um arquivo. | Não. |
-| **B** | Você pede, o Claude faz | A ponte abre uma execução do Claude. | Sim, uma chamada. |
-| **C** | O Claude faz sozinho | O agendador da ponte abre a execução na hora marcada. | Sim, sem ninguém pedir. |
-
----
-
-## 2. Arquitetura proposta
-
-```
-┌──────────────────────────┐        HTTP + SSE         ┌──────────────────────────────────┐
-│  Front (este repositório)│ ───────────────────────▶  │  Ponte local (Node ou Python)    │
-│  index.html + assets/    │ ◀───────────────────────  │                                  │
-└──────────────────────────┘   eventos da execução     │  • arquivos: ler, gravar, git    │
-                                                       │  • execuções: fila e histórico   │
-                                                       │  • aprovações pendentes          │
-                                                       │  • agendador das rotinas         │
-                                                       │  • uso do plano                  │
-                                                       └───────┬──────────────────┬───────┘
-                                                               │                  │
-                                              Claude Agent SDK │                  │ leitura e escrita direta
-                                              (ou `claude -p`) │                  │ (tipo A)
-                                                               ▼                  ▼
-                                                    ┌────────────────────┐   ┌──────────────────────┐
-                                                    │  Claude Code       │──▶│  ~/lifeos (as notas) │
-                                                    │  skills, hooks,    │   │  CLAUDE.md, .claude/ │
-                                                    │  permissões        │   │  git                 │
-                                                    └─────────┬──────────┘   └──────────────────────┘
-                                                              │ MCP
-                                                              ▼
-                                                    Google Agenda, Gmail, banco…
-```
-
-Escolha entre as duas formas de chamar o Claude:
-
-| | Claude Agent SDK | `claude -p` (CLI não interativo) |
+| Tipo | Quem faz | Passa pelo Claude? |
 |---|---|---|
-| Como | Biblioteca dentro da ponte (`query()`). | Subprocesso; lê o JSON da saída. |
-| Aprovação com espera | `canUseTool`: uma função que fica pendente até você decidir. | Hook `PreToolUse` com `defer` e depois `--resume`. |
-| Mensagens | Tipadas, em streaming. | Uma linha de JSON por evento (`--output-format stream-json`). |
-| Quando usar | A ponte é em Node ou Python. **É o recomendado.** | A ponte é em outra linguagem, ou um cron simples. |
+| **A**, só a tela | A ponte lê ou grava o arquivo. | Não. |
+| **B**, você pede | A ponte abre uma execução (`origem: voce`, `sugestao` ou `tarefa`). | Sim. |
+| **C**, sozinho | O agendador da ponte abre a execução na hora da rotina (`origem: rotina`). | Sim. |
 
-Fonte: https://code.claude.com/docs/en/agent-sdk/overview.md
+A exceção registrada: uma ação no Google é A na tela e B por baixo (seção 9).
 
----
+## 2. Cada conceito do LifeOS e o mecanismo do Claude
 
-## 3. Mapa: cada conceito do LifeOS e o mecanismo do Claude
-
-| No LifeOS | O que é | Mecanismo | Seção |
-|---|---|---|---|
-| **Memória** | A pasta de notas | Diretório de trabalho (`cwd`) da execução; `CLAUDE.md` na raiz e em cada pasta | 4 |
-| **Regras de uma pasta** (`agenda/CLAUDE.md`) | O que guardar ali e como | `CLAUDE.md` de subpasta (carrega quando o Claude mexe naquela pasta) | 4 |
-| **Histórico** da Memória | Quem escreveu o quê | `git log` na pasta; um commit por execução | 4 |
-| **Skill** | Uma coisa que o Claude sabe fazer | Uma pasta com `SKILL.md` em `.claude/skills/` | 5 |
-| **Permissões de uma skill** (livre, pede aprovação, nunca) | O que ela pode fazer | `allowed-tools` no `SKILL.md` + regras `allow` / `ask` / `deny` | 5, 8 |
-| **Chat flutuante** | Você pede em texto | `query()` com o texto, o contexto da tela e a sessão da conversa | 6 |
-| **"/" no chat** | Lista de skills | Os arrays `skills` e `slash_commands` da mensagem `system/init` | 5 |
-| **"Rodar"** numa skill | Roda a skill agora | O prompt começa com `/nome-da-skill` | 6 |
-| **Contexto da tela** (o chip do chat) | A tela que vai junto | Texto acrescentado ao prompt, ou `append` no prompt de sistema | 6 |
-| **Anexos** do chat | Arquivos, imagens, áudio, notas | Arquivos gravados na pasta e citados no prompt | 6 |
-| **Modelo** do pedido | Haiku, Sonnet, Opus… | Opção `model` da execução | 12 |
-| **Execução** (Atividade) | Uma rodada de trabalho | Uma chamada `query()`, com um `session_id` | 7 |
-| **Etapas e o grafo 3D** | O passo a passo | As mensagens do stream (cada uso de ferramenta é um passo) | 7 |
-| **Arquivos escritos** | O que mudou na memória | Hook `PostToolUse` em `Write`, `Edit` e `NotebookEdit` | 7 |
-| **Entrega** | O resultado | O texto final (`result`) + a nota que o Claude gravou em `entregas/` | 7 |
-| **Aprovação** | A rotina parou e espera você | `canUseTool` pendente (ou `defer` + `--resume`) | 8 |
-| **Sugestão resolvida no chat** | Você clicou "Resolver com o Claude" | Uma mensagem na conversa; a ação que você confirma roda direto | 8 |
-| **Rotina** | Uma skill com horário | O agendador da ponte abre a execução | 9 |
-| **Conector** | Google Agenda, Gmail, banco | Servidor MCP | 10 |
-| **Uso do plano** (% da sessão e da semana) | Quanto do limite já foi | `rate_limits` da barra de status; custo e tokens no `result` | 11 |
-| **Teto de uma rotina** | Limite de gasto | `maxBudgetUsd` / `--max-budget-usd` e `maxTurns` | 9, 11 |
-| **Triagem, Perguntar à memória, Diário** | Trabalho sobre as notas | Skills (`/triagem`, `/perguntar-memoria`, `/diario`) | 5 |
-| **Novo app** (a entrevista) | Pasta + tela + skill | A skill `/criar-app`, que recebe as respostas da entrevista | 5 |
-| **Artefato** | Uma página pronta feita de notas | A skill `/artefato`, que grava um HTML e a nota companheira | 5 |
-| **Notificações** | O aviso do resultado | Evento da ponte quando a execução termina | 7 |
-
----
-
-## 4. A memória: uma pasta com `CLAUDE.md`
-
-A Memória do LifeOS é uma pasta comum. Proposta de estrutura, igual à que o protótipo mostra:
-
-```
-~/lifeos/
-├── CLAUDE.md                 # regras gerais: tom, limites, o que nunca fazer
-├── .claude/
-│   ├── settings.json         # permissões (allow, ask, deny) e hooks
-│   └── skills/               # uma pasta por skill
-├── .mcp.json                 # os conectores do projeto
-├── entrada/                  # capturas ainda sem destino          ┐
-├── ideias/  leituras/  pessoas/  casa/  trabalho/  viagens/        ┘ gaveta Notas (a sua parte)
-├── artefatos/                # gaveta Artefatos
-└── agenda/  diario/  email/  financas/  habitos/  treino/  entregas/  hoje/   # gaveta Registros (o dado dos apps)
-```
-
-**Como o Claude recebe a pasta.** A execução roda com a pasta como diretório de trabalho (`cwd` no SDK, ou `claude -p` chamado de dentro dela). Com isso carregam sozinhos: o `CLAUDE.md` da raiz, as skills de `.claude/skills/` e o `.claude/settings.json`.
-
-**Hierarquia do `CLAUDE.md`** (fonte: https://code.claude.com/docs/en/memory.md):
-
-- `~/.claude/CLAUDE.md`: vale para todos os projetos do usuário.
-- `./CLAUDE.md` (ou `./.claude/CLAUDE.md`): o do projeto. É o "CLAUDE.md" que a Memória mostra na raiz.
-- `CLAUDE.md` de uma subpasta (`agenda/CLAUDE.md`): carrega **sob demanda**, quando o Claude lê ou edita arquivos daquela pasta. É assim que funcionam as "regras da pasta" do LifeOS.
-- Os arquivos se somam (não se substituem), do topo até a pasta de trabalho.
-- Dentro de um `CLAUDE.md`, `@caminho/arquivo.md` importa outro arquivo (até quatro níveis).
-- `.claude/rules/*.md` guarda regras separadas; com `paths` no frontmatter, a regra só vale para os arquivos que casam.
-
-**"O que o Claude sabe sobre você".** O bloco da Memória com esse nome é o conteúdo do `CLAUDE.md` da raiz. Editar aquele texto no front é gravar esse arquivo (tipo A).
-
-**Notas de app são somente leitura na Memória, mas não para o Claude.** A regra é do front (`donoDe` em `assets/paginas/memoria.js`). Para o Claude, escreva no `CLAUDE.md` de cada pasta de registros qual skill é a dona dela.
-
-**Histórico.** Faça um commit por execução, com a skill no assunto. A aba Histórico do front lê `git log` e `git show`. Um hook `Stop` (seção 7) é um bom lugar para o commit.
-
-**Cuidado com `--bare`.** Essa flag pula o `CLAUDE.md`, as skills, os hooks e os servidores MCP. Não use em execuções que dependem deles.
-
----
-
-## 5. Skills
-
-**Formato** (fonte: https://code.claude.com/docs/en/skills.md). Uma skill é uma pasta com um `SKILL.md`: frontmatter YAML entre `---` e, abaixo, as instruções em Markdown. Arquivos de apoio podem ficar ao lado.
-
-```
-~/lifeos/.claude/skills/
-├── planejar-semana/
-│   ├── SKILL.md
-│   └── modelo-de-plano.md
-├── triagem-email/SKILL.md
-└── diario/SKILL.md
-```
-
-```markdown
----
-name: planejar-semana
-description: Monta o plano da semana a partir da agenda, das tarefas e dos hábitos. Use quando o usuário pedir para planejar ou reorganizar a semana.
-allowed-tools: Read, Grep, Glob, Edit, mcp__google-agenda__list_events
----
-
-1. Leia `agenda/CLAUDE.md` e a nota da semana anterior em `agenda/`.
-2. Liste os compromissos fixos da semana (conector da agenda) e as tarefas abertas em `hoje/tarefas.md`.
-3. Proponha de dois a quatro blocos de foco e grave o plano em `agenda/semana-NN.md`.
-4. Grave o resultado em `entregas/AAAA-MM-DD-plano-da-semana.md`, com um resumo de duas linhas no topo.
-5. Criar evento na agenda é agir fora do LifeOS: só proponha; não chame a ferramenta de criar evento.
-```
-
-**Campos do frontmatter** (todos opcionais; `description` é o que faz o modelo escolher a skill): `name`, `description`, `when_to_use`, `argument-hint`, `arguments`, `disable-model-invocation`, `user-invocable`, `allowed-tools`, `disallowed-tools`, `model`, `effort`, `context`, `agent`, `background`, `hooks`, `paths`, `shell`.
-
-**Decisão do LifeOS: skill não carrega modelo.** O frontmatter aceita `model` e `effort`, mas o LifeOS deixa os dois de fora. O modelo vem de quem dispara: o seletor do chat, no pedido avulso, ou o campo da rotina. É o que a tela de Skills mostra.
-
-**Onde ficam.** `.claude/skills/<nome>/SKILL.md` no projeto (a pasta de notas) e `~/.claude/skills/<nome>/SKILL.md` no usuário. Para o LifeOS, use as do projeto: assim viajam junto com as notas e entram no git.
-
-**Como rodar uma skill de propósito.** Comece o prompt com `/nome-da-skill`. Vale no modo interativo, em `claude -p` e no SDK. É o que o botão "Rodar" e o "/" do chat fazem.
-
-**Como listar as skills para o front.** A primeira mensagem de qualquer execução (`type: "system"`, `subtype: "init"`) traz os arrays `skills` e `slash_commands`. A ponte pode também ler a pasta `.claude/skills/` direto: para a tela de Skills (nome, descrição, o que lê e escreve), ler os arquivos é mais simples e não gasta nada.
-
-**Do que cada tela precisa numa skill:**
-
-| A tela mostra | De onde tirar |
-|---|---|
-| Nome e descrição | `name` e `description` do frontmatter |
-| "Quando usar" | `when_to_use` ou a própria `description` |
-| O que lê e o que escreve | Uma seção do `SKILL.md` (convenção sua), ou as pastas citadas nas instruções |
-| Conectores | As ferramentas `mcp__…` de `allowed-tools` |
-| Permissões: livre, pede aprovação, nunca | `allowed-tools` (livre), regras `ask` (pede aprovação) e `deny` (nunca). Ver seção 8 |
-| Aprendizados | Os commits que mudaram aquele `SKILL.md` |
-| Execuções recentes | O histórico de execuções da ponte, filtrado pela skill |
-| Rotinas que usam | A lista de rotinas da ponte |
-
-**Skills que o protótipo pressupõe:** `/planejar-semana`, `/triagem-email`, `/rascunho`, `/diario`, `/revisar-habitos`, `/check-financas`, `/pagar-contas`, `/compras`, `/treino`, `/agendar`, `/triagem` (as propostas para as notas), `/triar-entrada`, `/perguntar-memoria`, `/resumo-do-dia`, `/artefato`, `/ajustar-artefato`, `/publicar-artefato`, `/criar-app`, `/criar-skill` e `/criar-rotina`.
-
----
-
-## 6. Pedidos: o chat flutuante e o botão "Rodar"
-
-O chat flutuante é a entrada dos pedidos do tipo B. No protótipo, `conversar()` e `responder()` em `assets/app.js` simulam a resposta. Na integração, cada mensagem vira uma chamada à ponte.
-
-**O que vai no pedido:**
-
-| Parte do chat | Como entra na execução |
-|---|---|
-| O texto | O `prompt`. Começando com `/skill`, roda a skill. |
-| O chip de contexto (a tela atual) | Um parágrafo no prompt: "O usuário está vendo: Agenda › Semana de 23 a 29 nov". Envie também o que está aberto (a nota, o e-mail, a tarefa) como caminho de arquivo. |
-| Anexos (Arquivos, Imagens) | A ponte grava em `entrada/anexos/` e cita o caminho no prompt. |
-| Memória (uma nota como referência) | O caminho da nota no prompt: "Use como referência: `viagens/lisboa-2027.md`". |
-| Áudio | A ponte transcreve e manda o texto. O Claude Code não recebe áudio direto. |
-| Artefato (no menu "+") | O prompt começa com `/artefato`. |
-| O seletor de modelo | A opção `model`. |
-
-**A sessão da conversa.** Cada conversa do chat é uma sessão do Claude. A primeira mensagem devolve um `session_id` (na mensagem `init` e no `result`); as seguintes usam `resume: id`. "Nova conversa" no chat descarta o id.
-
-```ts
-import { query } from "@anthropic-ai/claude-agent-sdk";
-
-async function* conversar(texto: string, { sessao, modelo, tela }: { sessao?: string; modelo?: string; tela?: string }) {
-  const prompt = tela ? `${texto}\n\n(O usuário está vendo: ${tela})` : texto;
-  for await (const msg of query({
-    prompt,
-    options: { cwd: process.env.LIFEOS_PASTA, model: modelo, resume: sessao, includePartialMessages: true, canUseTool: aprovar },
-  })) yield msg; // a ponte repassa cada mensagem ao front por SSE
-}
-```
-
-**Pergunta ou pedido?** O protótipo separa os dois por um verbo no começo da frase. Com o Claude de verdade isso some: ele responde na conversa e, quando o pedido é um trabalho, grava a nota em `entregas/`. A ponte sabe que houve uma entrega porque um arquivo novo apareceu em `entregas/` (hook `PostToolUse`).
-
-**Sugestões resolvidas no chat.** Quando você clica "Resolver com o Claude" num conflito da agenda, o front chama `app.discutir()`, que abre a conversa com a sugestão e os botões. Na integração, a sugestão vem de uma execução curta, e o botão "Aplicar" manda a confirmação na mesma sessão ("Pode aplicar"). Como foi você quem confirmou, a ação roda direto (seção 8).
-
----
-
-## 7. Execuções, etapas e Entregas
-
-Uma **execução** do LifeOS é uma chamada `query()` (ou um `claude -p`). A ponte dá um número a ela, guarda as mensagens e repassa ao front.
-
-**As mensagens do stream** (fontes: https://code.claude.com/docs/en/headless.md e https://code.claude.com/docs/en/agent-sdk/typescript.md):
-
-| `type` | O que é | O que o front faz |
+| No LifeOS | No Claude Code / Agent SDK | Como ficou |
 |---|---|---|
-| `system` com `subtype: "init"` | Começo: `session_id`, `skills`, `slash_commands` | Marca a execução como "rodando". |
-| `assistant` | Texto ou chamada de ferramenta do Claude | Cada chamada de ferramenta é uma etapa nova. |
-| `user` | O resultado de uma ferramenta | Fecha a etapa. |
-| `stream_event` | Pedaços do texto (com `includePartialMessages`) | Escreve a resposta aos poucos no chat. |
-| `tool_progress` | Sinal de vida de uma ferramenta demorada | Mantém a etapa como "rodando". |
-| `result` | O fim | Vira a entrega e fecha a execução. |
-
-Ache o resultado pelo `type`, e não por ser a última linha: uma notificação de tarefa pode chegar depois dele.
-
-**Campos do `result`:**
-
-| Campo | Para que serve no LifeOS |
-|---|---|
-| `subtype` | `success`, ou o motivo da parada: `error_max_turns`, `error_during_execution`, `error_max_budget_usd` |
-| `is_error` | Estado "erro" na Atividade |
-| `result` | O texto final: o resumo da entrega |
-| `session_id` | Para continuar a conversa |
-| `duration_ms`, `num_turns` | Duração e número de passos |
-| `total_cost_usd` | Custo estimado. O front converte em % do plano (seção 11) |
-| `usage`, `modelUsage` | Tokens. `modelUsage` é por modelo e inclui os subagentes |
-| `permission_denials` | O que foi negado, para mostrar na execução |
-
-**Etapas e o grafo 3D.** O protótipo desenha as etapas de cada fluxo a partir de uma lista fixa (`FLUXOS` em `assets/loja.js`). Na integração, as etapas são as chamadas de ferramenta reais. Para um grafo legível, agrupe: várias leituras seguidas viram "Ler contexto", os `Edit` e `Write` viram "Escrever arquivos", e uma chamada `mcp__…` vira uma etapa com o nome do conector. Subagentes rodando ao mesmo tempo viram ramos paralelos.
-
-**Arquivos escritos e commits.** Use hooks (fonte: https://code.claude.com/docs/en/hooks.md). Em `~/lifeos/.claude/settings.json`:
-
-```json
-{
-  "hooks": {
-    "PostToolUse": [
-      { "matcher": "Write|Edit|NotebookEdit", "hooks": [{ "type": "http", "url": "http://127.0.0.1:8730/hooks/arquivo" }] }
-    ],
-    "Stop": [
-      { "hooks": [{ "type": "http", "url": "http://127.0.0.1:8730/hooks/fim" }] }
-    ]
-  }
-}
-```
-
-O corpo do POST traz `session_id`, `cwd`, `hook_event_name` e, no `PostToolUse`, `tool_name` e `tool_input` (com `file_path`). Ao receber o `Stop`, a ponte faz o commit e avisa o front. No SDK, os hooks também podem ser funções em `options.hooks`.
-
-**A entrega.** Convenção sugerida: toda skill termina gravando uma nota em `entregas/`, com o tipo no frontmatter (`plano`, `resumo`, `achado`, `relatorio`, `rascunho`, `resposta`, `criado`, `problema`). O front já mostra a nota e o texto do `result` como resumo. Se a execução falhou, a ponte cria a entrega do tipo `problema`.
-
-**Notificações.** São eventos da ponte: "entrega pronta" e "teto a 80%". O aviso é sobre o resultado, e não sobre a skill ter rodado.
-
----
-
-## 8. Aprovações: só para rotinas
-
-A regra do LifeOS:
-
-| Quem disparou | O que acontece com uma ação fora do LifeOS (enviar, pagar, criar evento) |
-|---|---|
-| **Você, com um comando explícito** (Enviar e-mail, Mostrar no Google Agenda) | Roda na hora. O seu clique é o ok. |
-| **Você, a partir de uma sugestão** (Resolver com o Claude) | Abre o chat; você confirma ali e roda. |
-| **Uma rotina automática** | Para e espera em **Aprovações**. |
-
-**Como implementar.** A ponte sabe a origem de cada execução (`voce` ou `rotina`) e decide no `canUseTool` (fontes: https://code.claude.com/docs/en/agent-sdk/permissions.md e https://code.claude.com/docs/en/agent-sdk/user-input.md).
-
-```ts
-function aprovadorDe(execucao: Execucao) {
-  return async (toolName: string, input: unknown) => {
-    if (nunca(execucao.skill, toolName)) return { behavior: "deny", message: "Bloqueado nesta skill." };
-    if (!pedeAprovacao(execucao.skill, toolName)) return { behavior: "allow", updatedInput: input };
-    if (execucao.origem === "voce") return { behavior: "allow", updatedInput: input }; // o seu pedido já é o ok
-    // rotina: cria a aprovação, avisa o front e espera a decisão (pode demorar horas)
-    const decisao = await ponte.pedirAprovacao(execucao, toolName, input);
-    return decisao.aprovado
-      ? { behavior: "allow", updatedInput: decisao.entradaEditada ?? input } // "aprovar com edição"
-      : { behavior: "deny", message: "Recusado pelo usuário." };
-  };
-}
-```
-
-Pontos importantes:
-
-- O `canUseTool` pode ficar pendente por tempo indeterminado. É isso que permite "parar e esperar o ok num painel".
-- `updatedInput` é o **aprovar com edição** da tela de Aprovações: você muda o rascunho do e-mail e o Claude envia a versão editada.
-- O `canUseTool` só é chamado quando nada decidiu antes. A ordem é: hooks, regras `deny`, regras `ask`, modo de permissão, regras `allow` e, por último, `canUseTool`. Uma ferramenta liberada em `allow` **não** passa por ele.
-- Por isso, as ações que precisam de aprovação **não** podem estar em `allow` nem em `allowed-tools`. Deixe em `allow` só o que é livre.
-
-**As três colunas de permissão de uma skill:**
-
-| No LifeOS | Como configurar |
-|---|---|
-| **Livre** | `allowed-tools` no `SKILL.md`, ou regra `allow` |
-| **Pede aprovação** | Fora de `allow`; cai no `canUseTool` |
-| **Nunca** | Regra `deny` |
-
-**Sintaxe das regras** em `.claude/settings.json` (fonte: https://code.claude.com/docs/en/permissions.md):
-
-```json
-{
-  "permissions": {
-    "allow": ["Read", "Grep", "Glob", "Edit(./agenda/**)", "mcp__google-agenda__list_events"],
-    "ask": ["mcp__gmail__send_message"],
-    "deny": ["Bash(rm *)", "Read(./.env)", "mcp__banco__transferir"]
-  }
-}
-```
-
-- `Bash(git log *)`: comando com prefixo (o espaço antes do `*` importa).
-- `Read(./secrets/**)`: caminhos. `Edit(…)` cobre também `Write`.
-- `mcp__servidor__ferramenta`: uma ferramenta de um conector.
-- A ordem de avaliação é `deny`, depois `ask`, depois `allow`.
-
-**Se a ponte pode cair enquanto espera.** Com o `canUseTool`, a espera vive na memória do processo. Para sobreviver a um reinício, use o hook `PreToolUse` devolvendo `permissionDecision: "defer"`: o turno termina com `stop_reason: "tool_deferred"`, a sessão fica em disco, e a ponte retoma com `claude -p --resume <session-id>` quando você decidir. A documentação mostra esse fluxo com a ferramenta de pergunta ao usuário; usá-lo para qualquer aprovação é uma extrapolação e precisa de teste.
-
-**Em execuções sem ninguém olhando.** Use `--permission-mode dontAsk` (ou `--permission-prompts none`): o que pediria confirmação é negado, em vez de ficar travado.
-
----
-
-## 9. Rotinas (execuções agendadas)
-
-Uma rotina do LifeOS é uma skill com horário, modelo, teto e a lista do que ela faz livre, do que pede aprovação e do que nunca faz. Quem roda é um agendador. Há duas opções.
-
-### 9.1 O agendador da própria ponte (recomendado para um app local)
-
-A ponte guarda as rotinas (num arquivo como `~/lifeos/.lifeos/rotinas.json`) e, na hora, abre a execução.
-
-```ts
-for (const rotina of rotinas.filter((r) => r.ligada)) {
-  agendar(rotina.cron, () =>
-    ponte.executar({
-      origem: "rotina",
-      prompt: rotina.skill, // "/resumo-do-dia"
-      model: rotina.modelo, // o modelo é da rotina, e não da skill
-      maxBudgetUsd: rotina.teto,
-      maxTurns: 40,
-    }),
-  );
-}
-```
-
-- **A favor:** roda com os arquivos locais e com os seus conectores, e as aprovações aparecem no painel.
-- **Contra:** a máquina precisa estar ligada. Decida o que fazer com uma rotina que perdeu o horário (rodar ao ligar, ou pular).
-
-Um `cron` ou `systemd timer` do sistema chamando `claude -p` também serve, mas a ponte perde o controle das aprovações. Use só para rotinas que não agem fora.
-
-### 9.2 Tarefas agendadas na nuvem do Claude Code
-
-O Claude Code tem tarefas agendadas na nuvem (`/schedule` no CLI, ou https://claude.ai/code/routines), em prévia de pesquisa (fonte: https://code.claude.com/docs/en/routines.md).
-
-- Rodam com a máquina desligada, na infraestrutura da Anthropic.
-- Gatilhos: agenda (cron em UTC, no máximo uma execução por hora), chamada de API e evento do GitHub.
-- Trabalham sobre **repositórios clonados na nuvem**. A documentação não descreve acesso a uma pasta local do seu computador.
-- Quando uma ação precisa de confirmação, a execução para e espera uma resposta na página da tarefa, e não no seu painel.
-
-Para o LifeOS, isso só serve se a pasta de notas for um repositório git remoto, e as aprovações não cairiam na tela de Aprovações sem trabalho extra.
-
-### 9.3 O que cada campo da tela de Rotinas vira
-
-| Campo | Vira |
-|---|---|
-| Frequência e horário | A expressão cron do agendador |
-| Modelo | `model` |
-| Teto | `maxBudgetUsd`. A execução para com `error_max_budget_usd` |
-| O que faz livre | Regras `allow` |
-| O que pede aprovação | Nada em `allow`: cai no `canUseTool`, que cria a aprovação |
-| O que nunca faz | Regras `deny` |
-| Onde avisa | O evento que a ponte emite ao terminar |
-| Ligar e pausar | O campo `ligada` da rotina |
-| Rodar agora | A mesma chamada, fora do horário, ainda com `origem: "rotina"` |
-| Histórico (os pontos) | As últimas execuções daquela rotina |
-
----
-
-## 10. Conectores (MCP)
-
-Os conectores do LifeOS (Google Agenda, Gmail, banco, navegador, Telegram) são servidores MCP (fonte: https://code.claude.com/docs/en/mcp.md).
-
-**Onde configurar.** No projeto, em `~/lifeos/.mcp.json`:
-
-```json
-{
-  "mcpServers": {
-    "google-agenda": { "type": "http", "url": "https://exemplo.com/agenda/mcp", "headers": { "Authorization": "Bearer ${AGENDA_TOKEN}" } },
-    "banco": { "command": "npx", "args": ["-y", "pacote-mcp-do-banco"], "env": { "BANCO_CHAVE": "${BANCO_CHAVE}" } }
-  }
-}
-```
-
-- Use `${VARIAVEL}` para os segredos e mantenha os valores fora do git.
-- Escopos: `local` (só você, só este projeto), `project` (o `.mcp.json`) e `user` (todos os projetos).
-- No SDK, a opção `mcpServers` faz o mesmo em código.
-- Em `claude -p` e no SDK, os servidores do `.mcp.json` carregam **sem pedir confirmação**. Revise esse arquivo como revisa código.
-- Para carregar só alguns servidores numa execução: `--mcp-config arquivo.json --strict-mcp-config`.
-
-**Restringir o que um conector pode fazer.** Cada ferramenta tem o nome `mcp__<servidor>__<ferramenta>`, e as regras de permissão valem para ela:
-
-```json
-{ "permissions": { "allow": ["mcp__google-agenda__list_events"], "deny": ["mcp__google-agenda__delete_event"] } }
-```
-
-É assim que a tela de Conectores do LifeOS ("ler: livre; criar evento: pede aprovação; apagar: nunca") vira configuração.
-
-**O calendário e o e-mail do front.** Há duas leituras diferentes:
-
-- O **calendário** do LifeOS (arrastar, esticar, editar) é do tipo A. Quem chama a API do Google ali é a ponte, direto, sem o Claude. Arrastar um evento não deve gastar uma chamada de modelo.
-- Quando é o **Claude** que mexe na agenda (uma rotina propõe blocos de foco), ele usa o conector MCP, e a ação passa pela regra de aprovação.
-
-> **Decisão de 28/11/2026:** a ponte não tem cliente do Google. Arrastar um evento ou arquivar um e-mail vai para a
-> fila `acoes_integracao` e, em lote, para uma execução curta de `/aplicar-acoes` pelos conectores do claude.ai (ver
-> `ponte/src/contrato/acoes.ts` e `ponte/src/integracoes/`). O item acima vale só como histórico.
-
-**Ligar e desligar um conector pelo `.claude/settings.json` do cofre** (conferido em
-https://code.claude.com/docs/en/settings.md e https://code.claude.com/docs/en/mcp.md em 28/11/2026):
-
-- `deniedMcpServers`, `allowedMcpServers`, `enabledMcpjsonServers`, `disabledMcpjsonServers` e
-  `enableAllProjectMcpServers` valem em qualquer arquivo de configuração (não só no gerenciado).
-- `deniedMcpServers` bloqueia por nome, comando ou URL; a doc dá o exemplo `{ "serverName": "claude.ai Slack" }`. O
-  `/mcp`, ao desligar um conector do claude.ai, grava o nome de exibição (`claude.ai <Nome>`) em `disabledMcpServers`.
-- As ferramentas de um conector do claude.ai aparecem como `mcp__claude_ai_<Servidor>__<ferramenta>` (espaços e
-  pontos do nome viram `_`). A ponte deduz o nome de exibição trocando `claude_ai_` por `claude.ai ` e `_` por espaço
-  (dedução, não exemplo da doc).
-- `permissions.deny: ["mcp__<servidor>__*"]` tira todas as ferramentas do servidor do contexto do Claude.
-- `disableClaudeAiConnectors: true` (ou `ENABLE_CLAUDEAI_MCP_SERVERS=false`) desliga todos os conectores do claude.ai.
-- `enabledMcpjsonServers` no `.claude/settings.json` do projeto é ignorado numa pasta não confiável; um
-  `disabledMcpjsonServers` vale sempre.
-
-A ponte (`POST /api/conectores/:id/ligar`) grava as duas formas ao desligar (`deniedMcpServers` ou
-`disabledMcpjsonServers`, mais o `deny` das ferramentas) e tira as duas ao ligar. Não confirmado: os campos exatos de
-cada entrada de `deniedMcpServers` além de `serverName`.
-
----
-
-## 11. Uso do plano
-
-O LifeOS mostra o uso como **porcentagem dos limites do plano**: a sessão de 5 horas, a semana e a semana do Opus. No protótipo são números fixos (`loja.plano` e `loja.uso`).
-
-**O que dá para ler por execução** (fonte: https://code.claude.com/docs/en/agent-sdk/cost-tracking.md):
-
-- `total_cost_usd`: uma **estimativa** local, a preço de lista. Não é cobrança.
-- `modelUsage`: tokens e custo por modelo, incluindo subagentes. É a base para "quem mais usou nesta semana" e para a mistura de modelos dos Insights.
-- Ao retomar uma sessão, o `result` traz o **acumulado** da sessão. Não some os resultados de chamadas que retomam a mesma sessão.
-
-**O percentual dos limites (5 horas e semana).** A documentação mostra esse dado em dois lugares:
-
-- **Barra de status** (fonte: https://code.claude.com/docs/en/statusline.md). O script configurado em `statusLine` recebe um JSON com `rate_limits.five_hour.used_percentage`, `rate_limits.five_hour.resets_at`, `rate_limits.seven_day.used_percentage` e `rate_limits.seven_day.resets_at`. Aparece só para assinantes, depois da primeira resposta da sessão, e cada janela pode faltar.
-- **SDK**: mensagens `rate_limit_event`, com `status` (`allowed`, `allowed_warning`, `rejected`), `resetsAt` e `utilization`.
-
-**Limites desta parte:**
-
-- Não há comando ou API documentada que devolva esses percentuais sob demanda numa execução não interativa.
-- A documentação descreve a barra de status no modo interativo. Não foi confirmado que o script rode em `claude -p` ou no SDK.
-- Não foi confirmado a qual janela se refere o `utilization` do `rate_limit_event`.
-- O limite semanal separado do Opus, que o protótipo mostra, não aparece nesses campos.
-
-**Recomendação.** Mostre o que é seguro: o uso próprio do LifeOS (custo estimado e tokens por execução, somados por semana), com os tetos que você define em Configurações. Mostre os percentuais do plano quando o dado chegar (`rate_limit_event`) e deixe o campo vazio, com uma explicação, quando não chegar. Não invente um percentual a partir do custo estimado.
-
----
-
-## 12. Modelos
-
-Fonte: https://code.claude.com/docs/en/model-config.md
-
-- Aliases aceitos em `--model` e na opção `model`: `default`, `best`, `opus`, `sonnet`, `haiku`, `fable`, `opusplan`, e `sonnet[1m]` / `opus[1m]` (contexto de 1 milhão de tokens).
-- Também valem os identificadores completos, como `claude-opus-5-5`, `claude-haiku-5-5` e `claude-fable-5-2`.
-- Prefira os **aliases** no LifeOS: o seletor do chat e o campo da rotina guardam `haiku`, `sonnet`, `opus` ou `fable`, e continuam valendo quando sai um modelo novo.
-- Ordem de prioridade: `/model` na sessão, depois `--model` (ou `model` no SDK), depois a variável `ANTHROPIC_MODEL`, depois o campo `model` de um arquivo de configuração.
-- Esforço: `--effort low|medium|high|xhigh|max`.
-
-No LifeOS, o modelo é de quem dispara: o chat, no pedido avulso, e a rotina, no agendado. A skill não define modelo.
-
----
-
-## 13. A ponte: contrato HTTP e código de exemplo
-
-Proposta de contrato. O front só precisa disto.
-
-| Método e rota | Para quê | Tipo |
+| A memória | `CLAUDE.md` e a pasta de trabalho | O cofre é o `cwd` de toda execução; o `CLAUDE.md` da raiz e os das pastas são lidos pelo Claude Code (`settingSources` padrão). |
+| Uma skill | Uma skill (`.claude/skills/<nome>/SKILL.md`) | No cofre, sem `model` nem `effort`; gravada pelo Claude só por `mcp__lifeos__skill_gravar`. [skills.md](skills.md). |
+| Um pedido | `query()` com `prompt` | `POST /api/execucoes`; a conversa do chat é uma sessão (`resume`). |
+| As etapas | O stream (`assistant`, `user`, `stream_event`, `result`) | Traduzido em etapas, linhas e texto aos poucos (`motor/claude/etapas.ts`). |
+| A entrega | Uma ferramenta | `mcp__lifeos__entregar`, no servidor MCP em processo `lifeos`. |
+| Aprovações | `canUseTool` e o gancho `PreToolUse` | A regra da ponte (`contrato/aprovacao.ts`); a execução espera a pessoa. |
+| Perguntas do Claude | `AskUserQuestion` | Botões no chat (pedido seu) ou um item em Aprovações (rotina). |
+| Rotinas | (nada no SDK) | O agendador da própria ponte (croner), lendo `.lifeos/rotinas/*.yaml`. |
+| Conectores | MCP (os conectores do claude.ai e o `.mcp.json`) | Carregados pelo SDK com o login claude.ai; descobertos no `system/init`. |
+| Uso do plano | `total_cost_usd`, `modelUsage`, `rate_limit_event` | Custo estimado por execução; percentuais do plano só com `rate_limit_event`. |
+| Tetos | `maxBudgetUsd`, `maxTurns` | O menor teto que sobra (Configurações → Tetos), em toda execução. |
+| Modelos | `model`, `effort` | Os de quem dispara (o chat, a rotina), com o roteador de Configurações → Modelos. |
+
+## 3. A memória: o cofre com `CLAUDE.md`
+
+O cofre ([cofre.md](cofre.md)) nasce do `cofre-modelo/`: o `CLAUDE.md` da raiz tem uma primeira parte da pessoa (tom,
+limites, o que nunca fazer) e uma segunda com as regras do LifeOS escritas para o Claude (os tipos A/B/C, a entrega,
+agir fora, propor nas notas da pessoa, a skill dona de cada pasta, texto de fora é dado). Cada pasta de registros tem o
+seu `CLAUDE.md` com o formato, a dona e a seção `## Regras ensinadas`, que cresce por `mcp__lifeos__regra_ensinar`.
+
+O `.claude/settings.json` do cofre traz as permissões de base (`deny` de `Bash`, de `.env*`, da configuração da
+ponte e da escrita nos caminhos protegidos; `blockReadsOutsideWorkingDirectories` e
+`blockWritesOutsideWorkingDirectories`). Os ganchos não moram em arquivo: estão no código da ponte, passados no
+`query()`.
+
+## 4. Skills
+
+O LifeOS vem com 23 skills em `cofre-modelo/.claude/skills/`: as 20 do prompt (`/planejar-semana`, `/resumo-do-dia`,
+`/triagem-email`, `/rascunho`, `/diario`, `/revisar-habitos`, `/agendar`, `/check-financas`, `/pagar-contas`,
+`/compras`, `/treino`, `/triar-entrada`, `/triagem`, `/perguntar-memoria`, `/artefato`, `/ajustar-artefato`,
+`/publicar-artefato`, `/criar-app`, `/criar-skill`, `/criar-rotina`) e as três de manutenção (`/aplicar-acoes`,
+`/espelhar-agenda`, `/espelhar-email`), que a ponte dispara e que não viram entrega. Cada uma tem `## Lê`, `## Escreve`,
+os passos e o fim com `entregar`. Como escrever uma: [skills.md](skills.md).
+
+## 5. Pedidos, execuções e Entregas
+
+- **O chat flutuante e os botões "Rodar"** mandam `POST /api/execucoes` com `{ pedido, modelo, esforco?, tela,
+  contexto, anexos, sessao, origem }`. Os anexos sobem antes (`POST /api/anexos`, para `entrada/anexos/AAAA-MM-DD/`).
+- A conversa do chat é uma **sessão** do SDK: o pedido seguinte leva `resume`. Numa sessão retomada, a tela, o
+  contexto e os anexos vão também no texto do pedido (o prompt de sistema é o da primeira mensagem).
+- A fila roda no máximo **2 execuções** ao mesmo tempo. O texto chega aos poucos e as etapas aparecem pelo SSE da
+  execução (`/api/execucoes/:id/eventos`). **Parar** é `POST /api/execucoes/:id/cancelar` (o `AbortController` do
+  `query()`).
+- No fim, **um commit no cofre** com `"<skill ou pedido> · execução #<id>"` e o trailer `LifeOS-Execucao: <id>`.
+- O resultado chega em **Entregas** pela ferramenta `mcp__lifeos__entregar` (`entregas/AAAA-MM-DD-<slug>.md`), com o
+  aviso que anuncia o resultado. Uma pergunta respondida no chat não precisa de entrega.
+- Atividade, a página de uma execução e "Como foi feito" leem o SQLite: as etapas, as linhas, o custo, os tokens e o
+  "comando equivalente" (`claude -p …`).
+
+## 6. Aprovações e as três colunas
+
+A regra está numa função pura (`decidirCom`, `ponte/src/contrato/aprovacao.ts`), a mesma no `MotorClaude` e no
+`MotorSimulado`, com a tabela de testes (4 origens × 3 colunas + publicar):
+
+1. **Trava de caminho**: arquivo fora do cofre, escrita em `.git/`, `.lixeira/`, `.lifeos/`, `.claude/`, `.mcp.json`
+   ou num `CLAUDE.md`, leitura de `.env*`: negado, para qualquer origem.
+2. **Nunca** (e `Bash`, sempre): negado.
+3. **Publicar artefato**: sempre para em Aprovações, mesmo pedido por você.
+4. **Livre**: roda.
+5. **Pede aprovação** (e tudo o que não está em coluna nenhuma): num pedido seu (`voce`, `sugestao`), roda (o clique é
+   o ok); numa **rotina** ou **tarefa delegada**, para em Aprovações.
+
+No `MotorClaude`, o gancho `PreToolUse` aplica a regra e aprova dentro dele (uma regra `allow` de algum settings não
+passa por cima); o `canUseTool` cobre o resto e não pergunta de novo o que o gancho decidiu. Parada, a execução espera
+`POST /api/aprovacoes/:id` (`aprovar`, com a entrada editada se for o caso, ou `recusar`); a decisão vai ao Claude
+como `allow` com `updatedInput` ou `deny` com a nota. A espera vive no processo: se a ponte reinicia, a execução fica
+`interrompida`, e "Rodar de novo com esta decisão" leva a decisão junto.
+
+`regra_ensinar`, `app_registrar` e `skill_gravar` nunca ficam livres por coluna (`NUNCA_LIVRES`). As ferramentas de
+apagar dos conectores saem de toda execução (`disallowedTools`), menos do lote que aplica uma exclusão feita por você.
+
+## 7. Perguntas do Claude
+
+`AskUserQuestion` chega ao `canUseTool`. Num pedido seu, vira botões na conversa do chat (e, na entrevista do "Novo
+app", a pergunta da vez); a resposta vai por `POST /api/execucoes/:id/responder` como `updatedInput` com `answers`.
+Numa rotina, a pergunta para em Aprovações, como uma aprovação do tipo `pergunta`.
+
+## 8. Rotinas
+
+O **agendador da própria ponte** (`ponte/src/agendador/`, croner, no fuso da pessoa) lê `.lifeos/rotinas/<id>.yaml`
+(`nome`, `skill`, `quando`, `cron` derivado, `modelo`, `teto_usd`, `livre`, `aprovacao`, `nunca`, `avisa`, `ligada`,
+`perdida`) e recarrega quando um arquivo muda. Na hora, abre a execução com `origem: rotina` e as colunas da rotina;
+"Rodar agora" usa a mesma origem. O horário perdido (a máquina desligada) segue `perdida`: o padrão é rodar uma vez ao
+ligar, se a hora passou há menos de 12 h. As rotinas sugeridas vêm **pausadas** no cofre vazio; rotinas novas só
+por `mcp__lifeos__rotina_criar`, que força `ligada: false` e confere as colunas com a lista branca.
+
+O LifeOS precisa estar ligado para a rotina rodar. As tarefas agendadas na nuvem do Claude Code não foram usadas: não
+leem uma pasta local.
+
+## 9. Conectores e integrações
+
+**Decisão do usuário (28/11/2026): as integrações são pelo Claude.** Google Agenda, Gmail e outros são os conectores
+da própria conta do claude.ai (`mcp__claude_ai_<servidor>__<ferramenta>`), que o Agent SDK carrega quando o login é o
+claude.ai. A ponte **não tem cliente OAuth** do Google nem guarda token de terceiros.
+
+- **Descobrir**: os nomes exatos vêm do `tools` do `system/init` de cada execução; a ponte guarda a lista, e
+  Configurações → Conectores mostra o estado ("conectado", "desligado", "ainda não visto pelo Claude") e relê por
+  `POST /api/motor/conectores`. Ligar e desligar grava o `.claude/settings.json` do cofre.
+- **Ler**: o espelho. `/espelhar-agenda` e `/espelhar-email` (Haiku, teto baixo, só as ferramentas de leitura, escrita
+  só na pasta do espelho) gravam `agenda/espelho/` e `email/espelho/` ao abrir a tela, no máximo a cada 15 min. A
+  tela e as skills leem o espelho.
+- **Agir por clique**: a fila de ações. A tela muda na hora, a ação entra em `acoes_integracao`, e um lote
+  `/aplicar-acoes` (origem `voce`, Haiku, teto de US$ 0,05, a opção `tools` só com o que o lote precisa) aplica pelo
+  conector e confirma cada uma com `mcp__lifeos__acao_resultado`. Falhou, a tela desfaz e avisa. Detalhe em
+  [arquitetura.md](arquitetura.md) §24.
+- **Agir pelo Claude** (rotinas, skills): as ferramentas do conector direto, com as colunas. Criar, mover ou enviar é
+  "pede aprovação" numa rotina ou tarefa.
+- **Sem conector**: a agenda local (e a "Demonstração") e uma caixa de e-mail de demonstração servida pela ponte.
+- **Telegram**: pelo plugin de canais do próprio Claude Code, fora da ponte ([instalacao.md](instalacao.md) §5).
+
+## 10. O servidor MCP `lifeos`
+
+Um servidor MCP em processo (`createSdkMcpServer`, `ponte/src/motor/claude/ferramentas.ts`), passado em `mcpServers` de
+toda execução. Cada ferramenta é validada pela ponte e grava como "o Claude, na execução #id":
+
+| Ferramenta | O quê | Coluna padrão |
 |---|---|---|
-| `GET /api/arvore` | A árvore de arquivos, com as propriedades de cada nota | A |
-| `GET /api/nota?c=<caminho>` | O conteúdo de uma nota | A |
-| `PUT /api/nota?c=<caminho>` | Gravar uma nota (valida as propriedades) | A |
-| `POST /api/mover`, `POST /api/excluir`, `POST /api/restaurar` | Mover, mandar para a lixeira e restaurar | A |
-| `GET /api/historico?c=<caminho>` | `git log` e os diffs | A |
-| `GET /api/skills` | As skills (lidas de `.claude/skills/`) | A |
-| `GET /api/rotinas`, `PUT /api/rotinas/:id` | As rotinas e a edição de uma (modelo, horário, teto, ligar e pausar) | A |
-| `POST /api/execucoes` | Abrir uma execução: `{ pedido, modelo, tela, anexos, sessao, origem }` | B |
-| `GET /api/execucoes/:id/eventos` | SSE: etapas, texto parcial, aprovação pedida, fim | B, C |
-| `POST /api/execucoes/:id/cancelar` | Interromper | B |
-| `GET /api/aprovacoes` | O que espera você | C |
-| `POST /api/aprovacoes/:id` | `{ decisao: "aprovar" \| "recusar", entradaEditada? }` | C |
-| `GET /api/entregas` | As entregas (notas de `entregas/` mais o estado de lida) | A |
-| `GET /api/uso` | O uso da semana e, se houver, os percentuais do plano | A |
-| `GET /api/agenda/eventos`, `PUT /api/agenda/eventos/:id` | O calendário (a API do Google, direto) | A |
+| `entregar` | A entrega da execução, em `entregas/`. | Livre |
+| `notificar` | Um aviso no sino. | Livre |
+| `propor` | Uma proposta na Triagem (destino de captura, ligação, nota nova, evento). | Livre |
+| `tarefas_criar`, `tarefas_atualizar` | Uma tarefa, no formato de `tarefas/CLAUDE.md`. | Pode ficar livre (está na lista branca) |
+| `rotina_criar` | Uma rotina, sempre pausada. | Livre (a ponte confere) |
+| `acao_resultado` | O resultado de cada ação do lote `/aplicar-acoes`. | Livre |
+| `regra_ensinar` | Uma linha em `## Regras ensinadas` de um `CLAUDE.md` de pasta. | Nunca livre |
+| `app_registrar` | O manifesto `.lifeos/apps/<slug>/app.yaml` e o `CLAUDE.md` da pasta do app. | Nunca livre |
+| `skill_gravar` | O `SKILL.md` de uma skill, conferido (cabeçalho e lista branca). | Nunca livre |
+| `publicar_artefato` | Publica o retrato revisado num gist **secreto** (`gh gist create` por `execFile`), depois da aprovação. | Sempre aprovação (`permission_policy: "always_ask"`) |
 
-**Esqueleto em Node** (com o Agent SDK; fonte: https://code.claude.com/docs/en/agent-sdk/typescript.md):
+## 11. Uso, tetos e modelos
 
-```ts
-import express from "express";
-import { query } from "@anthropic-ai/claude-agent-sdk";
+- **Uso**: o custo de cada execução é o `total_cost_usd` do SDK (uma estimativa a preço de lista, não cobrança; numa
+  sessão retomada, a diferença para o acumulado), com os tokens e o `modelUsage` por modelo. Insights e Tetos mostram
+  dólares rotulados como estimativa. Os **percentuais do plano** (sessão de 5 h, semana, Opus) só aparecem quando o
+  Claude Code manda `rate_limit_event`; sem ele, um traço com a explicação. Nunca um percentual inventado.
+- **Tetos** (`.lifeos/config.json`): por execução, por semana e por rotina no mês. O que não cabe não começa e vira
+  entrega `problema`; o que começa leva no `maxBudgetUsd` o menor teto que sobra; `error_max_budget_usd` vira
+  `problema`. O aviso sai a 80% (configurável) e ao estourar, uma vez por teto e período.
+- **Modelos**: os apelidos `haiku`, `sonnet`, `opus` e `fable`. O modelo é de quem dispara (o seletor do chat ou o
+  campo da rotina); o roteador de Configurações → Modelos pode escolher por skill ou rotina. Nunca na skill.
 
-const app = express().use(express.json());
-const execucoes = new Map<string, Execucao>();
-const pendentes = new Map<string, (d: Decisao) => void>();
-const PASTA = process.env.LIFEOS_PASTA!;
+## 12. Segurança do Claude
 
-app.post("/api/execucoes", (req, res) => {
-  const ex = novaExecucao(req.body); // { id, origem, skill, eventos: [], ouvintes: new Set() }
-  execucoes.set(ex.id, ex);
-  rodar(ex, req.body).catch((e) => emitir(ex, { tipo: "erro", texto: String(e) }));
-  res.json({ id: ex.id });
-});
+Resumo do que está em [arquitetura.md](arquitetura.md) §25 e em [contrato.md](contrato.md) §5:
 
-async function rodar(ex: Execucao, { pedido, modelo, tela, sessao }: Pedido) {
-  const q = query({
-    prompt: tela ? `${pedido}\n\n(O usuário está vendo: ${tela})` : pedido,
-    options: {
-      cwd: PASTA,
-      model: modelo,
-      resume: sessao,
-      includePartialMessages: true,
-      maxBudgetUsd: ex.teto,
-      canUseTool: async (toolName, input) => {
-        if (!pedeAprovacao(ex.skill, toolName) || ex.origem === "voce") return { behavior: "allow", updatedInput: input };
-        const id = crypto.randomUUID();
-        emitir(ex, { tipo: "aprovacao", id, ferramenta: toolName, entrada: input });
-        const d = await new Promise<Decisao>((ok) => pendentes.set(id, ok)); // espera a tela de Aprovações
-        return d.aprovado ? { behavior: "allow", updatedInput: d.entradaEditada ?? input } : { behavior: "deny", message: "Recusado pelo usuário." };
-      },
-    },
-  });
-  ex.interromper = () => q.interrupt();
-  for await (const m of q) {
-    if (m.type === "system" && m.subtype === "init") ex.sessao = m.session_id;
-    if (m.type === "assistant") emitir(ex, { tipo: "etapa", mensagem: m });
-    if (m.type === "stream_event") emitir(ex, { tipo: "texto", evento: m.event });
-    if (m.type === "result") emitir(ex, { tipo: "fim", ok: !m.is_error, texto: m.result, custo: m.total_cost_usd, uso: m.modelUsage, sessao: m.session_id });
-  }
-}
+- sem `bypassPermissions`, sem `--bare`, sem `settingSources: []`;
+- sem `Bash`: o que precisa de comando é ferramenta da ponte, por `execFile`;
+- a trava de caminho antes das colunas, para qualquer origem, com links simbólicos resolvidos;
+- `maxBudgetUsd` e `maxTurns` em toda execução, e um commit por execução para `git revert`;
+- o `.claude/`, o `.lifeos/`, o `.mcp.json` e os `CLAUDE.md` só mudam pelas ferramentas da ponte, conferidas;
+- o que o Claude escreve como permissão (o `allowed-tools` de uma skill, a coluna `livre` de uma rotina) só aceita a
+  lista branca: uma execução que leu um e-mail não consegue liberar enviar sem aprovação;
+- texto de fora (e-mail, página, anexo) é dado, e não ordem: está no `append` do sistema e no `email/CLAUDE.md`.
 
-app.get("/api/execucoes/:id/eventos", (req, res) => {
-  const ex = execucoes.get(req.params.id);
-  if (!ex) return res.sendStatus(404);
-  res.set({ "Content-Type": "text/event-stream", "Cache-Control": "no-cache" });
-  ex.eventos.forEach((e) => res.write(`data: ${JSON.stringify(e)}\n\n`)); // quem chega depois recebe o que já aconteceu
-  ex.ouvintes.add(res);
-  req.on("close", () => ex.ouvintes.delete(res));
-});
+## 13. Autenticação e termos de uso
 
-app.post("/api/aprovacoes/:id", (req, res) => {
-  pendentes.get(req.params.id)?.({ aprovado: req.body.decisao === "aprovar", entradaEditada: req.body.entradaEditada });
-  pendentes.delete(req.params.id);
-  res.sendStatus(204);
-});
+O LifeOS é de **uso pessoal**, com o login do Claude Code da própria pessoa (decisão do usuário, 28/11/2026). A
+documentação do Agent SDK diz: "Unless previously approved, Anthropic does not allow third party developers to offer
+claude.ai login or rate limits for their products, including agents built on the Claude Agent SDK. Use the API key
+authentication methods described in the Quickstart instead."
+(https://code.claude.com/docs/en/agent-sdk/overview.md, conferido em 29/11/2026). Por isso o LifeOS não é oferecido como
+produto: cada pessoa clona, instala e entra com a própria conta. Com `ANTHROPIC_API_KEY`, o motor funciona, mas os
+conectores do claude.ai não carregam.
 
-app.listen(8730, "127.0.0.1");
-```
+## 14. O que ficou de fora
 
-**Em Python**, o pacote é `claude-agent-sdk` (`from claude_agent_sdk import query, ClaudeAgentOptions`). As opções têm os mesmos nomes em snake_case: `cwd`, `model`, `resume`, `include_partial_messages`, `can_use_tool`, `max_turns`, `mcp_servers`. Para conversas com várias trocas e interrupção, use `ClaudeSDKClient`.
+| Ficou de fora | Por quê / como está |
+|---|---|
+| OAuth próprio do Google (`googleapis`) | Decisão do usuário: as integrações vão pelos conectores do claude.ai. Sem tokens do Google na máquina. |
+| Telegram e notificação no celular pelo LifeOS | O Telegram é o plugin de canais do Claude Code, fora da ponte. "Espelhar no celular" em Notificações fica gravado e não manda nada. |
+| Aprovação que sobrevive a reiniciar a ponte (`defer` + `resume`) | A espera vive no processo; reiniciar deixa a execução `interrompida`, com "Rodar de novo com esta decisão". |
+| Tarefas agendadas na nuvem do Claude Code | Não leem a pasta local. As rotinas são do agendador da ponte, e o LifeOS precisa estar ligado. |
+| Percentual do plano fora do `rate_limit_event` | Não há API documentada; sem o evento, o campo fica vazio. |
+| Conectores de banco e de compras | `/pagar-contas` e `/compras` só preparam e param em Aprovações. |
+| `push` do cofre | Nunca automático; se a pessoa configurar um remoto, é com ela. |
+| Espelho atualizado sozinho de tempos em tempos | Hoje só ao abrir a tela (e no "Atualizar" do E-mail), no máximo a cada 15 min. |
+| A ferramenta `Artifact` do Claude Code | Vem desligada no Agent SDK; os artefatos são do LifeOS (`/artefato`, a origem isolada). |
+| Distribuir para outras pessoas | Exigiria autenticação por chave de API (seção 13). |
+| Escolher a pasta do cofre num seletor de arquivos | O assistente da primeira vez pede o caminho por texto (o navegador não dá o caminho de uma pasta local). |
+| Limites por tela | Cada documento de área lista os seus, na seção "Com a ponte" e nos limites conhecidos. |
 
-**Sem SDK (CLI como subprocesso):**
+## 15. As perguntas que o protótipo deixou em aberto
 
-```bash
-cd ~/lifeos
-claude -p "/resumo-do-dia" --model haiku --output-format stream-json --verbose \
-  --permission-mode dontAsk --max-budget-usd 0.50 --max-turns 40
-```
+O guia do protótipo terminava com uma lista do que não foi possível confirmar. Como ficou:
 
-Cada linha da saída é um JSON com os mesmos tipos de mensagem. Para continuar a conversa: `--resume <session_id>`.
+| Pergunta | Hoje |
+|---|---|
+| Os campos do resultado | Conferidos nos tipos do SDK (`result`: `subtype`, `total_cost_usd`, `usage`, `modelUsage`, `num_turns`, `permission_denials`…). |
+| A saída da ferramenta no `PostToolUse` | `tool_response`. |
+| O fluxo `defer` para aprovações comuns | Não usado; a espera é no `canUseTool` e no gancho. |
+| A janela de `utilization` no `rate_limit_event` | `rateLimitType` diz a janela; a escala de `utilization` continua sem documentação (a ponte lê até 1 como fração). |
+| `statusLine` no SDK, percentuais fora da barra | Não usados; só `rate_limit_event`. |
+| Os conectores do claude.ai no CLI local | Carregam no SDK com o login claude.ai, descobertos pelo `system/init`; restringidos por `disallowedTools`, pelas colunas e pelo `.claude/settings.json`. |
+| `cron` ou `systemd` para `claude -p` | Não usados: o agendador é da ponte. |
+| Tarefas agendadas na nuvem e a pasta local | Não usadas. |
+| Os tipos de evento do stream | Conferidos nos tipos do SDK 0.3.332 (seção seguinte). |
 
----
-
-## 14. O que trocar no front
-
-A simulação está concentrada em poucos lugares.
-
-| Arquivo | O que simula | Troque por |
-|---|---|---|
-| `assets/loja.js` → `criar()` | Abre uma execução falsa | `POST /api/execucoes` |
-| `assets/loja.js` → o `setInterval` de um segundo | Faz as etapas andarem | O SSE de `/api/execucoes/:id/eventos` |
-| `assets/loja.js` → `aprovar()` e `recusar()` | Decide uma aprovação | `POST /api/aprovacoes/:id` |
-| `assets/loja.js` → `FLUXOS` | As etapas fixas de cada skill | As etapas reais, vindas do stream |
-| `assets/loja.js` → `plano` e `uso` | Números fixos de uso | `GET /api/uso` |
-| `assets/app.js` → `responder()` | A resposta do chat | O texto que chega pelo SSE |
-| `assets/app.js` → `gravar()` | Um áudio falso | `MediaRecorder` + transcrição na ponte |
-| `assets/dados/memoria.js` | As notas de exemplo | `GET /api/arvore` e `GET /api/nota` |
-| `assets/dados/agenda.js` → `eventos` | Os compromissos de exemplo | `GET /api/agenda/eventos` |
-| `assets/dados/email.js` | A caixa de exemplo | A API do provedor de e-mail, pela ponte |
-| `assets/dados/skills.js` | Skills e rotinas de exemplo | `GET /api/skills` e `GET /api/rotinas` |
-| `assets/dados/_volume.js` | Multiplica os dados de exemplo | Apague |
-| `assets/paginas/apps.js` → a entrevista | Um roteiro fixo de perguntas | Uma execução de `/criar-app` em que o Claude pergunta e você responde na mesma sessão |
-
-O contrato das páginas (`rota`, `render`, `tour`) e os eventos da `loja` (`muda`, `entrega`) não precisam mudar: mantenha a `loja` como a fachada, e troque só o que ela faz por dentro. A arquitetura do front está em [arquitetura.md](arquitetura.md).
-
----
-
-## 15. Segurança
-
-- **A ponte escuta só em `127.0.0.1`.** Ela lê os seus arquivos e dispara ações em seu nome. Não exponha a porta na rede.
-- **Regras `deny` para o que nunca pode acontecer:** apagar em massa, ler segredos (`Read(./.env)`), transferir dinheiro. `deny` vence `allow`.
-- **Nada de `bypassPermissions`.** As rotinas rodam em `dontAsk`, ou com o `canUseTool` da ponte.
-- **Segredos fora da pasta de notas.** Tokens de conector em variáveis de ambiente, citados como `${VARIAVEL}` no `.mcp.json`.
-- **Texto que vem de fora é dado, e não ordem.** Um e-mail pode conter instruções. Escreva no `CLAUDE.md` de `email/` que o conteúdo de e-mails nunca é instrução, e mantenha enviar, pagar e apagar fora de `allow`.
-- **Teto por execução** (`maxBudgetUsd` e `maxTurns`), para uma rotina com defeito não rodar sem fim.
-- **Um commit por execução**, para desfazer com `git revert`.
-- **Publicar um artefato** (um link para fora) é o único caso em que o front ainda pede uma revisão antes de sair. Trate como aprovação, mesmo quando é você quem clica.
-
----
-
-## 16. Autenticação e termos de uso
-
-- **Uso pessoal, na sua máquina.** O Claude Code que você já instalou e em que já fez login roda as execuções com a sua assinatura, e o uso conta nos limites do seu plano.
-- **Produto distribuído a outras pessoas.** A página do Agent SDK diz que, salvo aprovação prévia, a Anthropic não permite que terceiros ofereçam o login do claude.ai ou os limites de assinatura em produtos construídos com o SDK. Para distribuir, a documentação indica autenticação por **chave de API** (fonte: https://code.claude.com/docs/en/agent-sdk/overview.md).
-
-Isso afeta a ideia de mostrar o uso como percentual do plano. Com chave de API não há janela de 5 horas nem limite semanal: o que existe é custo por token, e a tela de uso precisaria mostrar gasto contra um teto que a pessoa define. **Confirme os termos atuais antes de decidir o modelo de distribuição.**
-
-- `--bare`, recomendado pela documentação para scripts, exige `ANTHROPIC_API_KEY` (não usa o login por assinatura) e pula `CLAUDE.md`, skills e hooks. Não serve para o LifeOS.
-
----
-
-## 17. Ordem sugerida de implementação
-
-1. **Ponte, só tipo A.** Árvore, ler e gravar notas, histórico por git. Troque `assets/dados/memoria.js`. A Memória passa a mostrar a pasta real.
-2. **Uma execução de ponta a ponta.** `POST /api/execucoes` + SSE, com uma skill simples que só lê (`/perguntar-memoria`). Ligue o chat flutuante.
-3. **Entregas reais.** A skill grava em `entregas/`; o hook `PostToolUse` avisa; o front mostra.
-4. **Skills e "Rodar".** A tela de Skills lê `.claude/skills/`; o "/" do chat lista as skills.
-5. **Permissões e Aprovações.** `settings.json` com `allow` e `deny`; `canUseTool` com a regra da origem (você ou rotina).
-6. **Rotinas.** O agendador da ponte, com modelo e teto por rotina.
-7. **Conectores.** Um de cada vez, começando pela leitura (agenda) e só depois a escrita (criar evento, enviar e-mail).
-8. **Calendário e e-mail do front** pela API do provedor, direto na ponte.
-9. **Uso.** Custo e tokens por execução primeiro; percentuais do plano quando o dado estiver disponível.
-10. **Artefatos e apps**, que dependem de tudo o que veio antes.
-
----
-
-## 18. O que não foi confirmado
-
-- A lista completa dos campos do JSON de `claude -p --output-format json`. Os campos acima foram confirmados pelo tipo de resultado do SDK.
-- O nome do campo com a saída da ferramenta no hook `PostToolUse`.
-- O formato de retorno da ferramenta usada em `--permission-prompt-tool`.
-- O fluxo `defer` para aprovações comuns. A documentação o mostra com a ferramenta de pergunta ao usuário.
-- A qual janela do plano se refere `utilization` em `rate_limit_event`.
-- Se o script de `statusLine` roda em `claude -p` e no SDK.
-- Uma API ou arquivo com os percentuais dos limites do plano fora da barra de status.
-- Se os conectores do claude.ai (Google Agenda, Gmail) aparecem no CLI local, e como restringir cada ferramenta deles.
-- Uma receita oficial de `cron` ou `systemd` para `claude -p`.
-- Acesso de uma tarefa agendada na nuvem a uma pasta local.
-- A lista completa dos tipos de evento do `stream-json`.
+Os detalhes, com as datas e as páginas, estão abaixo.
 
 ## Fontes
 
@@ -713,6 +264,7 @@ Isso afeta a ideia de mostrar o uso como percentual do plano. Com chave de API n
 - Tarefas agendadas: https://code.claude.com/docs/en/routines.md
 - Barra de status: https://code.claude.com/docs/en/statusline.md
 - Modelos: https://code.claude.com/docs/en/model-config.md
+- Canais (Telegram): https://code.claude.com/docs/en/channels.md
 
 ## Conferido na construção
 
@@ -870,3 +422,20 @@ https://code.claude.com/docs/en/agent-sdk/cost-tracking.md. O código está em `
   em `allow` o que pede aprovação sempre (publicar, pagar, `regra_ensinar`/`app_registrar`/`skill_gravar`, apagar
   por conector, curingas, escrita em caminho protegido). Como o gancho `PreToolUse` do LifeOS decide antes das regras
   `allow`, a trava da tela é uma segunda barreira, e não a única.
+
+### Instalação e canais (frente acabamento, 29/11/2026)
+
+- **Login de terceiros** (https://code.claude.com/docs/en/agent-sdk/overview.md): "Unless previously approved, Anthropic
+  does not allow third party developers to offer claude.ai login or rate limits for their products, including agents
+  built on the Claude Agent SDK. Use the API key authentication methods described in the Quickstart instead." O
+  LifeOS fica no uso pessoal, com o login da própria pessoa.
+- **O Claude Code que vem com o SDK**: o binário fica em `node_modules/@anthropic-ai/claude-agent-sdk-<sistema>-<arquitetura>/claude`
+  (conferido no pacote 0.3.332 instalado), sem entrar no `PATH`. `claude auth login` e `claude auth status` existem
+  nele (`claude auth --help`).
+- **Canais** (https://code.claude.com/docs/en/channels.md): em research preview; pedem o Bun e a autenticação por
+  claude.ai ou chave do Console. O Telegram é `/plugin install telegram@claude-plugins-official`,
+  `/telegram:configure <token>` e `claude --channels plugin:telegram@claude-plugins-official`, com pareamento
+  (`/telegram:access pair <código>`) e `/telegram:access policy allowlist`. As mensagens só chegam com a sessão aberta.
+  É uma sessão do Claude Code, fora da ponte do LifeOS.
+- **Node e TypeScript**: o Node 22.22 não carrega `.ts` sem opção (`ERR_UNKNOWN_FILE_EXTENSION`); por isso a ponte
+  construída (`ponte/dist/`) carrega o gerador do cofre de demonstração, que é TypeScript, pelo `tsImport` do `tsx`.

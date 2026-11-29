@@ -1072,6 +1072,8 @@ function montarTourDaCasca() {
     regioes: REGIOES_DA_CASCA.filter((r) => demo || sel(r) !== '#topo-demo').map((r) => ({ ...r, ...(reais[sel(r)] || {}) })) };
 }
 const TOUR_CASCA = montarTourDaCasca();
+// sem cofre ainda, o assistente da primeira vez abre antes das boas-vindas (que esperam por ele)
+if (LIGADA) { try { await (await import('./instalacao.js')).abrirSeFaltar(app); } catch (err) { console.warn('instalação', err); } }
 try { const ob = await import('./onboarding.js'); ob.definirTourDaCasca(TOUR_CASCA); ob.ligar(app); } catch (err) { console.warn('onboarding', err); }
 addEventListener('hashchange', renderizar);
 loja.em('muda', () => desenharAbas());

@@ -973,3 +973,76 @@ O que continua no protótipo:
 5. **Os tetos dos Insights são fixos** e não acompanham o que você muda em Configurações → Tetos (só "Esta semana" é calculado).
 6. **O gráfico e a mistura de modelos dos Insights não têm o Fable**, que o seletor de modelo da rotina oferece.
 7. **O "Teto" da página de uma execução** é calculado da própria execução, sem ligação com o teto da skill ou da rotina.
+
+Com a ponte, os itens 1, 5, 6 e 7 não valem (Insights mostra os três limites do plano, os tetos de Configurações → Tetos
+e o Fable; o teto da execução é o que ela levou). O que é limite com a ponte: uma rotina só roda com a ponte ligada (o
+horário perdido há mais de 12 h não roda); arquivar uma skill ainda não é pela tela; e o uso aparece em **custo
+estimado (US$)**, não em % do plano, a não ser quando o Claude Code manda o aviso de limite (ver seção 9).
+
+## 9. Com a ponte (o produto)
+
+Tudo acima descreve também o modo sem ponte (a página aberta por outro servidor), que segue com os dados de exemplo e a
+simulação de `loja.js`. Com a ponte, as skills e as rotinas vêm do cofre, as execuções são as da ponte e o uso é o que o
+Claude Code informa. O cliente é `front/assets/clientes/claude.js` (skills, rotinas, atividade) e
+`front/assets/clientes/uso.js` (o uso); as escritas tipo A são otimistas e voltam, com o aviso de erro, se a ponte
+recusar.
+
+### 9.1 O uso: custo estimado, nunca % inventado
+
+| O quê | Como |
+|---|---|
+| O custo | O `total_cost_usd` que o Claude Code informa ao fim de cada execução, somado por dia, semana e mês: uma **estimativa a preço de lista, não uma cobrança**. As telas mostram "US$ 0,03" (com "<US$ 0,01" abaixo de um centavo) e o `title` explica. |
+| Os % do plano | A sessão de 5 h, a semana e a semana do Opus só aparecem quando o Claude Code manda o aviso de limite (`rate_limit_event`) numa execução; a ponte guarda o último. Sem ele, o campo fica com "—" e a explicação. O LifeOS nunca calcula um percentual a partir do custo. |
+| Os tetos | Em `.lifeos/config.json` (Configurações → Tetos): por execução (padrão US$ 1), por semana (US$ 10), por rotina no mês (US$ 5), o ponto de aviso (80%) e o que fazer ao bater (`pausar` ou só `avisar`). Antes de cada execução, a ponte confere: com `pausar`, a que não cabe não abre e vira uma entrega **Problema**; a que abre leva o menor teto que sobra como `maxBudgetUsd`, e a que estoura vira Problema com o motivo. O aviso a 80% e o de estouro saem uma vez só por período, pelo sino. |
+| O roteador de modelos | As regras de Configurações → Modelos (por rotina ou por skill) trocam o modelo na hora de rodar; o modelo vai para a execução, nunca para a skill. |
+| A fatia e a rota | A fatia `uso` de `GET /api/estado` (e o SSE `muda` com `recurso: "uso"`) vai para `loja.uso` e `loja.plano`; `GET /api/uso?periodo=7\|30\|mes` traz os agregados de Insights. |
+
+### 9.2 Visão geral (`#/claude`)
+
+| O quê | Como |
+|---|---|
+| Agora e há pouco | As execuções da loja, sem as de manutenção, com o custo estimado de cada uma. |
+| Uso da semana | "US$ … estimados em N execuções nesta semana" (a soma das execuções do cache desde segunda-feira, 00:00, no relógio do navegador) e "sessão atual em N%" só com o aviso de limite; sem ele, "sessão atual: —" e a barra some. |
+| Pedir algo | O chat flutuante, como no protótipo. |
+
+### 9.3 Skills
+
+| O quê | Como |
+|---|---|
+| Onde ficam | `<cofre>/.claude/skills/<nome>/SKILL.md`. A ponte só lê e grava os arquivos (tipo A: não chama o modelo). |
+| A lista | A fatia `skills` de `GET /api/estado` e `GET /api/skills`. Cada linha conta as execuções de verdade (as do fluxo `/<nome>` e as das rotinas que usam a skill): usos, as 12 semanas, a última execução, o custo médio e as rotinas. `modelo` e `esforco` vêm sempre nulos. |
+| A página | `GET /api/skills/:nome` (com ou sem a barra): o `SKILL.md` inteiro, as execuções, as rotinas que a usam e os **aprendizados**, que são os commits do git que mudaram o `SKILL.md` (de uma execução, "execução #id", ou seus). |
+| Editar o arquivo | `PUT /api/skills/:nome` `{ texto }`. A ponte recusa (400) um cabeçalho com `model` ou `effort` ("Skill não tem modelo"), um `name` diferente da pasta, sem `description` ou com YAML inválido; o arquivo fica como estava. Grava como você (entra no commit agrupado). |
+| Permissões (aba Configuração) | Trocar a coluna de uma ação reescreve `allowed-tools` (as livres) e `disallowed-tools` (as de "nunca") no cabeçalho e grava o arquivo pela mesma rota. |
+| Desfazer um aprendizado | Lê o diff do commit (`GET /api/historico/:commit`) e aplica de volta no `SKILL.md`; se o trecho mudou depois, não arrisca e avisa. |
+| Pausar | Pausa todas as rotinas ligadas que usam a skill (`POST /api/rotinas/:id/pausar`). Arquivar ainda não é pela tela: o aviso diz para mover a pasta para `.claude/skills/_arquivo/`. |
+| Nova skill / Editar com o Claude (tipo B) | `/criar-skill <frase>` (Opus) e `/criar-skill ajustar /<nome>: <pedido>` (Sonnet, com o `SKILL.md` no contexto). O Claude não escreve em `.claude/` direto (a trava de caminho nega): grava por `mcp__lifeos__skill_gravar`, que confere o cabeçalho (`name`, `description`, sem `model`, `effort` nem `hooks`) e só aceita em `allowed-tools` a **lista branca** (`motor/claude/lista-branca.ts`: `Read`, `Grep`, `Glob`, `Edit(/pasta/**)` e `Write(/pasta/**)` numa pasta do cofre fora das ocultas e sem `CLAUDE.md`, e as ferramentas do LifeOS que só gravam dentro dele). Curinga, conector, publicar e `Bash` ficam de fora. Numa rotina ou tarefa, `skill_gravar` sempre para em Aprovações. |
+
+### 9.4 Rotinas
+
+| O quê | Como |
+|---|---|
+| Onde ficam | `<cofre>/.lifeos/rotinas/<id>.yaml` (o arquivo é a fonte da verdade): `nome`, `skill` (o prompt), `quando` (`frequencia`: diaria, dias_uteis, semanal, mensal, horas ou manual, com `hora`, `dias`…), `modelo`, `teto_usd` (por execução), `livre`, `aprovacao`, `nunca`, `avisa`, `ligada`, `perdida` (`rodar` ou `pular`). O `cron` é derivado de `quando`; `manual` ("Só quando eu pedir") não tem horário. |
+| Ler | A fatia `rotinas` e `GET /api/rotinas` (com o aviso "O LifeOS precisa estar ligado para a rotina rodar."); `GET /api/rotinas/:id` traz o histórico (as 20 últimas passagens). |
+| O agendador | Da própria ponte: agenda cada rotina ligada no fuso do usuário e, na hora, abre a execução com `origem: "rotina"`, o modelo e o teto da rotina, 40 turnos no máximo e as colunas dela. Relê sozinho quando um arquivo de rotina muda. Com a ponte desligada, nada roda: na volta, o horário perdido roda uma vez se a rotina diz `perdida: rodar` e ele foi há menos de 12 h. Se a execução não abre, o sino avisa "<rotina> não rodou: …". |
+| Mudar (tipo A) | `PUT /api/rotinas/:id` com os campos da tela (`ag` vira `quando`, `teto`, `modelo`, `livre`, `aprovacao`, `nunca`) e `POST /api/rotinas/:id/ligar` ou `/pausar`. O arquivo muda, e a próxima vez é recalculada. |
+| Teto de uso | Por execução, em custo estimado ("US$ 0,50 por execução"); a rotina fica em destaque quando a última execução passou de 80% dele. O teto do mês da rotina é o de Configurações → Tetos. |
+| Rodar agora | `POST /api/rotinas/:id/rodar`: uma execução com `origem: rotina` (tipo C, e não B): o que ela quiser fazer fora do LifeOS **para em Aprovações**, como no horário. |
+| Nova rotina (tipo B) | `/criar-rotina <frase>` (Sonnet). O Claude cria por `mcp__lifeos__rotina_criar`, que grava a rotina **sempre pausada** (`ligada: false`), recusa `Bash` em qualquer coluna, aceita em `livre` só a lista branca e um `teto_usd` até US$ 2. Você liga quando quiser. |
+
+### 9.5 Atividade
+
+| O quê | Como |
+|---|---|
+| A lista | As execuções da loja (as 100 mais recentes), com quem disparou e o custo estimado; os filtros também perguntam à ponte (`GET /api/execucoes?skill=&rotina=&estado=&q=`) pelas mais antigas. As de manutenção (`/aplicar-acoes`, `/espelhar-*`) ficam recolhidas num filtro à parte. |
+| Uma execução | As etapas andam ao vivo pelo SSE; a parada de aprovação, o cancelar e o rodar de novo são os da Parte 7 do documento 06. |
+| Comando equivalente | `GET /api/execucoes/:id/comando`: o `claude -p "…" --model … --max-budget-usd … --max-turns …` com o teto e o limite de turnos que valeram para esta execução. A ponte roda isto pelo Agent SDK, não pelo terminal. |
+| Uso | Os tokens, o custo estimado e o teto (o que a execução levou como `--max-budget-usd`). |
+
+### 9.6 Insights (`#/insights`)
+
+| O quê | Como |
+|---|---|
+| Os dados | `GET /api/uso?periodo=7\|30\|mes`, somado por dia no fuso do usuário, das tabelas `execucoes` e `aprovacoes` do SQLite. |
+| O que muda do protótipo | O custo estimado por dia empilhado por modelo (Haiku, Sonnet, Opus e Fable, pelo `modelUsage`, que inclui os subagentes); a comparação com o período anterior; os tetos reais (a semana, a maior execução da semana e o mês de cada rotina); os **Limites do plano** (sessão, semana, semana do Opus) só com o aviso de limite; o cache pelo `cache_read_input_tokens` e `cache_creation_input_tokens`. |
+| Recomendações (tipo B) | "Pedir recomendações" é um pedido avulso no Haiku com os agregados do período no texto; o resultado chega em Entregas e nada muda sozinho. |

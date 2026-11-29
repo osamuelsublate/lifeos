@@ -1,4 +1,4 @@
-#!/usr/bin/env node
+#!/usr/bin/env -S node --disable-warning=ExperimentalWarning
 import "./nucleo/relogio.ts";
 import { execFile } from "node:child_process";
 import { lerConfig, origemDoApp } from "./nucleo/config.ts";
@@ -36,6 +36,13 @@ async function principal() {
 }
 
 principal().catch((e) => {
+  const erro = e as NodeJS.ErrnoException & { port?: number };
+  if (erro?.code === "EADDRINUSE") {
+    // a porta do app (a da origem isolada dos artefatos não derruba a ponte: vira um erro no registro)
+    const porta = erro.port ?? (/:(\d+)\s*$/.exec(erro.message)?.[1] ?? "");
+    console.error(`A porta ${porta} já está em uso em 127.0.0.1. Outro LifeOS já está no ar? Feche-o, ou escolha outra porta com LIFEOS_PORTA=<porta>.`);
+    process.exit(1);
+  }
   console.error(e instanceof Error ? e.message : e);
   process.exit(1);
 });

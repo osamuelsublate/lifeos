@@ -1,6 +1,6 @@
-# Arquitetura do front
+# Arquitetura
 
-> Para quem vai mexer no código. O protótipo é um **front estático**: HTML, CSS e módulos JavaScript (ES modules), sem build, sem framework, sem servidor de aplicação. Tudo o que o Claude "faz" é simulado no navegador.
+> Para quem vai mexer no código. A **Parte 1** (seções 1 a 19) é o front: o protótipo, um front estático de HTML, CSS e módulos JavaScript (ES modules), sem build e sem framework. Ela descreve o código como o protótipo o deixou; o que mudou com a ponte está marcado (§8.2.1) e na seção "Com a ponte" de cada documento de área. A **Parte 2** (seções 20 a 26) é a ponte: o servidor local, o SQLite, o motor, a fila de ações das integrações, a segurança e a origem isolada dos artefatos.
 >
 > Documentos vizinhos: [01-navegacao-e-chat.md](01-navegacao-e-chat.md) (a casca vista por quem usa), [onboarding.md](onboarding.md), [dados-de-exemplo.md](dados-de-exemplo.md), [integracao-com-o-claude.md](integracao-com-o-claude.md).
 >
@@ -27,6 +27,16 @@
 17. [Receitas](#17-receitas)
 18. [Limites do protótipo](#18-limites-do-protótipo)
 19. [Sobras no código](#19-sobras-no-código)
+
+Parte 2 · A ponte
+
+20. [A ponte](#20-a-ponte)
+21. [O SQLite](#21-o-sqlite)
+22. [O motor](#22-o-motor)
+23. [Execuções, aprovações e entregas](#23-execuções-aprovações-e-entregas)
+24. [A fila de ações das integrações](#24-a-fila-de-ações-das-integrações)
+25. [A segurança](#25-a-segurança)
+26. [A origem isolada dos artefatos](#26-a-origem-isolada-dos-artefatos)
 
 ---
 
@@ -101,6 +111,8 @@ O HTML é montado com *template strings* e `innerHTML`; os eventos são delegado
 Convenções de nome: arquivo que começa com `_` é **módulo de apoio** (não exporta `paginas` e não entra em `MODULOS`). Classes CSS de página levam o prefixo da área (`agd-`, `mem-`, `gm-`, `en-`, `wd-`…).
 
 ## 3. Como rodar
+
+> Com a ponte, o jeito de rodar é o do [README](../README.md): `npm install`, `npm run dev` e `http://127.0.0.1:7730/`. O que segue é o modo sem ponte, que continua funcionando com os dados de exemplo (útil para mexer só no visual).
 
 Qualquer servidor de arquivos estáticos serve. Não abra por `file://`: os módulos ES e os `import()` dinâmicos exigem HTTP.
 
@@ -885,7 +897,7 @@ Ou, para a pessoa completar o pedido: `app.abrirPaleta('/minha-skill ')`. Para u
 
 ## 18. Limites do protótipo
 
-O que é **simulado** e o que não existe:
+O que é **simulado** e o que não existe **sem a ponte** (com ela, cada linha tem a contrapartida real na Parte 2 e na seção "Com a ponte" dos documentos de área):
 
 | Assunto | No protótipo |
 |---|---|
@@ -918,3 +930,190 @@ Para não confundir quem lê o código:
 - **`icons.js`:** o comentário do topo diz traço 1.6; o `svg()` usa 1.9. Há ícones repetidos com dois nomes (`chevbaixo`/`chevdown`, `seta`/`chevright`).
 - **Passos sem lugar:** as chaves `widget`, `foco`, `tarefa` e `tour-completo` são gravadas em `lifeos-passos`, mas o widget Primeiros passos só mostra `pedir`, `pipeline`, `aprovar`, `tema` e `tour`.
 - **`lifeos-lente` e `lifeos-inicio-v1`:** chaves de versões anteriores, a primeira só é apagada na carga; a segunda só é lida, para migrar o arranjo antigo.
+
+---
+
+# Parte 2 · A ponte
+
+As seções 1 a 19 descrevem o front, que é o protótipo sem build e continua igual por fora. Desde a Fase 2, o
+`index.html` é servido pela ponte, e a `loja` é hidratada por ela (§8.2.1). Esta parte descreve o que roda por trás:
+a ponte, o SQLite, o motor, a fila de ações das integrações, a segurança e a origem isolada dos artefatos. O que é
+cada tela com a ponte está na seção "Com a ponte" de cada documento de área.
+
+## 20. A ponte
+
+```
+navegador ──HTTP + SSE──▶ ponte (Fastify, 127.0.0.1:7730) ──┬─ cofre (arquivos + git + índice + observador)
+                                                              ├─ SQLite (node:sqlite, ~/.local/share/lifeos)
+                                                              ├─ execuções ── motor claude │ simulado
+                                                              ├─ agendador (croner) e lembretes
+                                                              ├─ fila de ações das integrações
+                          iframe ──▶ origem isolada (127.0.0.1:7731), só o HTML dos artefatos
+```
+
+Node 22 e TypeScript estrito (`ponte/src/`), rodado pelo `tsx` em `npm run dev` e `npm start`, ou construído com
+`npm run build` (`ponte/dist/`, `npx lifeos`). Fastify 5, zod em cada corpo e cada frontmatter.
+
+| Peça | Onde | O quê |
+|---|---|---|
+| Entrada | `cli.ts`, `servidor.ts` | Lê a configuração (`nucleo/config.ts`: as variáveis `LIFEOS_*` e `~/.config/lifeos/config.json`), abre o SQLite, registra a segurança, carrega as rotas e serve o front. `cli.ts reindexar` refaz o índice. |
+| Rotas | `api/<grupo>.ts` | Um arquivo por grupo, com `export default` uma `ModuloDeRotas`. O servidor carrega todos os arquivos da pasta, em ordem de nome, sozinho: uma frente nova não mexe no servidor. Erros saem como `{ erro: { codigo, mensagem } }`, com a mensagem em português, pronta para o toast. |
+| Contexto | `nucleo/contexto.ts` | O que toda rota recebe: `config`, `db`, `eventos`, `token`, `servicos`, `aoFechar`. |
+| Serviços | `contrato/servicos.ts` | Interfaces entre módulos (`cofre`, `git`, `indice`, `execucoes`, `aprovacoes`, `entregas`, `notificacoes`, `acoes`, `semente`, `motor:claude`, `motor:simulado`…), registradas em `ctx.servicos` por quem implementa e achadas com `servico<T>(ctx, chave)`. Os testes trocam por dublês. |
+| Estado inicial | `api/estado.ts` | `GET /api/estado`: cada módulo registra a sua fatia (`registrarFatia`), e a rota junta todas, em paralelo, com `agora`, `fuso` e `motor`. É o que a `loja` carrega antes do primeiro desenho. |
+| Ao vivo | `nucleo/eventos.ts`, `api/eventos.ts` | Um barramento em memória com número de sequência. `GET /api/eventos` é o SSE global (`muda`, `entrega`, `notif`, `execucao`, `aprovacao`), com `Last-Event-ID` para não perder o que passou durante uma queda, e um pulso a cada 15 s. Cada execução tem o seu SSE (`/api/execucoes/:id/eventos`). |
+| O cofre | `cofre/` | Ler, gravar, mover com reescrita das ligações, lixeira, git (`cofre/git.ts`), o observador de mudanças feitas fora (`fs.watch` por pasta, sem dependência), a instalação. Toda gravação emite `muda`. |
+| O índice | `indice/` | FTS5 no SQLite sobre título, propriedades e corpo; as ligações, as menções, o grafo e a galáxia leem dele. É cache: `npx lifeos reindexar` o refaz. |
+| Domínio | `dominio/` | Tarefas, listas, hábitos, foco, diário, agenda local, repetição, preferências: tudo tipo A, direto nos arquivos. |
+| Execuções | `execucoes/` | A fila (no máximo 2 rodando ao mesmo tempo), o histórico, as etapas, as aprovações, as entregas e as notificações. |
+| Agendador | `agendador/` | As rotinas de `.lifeos/rotinas/*.yaml` no croner, no fuso da pessoa; recarrega quando um arquivo muda; o horário perdido segue o campo `perdida` (o padrão roda uma vez se a hora passou há menos de 12 h). Os lembretes de tarefa e a volta dos e-mails adiados. |
+| Integrações | `integracoes/` | Os espelhos, a fila de ações (§24), a caixa de demonstração, os conectores descobertos. |
+| Apps, artefatos, skills, uso, config, voz | `apps/`, `artefatos/`, `skills/`, `uso/`, `config/`, `voz/` | Os apps como manifestos, a galeria e a origem isolada (§26), as skills do cofre, o uso e os tetos, as seções de Configurações, a transcrição local (Whisper do transformers.js, baixado no primeiro uso para `<LIFEOS_DADOS>/modelos/`). |
+| Demonstração | `demonstracao/`, `api/semente.ts` | O gerador do cofre de demonstração (`semente/gerar.ts`, que abre o protótipo congelado num chromium do Playwright) e as execuções semeadas no SQLite. |
+
+### 20.1 Duas verdades
+
+| O quê | Mora em |
+|---|---|
+| Conteúdo: notas, tarefas, diário, hábitos, foco, entregas, artefatos, apps, skills, rotinas, regras, Configurações que viajam com o cofre | Arquivos no cofre (`docs/cofre.md`). |
+| Operação: execuções e eventos, aprovações pendentes, notificações, "lida", uso, índice, fila de ações, publicações | SQLite, fora do cofre. |
+| A máquina: o token, a pasta do cofre, o motor, o fuso | `~/.config/lifeos/` (permissão 600). |
+| Preferências de tela | `localStorage`, com cópia em `.lifeos/preferencias.json`. |
+
+## 21. O SQLite
+
+`db/index.ts` abre `<LIFEOS_DADOS>/lifeos.db` com o **`node:sqlite`** do Node 22 (`DatabaseSync`), em WAL, com
+`foreign_keys` e `busy_timeout`. É uma troca do `better-sqlite3` que o prompt previa: o `node:sqlite` não tem nada para
+compilar, e a instalação limpa precisa funcionar sem ferramentas de build. O Node imprime um aviso experimental;
+`npm run dev`, `npm start` e `npx lifeos` o calam.
+
+As migrações são `db/migracoes/NNN-<nome>.sql`, aplicadas em ordem de nome, uma vez cada, com uma faixa por módulo
+(000 núcleo, 100 cofre e índice, 200 execuções, aprovações, entregas, notificações e publicações, 300 agendador, 400
+integrações, 500 uso, 600 artefatos, 700 configuração). O `npm run build` copia as migrações para `ponte/dist/`.
+
+Os testes abrem o banco em `:memory:`. Apagar o arquivo (ou Configurações → Zona de perigo → Apagar os dados
+operacionais) perde a Atividade, as aprovações e os números de uso, e nenhuma nota.
+
+## 22. O motor
+
+`contrato/execucao.ts` define o motor: `executar(execução, sinal, serviços)` devolve um iterável de `EventoDoMotor`
+(`inicio`, `etapa_abriu`, `etapa_linha`, `etapa_fechou`, `texto`, `pergunta`, `aprovacao`, `arquivo`, `entrega`, `uso`, `fim`…). A fila de execuções escolhe o
+motor quando a execução começa (`ctx.config.motor`), então trocar o motor em Configurações vale para as próximas.
+
+### 22.1 `MotorClaude` (`motor/claude/`)
+
+O Claude Agent SDK (`query()` de `@anthropic-ai/claude-agent-sdk`, que traz o binário do Claude Code), com as opções
+montadas em `motor.ts` (`montarOpcoes`):
+
+| Opção | Valor |
+|---|---|
+| `cwd` | A pasta do cofre: o Claude Code lê o `CLAUDE.md`, o `.claude/settings.json` e as skills dela (`settingSources` padrão). |
+| `systemPrompt` | O preset `claude_code`, com um `append` do LifeOS (`prompt.ts`): a tela, o contexto, a origem e as regras. |
+| `model`, `effort` | Os de quem disparou (o chat ou a rotina, pelo roteador de Configurações → Modelos). Nunca da skill. |
+| `permissionMode` | `default`. Nunca `bypassPermissions`. |
+| `allowedTools` | Só a coluna livre, sem shell, apagar ou publicar. |
+| `disallowedTools` | `Bash` e afins, a leitura de `.env*` e da configuração da ponte, a escrita em `.git/` e `.lixeira/`, a coluna nunca, e as ferramentas de apagar dos conectores (menos no lote que apaga a pedido da pessoa). |
+| `canUseTool` e o gancho `PreToolUse` | A regra de aprovação da ponte (`contrato/aprovacao.ts`, `aprovador.ts`, `ganchos.ts`): a trava de caminho, as colunas e a origem. O gancho decide e aprova dentro dele, para uma regra `allow` de algum settings não passar por cima. Quando precisa, a execução para em Aprovações e espera a pessoa. |
+| `mcpServers` | O servidor MCP em processo `lifeos` (`ferramentas.ts`): `entregar`, `notificar`, `propor`, `tarefas_criar`, `tarefas_atualizar`, `app_registrar`, `skill_gravar`, `rotina_criar`, `regra_ensinar`, `acao_resultado` e `publicar_artefato`, cada uma validada pela ponte. |
+| `maxBudgetUsd`, `maxTurns` | Sempre: o menor teto que sobra (Configurações → Tetos) e os turnos da origem. |
+| `settings` | `blockReadsOutsideWorkingDirectories` e `blockWritesOutsideWorkingDirectories`. |
+| `resume` | A sessão da conversa do chat, quando há. |
+| `env` | O ambiente da ponte com `LIFEOS_EXECUCAO=<id>`. |
+
+O stream do SDK vira eventos em `etapas.ts` (sem E/S, testado com streams gravados): `system/init` dá a sessão e os
+conectores descobertos; `tool_use` e `tool_result` abrem e fecham etapas, agrupadas ("Ler contexto", "Escrever
+arquivos", uma etapa por conector, "Aguardar você"); `text_delta` vira texto aos poucos; `rate_limit_event` é guardado
+para os percentuais do plano; `result` dá o uso e o fim. No fim de cada execução, um commit no cofre.
+
+`GET /api/motor` mostra a versão do Claude Code e o método do login (`claude --version` e `claude auth status`, sem
+chamar o modelo). Nos testes, o `MotorClaude` só roda com `LIFEOS_TESTE_REAL=1`; os testes de unidade injetam um
+`query` falso.
+
+### 22.2 `MotorSimulado` (`motor/simulado.ts`)
+
+O porte dos `FLUXOS` e do `passo()` da `loja.js` do protótipo como um gerador de eventos: um tique por segundo
+(`LIFEOS_TIQUE_MS`), etapas que começam quando as dependências terminam, linhas de registro, perguntas e entregas de
+exemplo (`entregas-simuladas.ts`), e a **mesma regra de aprovação** (`decidirCom`). É o motor da demonstração e de todos
+os testes: nenhum teste gasta dinheiro. O cabeçalho mostra "Demonstração · motor simulado" quando ele está ligado.
+
+## 23. Execuções, aprovações e entregas
+
+`POST /api/execucoes` (`{ pedido, modelo, esforco?, tela, contexto, anexos, sessao, origem }`) abre uma execução. A
+origem diz quem pediu: `voce` (o chat, um botão), `sugestao` (aplicar no chat), `tarefa` (uma tarefa delegada),
+`rotina` (o agendador). A fila roda no máximo duas ao mesmo tempo; o resto espera. Cada execução grava as etapas, as
+linhas e o uso no SQLite, e emite `execucao` no SSE.
+
+Quando a regra pede aprovação (uma rotina ou tarefa que quer agir fora do LifeOS, ou publicar), a ponte cria a
+aprovação, avisa no sino e espera: `POST /api/aprovacoes/:id` (`aprovar` com a entrada editada, ou `recusar`) solta a
+execução. A espera vive no processo: se a ponte reinicia, a execução fica `interrompida`, com "Rodar de novo com esta
+decisão".
+
+A entrega é a ferramenta `mcp__lifeos__entregar`: a ponte grava `entregas/AAAA-MM-DD-<slug>.md`, emite `entrega` no
+SSE e o aviso. As skills de manutenção (`/aplicar-acoes`, `/espelhar-agenda`, `/espelhar-email`) não viram entrega.
+
+## 24. A fila de ações das integrações
+
+O Google (Agenda, Gmail) fala com o LifeOS **só pelo Claude**: pelos conectores da conta do claude.ai
+(`mcp__claude_ai_<servidor>__<ferramenta>`), que o Agent SDK carrega com o login da pessoa. A ponte não tem OAuth. O
+SDK não chama uma ferramenta sem o modelo, então uma ação direta da pessoa segue este caminho
+(`contrato/acoes.ts`, `integracoes/acoes.ts`):
+
+1. **Tela otimista:** o front muda o cache na hora (o evento já aparece no horário novo).
+2. **Fila:** `POST /api/acoes` (ou a rota da área, como a agenda e o e-mail) grava a ação em `acoes_integracao` (SQLite), `pendente`, e devolve o
+   objeto com `pendente: true`. Sem conector, recusa na hora (409) e a tela desfaz.
+3. **Lote:** depois de ~2 s sem ação nova, a ponte abre **uma** execução curta `/aplicar-acoes`: origem `voce` (o
+   clique já é o ok; nada vai para Aprovações), Haiku, teto de US$ 0,05, poucos turnos, e a opção `tools` só com as
+   ferramentas do conector que o lote precisa mais `mcp__lifeos__acao_resultado`. O pedido leva os ids e o que mudou,
+   nunca o conteúdo de um e-mail.
+4. **Confirmação:** o Claude chama `mcp__lifeos__acao_resultado({ id, ok, externo_id?, erro? })` para cada ação.
+5. **Desfazer em falha:** a ação que falhou, ou que ficou sem resultado, volta ao estado anterior na tela, com o aviso
+   e uma notificação. O SSE `acoes` fecha cada uma.
+
+A leitura é o **espelho**: `/espelhar-agenda` e `/espelhar-email` (Haiku, teto de US$ 0,03, só as ferramentas de
+leitura do conector, escrita só na pasta do espelho) gravam `agenda/espelho/` e `email/espelho/` ao abrir a tela, no
+máximo a cada 15 min (`LIFEOS_ESPELHO_INTERVALO_MIN`). É a exceção registrada à regra "tipo A nunca chama o modelo":
+para integrações, a ação é A na tela e B por baixo. O que é só do cofre (tarefa, nota, diário, evento `local`) continua
+100% tipo A.
+
+Os conectores são descobertos pelo `tools` do `system/init` de cada execução (e por `POST /api/motor/conectores`, que
+relê sem mandar mensagem ao modelo). Configurações → Conectores mostra o estado e liga ou desliga cada um no
+`.claude/settings.json` do cofre.
+
+## 25. A segurança
+
+| Trava | Como |
+|---|---|
+| Só `127.0.0.1` | A ponte e a origem isolada escutam só em `127.0.0.1`. Nunca `0.0.0.0`. |
+| `Host` | Precisa ser exatamente `127.0.0.1:<porta>`; outro valor, inclusive `localhost`, recebe 421 (contra DNS rebinding). Vale também para o estático, porque o `index.html` leva o token. |
+| Token | 32 bytes aleatórios por instalação (`~/.config/lifeos/token`, 600), injetado no `index.html` (`<meta name="lifeos-token">`) e exigido em `X-LifeOS-Token` em toda rota `/api`, comparado em tempo constante. No SSE, por `?t=`, só nas duas rotas de SSE. A decisão usa o caminho **decodificado** e a rota casada (`/%61pi/estado` não escapa). O registro nunca imprime o token. |
+| `Origin` | Quando vem, precisa ser a da ponte. Sem CORS. |
+| Cabeçalhos | `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY`, `Cache-Control: no-store` na API. |
+| CSP do app | `default-src 'self'`; scripts só da ponte e do three.js pelo caminho exato da CDN, sem `'unsafe-inline'` (o tema antes de pintar é `assets/tema.js`, sem script em linha nem `onclick="…"`); `connect-src 'self'`; `frame-src` só a origem isolada; `frame-ancestors 'none'`. Texto do cofre nunca vira HTML nem CSS. |
+| Caminhos | Toda rota que recebe um caminho o normaliza e confere (`cofre/caminhos.ts`): relativo ao cofre, sem `..`, sem `\`, sem link simbólico para fora, nunca `.git/` nem `.lixeira/`. |
+| O Claude | A trava de caminho (`decidirCom`): ferramenta de arquivo fora do cofre é negada para qualquer origem; escrita em `.git/`, `.lixeira/`, `.lifeos/`, `.claude/`, `.mcp.json` e em qualquer `CLAUDE.md` é negada; ler `.env*` é negado. O motor resolve links simbólicos antes de decidir. **Sem `Bash`**: o que precisa de comando (git, gist) é ferramenta da ponte, por `execFile`. Sem `bypassPermissions`; `maxBudgetUsd` e `maxTurns` sempre; um commit por execução. |
+| Mudar o próprio LifeOS | Skills só por `skill_gravar`, rotinas só por `rotina_criar` (sempre pausadas), regras só por `regra_ensinar`, apps só por `app_registrar`, cada uma conferida pela ponte (a lista branca de `motor/claude/lista-branca.ts`). As três primeiras de "mudar o LifeOS" nunca ficam livres numa rotina. |
+| Publicar | Sempre para em Aprovações, com a prévia do HTML revisado; aprovado, a ponte roda `gh gist create` (secreto) por `execFile`. Despublicar é ação da tela, e só apaga gists que a ponte criou. |
+| Texto de fora | O `append` do sistema e o `email/CLAUDE.md` dizem que e-mail, página e anexo são dado, e não ordem. O HTML de um e-mail nunca é desenhado. |
+| Segredos | Fora do cofre e do repositório. O `.githooks/pre-commit` do repositório recusa diff com cara de segredo, banco ou `.env`. |
+
+Os detalhes e as datas em que cada fato do SDK foi conferido estão em
+[integracao-com-o-claude.md](integracao-com-o-claude.md) ("Conferido na construção") e em
+[contrato.md](contrato.md) §5.
+
+## 26. A origem isolada dos artefatos
+
+Um artefato é HTML escrito pelo Claude: não pode rodar na origem do app, onde o token está. `artefatos/origem.ts` sobe
+um segundo servidor HTTP da ponte em `127.0.0.1:<LIFEOS_PORTA_ARTEFATOS>` (padrão 7731), que só serve o HTML:
+
+| Rota | O quê |
+|---|---|
+| `/v/:slug/:n` | A `vN.html`. Num artefato **vivo**, a ponte injeta `window.lifeos` com o conteúdo das notas de `de` (e só delas), lido na hora: o iframe nunca fala com a ponte. Num **retrato**, o instantâneo de `retrato.json`. |
+| `/v/:slug/publico-:n` | O retrato revisado que foi publicado, sem nada injetado. |
+| `/previa/aprovacao/:token` | O `html` de uma aprovação de publicar pendente: a prévia exata que Aprovações mostra. |
+
+O app mostra cada versão em `<iframe sandbox="allow-scripts">` **sem `allow-same-origin`**: o artefato roda numa
+origem opaca, sem cookie, sem token e sem nenhuma rota da API. A origem isolada só aceita `GET` e `HEAD`, confere o
+`Host` (421 no resto), manda uma CSP que bloqueia a rede (menos as CDNs do design system), `sandbox allow-scripts`
+também no cabeçalho (aberto fora do iframe, a página continua sem origem), `frame-ancestors` só o app e
+`Cross-Origin-Resource-Policy: same-origin`; nunca `Set-Cookie`, nunca CORS. Se a porta estiver ocupada, a ponte sobe
+assim mesmo e o registro avisa que os artefatos não vão aparecer.
