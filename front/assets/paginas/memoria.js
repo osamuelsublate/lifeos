@@ -194,7 +194,7 @@ function render(el, app) {
   const diffDe = (k) => { if (!COFRE.ligado || !k.hash) return k.arqs; const d = COFRE.diffs.get(k.hash); if (!d) { C.carregarDiff(k.hash).catch(() => {}); return null; } return d; };
   if (arq?.daPonte) {
     app.aberto?.([arq.c]);
-    if (!arq.carregada) C.carregarNota(arq.c).then((a) => { if (vivo && !a) { app.toast(`<b>${esc(curto(caminho))}</b> não está mais no cofre.`); app.ir('memoria'); } }).catch((err) => app.toast(`Não deu para ler a nota: ${esc(err.message)}`, 6000));
+    if (!arq.carregada) C.carregarNota(arq.c).then((a) => { if (!vivo) return; if (a) C.avisar({ op: 'lida', id: a.c }); else { app.toast(`<b>${esc(curto(caminho))}</b> não está mais no cofre.`); app.ir('memoria'); } }).catch((err) => app.toast(`Não deu para ler a nota: ${esc(err.message)}`, 6000));
     if (arq.c.endsWith('.md')) { C.carregarLigacoes(arq.c).catch(() => {}); C.carregarMencoes(arq.c).catch(() => {}); }
   }
   const dentro = (c) => (x) => !c || x === c || x.startsWith(c + '/');
