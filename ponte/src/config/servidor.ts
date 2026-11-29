@@ -1,9 +1,6 @@
-import { existsSync } from "node:fs";
-import { basename, dirname, join } from "node:path";
 import { z } from "zod";
 import type { ServicoIndice } from "../contrato/servicos.ts";
 import { instalar } from "../cofre/instalacao.ts";
-import { partes } from "../dominio/tempo.ts";
 import type { Execucoes } from "../execucoes/execucoes.ts";
 import type { Contexto } from "../nucleo/contexto.ts";
 import { conflito, ErroDaPonte, invalido } from "../nucleo/erros.ts";
@@ -17,8 +14,8 @@ import { gravarNoArquivoDaPonte, lerArquivoDaPonte } from "./secoes.ts";
  * - `trocarMotor()`: `claude` ↔ `simulado`, gravado em `<pastaDeConfig>/config.json`. Troca na hora: cada execução
  *   escolhe o motor quando começa, então as que já rodam terminam no motor em que começaram.
  * - A Zona de perigo: apagar os dados operacionais (o SQLite), voltar o cofre de demonstração ao início e trocar o
- *   cofre. As três pedem a palavra digitada, e nenhuma apaga nota: a demonstração recomeça numa pasta nova (a antiga
- *   fica intacta), e os dados operacionais não têm nota.
+ *   cofre. As três pedem a palavra digitada. Os dados operacionais não têm nota; voltar a demonstração ao início é do
+ *   serviço `demonstracao` (501 sem ele); trocar o cofre não toca no cofre de antes.
  */
 
 export interface Registro {
@@ -185,18 +182,25 @@ export class Servidor {
   }
 
   /**
-   * Volta o cofre de demonstração ao começo: gera um cofre de demonstração novo numa pasta ao lado e passa a usá-lo.
-   * O de antes fica onde estava, inteiro (nada vai para a lixeira porque nada sai do lugar).
+   * Volta o cofre de demonstração ao começo pelo serviço `demonstracao` (`{ semear, reiniciar }`, de outra frente), que
+   * sabe o que é do cofre de demonstração e o que é seu. Sem o serviço, 501: nada é feito aqui por fora dele.
    */
   async recomecarDemonstracao() {
-    const atual = this.ctx.config.pastaDoCofre;
-    if (!existsSync(join(atual, ".lifeos", "demonstracao"))) throw conflito("Este cofre não é o de demonstração: não há o que recomeçar. Para começar de novo, use “Trocar o cofre”.");
-    const p = partes(Date.now(), this.ctx.config.fuso);
-    const base = basename(atual).replace(/-demonstracao-\d{8}-\d{4}$/, "");
-    const nova = join(dirname(atual), `${base}-demonstracao-${p.data.replace(/-/g, "")}-${p.hora.replace(":", "")}`);
-    if (existsSync(nova)) throw conflito(`Já existe ${nova}. Espere um minuto e tente de novo.`);
-    const r = await instalar(this.ctx, { pasta: nova, comeco: "demonstracao" });
-    this.registros.anotar({ quando: Date.now(), linha: `demonstração recomeçou em ${r.pasta}`, nivel: "av" });
-    return { acao: "demonstracao", pasta: r.pasta, anterior: atual, recarregar: true };
+    const d = this.ctx.servicos.get("demonstracao") as ServicoDemonstracao | undefined;
+    if (!d || typeof d.reiniciar !== "function")
+      throw new ErroDaPonte(
+        501,
+        "sem_demonstracao",
+        "Voltar o cofre de demonstração ao início ainda não está disponível nesta ponte (falta o serviço de demonstração). Para começar de novo agora, use “Trocar o cofre” com um cofre de demonstração numa pasta vazia.",
+      );
+    const resultado = await d.reiniciar();
+    this.registros.anotar({ quando: Date.now(), linha: "o cofre de demonstração voltou ao início", nivel: "av" });
+    return { acao: "demonstracao", resultado: resultado ?? null, recarregar: true };
   }
+}
+
+/** O serviço da frente que cuida do cofre de demonstração (`ctx.servicos.get("demonstracao")`). */
+export interface ServicoDemonstracao {
+  semear?: (...args: unknown[]) => Promise<unknown> | unknown;
+  reiniciar: (...args: unknown[]) => Promise<unknown> | unknown;
 }

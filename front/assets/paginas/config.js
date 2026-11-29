@@ -390,7 +390,7 @@ function tourReal(proto) {
       { sel: '[data-tour="cfg.servidor.reindexar"]', titulo: 'Reindexar', tipo: ['A'], voce: 'Clica para refazer o índice da Memória (a busca, as ligações e o grafo) a partir dos arquivos do cofre. Um aviso diz quantas notas entraram.', claude: 'Nada: é a ponte que lê os arquivos.', como: '`POST /api/servidor/reindexar`' },
     ],
     '[data-tour="cfg.perigo.apagar"]': [
-      { sel: '[data-tour="cfg.perigo.demonstracao"]', titulo: 'Voltar o cofre de demonstração ao início', tipo: ['A'], voce: 'Clica em "Recomeçar", digita **recomeçar** e confirma: um cofre de demonstração novo é gerado numa pasta ao lado, e o LifeOS passa a usá-lo. O de antes fica intacto. Só vale para o cofre de demonstração.', claude: 'Nada.', como: 'a mesma instalação do primeiro uso (`POST /api/instalacao` com a demonstração), numa pasta nova' },
+      { sel: '[data-tour="cfg.perigo.demonstracao"]', titulo: 'Voltar o cofre de demonstração ao início', tipo: ['A'], voce: 'Clica em "Recomeçar", digita **recomeçar** e confirma: os dados de exemplo voltam ao começo, como no primeiro dia. Só vale para o cofre de demonstração.', claude: 'Nada.', como: 'o serviço de demonstração da ponte (`POST /api/servidor/perigo`); sem ele, a ponte responde que ainda não está disponível' },
       { sel: '[data-tour="cfg.perigo.trocar"]', titulo: 'Trocar o cofre', tipo: ['A'], voce: 'Clica em "Trocar", escreve a pasta do cofre novo, escolhe como começar, digita **trocar** e confirma. O cofre de agora não é tocado: para voltar, troque de novo.', claude: 'Passa a ler e escrever só na pasta nova.', como: 'a instalação do primeiro uso, que grava a pasta no `config.json` da ponte' },
     ],
   };

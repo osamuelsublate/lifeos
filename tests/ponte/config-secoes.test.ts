@@ -143,8 +143,19 @@ describe("servidor local e zona de perigo", () => {
     expect(r.corpo.apagadas.notificacoes).toBe(1);
     expect((m.ctx.db.prepare("SELECT COUNT(*) AS n FROM notificacoes").get() as { n: number }).n).toBe(0);
     expect(existsSync(join(m.cofre, "ideias/fica.md"))).toBe(true);
-    // recomeçar só vale para o cofre de demonstração
-    const d = await m.pedir("POST", "/api/servidor/perigo", { acao: "demonstracao", confirmacao: "recomeçar" });
-    expect(d.status).toBe(409);
+  });
+
+  it("voltar a demonstração ao início usa o serviço `demonstracao`; sem ele, 501", async () => {
+    const sem = await m.pedir("POST", "/api/servidor/perigo", { acao: "demonstracao", confirmacao: "recomeçar" });
+    expect(sem.status).toBe(501);
+    expect(sem.corpo.erro.mensagem).toContain("serviço de demonstração");
+    let chamadas = 0;
+    m.ctx.servicos.set("demonstracao", { semear: async () => ({}), reiniciar: async () => (chamadas++, { arquivos: 3 }) });
+    expect((await m.pedir("POST", "/api/servidor/perigo", { acao: "demonstracao", confirmacao: "sim" })).status).toBe(400);
+    expect(chamadas).toBe(0);
+    const r = await m.pedir("POST", "/api/servidor/perigo", { acao: "demonstracao", confirmacao: "Recomeçar" });
+    expect(r.status).toBe(200);
+    expect(r.corpo).toMatchObject({ acao: "demonstracao", resultado: { arquivos: 3 }, recarregar: true });
+    expect(chamadas).toBe(1);
   });
 });
