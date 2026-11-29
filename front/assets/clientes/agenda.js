@@ -226,10 +226,12 @@ function enviarTarefa(t, st, c) {
   }, (e) => {
     st.voo = false;
     // a ponte continua com `st.base`; só os campos desta edição voltam (e o que mudou enquanto ela voava ainda sai)
-    const voltaram = foto ? desfazerCampos(t, foto, Object.keys(dif), c) : [];
-    const agora = campos(t);
-    for (const k of voltaram) st.base[k] = agora[k]; // o campo que voltou fica igual à base: não é mandado de novo
-    st.sig = json(st.base);
+    if (!foto) firmar(t, st); // sem foto (não acontece: toda tarefa nasce de uma resposta), fica como está, sem reenviar
+    else {
+      const voltaram = desfazerCampos(t, foto, Object.keys(dif), c), agora = campos(t);
+      for (const k of voltaram) st.base[k] = agora[k]; // o campo que voltou fica igual à base: não é mandado de novo
+      st.sig = json(st.base);
+    }
     falhou(`Não deu para salvar “${t.txt}”`, e); avisar();
   });
 }
