@@ -78,6 +78,8 @@ const gradeHab = () => (I.LIGADA ? I.gradeDeHabitos() || Array.from({ length: 52
 const nHab = () => (I.LIGADA ? I.habitosDiarios() || 1 : 6);
 // o Uso do plano com a ponte: os percentuais só quando o dado chega (nunca estimados do custo); o custo é estimativa
 const SEM_DADO = 'O Claude ainda não informou este limite (ele chega com o aviso de limite do Agent SDK). Sem o dado, o LifeOS não estima um percentual a partir do custo.';
+// o custo em dólares, como estimativa (o `app.usd` do protótipo devolve % do plano: com a ponte, seria um percentual inventado)
+const dolares = (v) => `US$ ${(Math.round(v * 100) / 100).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 function usoReal(el, { app, t }) {
   const pl = I.medidoresDoPlano(), nivel = (p) => (p >= 85 ? 'perigo' : p >= 60 ? 'atencao' : 'ok');
   const barra = (nome, m) => (m.pct === null
@@ -87,7 +89,7 @@ function usoReal(el, { app, t }) {
   const top = I.maisUsadosNaSemana(3);
   el.querySelector('#ini-uso').innerHTML = barra('Sessão atual', pl.sessao) + barra('Semana · todos os modelos', pl.semana)
     + (t === 'p' ? '' : barra('Semana · Opus', pl.opus))
-    + (t === 'g' || t === 'm' ? `<div class="wd-pl-top"><span>O que mais usou nesta semana <small class="suave">(custo estimado)</small></span>${top.map(([f, v]) => `<div><code>${app.esc(f)}</code><b>${app.usd(v)}</b></div>`).join('') || '<div class="suave">nada nos últimos 7 dias</div>'}</div>` : '')
+    + (t === 'g' || t === 'm' ? `<div class="wd-pl-top"><span>O que mais usou nesta semana <small class="suave">(custo estimado)</small></span>${top.map(([f, v]) => `<div><code>${app.esc(f)}</code><b>${dolares(v)}</b></div>`).join('') || '<div class="suave">nada nos últimos 7 dias</div>'}</div>` : '')
     + `<p class="wd-pl-pe">${pl.nome ? `Plano ${app.esc(pl.nome)} · ` : ''}sem cobrança por uso: os limites reiniciam sozinhos; os custos são estimativas</p>`;
 }
 
