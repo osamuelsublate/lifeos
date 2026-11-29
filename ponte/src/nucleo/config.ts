@@ -41,6 +41,16 @@ function inteiro(valor: string | undefined, padrao: number): number {
   return n;
 }
 
+/** O `<pastaDeConfig>/config.json` (instalação e Configurações → Servidor local), ou `{}`. */
+function arquivoDeConfig(pastaDeConfig: string): Record<string, unknown> {
+  try {
+    const c = JSON.parse(readFileSync(join(pastaDeConfig, "config.json"), "utf8")) as unknown;
+    return c && typeof c === "object" && !Array.isArray(c) ? (c as Record<string, unknown>) : {};
+  } catch {
+    return {};
+  }
+}
+
 /** A pasta do cofre escolhida na instalação (`config.json`), se houver. */
 export function cofreDoArquivo(pastaDeConfig: string): string | null {
   try {
@@ -54,7 +64,10 @@ export function cofreDoArquivo(pastaDeConfig: string): string | null {
 export function lerConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const pastaDeConfig = expandir(env.LIFEOS_CONFIG ?? "~/.config/lifeos");
   const doArquivo = env.LIFEOS_COFRE ? null : cofreDoArquivo(pastaDeConfig);
-  const motor = (env.LIFEOS_MOTOR ?? "claude") as Motor;
+  // o motor e o fuso escolhidos em Configurações ficam no config.json; a variável vence o arquivo
+  const arquivo = arquivoDeConfig(pastaDeConfig);
+  const doArquivoOuNada = (k: string) => (typeof arquivo[k] === "string" && (arquivo[k] as string).trim() ? (arquivo[k] as string).trim() : undefined);
+  const motor = (env.LIFEOS_MOTOR ?? doArquivoOuNada("motor") ?? "claude") as Motor;
   if (motor !== "claude" && motor !== "simulado") throw new Error(`LIFEOS_MOTOR inválido: ${motor}`);
   return {
     porta: inteiro(env.LIFEOS_PORTA, 7730),
@@ -65,7 +78,7 @@ export function lerConfig(env: NodeJS.ProcessEnv = process.env): Config {
     pastaDeConfig,
     pastaDoFront: expandir(env.LIFEOS_FRONT ?? join(raizDoRepo, "front")),
     motor,
-    fuso: env.LIFEOS_FUSO ?? "America/Sao_Paulo",
+    fuso: env.LIFEOS_FUSO ?? doArquivoOuNada("fuso") ?? "America/Sao_Paulo",
   };
 }
 
