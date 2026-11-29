@@ -1,6 +1,7 @@
 import yaml from "js-yaml";
 import { escreverNota } from "../ponte/src/cofre/formato.ts";
 import { slugDeTexto, slugDoArtefato } from "../ponte/src/artefatos/slug.ts";
+import { agParaQuando, Quando, quandoParaCron } from "../ponte/src/agendador/quando.ts";
 import type { EstadoDoPrototipo } from "./extrair.ts";
 import {
   DIAS_SEG, HOJE_PROTOTIPO, dataDeRotulo, dataLocal, deslocarMs, girarDia, hhmm, isoLocal, marcaDiaDaSemana, marcaSemana,
@@ -497,17 +498,10 @@ ${(s.exemplos ?? [s.nome]).map((x: string) => `- \`${x}\``).join("\n")}
   const MODELO = (m: string) => String(m || "sonnet").toLowerCase();
   for (const r of e.rotinas) {
     const ag = r.ag ?? { freq: "dia", hora: "09:00" };
-    const DIAS_CRON = ["seg", "ter", "qua", "qui", "sex", "sab", "dom"];
-    let quando: Record<string, unknown>, cron: string;
-    if (ag.freq === "horas") {
-      quando = { frequencia: "horas", a_cada: ag.cada, ...(ag.inicio ? { a_partir_de: hhmm(ag.inicio) } : {}) };
-      cron = ag.inicio ? `0 ${Array.from({ length: 24 / ag.cada }, (_, i) => ag.inicio + i * ag.cada).join(",")} * * *` : `0 */${ag.cada} * * *`;
-    } else {
-      const [h, m] = String(ag.hora).split(":").map(Number);
-      const dsem = ag.freq === "dia" ? DIAS_CRON : ag.freq === "uteis" ? DIAS_CRON.slice(0, 5) : [DIAS_CRON[ag.dia]!];
-      quando = { frequencia: ag.freq === "dia" ? "diaria" : ag.freq === "uteis" ? "dias_uteis" : "semanal", dias: dsem, hora: ag.hora };
-      cron = `${m} ${h} * * ${ag.freq === "dia" ? "*" : ag.freq === "uteis" ? "1-5" : (ag.dia + 1) % 7}`;
-    }
+    // o `ag` do protótipo no formato do agendador (as mesmas funções da ponte): "a cada 6 h" é `cada: 6`, e o cron sai
+    // de `quandoParaCron`, então a rotina valida e dispara como uma criada pela tela
+    const quando = Quando.parse(agParaQuando(ag));
+    const cron = quandoParaCron(quando);
     saida.push(yml(`.lifeos/rotinas/${r.id}.yaml`, {
       nome: r.nome, skill: r.skill ?? r.fluxo ?? r.nome, quando, cron, modelo: MODELO(r.modelo), teto_usd: 0.5, teto_mes_usd: r.teto ?? null, // o teto do protótipo é por mês
       livre: ["Read", "Grep", "Glob", "mcp__lifeos__entregar"], aprovacao: [], nunca: [], avisa: ["entrega", "problema"], ligada: true, perdida: "rodar",
