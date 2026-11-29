@@ -757,9 +757,10 @@ function render(el, app) {
     const txt = texto(), ent = entradas(arq.c, loja), men = mencoes(arq.c, loja), sai = saidas(arq, loja), tags = tagsDe(arq, loja);
     const hs = [...txt.matchAll(/^(#{2,3})\s+(.*)$/gm)].map((m) => [m[1].length, m[2]]);
     const hist = (COFRE.ligado ? commits(arq.c) : commits().filter((k) => k.arqs.some((a) => a.c === arq.c))).slice(0, 5);
-    const lendoLig = COFRE.ligado && !COFRE.ligacoes.has(arq.c), lendo = '<p class="mem-dica">Lendo as ligações…</p>';
+    // só as notas do cofre têm ligações no índice (as de exemplo que outra área ainda semeia, não)
+    const lendoLig = !!arq.daPonte && !COFRE.ligacoes.has(arq.c), lendo = '<p class="mem-dica">Lendo as ligações…</p>';
     if (lendoLig) C.carregarLigacoes(arq.c).catch(() => {}); // depois de uma mudança, as ligações são lidas de novo
-    if (COFRE.ligado && !COFRE.mencoes.has(arq.c)) C.carregarMencoes(arq.c).catch(() => {});
+    if (arq.daPonte && !COFRE.mencoes.has(arq.c)) C.carregarMencoes(arq.c).catch(() => {});
     // a linha do diff desta nota num commit (com a ponte, o diff chega quando você abre)
     const linhasDe = (k) => { const d = diffDe(k); if (!d) return null; return d.find((a) => a.c === arq.c)?.d || []; };
     d.innerHTML = `<div class="mem-dir-cab">${svg(icArq(arq.c))}<span>${esc(curto(arq.c))}</span></div>`
