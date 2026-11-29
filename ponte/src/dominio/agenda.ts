@@ -125,6 +125,8 @@ export const EntradaEvento = z
     nota: z.string().nullable(),
     escopo: z.enum(["este", "seguintes", "todos"]),
     ocorrencia: z.string().refine(dataValida, "data no formato AAAA-MM-DD"),
+    /** Os anexos que ficam (caminhos no cofre): tirar um anexo na janela grava a lista sem ele. Só os que já estavam. */
+    anexos: z.array(z.string()),
   })
   .partial();
 export type EntradaEvento = z.infer<typeof EntradaEvento>;
@@ -307,6 +309,8 @@ export function eventoParaApi(ev: EventoLido, agendas: Map<string, Agenda>, fuso
     dominio: (fm.dominio as string | null | undefined) ?? null,
     nota: (fm.nota as string | null | undefined) ?? null,
     serie_de: (fm.serie_de as string | undefined) ?? null,
+    /** O rótulo de um conflito marcado no cofre (o de demonstração traz `c1`…): dá o nome ao conflito que a ponte acha. */
+    conflito: typeof fm.conflito === "string" && fm.conflito ? fm.conflito : null,
   };
 }
 export type EventoApi = ReturnType<typeof eventoParaApi>;
@@ -497,6 +501,10 @@ export function criarServicoAgenda(ctx: Contexto) {
     if (e.proposto !== undefined) n.proposto = e.proposto;
     if (e.dominio !== undefined) n.dominio = e.dominio ?? undefined;
     if (e.nota !== undefined) n.nota = e.nota ?? undefined;
+    if (e.anexos !== undefined) {
+      const tinha = new Set(Array.isArray(atual?.anexos) ? (atual!.anexos as unknown[]).map(String) : []);
+      n.anexos = e.anexos.filter((a) => tinha.has(a));
+    }
     return limpar(n);
   }
   function validarEvento(fm: Record<string, unknown>) {
@@ -889,13 +897,14 @@ export function criarServicoAgenda(ctx: Contexto) {
         ini: string;
         fim: string;
         agenda?: string;
+        rotulo?: string | null;
       }
       const blocos: Bloco[] = [];
       for (const ev of evs) {
         if (ev.dia_todo || ev.ini === null) continue;
         const t0 = Date.parse(ev.inicio);
         const t1 = Date.parse(ev.termino);
-        blocos.push({ tipo: "evento", id: ev.id, titulo: ev.titulo, data: ev.data, t0, t1, ini: decHora(ev.ini), fim: partes(t1, fuso()).hora, agenda: ev.agenda });
+        blocos.push({ tipo: "evento", id: ev.id, titulo: ev.titulo, data: ev.data, t0, t1, ini: decHora(ev.ini), fim: partes(t1, fuso()).hora, agenda: ev.agenda, rotulo: ev.conflito });
       }
       for (const n of await lerTarefas(c)) {
         const t = tarefaParaApi(n);
@@ -917,7 +926,8 @@ export function criarServicoAgenda(ctx: Contexto) {
           if (b.t0 >= a.t1) break;
           if (b.t0 >= a.t1 || a.t0 >= b.t1) continue;
           if (a.tipo === b.tipo && a.id === b.id && a.data === b.data) continue; // o mesmo evento, repetido
-          const id = "c-" + createHash("sha1").update(`${a.tipo}:${a.id}:${a.data}|${b.tipo}:${b.id}:${b.data}`).digest("hex").slice(0, 10);
+          // os dois marcados no cofre com o mesmo rótulo (o cofre de demonstração): o conflito leva esse nome
+          const id = a.rotulo && a.rotulo === b.rotulo ? a.rotulo : "c-" + createHash("sha1").update(`${a.tipo}:${a.id}:${a.data}|${b.tipo}:${b.id}:${b.data}`).digest("hex").slice(0, 10);
           const comeco = Math.max(a.t0, b.t0);
           const p = partes(comeco, fuso());
           r.push({
