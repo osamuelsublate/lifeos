@@ -79,7 +79,9 @@ export class Servidor {
   private ativas() {
     const ex = this.execucoes();
     if (!ex) return { rodando: 0, fila: 0, aguardando: 0 };
-    const conta = (estado: string) => ex.listar({ estado, limite: 1000 }).length;
+    // as execuções semeadas pela demonstração (`demonstracao: true`) não rodam: paradas, na fila ou "rodando", são só o
+    // registro do protótipo e não seguram a Zona de perigo
+    const conta = (estado: string) => ex.listar({ estado, limite: 1000 }).filter((x) => !x.demonstracao).length;
     return { rodando: conta("rodando"), fila: conta("fila"), aguardando: conta("aguardando") };
   }
 
