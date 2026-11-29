@@ -500,8 +500,13 @@ function sugerir(c) {
   const [a, fa, b, fb] = fp[0] <= fq[0] ? [p, fp, q, fq] : [q, fq, p, fp];
   const nome = (it) => itemDoConflito(it)?.nome ?? itemDoConflito(it)?.txt ?? it.titulo;
   const dur = fb[1] - fb[0];
-  if (fa[1] + dur <= 23) return { alvo: b, ini: fa[1], fim: fa[1] + dur, texto: `Passar “${nome(b)}” para ${hh(fa[1])}–${hh(fa[1] + dur)}, depois de “${nome(a)}”.` };
-  if (fa[0] < fb[0]) return { alvo: a, ini: fa[0], fim: fb[0], texto: `Encurtar “${nome(a)}” para terminar às ${hh(fb[0])}.` };
+  // um respiro de 15 min entre os dois, arredondado para a meia hora (como o protótipo: a ligação depois do workshop
+  // das 15:30 vai para as 16:00; o almoço que bate com o futebol das 14:00 termina às 13:45)
+  const RESPIRO = 0.25;
+  const depois = Math.ceil((fa[1] + RESPIRO) * 2) / 2;
+  if (depois + dur <= 23) return { alvo: b, ini: depois, fim: depois + dur, texto: `Passar “${nome(b)}” para ${hh(depois)}–${hh(depois + dur)}, depois de “${nome(a)}”.` };
+  const termina = fb[0] - RESPIRO;
+  if (fa[0] < termina) return { alvo: a, ini: fa[0], fim: termina, texto: `Encurtar “${nome(a)}” para terminar às ${hh(termina)}.` };
   return null;
 }
 function marcarConflitos() {
