@@ -6,6 +6,7 @@ import type { EventoDoMotor, ExecucaoEmCurso, Motor } from "../../ponte/src/cont
 import { validarFrontmatter } from "../../ponte/src/contrato/notas.ts";
 import type { Autor, ServicoCofre } from "../../ponte/src/contrato/servicos.ts";
 import { entregaDe } from "../../ponte/src/motor/entregas-simuladas.ts";
+import { rotaDoArtefato, slugDoArtefato } from "../../ponte/src/artefatos/slug.ts";
 import { etapa, ponteDeTeste, type Ponte } from "./execucoes-ajuda.ts";
 // @ts-expect-error: o código congelado do protótipo é JavaScript sem tipos
 import { entregaDe as entregaDoPrototipo } from "../../semente/fonte/dados/entregas.js";
@@ -112,13 +113,27 @@ describe("a entrega sem `entregar` (§6.5)", () => {
   });
 });
 
+/**
+ * A entrega do protótipo com os artefatos como o cofre de demonstração os tem: o protótipo fala de um artefato pelo id
+ * antigo ("preco-passagem") e pela nota `memoria/artefatos/<Título>.md`; o cofre, pela pasta `artefatos/<slug>/`.
+ */
+function noCofre(e: { artefato?: string; onde: Array<[string, string]> }) {
+  const titulo = e.onde.map(([, rota]) => /^memoria\/artefatos\/(.+)\.md$/.exec(rota)?.[1]).find(Boolean);
+  if (!titulo) return e;
+  return {
+    ...e,
+    onde: e.onde.map(([rot, rota]) => [rot, rota === `memoria/artefatos/${titulo}.md` ? rotaDoArtefato(titulo) : rota]),
+    ...(e.artefato ? { artefato: slugDoArtefato(titulo) } : {}),
+  };
+}
+
 describe("as entregas do simulado são as do protótipo", () => {
   it("entregaDe() portado devolve o mesmo que o código congelado", () => {
     const base = { titulo: "x", inicio: Date.now(), etapas: [{ nome: "Extrato do banco", estado: "erro" }] };
     for (const fluxo of ["/planejar-semana", "/triagem-email", "Resumo do dia", "/check-financas", "/pagar-contas", "/agendar", "/compras", "/diario", "Vigia de passagens", "Vigia de preços", "/revisar-habitos", "/rascunho", "/treino", "/criar-skill", "/criar-app", "pedido avulso"]) {
       for (const estado of ["feito", "erro"]) {
         const r = { ...base, fluxo, estado, titulo: fluxo === "pedido avulso" ? "resuma meus e-mails" : `${fluxo} algo` };
-        expect(entregaDe(r)).toEqual(entregaDoPrototipo(r));
+        expect(entregaDe(r)).toEqual(noCofre(entregaDoPrototipo(r)));
       }
     }
   });
