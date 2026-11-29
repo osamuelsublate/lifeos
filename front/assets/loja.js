@@ -599,13 +599,17 @@ function agendarMuda(m) {
 
 // ------------------------------------------------------------------ os recursos centrais (só com a ponte)
 /** Junta as entregas da ponte às execuções; a entrega de uma execução que não veio na lista ganha uma execução mínima. */
-function costurarEntregas(lista) {
+/**
+ * Costura as entregas da ponte nas execuções. `preencher`: só põe a entrega onde falta (a lista das execuções já traz a
+ * entrega de cada uma, mais nova que a do `GET /api/estado`: o "lida" dela não pode voltar atrás).
+ */
+function costurarEntregas(lista, { preencher = false } = {}) {
   const principal = new Map();
   for (const e of lista) { const k = String(e.execucao); if (!principal.has(k) || e.id === k) principal.set(k, e); }
   let novas = false;
   for (const [k, e] of principal) {
     const r = execucoes.find((x) => x.id === k);
-    if (r) { if (!r.entrega) r.entrega = daLoja(e); else if (r.entrega.id === e.id) r.entrega.lida = !!e.lida; continue; }
+    if (r) { if (!r.entrega) r.entrega = daLoja(e); else if (r.entrega.id === e.id && !preencher) r.entrega.lida = !!e.lida; continue; }
     execucoes.push(normalizar({ id: k, titulo: e.titulo, fluxo: e.fluxo || 'pedido avulso', gatilho: e.gatilho || 'você', modelo: '', estado: e.tipo === 'problema' ? 'erro' : 'feito',
       inicio: e.quando, fim: e.quando, decisao: e.decisao || null, entrega: daLoja(e), parcial: true }));
     novas = true;
@@ -636,7 +640,7 @@ const CENTRAIS = {
       if (!Array.isArray(lista)) return;
       const ficam = execucoes.filter((x) => x.provisoria);
       trocar(execucoes, [...ficam, ...lista.map((x) => normalizar(copia(x)))]);
-      const ent = loja.estadoDaPonte?.entregas; if (Array.isArray(ent)) costurarEntregas(ent);
+      const ent = loja.estadoDaPonte?.entregas; if (Array.isArray(ent)) costurarEntregas(ent, { preencher: true });
     },
     aplicar({ op, id, dado }) {
       if (op === 'recarregar') return void recarregar('execucoes');
@@ -646,10 +650,17 @@ const CENTRAIS = {
   },
   entregas: {
     lote: true,
-    carregar(lista) { if (Array.isArray(lista)) costurarEntregas(lista); },
+    carregar(lista) {
+      if (!Array.isArray(lista)) return;
+      // a lista guardada é a que costura as entregas das execuções fora das recentes quando elas são lidas de novo
+      if (loja.estadoDaPonte) loja.estadoDaPonte.entregas = lista;
+      costurarEntregas(lista);
+    },
     aplicar({ op, dado }) {
       if (op === 'recarregar') return void recarregar('entregas');
       if (!dado?.execucao) return;
+      const guardadas = loja.estadoDaPonte?.entregas;
+      if (Array.isArray(guardadas)) { const k = guardadas.findIndex((x) => x.id === dado.id); if (k >= 0) guardadas[k] = { ...guardadas[k], ...dado }; else guardadas.unshift(dado); }
       const r = execucoes.find((x) => x.id === String(dado.execucao));
       if (!r) { if (op === 'criou') atualizar(dado.execucao); return; }
       if (r.entrega?.id === dado.id) Object.assign(r.entrega, daLoja(dado));
