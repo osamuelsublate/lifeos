@@ -54,7 +54,7 @@ function render(el, app) {
     barra.parentElement.hidden = !lim;
     if (lim) barra.style.width = Math.min(100, Number(lim.semana?.pct) || 0) + '%';
     uso.innerHTML = `<span title="${TITULO_DO_CUSTO}">${usdTxt(gastoSemana)} estimados em ${semana.length} ${semana.length === 1 ? 'execução' : 'execuções'} nesta semana</span> · `
-      + (lim ? `sessão atual em ${lim.sessao.pct}%` : `<span title="O Claude Code ainda não mandou o limite do plano (SDKRateLimitEvent). O LifeOS não calcula um percentual a partir do custo.">sessão atual: —</span>`);
+      + (lim && Number.isFinite(Number(lim.sessao?.pct)) ? `sessão atual em ${lim.sessao.pct}%` : `<span title="O Claude Code ainda não mandou o limite do plano (SDKRateLimitEvent). O LifeOS não calcula um percentual a partir do custo.">sessão atual: —</span>`);
   };
   desenhar();
   el.querySelector('#cl-pedir').addEventListener('click', () => app.abrirPaleta());
