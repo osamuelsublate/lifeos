@@ -83,7 +83,9 @@ test("máquina limpa: o assistente cria o cofre de demonstração e o menu do pe
   expect(existsSync(join(casa, "lifeos", ".git"))).toBe(true);
   expect(JSON.parse(readFileSync(join(casa, ".config", "lifeos", "config.json"), "utf8"))).toMatchObject({ motor: "simulado" });
 
-  await page.locator(".bv").locator("xpath=ancestor::div[contains(@class,'janela')]").locator("[data-fechar]").first().click();
+  // fecha as boas-vindas pelo teclado (no viewport menor da bateria, o chat flutuante cobre o "Explorar sozinho")
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".bv")).toHaveCount(0);
   await page.click("#btn-eu");
   await page.click("#m-guia");
   await expect(page.locator(".guia-cap")).toHaveCount(42);
