@@ -22,8 +22,12 @@ test("modo de demonstração, data real e nada do protótipo no cache", async ({
   await abrir(page, ponte);
   await expect(page.locator("#topo-demo")).toBeVisible();
   await expect(page.locator("#topo-demo")).toHaveText(/Demonstração · motor simulado/);
-  // as execuções de exemplo do protótipo não entram: o cache é o da ponte
-  expect(await naLoja(page, (l) => l.execucoes.filter((r: any) => Number(r.id) < 1037).length)).toBe(0);
+  // o cache é o da ponte: toda execução da loja existe na ponte (as do protótipo só entram porque o cofre de
+  // demonstração as semeia no SQLite, com os mesmos ids; o front não inventa nenhuma)
+  const daLoja: string[] = await naLoja(page, (l) => l.execucoes.map((r: any) => String(r.id)).filter((id: string) => !id.startsWith("novo-")));
+  const resp = (await ponte.api("GET", "/api/execucoes?limite=1000")) as any[] | { execucoes: any[] };
+  const daPonte = new Set<string>((Array.isArray(resp) ? resp : resp.execucoes).map((r) => String(r.id)));
+  expect(daLoja.filter((id) => !daPonte.has(id))).toEqual([]);
   // a data é a de hoje, no fuso da ponte (nada de 26/11/2026 fixo)
   const hoje = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
   expect(await naLoja(page, (l) => l.hoje())).toBe(hoje);
