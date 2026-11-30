@@ -243,3 +243,15 @@ a.rotulo.feito:hover { text-decoration: none; filter: brightness(1.1); }
 .ent-feito li { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 52ch; }
 .ent-feito li::before { content: '· '; }
 .ent-fim { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+
+/* ------------------------------------------------------------------ a tela desenhada pelo Claude (vista, docs/apps-vista.md) */
+.ap-vista { display: block; width: 100%; height: 480px; border: 0; background: transparent; }
+.ap-vista-titulo .acoes { align-items: center; flex-wrap: wrap; justify-content: flex-end; }
+.ap-vista-titulo .btn-ic.on { color: var(--marca); border-color: var(--marca-borda); background: var(--marca-sutil); }
+.ap-vista-info { margin-bottom: 16px; animation: entra .2s ease both; }
+.ap-vista-info-corpo { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 0 24px; padding: 0 16px; }
+.ap-vista-info-corpo.lateral > section, .ap-vista-info-corpo.lateral > section:first-child { padding: 14px 0; border-bottom: 0; }
+@media (max-width: 760px) { .ap-vista-titulo { flex-wrap: wrap; } .ap-vista-titulo .acoes { margin-left: 0; justify-content: flex-start; } }
+/* o widget desenhado pelo Claude: o iframe preenche o cartão do Início (o cabeçalho do widget fica) */
+.wd-corpo:has(.wd-app-vista) { padding: 0; overflow: hidden; }
+.wd-app-vista { display: block; width: 100%; height: 100%; border: 0; background: transparent; }

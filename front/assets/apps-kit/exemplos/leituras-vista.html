@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Leituras</title>
+<style>
+  .le-livro .k-titulo { font-size: 15px; }
+  .le-capa { width: 44px; height: 60px; border-radius: 4px 8px 8px 4px; display: grid; place-items: center; flex: none;
+    color: var(--k-cor); background: linear-gradient(135deg, var(--k-cor-sutil), var(--bg-sutil)); border: 1px solid var(--borda-sutil); font-weight: 600; }
+</style>
+</head>
+<body>
+<main class="k-pagina" id="tela"></main>
+<script>
+(async () => {
+  const tela = document.getElementById('tela');
+  const livros = (await lifeos.notas()).filter((n) => n.fm && n.fm.titulo);
+  const de = (s) => livros.filter((n) => String(n.fm.status || '').toLowerCase() === s);
+  const lendo = de('lendo'), fila = de('fila'), ano = lifeos.hoje.slice(0, 4);
+  const lidos = de('lido').sort((a, b) => String(b.fm.terminei || '').localeCompare(String(a.fm.terminei || '')));
+  const noAno = lidos.filter((n) => String(n.fm.terminei || '').startsWith(ano));
+  const paginas = noAno.reduce((s, n) => s + (K.numero(n.fm.paginas) || 0), 0);
+  const notas = lidos.map((n) => K.numero(n.fm.nota)).filter(Number.isFinite);
+  const media = notas.length ? notas.reduce((a, b) => a + b, 0) / notas.length : null;
+  const iniciais = (t) => String(t).split(/\s+/).filter((p) => p.length > 2).slice(0, 2).map((p) => p[0].toUpperCase()).join('') || '·';
+
+  if (!livros.length) {
+    tela.innerHTML = K.html`<div class="k-vazio">${K.icone('livro')}<h3>A estante está vazia</h3>
+      <p>Conte ao Claude o que você está lendo ("comecei O Avesso da Pele") e o livro aparece aqui.</p>
+      <button class="k-botao k-pri" data-k-ajustar="">${K.icone('mais')}Contar o que estou lendo</button></div>`;
+    return;
+  }
+
+  tela.innerHTML = K.html`
+    <section class="k-hero k-feito k-entra">
+      <div class="k-hero-ic">${K.icone('livro')}</div>
+      <div class="k-hero-corpo">
+        <p class="k-hero-titulo">Leituras de ${ano}</p>
+        <p class="k-hero-valor">${noAno.length}<small>${noAno.length === 1 ? 'livro lido' : 'livros lidos'}</small></p>
+        <p class="k-hero-legenda">${K.num(paginas, { casas: 0 })} páginas <span class="k-suave">· ${lendo.length} em andamento · ${fila.length} na fila</span></p>
+      </div>
+      <div class="k-hero-lado">
+        ${media != null ? K.html`<div class="k-stat"><span class="k-stat-rotulo">nota média</span><span class="k-stat-valor">${K.num(media, { casas: 1 })}<small>de 5</small></span>${K.estrelas(media)}</div>` : ''}
+      </div>
+    </section>
+
+    ${lendo.length ? K.html`<section class="k-secao">
+      <div class="k-secao-cab"><h2 class="k-titulo">${K.icone('marcador')}Lendo agora</h2></div>
+      <div class="k-grade" style="--k-min: 260px">
+        ${lendo.map((n) => { const f = n.fm, p = Math.min(100, ((K.numero(f.pagina) || 0) / (K.numero(f.paginas) || 1)) * 100);
+          return K.html`<button class="k-cartao le-livro k-feito" data-k-abrir="${n.caminho}">
+            <div class="k-linha" style="flex-wrap:nowrap;gap:12px"><span class="le-capa">${iniciais(f.titulo)}</span>
+              <div class="k-pilha k-p" style="min-width:0"><span class="k-titulo k-corta">${f.titulo}</span><span class="k-sub k-corta">${f.autor || ''}</span>
+                ${f.comecei ? K.html`<span class="k-sub">começou ${K.ha(f.comecei)}</span>` : ''}</div></div>
+            <div><div class="k-barra-rotulos"><span>página <b>${K.num(f.pagina, { casas: 0 })}</b> de ${K.num(f.paginas, { casas: 0 })}</span><b>${K.pct(p)}</b></div>
+              <div class="k-barra k-feito"><i style="--v:${p}%"></i></div></div>
+          </button>`; })}
+      </div></section>` : ''}
+
+    <div class="k-grade k-lado">
+      <section class="k-secao">
+        <div class="k-secao-cab"><h2 class="k-titulo">Lidos</h2><span class="k-sub">${K.plural(lidos.length, 'livro')}</span></div>
+        ${lidos.length ? K.html`<div class="k-lista">${lidos.map((n) => K.html`
+          <button class="k-item" data-k-abrir="${n.caminho}">
+            <span class="k-item-ic k-sucesso">${K.icone('check')}</span>
+            <span class="k-item-corpo"><span class="k-item-tit">${n.fm.titulo}</span><span class="k-item-sub">${n.fm.autor || ''}${n.fm.terminei ? ` · terminou em ${K.data(n.fm.terminei, { curta: true })}` : ''}</span></span>
+            <span class="k-item-fim">${n.fm.nota ? K.estrelas(n.fm.nota) : ''}</span>
+          </button>`)}</div>` : K.html`<p class="k-sub">Nenhum livro terminado ainda.</p>`}
+      </section>
+      <section class="k-secao">
+        <div class="k-secao-cab"><h2 class="k-titulo">Na fila</h2><span class="k-sub">${K.plural(fila.length, 'livro')}</span></div>
+        ${fila.length ? K.html`<div class="k-lista">${fila.map((n) => K.html`
+          <button class="k-item" data-k-abrir="${n.caminho}">
+            <span class="k-item-ic k-neutro">${K.icone('livro')}</span>
+            <span class="k-item-corpo"><span class="k-item-tit">${n.fm.titulo}</span><span class="k-item-sub">${n.fm.autor || ''}</span></span>
+          </button>`)}</div>` : K.html`<p class="k-sub">A fila está vazia.</p>`}
+        <button class="k-botao" data-k-rodar="${lifeos.app.skill}">${K.icone('brilho')}Sugerir o próximo</button>
+      </section>
+    </div>`;
+})();
+</script>
+</body>
+</html>

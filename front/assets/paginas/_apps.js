@@ -13,6 +13,8 @@ export const APPS = [];
 export const appDoManifesto = (m) => ({
   id: m.slug, nome: m.nome, ic: m.icone || 'apps', desc: m.descricao, skill: m.skill, categoria: m.categoria || '', pasta: m.pasta,
   skills: m.skills?.length ? m.skills : [m.skill], notas: m.notas ?? null, manifesto: m,
+  // a tela e o widget desenhados pelo Claude (docs/apps-vista.md): `vista.html` e `widget.html` do app
+  vista: !!m.vista, widgetVista: !!(m.widget_vista ?? m.widgetVista),
 });
 
 // apps fixados no menu principal (entram antes da aba Apps). Com a ponte, a lista mora nas preferências
@@ -33,6 +35,9 @@ function avisarCasca(v) {
   guardarLocal(v);
   document.dispatchEvent(new CustomEvent('lifeos:apps-fixados', { detail: v }));
 }
+
+/** Um app excluído sai do menu fixado na hora (a ponte já tirou das preferências). */
+export function esquecerFixado(id) { if (lidos().includes(id)) avisarCasca(lidos().filter((x) => x !== id)); }
 
 /**
  * Fixa ou solta um app. Otimista: o menu muda na hora; com a ponte, `PATCH /api/apps/:slug` grava, e se a ponte

@@ -1,0 +1,17 @@
+/* Só da vitrine (não vai para as vistas). */
+.vt-topo { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 24px;
+  background: var(--bg-inset); border-bottom: 1px solid var(--borda-sutil); }
+.vt-pagina { max-width: 1120px; margin: 0 auto; padding: 24px; }
+.vt-bloco { display: grid; gap: 12px; padding-top: 8px; }
+.vt-bloco > header { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; border-bottom: 1px solid var(--borda-sutil); padding-bottom: 6px; }
+.vt-bloco > header h2 { font-size: 18px; }
+.vt-bloco > header code { font-size: 11px; }
+.vt-icones { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; }
+.vt-icones figure { display: grid; justify-items: center; gap: 6px; padding: 10px 4px; border-radius: var(--r); font-size: 11px; color: var(--fg-suave); }
+.vt-icones figure:hover { background: var(--bg-hover); color: var(--fg); }
+.vt-widgets { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; }
+.vt-widget { border: 1px solid var(--borda); border-radius: var(--r-g); overflow: hidden; background: var(--bg); }
+.vt-widget > p { font-size: 11px; color: var(--fg-suave); padding: 6px 10px; border-bottom: 1px solid var(--borda-sutil); background: var(--bg-sutil); }
+.vt-widget .k-widget { height: var(--h); }
+.vt-api td:first-child { white-space: nowrap; }
+.vt-toast { position: fixed; right: 16px; bottom: 16px; padding: 10px 14px; border-radius: var(--r); background: var(--bg-sobre); border: 1px solid var(--borda); box-shadow: var(--sombra); }

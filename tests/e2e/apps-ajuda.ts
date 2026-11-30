@@ -35,7 +35,8 @@ async function esperar(url: string, ms = 60000) {
   }
 }
 
-export async function subirPonteDeApps(porta: number, op: { relogio?: string } = {}): Promise<PonteDeApps> {
+/** `comeco`: o cofre de demonstração (padrão) ou o vazio (o `cofre-modelo/`, mais rápido de subir). */
+export async function subirPonteDeApps(porta: number, op: { relogio?: string; comeco?: "demonstracao" | "vazio" } = {}): Promise<PonteDeApps> {
   const raiz = mkdtempSync(join(tmpdir(), "lifeos-apps-e2e-"));
   const config = join(raiz, "config"), dados = join(raiz, "dados"), cofre = join(raiz, "cofre");
   const url = `http://127.0.0.1:${porta}`;
@@ -70,8 +71,8 @@ export async function subirPonteDeApps(porta: number, op: { relogio?: string } =
     if (!r.ok) throw new Error(`${metodo} ${caminho}: ${r.status} ${t}`);
     return t ? JSON.parse(t) : null;
   };
-  // o cofre de demonstração, gerado na hora (no dia do relógio da ponte)
-  await api("POST", "/api/instalacao", { pasta: cofre, comeco: "demonstracao" });
+  // o cofre de demonstração, gerado na hora (no dia do relógio da ponte), ou o vazio
+  await api("POST", "/api/instalacao", { pasta: cofre, comeco: op.comeco ?? "demonstracao" });
   return {
     url,
     token,
