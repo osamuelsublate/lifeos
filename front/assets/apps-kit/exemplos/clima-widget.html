@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Clima</title>
+</head>
+<body>
+<main class="k-widget" id="w"></main>
+<script>
+(async () => {
+  const w = document.getElementById('w');
+  const dias = (await lifeos.notas()).filter((n) => n.fm && n.fm.data).sort((a, b) => String(a.fm.data).localeCompare(String(b.fm.data)));
+  const hoje = dias.find((n) => K.dias(n.fm.data) === 0);
+  if (!hoje) {
+    w.classList.add('k-centro');
+    w.innerHTML = K.html`${K.icone('sol-nuvem', { tamanho: 40, classe: 'k-fraco' })}
+      <p class="k-widget-legenda">Sem a previsão de hoje</p>
+      <button class="k-botao k-p" data-k-rodar="${lifeos.app.skill}">${K.icone('atualizar')}Buscar</button>`;
+    return;
+  }
+  const h = hoje.fm, graus = (v) => K.num(v, { casas: 0, unidade: '°' });
+  const icone = (d) => K.iconeDoClima(d.codigo ?? d.condicao);
+  // no tamanho médio cabem 3 dias; no grande, 5
+  const depois = dias.filter((n) => K.dias(n.fm.data) > 0).slice(0, lifeos.tamanho && lifeos.tamanho.largura >= 6 ? 5 : 3);
+  w.innerHTML = K.html`
+    <div class="k-widget-topo">
+      ${K.icone(icone(h), { colorido: true, titulo: h.condicao })}
+      <div class="k-pilha k-p" style="min-width:0">
+        <span class="k-widget-valor">${K.num(h.agora ?? h.max, { casas: 0 })}<small>°C</small></span>
+        <span class="k-widget-legenda">${h.condicao || ''}</span>
+      </div>
+    </div>
+    <div class="k-dias k-se-m">
+      ${depois.map((n) => K.html`<div class="k-dia"><span class="k-dia-nome">${K.data(n.fm.data, { curta: true })}</span>
+        ${K.icone(icone(n.fm), { colorido: true, titulo: n.fm.condicao })}
+        <span class="k-dia-valor">${graus(n.fm.max)} <span class="k-dia-sub">${graus(n.fm.min)}</span></span></div>`)}
+    </div>
+    <div class="k-widget-pe">
+      <span>máx <b class="k-forte">${graus(h.max)}</b> · mín <b class="k-forte">${graus(h.min)}</b></span>
+      ${K.numero(h.chuva_chance) >= 30 ? K.html`<span class="k-chip k-link k-direita">${K.icone('guarda-chuva')}${K.pct(h.chuva_chance)}</span>` : ''}
+    </div>`;
+})();
+</script>
+</body>
+</html>

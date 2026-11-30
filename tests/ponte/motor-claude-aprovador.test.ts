@@ -149,7 +149,16 @@ describe("motor-claude: canUseTool com a tabela de origens (usa decidir)", () =>
         ex.colunas = { ...colunas, livre: ["Bash"] };
         expect((await negar(origem, "Bash", { command: "ls" }, ex)).behavior).toBe("deny");
       });
-      // decisão de 30/11/2026: num pedido da pessoa (voce), apagar por conector vale; nos outros, nunca
+      // num pedido da pessoa (voce), apagar por conector para em Aprovações (não tem lixeira; revisão de 30/11); nos outros, nunca
+      if (origem === "voce")
+        it("voce: ferramenta de apagar de um conector pede a aprovação, mesmo livre", async () => {
+          const ex = execucao(origem);
+          ex.colunas = { ...colunas, livre: ["mcp__claude_ai_Google_Calendar__*"] };
+          const { servicos, avisos } = dubles({ aprovado: false });
+          const r = await criarAprovador(ex, RAIZ, servicos, avisos, new Licencas())("mcp__claude_ai_Google_Calendar__delete_event", { eventId: "e1" }, opcoes());
+          expect(servicos.pedirAprovacao).toHaveBeenCalledWith("mcp__claude_ai_Google_Calendar__delete_event", { eventId: "e1" }, expect.anything());
+          expect(r.behavior).toBe("deny");
+        });
       if (origem !== "voce")
         it(`${origem}: ferramenta de apagar de um conector é negada`, async () => {
           const ex = execucao(origem);

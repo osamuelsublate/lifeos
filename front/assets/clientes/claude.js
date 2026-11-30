@@ -300,6 +300,79 @@ export async function rodarRotina(r) {
   } catch (e) { falhou(`${r.nome} não rodou`, e); return null; }
 }
 
+// ------------------------------------------------------------------ excluir (vai para a lixeira, restaurável)
+/** As três skills de manutenção (`SKILLS_DE_MANUTENCAO` na ponte): a agenda e o e-mail dependem delas, não se excluem. */
+export const SKILLS_DE_MANUTENCAO = new Set(['/aplicar-acoes', '/espelhar-agenda', '/espelhar-email']);
+export const skillDeManutencao = (s) => SKILLS_DE_MANUTENCAO.has('/' + String(s?.slug || s?.nome || '').replace(/^\//, ''));
+
+/**
+ * Tira um item de uma lista do cache na hora (escrita otimista) e chama a ponte. Se a ponte recusar, o item volta para
+ * o mesmo lugar e a promessa rejeita com o erro (a página mostra o toast com a mensagem da ponte).
+ */
+async function excluirDaLista(arr, item, chamada) {
+  const k = arr.indexOf(item);
+  if (k >= 0) arr.splice(k, 1);
+  loja.avisar();
+  try {
+    return await chamada();
+  } catch (e) {
+    if (k >= 0 && !arr.includes(item)) arr.splice(Math.min(k, arr.length), 0, item);
+    loja.avisar();
+    throw e;
+  }
+}
+/** `DELETE /api/rotinas/:id`: o YAML vai para a lixeira e o agendador esquece a rotina. Resolve com `{ idLixeira }`. */
+export function excluirRotina(r) {
+  if (!LIGADA) return excluirDaLista(loja.rotinas, r, async () => ({ idLixeira: null }));
+  return excluirDaLista(loja.rotinas, r, async () => {
+    const x = await ponte.del(`/api/rotinas/${encodeURIComponent(r.id)}`);
+    HISTORICOS.delete(r.id);
+    return x;
+  });
+}
+/** `DELETE /api/skills/:nome`: a pasta da skill vai para a lixeira. As de manutenção a ponte recusa (403). */
+export function excluirSkill(s) {
+  if (!LIGADA) return excluirDaLista(loja.skills, s, async () => ({ idLixeira: null }));
+  return excluirDaLista(loja.skills, s, async () => {
+    const x = await ponte.del(`/api/skills/${encodeURIComponent(s.slug)}`);
+    PAGINAS.delete(s.slug);
+    return x;
+  });
+}
+/** "Desfazer" no aviso: `POST /api/restaurar` traz o item de volta do mesmo jeito que Memória › Lixeira. */
+export async function restaurarDaLixeira(id) {
+  const r = await ponte.post('/api/restaurar', { id });
+  await Promise.all([recarregar('skills'), recarregar('rotinas')]);
+  return r;
+}
+if (LIGADA) {
+  // restaurar pela Lixeira (aqui ou em Memória) devolve uma skill ou uma rotina: a ponte só avisa a lixeira, então as
+  // duas listas se releem (a das rotinas o agendador também avisa, quando vê o arquivo de volta)
+  let espera = null;
+  ponte.em('muda', (m) => {
+    if (m?.recurso !== 'lixeira' || m.op !== 'removeu') return;
+    clearTimeout(espera);
+    espera = setTimeout(() => { recarregar('skills'); recarregar('rotinas'); }, 150);
+  });
+}
+/**
+ * O aviso de "foi para a lixeira", com "Desfazer" (quando há o item da lixeira). O aviso vive em `#toasts`, fora da
+ * página (que já saiu): o clique é ouvido no próprio aviso.
+ */
+export function avisarExcluido(app, html, idLixeira, nome) {
+  app.toast(`${html}${idLixeira ? ` <a href="#" data-desfazer-lixeira="${app.esc(idLixeira)}">Desfazer</a>` : ''}`, 8000);
+  const t = document.querySelector('#toasts .toast:last-child');
+  t?.addEventListener('click', (e) => {
+    const a = e.target.closest('[data-desfazer-lixeira]'); if (!a) return;
+    e.preventDefault();
+    t.remove();
+    restaurarDaLixeira(a.dataset.desfazerLixeira).then(
+      () => app.toast(`<b>${app.esc(nome)}</b> voltou da lixeira.`),
+      (err) => app.toast(`${app.esc(nome)} não voltou da lixeira: ${app.esc(err?.message || 'a ponte recusou.')}`, 6000, { erro: true }),
+    );
+  });
+}
+
 // ------------------------------------------------------------------ execuções
 /** O "comando equivalente" (`GET /api/execucoes/:id/comando`), com o teto e o limite de turnos da execução. */
 export function comandoDaExecucao(id) {

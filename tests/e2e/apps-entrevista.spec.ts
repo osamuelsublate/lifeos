@@ -27,7 +27,7 @@ const ultima = (page: Page) => page.locator(".ent-msg.claude").last();
 test("do assunto ao app pronto, com o widget, e ele continua lá depois de recarregar", async ({ page }) => {
   await abrir(page, "apps");
   await page.click("#ap-novo");
-  await expect(passo(page)).toHaveText("pergunta 1 de 8");
+  await expect(passo(page)).toHaveText("pergunta 1");
   await page.fill("#ap-desc", "Vinhos: os que provei, nota e onde comprar");
   await page.keyboard.press("Enter");
   // a partir daqui quem pergunta é a ponte: a execução /criar-app está esperando a resposta
@@ -41,7 +41,7 @@ test("do assunto ao app pronto, com o widget, e ele continua lá depois de recar
     if (await decide.count()) await decide.click();
     else await page.click("#ap-responder"); // o nome: a caixa já vem com a sugestão
   }
-  await expect(passo(page)).toHaveText("pergunta 8 de 8");
+  await expect(passo(page)).toHaveText("pergunta 8");
   await expect(page.locator("#ap-desc")).toHaveValue("Vinhos");
   await page.click("#ap-responder");
   await expect(passo(page)).toHaveText("resumo");
@@ -77,7 +77,7 @@ test("voltar à primeira pergunta recomeça a execução; cancelar a cancela", a
   await page.keyboard.press("Enter");
   await expect(ultima(page)).toContainText("Certo, um app de Plantas");
   await page.click("#ap-voltar");
-  await expect(passo(page)).toHaveText("pergunta 1 de 8");
+  await expect(passo(page)).toHaveText("pergunta 1");
   await expect(page.locator("#ap-desc")).toHaveValue("Plantas: quando regar cada uma");
   const abertas = async () => {
     const r = (await ponte.api("GET", "/api/execucoes?limite=20")) as any;

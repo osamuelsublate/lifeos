@@ -12,8 +12,12 @@ import { DOMINIOS, dominio, pilulaDominio, DOMINIO_DA_PASTA } from '../dados/dom
 import { notaDoDia, continuar } from '../dados/cofre.js';
 import { vistasDoCofre } from './_memoria-vistas.js';
 import { I as TODOS_ICONES } from '../icons.js';
+import { APPS } from './_apps.js';
 import { artefatosDoCofre, embutidoHtml, novoArtefato } from './_memoria-artefatos.js';
 import { artefatoDaNota, criarArtefato, definirRenderNota, artefatos as listaArtefatos, TIPOS_ART } from '../dados/artefatos.js';
+
+/** O ícone de uma pasta: a de um app usa o `icone` do manifesto do app dono; as outras, o de PASTAS (ou a pasta). */
+const icPasta = (c) => APPS.find((a) => a.pasta && String(a.pasta).replace(/\/+$/, '') === c)?.ic || PASTAS[c]?.[0] || 'pasta';
 
 const RAIZ = '~/lifeos';
 // as notas que são o dado de uma tela (Agenda, E-mail, Diário, Finanças, Treino, Entregas): você muda por lá, ou pede ao Claude.
@@ -286,7 +290,7 @@ function render(el, app) {
       const c = pre + f.nome, on = c === caminho && vista === 'arquivos' || (!pre && vista === f.nome), livre = ehLivre(c);
       const fixa = FIXAS.includes(c); // a caixa de entrada e ideias/ não saem do lugar (mas recebem notas)
       if (f.dir) { const ab = E.pastas.has(c);
-        return `<a class="mem-no ${on ? 'on' : ''}" href="#/memoria/${atr(c)}" style="--n:${n}" title="${atr(PASTAS[c]?.[1] || c)}" ${livre ? `data-solta="${atr(c)}" ${fixa ? '' : `draggable="true" data-mover="${atr(c)}"`}` : ''}><button class="mem-chev ${ab ? 'ab' : ''}" data-pasta="${atr(c)}" title="${ab ? 'Recolher' : 'Abrir'}">${svg('seta')}</button>${livre && !pre && !fixa ? `<button class="mem-ic-btn" id="mem-ic-${atr(c.replace(/[^\w-]/g, '-'))}" data-icone="${atr(c)}" title="Trocar o ícone da pasta">${svg(PASTAS[c]?.[0] || 'pasta', 'mem-ic-pasta')}</button>` : svg(PASTAS[c]?.[0] || 'pasta', 'mem-ic-pasta')}<span>${esc(f.nome)}</span>${livre ? `<button class="mem-sub" data-subpasta="${atr(c)}" title="Nova subpasta em ${atr(f.nome)}">${svg('plus')}</button>` : ''}<small>${f.n}</small></a>${ab ? nivel(c + '/', n + 1) : ''}`; }
+        return `<a class="mem-no ${on ? 'on' : ''}" href="#/memoria/${atr(c)}" style="--n:${n}" title="${atr(PASTAS[c]?.[1] || c)}" ${livre ? `data-solta="${atr(c)}" ${fixa ? '' : `draggable="true" data-mover="${atr(c)}"`}` : ''}><button class="mem-chev ${ab ? 'ab' : ''}" data-pasta="${atr(c)}" title="${ab ? 'Recolher' : 'Abrir'}">${svg('seta')}</button>${livre && !pre && !fixa ? `<button class="mem-ic-btn" id="mem-ic-${atr(c.replace(/[^\w-]/g, '-'))}" data-icone="${atr(c)}" title="Trocar o ícone da pasta">${svg(icPasta(c), 'mem-ic-pasta')}</button>` : svg(icPasta(c), 'mem-ic-pasta')}<span>${esc(f.nome)}</span>${livre ? `<button class="mem-sub" data-subpasta="${atr(c)}" title="Nova subpasta em ${atr(f.nome)}">${svg('plus')}</button>` : ''}<small>${f.n}</small></a>${ab ? nivel(c + '/', n + 1) : ''}`; }
       const inval = COFRE.ligado && arquivo(c)?.valida === false; // a nota que não passa no schema do tipo: o aviso, com o motivo na dica
       return `<a class="mem-no arq ${on ? 'on' : ''}" href="#/memoria/${atr(c)}" style="--n:${n}" ${livre && !c.endsWith('CLAUDE.md') ? `draggable="true" data-mover="${atr(c)}"` : ''}>${svg(icArq(c))}<span>${esc(f.nome.replace(/\.md$/, ''))}</span>${f.nome.endsWith('.csv') ? '<small class="mem-ext">CSV</small>' : ''}${inval ? `<i class="mem-no-aviso" title="${atr('Propriedades inválidas: ' + (arquivo(c).motivos || []).join('; '))}">${svg('info')}</i>` : ''}</a>`;
     };
@@ -590,7 +594,7 @@ function render(el, app) {
         const ult = ps.map((pp) => ultima(pp, cs)).filter(Boolean).sort((a, b) => b.quando - a.quando)[0];
         return `<section class="mem-gav ${g}"><div class="mem-gav-cab">${svg(ex[2])}<h3>${esc(nome)}</h3><small>${ps.reduce((n, pp) => n + nPasta(pp), 0)} notas</small></div>
           <p>${ex[1]}</p>
-          <div class="mem-gav-pastas">${ps.map((pp) => `<a href="#/memoria/${atr(pp)}">${svg(PASTAS[pp]?.[0] || 'pasta')}<span>${esc(pp)}</span><small>${nPasta(pp)}</small></a>`).join('')}</div>
+          <div class="mem-gav-pastas">${ps.map((pp) => `<a href="#/memoria/${atr(pp)}">${svg(icPasta(pp))}<span>${esc(pp)}</span><small>${nPasta(pp)}</small></a>`).join('')}</div>
           ${ult ? `<div class="mem-gav-ult">${ult.autor === 'c' ? svg('sparkle', 'mem-ic-claude') : ''}<span>${esc(ult.msg || '')}</span><small>${ha(ult.quando)}</small></div>` : ''}</section>`; }).join('');
       return `<article class="mem-folha larga mem-casa">
         <form class="mem-casa-busca" id="mem-casa-busca" data-tour="mem.casa-busca" autocomplete="off">${svg('search')}<input id="mem-casa-q" placeholder="Abrir ou buscar uma nota…" aria-label="Abrir ou buscar uma nota">
@@ -621,7 +625,7 @@ function render(el, app) {
     const th = (k, nome, cls = '') => `<th class="${cls}"><button data-ord="${atr(k)}" title="Ordenar por ${atr(nome)}">${esc(nome)}${st.ord === k ? svg('arrowup', 'mem-ord ' + (st.dir < 0 ? 'desc' : '')) : ''}</button></th>`;
     const tipoDe = (k) => notas.map((a) => a.props.find((p) => p.k === k)).find(Boolean)?.t;
     return `<article class="mem-folha larga">
-      <header class="mem-pasta-cab" data-tour="mem.pasta-cab">${svg(PASTAS[caminho]?.[0] || 'pasta')}<div><h1 class="mem-titulo">${esc(caminho.split('/').pop())}</h1>
+      <header class="mem-pasta-cab" data-tour="mem.pasta-cab">${svg(icPasta(caminho))}<div><h1 class="mem-titulo">${esc(caminho.split('/').pop())}</h1>
         <p class="suave">${esc(PASTAS[caminho]?.[1] || 'Pasta')} · ${notas.length} ${notas.length === 1 ? 'arquivo' : 'arquivos'}${subs.length ? ` · ${subs.length} ${subs.length === 1 ? 'subpasta' : 'subpastas'}` : ''}</p></div></header>
       ${ap ? `<div class="aviso mem-app-dica" data-tour="mem.app-dica">${svg('apps', 'st marca')}<div>${ehNativa(ap[1]) ? 'A aba' : 'O app'} <a href="#/${ap[1]}"><b>${esc(ap[0])}</b></a> é uma tela sobre estas notas: cada linha abaixo é uma nota, cada coluna é uma propriedade dela.</div></div>` : ''}
       <div class="mem-base" data-tour="mem.tabela">
@@ -748,7 +752,7 @@ function render(el, app) {
         : 'Tudo o que o LifeOS sabe sobre a sua vida, em arquivos de texto no seu computador. O Claude lê daqui o contexto e guarda aqui o que faz.'}</p>
         <h4>Quem escreveu (7 dias)</h4><div class="prop"><i style="width:${pc}%;background:var(--marca)"></i><i style="width:${pv}%;background:var(--link)"></i></div>
         <div class="prop-leg"><span><i class="mem-pt" style="background:var(--marca)"></i> <b>Claude</b> ${pc}%</span><span><i class="mem-pt" style="background:var(--link)"></i> <b>você</b> ${pv}%</span></div>`)
-      + (pastaAtual && caminho ? '' : secao('ativas', 'pulso', 'Pastas mais ativas', null, `<div class="mem-lista-p">${ativas.map(([p, n]) => `<a href="#/memoria${p === 'raiz' ? '' : '/' + p}">${svg(PASTAS[p]?.[0] || 'pasta')}<span>${p}</span><small>${n}</small></a>`).join('')}</div>`))
+      + (pastaAtual && caminho ? '' : secao('ativas', 'pulso', 'Pastas mais ativas', null, `<div class="mem-lista-p">${ativas.map(([p, n]) => `<a href="#/memoria${p === 'raiz' ? '' : '/' + p}">${svg(icPasta(p))}<span>${p}</span><small>${n}</small></a>`).join('')}</div>`))
       + secao('recentes', 'clock', 'Últimas alterações', null, `<div class="mem-hist">${semana.slice(0, 6).map((k) => `<a href="#/memoria/${atr(k.arqs[0].c)}"><span>${esc(k.msg)}</span><small>${k.autor === 'c' ? 'Claude' : k.autor === 'l' ? esc(k.nome || 'LifeOS') : 'você'} · ${ha(k.quando)}</small></a>`).join('') || '<p class="mem-dica">Nada mudou nesta semana.</p>'}</div>`);
   }
   function desenharDir() {
@@ -1481,7 +1485,7 @@ const R = {
   artT: { sel: dt('art-t'), titulo: 'Filtrar pela forma', tipo: ['A'], voce: 'Fica só com uma forma: página, gráfico, calculadora, linha do tempo, 3D ou imagem. Clique de novo na forma, ou na grade, para ver todas.', claude: NADA },
   artGaleria: { sel: dt('art-galeria'), titulo: 'A galeria', tipo: ['A', 'C'], voce: 'Vê cada artefato em miniatura, rodando de verdade. Os fixados vêm primeiro; depois, os mexidos há menos tempo.', claude: 'Faz os artefatos a partir das notas e mantém os vivos em dia: uma skill que roda sempre dá ao dela uma versão nova a cada leitura.', como: 'cada artefato é um arquivo HTML sem nada de fora, com uma nota companheira em `artefatos/`' },
   artCard: { sel: dt('art-card'), titulo: 'Um cartão', tipo: ['A'], voce: 'Clique para abrir o artefato (Ctrl+clique: aba nova). O **alfinete** fixa no topo da galeria. Os selos dizem se é vivo ou retrato (e de quando), a versão, com quem está compartilhado, se espera o seu ok e se uma versão nova está sendo feita.', claude: NADA },
-  artNascer: { sel: dt('art-nascer'), titulo: 'Como nasce um artefato', tipo: ['B'], voce: 'Lê os quatro caminhos: pelo chat (o `+` do chat → Artefato) ou pelo `+` do cabeçalho → Novo artefato; de uma nota (Pedir ao Claude → Transformar em artefato); de uma tabela (Virar gráfico, numa pasta); ou de uma skill que mantém o dela.', claude: 'Lê as notas, escolhe a forma, monta e confere nos dois temas. O artefato chega em Entregas.' },
+  artNascer: { sel: dt('art-nascer'), titulo: 'Como nasce um artefato', tipo: ['B'], voce: 'Lê os quatro caminhos: pelo chat (o `+` do chat → Artefato) ou por Memória › Artefatos → Novo artefato; de uma nota (Pedir ao Claude → Transformar em artefato); de uma tabela (Virar gráfico, numa pasta); ou de uma skill que mantém o dela.', claude: 'Lê as notas, escolhe a forma, monta e confere nos dois temas. O artefato chega em Entregas.' },
   secArtTipos: { sel: naDir('sec-art-g-tipos'), titulo: 'Por forma', tipo: ['A'], voce: 'Vê quantos artefatos há de cada forma. Clique numa para filtrar a galeria por ela (de novo, tira o filtro).', claude: 'Nada: é contagem.' },
   secArtFora: { sel: naDir('sec-art-g-comp'), titulo: 'Fora do LifeOS', tipo: ['A'], voce: 'Vê quais artefatos têm link ativo e com quem cada um foi compartilhado, e abre qualquer um.', claude: 'Nada: é contagem. Publicar sempre passa por Aprovações.' },
   secArtRegra: { sel: naDir('sec-art-g-regra'), titulo: 'A regra de publicar', tipo: ['A', 'B'], voce: 'Lê a regra: ver, ajustar e congelar é livre; publicar é agir fora do LifeOS.', claude: 'Faz a revisão de privacidade e para em Aprovações. O que sai é sempre um retrato, e você pode revogar o link.' },

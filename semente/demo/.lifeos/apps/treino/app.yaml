@@ -6,6 +6,8 @@ icone: dumbbell
 categoria: Saúde
 descricao: O plano da semana e a evolução das cargas
 pasta: treino/
+# a pasta vem com o app (a demonstração a semeia junto): excluir o app a leva para a lixeira
+pasta_criada: true
 skill: /treino
 skills: [/treino]
 rotinas: []

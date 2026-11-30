@@ -984,7 +984,7 @@ Com a ponte, nada disto é simulado: a contrapartida real de cada item está na 
 
 # Parte 5 · O tour destas telas
 
-O tour de cada rota abre pelo **?** do cabeçalho (ou pela tecla `?`). Regiões cujo elemento não está na tela são puladas sozinhas.
+O tour de cada rota abre pela tecla `?` (ou pelo perfil → "Boas-vindas e tour" → "Só o tour desta página"). Regiões cujo elemento não está na tela são puladas sozinhas.
 
 ## `entregas` (12 regiões)
 
@@ -1128,10 +1128,13 @@ pelo simulado. Para cada ferramenta que o Claude quer usar:
 | 3. Nunca | `Bash` (o LifeOS não dá shell ao Claude) e o que está na coluna Nunca: negado, com o motivo para o Claude. |
 | 4. Publicar | `mcp__lifeos__publicar_artefato` **sempre para**, mesmo pedido por você (a revisão de privacidade). |
 | 5. Livres | As ferramentas internas `entregar`, `notificar`, `propor`, `acao_resultado` e `rotina_criar`, as de leitura (`Read`, `Grep`, `Glob`, `TodoWrite`) e o que está na coluna Livre: seguem. `regra_ensinar`, `app_registrar` e `skill_gravar` nunca ficam livres por coluna (`NUNCA_LIVRES`). |
-| 6. O resto | Pede aprovação: num pedido seu ou numa sugestão, **o seu clique já é o ok** e segue; numa rotina ou tarefa, **para**. Ferramenta fora de qualquer coluna conta como "pede aprovação". |
+| 6. O resto | Pede aprovação: num pedido seu ou numa sugestão, **o seu clique já é o ok** e segue (numa sugestão, menos excluir e o que muda o LifeOS: regras, apps, skills); numa rotina ou tarefa, **para**. Ferramenta fora de qualquer coluna conta como "pede aprovação". |
 
-Regras com argumento (`Edit(/diario/**)`) casam pelo argumento. As ferramentas de apagar dos conectores nunca chegam ao
-Claude (vão em `disallowedTools`), menos no lote `/aplicar-acoes` que leva uma exclusão feita por você na tela.
+Regras com argumento (`Edit(/diario/**)`) casam pelo argumento. As ferramentas de apagar dos conectores não chegam ao
+Claude numa rotina, tarefa ou espelho (vão em `disallowedTools`). Num pedido seu, **param em Aprovações** (apagar no
+Google não tem lixeira: você vê o que vai sair e aprova num clique), menos no lote `/aplicar-acoes` que leva uma
+exclusão feita por você na tela. Depois que a execução leu de um conector, excluir uma pasta ou um app inteiro também
+para.
 
 ## 7.3 Entregas
 

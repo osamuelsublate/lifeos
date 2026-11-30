@@ -121,10 +121,6 @@ body.wd-mexendo iframe { pointer-events: none; }
   .wd .cena.skyline { height: 220px; }
   .wd-art { height: 520px; }
 }
-@media (max-width: 760px) {
-  .heroi .acoes { flex-wrap: wrap; }
-  .heroi .acoes [data-pedir="/planejar-semana"] { display: none; }
-}
 .wd-pergunta { margin: 0 0 8px; font-weight: 600; font-size: 15px; }
 .wd-faces { display: flex; gap: 4px; margin: 4px 0 12px; }
 .wd-faces a { padding: 3px; border-radius: 50%; color: var(--fg-fraco); }

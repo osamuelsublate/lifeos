@@ -52,9 +52,10 @@ const ehLoteDeAcoes = (ex: ExecucaoEmCurso) =>
   [ex.execucao.fluxo, ex.pedido.pedido].some((s) => (s ?? "").trim().split(/\s+/)[0] === "/aplicar-acoes");
 
 /**
- * Uma ferramenta de apagar de conector vale: no lote `/aplicar-acoes` que a lista em `opcoes.ferramentas` (a pessoa
- * apagou na tela), e num pedido dela (`origem: voce`, o chat): quem manda é ela (decisão de 30/11/2026). Numa
- * execução com a lista de ferramentas fechada (um espelho), só o que está na lista. Numa rotina ou tarefa, nunca.
+ * Uma ferramenta de apagar de conector pode ser usada (não sai em `disallowedTools`): no lote `/aplicar-acoes` que a
+ * lista em `opcoes.ferramentas` (a pessoa apagou na tela), e num pedido dela (`origem: voce`, o chat), mas aí cada
+ * chamada para em Aprovações (`decidirNaExecucao`). Numa execução com a lista de ferramentas fechada (um espelho), só
+ * o que está na lista. Numa rotina ou tarefa, nunca.
  */
 export function apagarPermitido(ex: ExecucaoEmCurso, ferramenta: string): boolean {
   if (ehLoteDeAcoes(ex)) return (ex.opcoes?.ferramentas ?? []).some((r) => casa(ferramenta, r));
@@ -74,9 +75,28 @@ export function restricaoDaExecucao(ex: ExecucaoEmCurso, ferramenta: string): st
   return null;
 }
 
-/** A decisão do `canUseTool`: restrições da execução, depois `decidirCom` com o caminho real. */
+/** Traz conteúdo de fora para o contexto: um conector (qualquer servidor MCP que não seja o `lifeos`) ou a web. */
+export const trazConteudoDeFora = (ferramenta: string) =>
+  (ferramenta.startsWith("mcp__") && !ferramenta.startsWith("mcp__lifeos__")) || ferramenta === "WebFetch" || ferramenta === "WebSearch";
+
+/**
+ * A decisão do `canUseTool` (e do gancho): restrições da execução, depois `decidirCom` com o caminho real. Revisão de
+ * 30/11, contra a injeção por conteúdo de fora (um e-mail lido no `/triagem-email` mandando apagar):
+ * - apagar por um conector não tem lixeira (não volta): fora do lote `/aplicar-acoes` (a pessoa apagou na tela), cada
+ *   chamada para em Aprovações, num pedido seu também; a pessoa vê o que vai ser apagado e dá o ok num clique;
+ * - `mcp__lifeos__lixeira` de uma pasta ou de um app inteiro, depois que a execução leu algo de fora (`leuDeFora`),
+ *   também espera o ok.
+ */
 export function decidirNaExecucao(ex: ExecucaoEmCurso, ferramenta: string, entrada: Record<string, unknown>, raiz: string): Decisao {
   const r = restricaoDaExecucao(ex, ferramenta);
   if (r) return { veredito: "negar", motivo: r };
-  return decidirCom(ex.execucao.origem, ferramenta, ex.colunas, comCaminhoReal(entrada, raiz), { raizDoCofre: real(raiz) });
+  const d = decidirCom(ex.execucao.origem, ferramenta, ex.colunas, comCaminhoReal(entrada, raiz), { raizDoCofre: real(raiz) });
+  if (d.veredito !== "liberar") return d;
+  if (ehFerramentaDeApagar(ferramenta) && !ehLoteDeAcoes(ex)) {
+    return { veredito: "esperar", motivo: "Apagar por um conector não passa pela lixeira do LifeOS (não tem volta): a pessoa confere o que vai ser apagado." };
+  }
+  if (ferramenta === "mcp__lifeos__lixeira" && ex.leuDeFora && (entrada.tipo === "app" || entrada.tipo === "pasta")) {
+    return { veredito: "esperar", motivo: "Esta execução leu conteúdo de fora (e-mail, agenda, web): excluir uma pasta ou um app inteiro pede o ok da pessoa." };
+  }
+  return d;
 }

@@ -21,6 +21,16 @@
   outras perguntas são as do Claude (`AskUserQuestion`, evento `pergunta`), respondidas por `/responder`, com as
   convenções da skill (o `header` de cada pergunta, a opção "Sugestão", o resumo em linhas, o "Voltar"). Não há mais
   roteiro fixo nem perfis no front. O app criado continua lá depois de recarregar.
+- **A tela desenhada (vista)** ([`apps-vista.md`](apps-vista.md)): um app com `vista: true` mostra, no lugar dos blocos,
+  a `vista.html` que o Claude desenhou com o **kit** (`front/assets/apps-kit/`: `kit.css`, `kit.js` e a vitrine
+  `vitrine.html`; o catálogo é `cofre-modelo/.claude/skills/criar-app/kit.md`), num `<iframe sandbox="allow-scripts">`
+  da origem isolada, em largura total e com a altura que a vista informa. Os botões do título ficam, com "Ajustar com
+  o Claude", o ⓘ (as peças e o combinado, recolhidos) e o `…` (Excluir app). A vista só **pede** (`rodar` uma skill do
+  app, `abrir` uma nota da pasta, `ajustar`); o app confere e age (`assets/paginas/_apps-vista.js`), manda o tema e
+  recarrega quando uma nota da pasta muda. Com `widget_vista`, o widget do Início é o `widget.html`, no mesmo esquema.
+  O `icone` do manifesto pode ser um ícone do kit: o `svg()` do app cai neles (`assets/icons.js` importa o `kit.js`).
+- **Excluir app** (o `…` do título): a confirmação lista o que vai para a lixeira (o manifesto, a pasta com N notas, a
+  skill, as rotinas); confirmar chama `DELETE /api/apps/:slug`, e o app some da lista, do menu fixado e do Início.
 - Sem a ponte, o índice e as telas de Finanças e Treino vêm do cofre de demonstração já resolvido
   (`assets/dados/apps-exemplo.js`, gerado por `npm run apps-exemplo -w semente`); a entrevista avisa que precisa da ponte.
 
@@ -65,7 +75,6 @@ O protótipo já vem com dois apps: **Finanças** e **Treino**. Os demais nascem
 |---|---|
 | Rota do índice | `#/apps` |
 | Aba | **Apps**, no menu principal (entre Memória e Claude) |
-| Menu "+" do cabeçalho | item **Novo app**: abre a entrevista direto, de qualquer tela (sem passar pelo índice) |
 | Aba de um app fixado | cada app fixado vira uma aba própria, logo antes da aba Apps (seção 4.4) |
 | Um app | clicar no cartão dele no índice · `#/apps/financas` · `#/apps/treino` · `#/apps/<id>` |
 | Widget do Início | cada app tem um widget no Início que leva à tela dele |

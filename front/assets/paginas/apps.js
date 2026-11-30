@@ -14,7 +14,9 @@ const sem = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-�
 // com `AskUserQuestion` (o evento `pergunta` da execução), e cada resposta volta por `POST /api/execucoes/:id/responder`.
 // A primeira pergunta (o assunto) é o próprio pedido: a janela pergunta e abre a execução `/criar-app <assunto>`; a
 // partir daí quem pergunta é o Claude. As convenções que a janela lê estão na skill (`cofre-modelo/.claude/skills/criar-app`):
-// o `header` diz qual pergunta é (Guarda, Fontes, Tela, Sozinho, Frequência, Ok, Nome, Resumo), a opção cuja descrição
+// o número de perguntas varia (a skill faz só as que precisa, com `header` livre: Cidade, Funções…; o passo diz só
+// "pergunta N"); os headers conhecidos (Guarda, Fontes, Tela, Sozinho, Frequência, Ok, Nome) ganham um texto de ajuda
+// próprio na caixa, e os outros, um genérico. `Resumo` (ou a opção "Criar o app") é o resumo final. A opção cuja descrição
 // começa com "Sugestão" é a sugestão do Claude (vem marcada e é o "Você decide"), e o resumo tem a opção "Criar o app".
 const ASSUNTO = 'Que parte da sua vida esse app vai cuidar? Pode responder em uma frase.';
 const IDEIAS = [
@@ -63,7 +65,11 @@ export function novoApp(app, inicial = '', { execucao: retomar = null } = {}) {
     // Cancelar, ×, Esc ou clique fora: na entrevista, ela para (a execução é cancelada) e nada fica guardado; na
     // construção, a execução segue (o SSE continua ouvindo) e a janela volta se o Claude perguntar
     const veu = j.el.parentElement, meu = j;
-    const obs = new MutationObserver(() => { if (!veu.isConnected) { obs.disconnect(); if (meu !== j) return; if (!criou) fechar(); else if (pronto || parou) { pararSse?.(); pararSse = null; } } });
+    // mudou de tela (um link, o menu, o endereço): na construção, sem pergunta esperando, a janela fecha e sai da frente;
+    // o SSE segue ouvindo e ela volta se o Claude perguntar (como ao fechar no Esc). Na entrevista, ela fica.
+    const aoMudarRota = () => { if (meu === j && aberta() && (criou || pronto || parou) && !pend) j.fechar(); };
+    addEventListener('hashchange', aoMudarRota);
+    const obs = new MutationObserver(() => { if (!veu.isConnected) { obs.disconnect(); removeEventListener('hashchange', aoMudarRota); if (meu !== j) return; if (!criou) fechar(); else if (pronto || parou) { pararSse?.(); pararSse = null; } } });
     obs.observe(document.body, { childList: true });
     desenhar();
   }
@@ -128,10 +134,6 @@ export function novoApp(app, inicial = '', { execucao: retomar = null } = {}) {
 
   const atual = () => (refazer.length ? refazer.at(-1).q : !hist.length ? PRIMEIRA : pend ? pend.qs[pend.k] : null);
   const pensando = () => !atual() && !parou;
-  function total() {
-    const semAuto = hist.some((x) => x.q.h === 'sozinho' && lista(x.v).length && lista(x.v).every((v) => NADA.test(v)));
-    return Math.max(semAuto ? 7 : 8, hist.length + 1);
-  }
 
   const md = (t) => esc(t).replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>').replace(/\*([^*\n]+)\*/g, '<b>$1</b>').replace(/`([^`]+)`/g, '<code>$1</code>').replace(/\n/g, '<br>');
   const balao = (quem, html) => `<div class="ent-msg ${quem}">${quem === 'claude' ? `<span class="ent-av">${svg('sparkle')}</span>` : ''}<div class="ent-txt">${html}</div></div>`;
@@ -160,7 +162,7 @@ export function novoApp(app, inicial = '', { execucao: retomar = null } = {}) {
     else if (fim) { const r = resumoHtml(q); agora = balao('claude', md(r.fala)) + r.card; }
     else agora = (criou ? balao('claude', `Criando o app…${andamento()}`) : '') + balao('claude', md(q.question));
     conversa.innerHTML = feitos + agora;
-    passo.textContent = pronto ? 'pronto' : parou ? '' : criou ? (q ? 'criando · o Claude precisa de você' : 'criando') : fim ? 'resumo' : `pergunta ${Math.min(hist.length + 1, total())} de ${total()}`;
+    passo.textContent = pronto ? 'pronto' : parou ? '' : criou ? (q ? 'criando · o Claude precisa de você' : 'criando') : fim ? 'resumo' : `pergunta ${hist.length + 1}`;
     if (!q || fim || parou) area.innerHTML = '';
     else {
       const ops = q.ideias ? `<div class="ent-ops"><span class="p suave">Ideias:</span>${q.ideias.map(([n, ic, ped]) => `<button class="ent-op" data-ideia="${esc(ped)}">${svg(ic)}${esc(n)}</button>`).join('')}</div>`
@@ -361,7 +363,7 @@ export const paginas = [
         { sel: '[data-tour="apps.titulo"]', titulo: 'O que é um app', tipo: ['A'], voce: 'Lê a regra da página: app é para o que é seu, uma parte da sua vida que merece uma tela sob medida. Agenda, Diário, E-mail e Memória não aparecem aqui: são nativos e têm aba própria.', claude: 'Nada: é só o título.' },
         { sel: '[data-tour="apps.vista"]', titulo: 'Formato da lista', tipo: ['A'], voce: 'Escolhe como ver os apps, em três botões: **Só ícone e nome** (a descrição aparece ao parar o mouse no ícone), **Lista** (uma linha por app: descrição, quantas notas a pasta tem, as skills e a categoria) ou **Cartões** (ícone, nome, categoria e uma descrição de até duas linhas; é o formato inicial). A escolha fica guardada neste navegador.', claude: 'Nada: é só o jeito de ver.', como: 'chave `lifeos-apps-vista` do navegador: `icones`, `lista` ou `cartoes`', experimente: 'Clique no botão do meio e veja a lista; depois volte para os cartões.' },
         { sel: '[data-tour="apps.anatomia"]', titulo: 'Do que um app é feito', tipo: ['A'], voce: 'Clica no "?" para abrir a ajuda: as três peças (uma pasta de notas, uma tela, uma ou mais skills), a escada **Nota → Artefato → App** e quando vale criar um app (as notas se repetem no mesmo formato e você olha para elas com frequência). Fecha em "Entendi", no ×, com Esc ou clicando fora.', claude: 'Só mexe na pasta de notas. A tela lê o que ele escreveu.', como: 'cada app é um manifesto `.lifeos/apps/<app>/app.yaml`: a tela é uma lista de blocos de uma biblioteca fixa, nunca código' },
-        { sel: '[data-tour="apps.novo"]', titulo: 'Novo app: a entrevista', tipo: ['B'], voce: 'Clica para abrir a entrevista: você diz que parte da sua vida o app vai cuidar e o Claude pergunta o resto, uma coisa por vez (o que cada nota guarda, de onde vêm os dados, a tela, o que ele faz sozinho, com que frequência, o que pede o seu ok e o nome). No fim você confere o resumo do que será criado e clica em **Criar o app**. A mesma entrevista abre pelo "Novo app" do menu "+" do cabeçalho, de qualquer tela.', claude: 'Faz as perguntas de verdade, com sugestões para o assunto, e depois do "Criar o app" cria a pasta com o CLAUDE.md dela, a skill, as rotinas (pausadas) e o manifesto. O resultado chega em Entregas como "App novo pronto", com o que ficou combinado; o app entra nesta lista e ganha um widget no Início.', como: 'a execução `/criar-app`: cada pergunta é o evento `pergunta` dela, e a resposta vai por `POST /api/execucoes/<id>/responder`; o manifesto entra por `mcp__lifeos__app_registrar`', experimente: 'Clique em "Novo app", escolha a ideia "Leituras" e vá respondendo com "Você decide".' },
+        { sel: '[data-tour="apps.novo"]', titulo: 'Novo app: a entrevista', tipo: ['B'], voce: 'Clica para abrir a entrevista: você diz que parte da sua vida o app vai cuidar e o Claude pergunta o resto, uma coisa por vez (o que cada nota guarda, de onde vêm os dados, a tela, o que ele faz sozinho, com que frequência, o que pede o seu ok e o nome). No fim você confere o resumo do que será criado e clica em **Criar o app**. De qualquer tela, dá para pedir no chat ("quero um app para…").', claude: 'Faz as perguntas de verdade, com sugestões para o assunto, e depois do "Criar o app" cria a pasta com o CLAUDE.md dela, a skill, as rotinas (pausadas) e o manifesto. O resultado chega em Entregas como "App novo pronto", com o que ficou combinado; o app entra nesta lista e ganha um widget no Início.', como: 'a execução `/criar-app`: cada pergunta é o evento `pergunta` dela, e a resposta vai por `POST /api/execucoes/<id>/responder`; o manifesto entra por `mcp__lifeos__app_registrar`', experimente: 'Clique em "Novo app", escolha a ideia "Leituras" e vá respondendo com "Você decide".' },
         { sel: '[data-tour="apps.instalados"]', titulo: 'Seus apps', tipo: ['A', 'C'], voce: 'Vê todos os seus apps e, no fim, o cartão tracejado "Novo app". O número ao lado do título conta os apps. Um app recém-criado entra aqui sozinho, com a etiqueta "novo", e continua aqui depois de recarregar. Um manifesto com problema aparece embaixo, com o motivo.', claude: 'Mantém os dados de cada app em dia: as skills rodam a pedido ou por rotina e escrevem nas notas que a tela lê. Quando termina de criar um app, ele aparece aqui sem recarregar a página.', como: '`GET /api/apps` lê os manifestos de `.lifeos/apps/*/app.yaml`' },
         { sel: '[data-tour="apps.cartao"]', titulo: 'O cartão de um app', tipo: ['A'], voce: 'Clica em qualquer ponto do cartão para abrir o app. No formato Cartões ele mostra o ícone, o título, a categoria (a pílula) e a descrição. No formato Lista entram também quantas notas a pasta tem e as skills; no formato de ícones ficam só o ícone e o nome.', claude: 'Nada no cartão: ele só leva à tela do app.', experimente: 'Abra o Finanças e volte pela aba Apps.' },
         { sel: '[data-tour="apps.fixar"]', titulo: 'Fixar no menu principal', tipo: ['A'], voce: 'Passa o mouse no cartão e clica no alfinete do canto: o app vira uma aba do menu principal, logo antes da aba Apps. Fixado, o alfinete fica laranja e sempre à vista; clicando de novo, o app sai do menu (e continua aqui). Em telas de toque o alfinete aparece sempre.', claude: 'Nada: é um atalho seu.', como: '`PATCH /api/apps/<app>` grava a lista em `.lifeos/preferencias.json`, na chave `apps_fixados`, na ordem em que você fixou: vale em qualquer navegador', experimente: 'Fixe o Treino e veja a aba nova no menu.' },

@@ -31,8 +31,8 @@ A página usa a classe `tela-cheia`: ocupa a largura toda da janela, com 24 px d
 
 De cima para baixo:
 
-1. **Cabeçalho global e abas** (da casca, iguais em todas as telas).
-2. **Cabeçalho do Início** (`.heroi`): à esquerda a saudação e a frase de estado; à direita três botões: **Widgets**, **Planejar a semana**, **Pedir ao Claude**. Uma linha fina separa o cabeçalho da grade.
+1. **Cabeçalho global e abas** (da casca, iguais em todas as telas). Só no Início, o cabeçalho global ganha o ícone de grade **Arrumar os widgets** (`#btn-widgets`), à esquerda do sino.
+2. **Cabeçalho do Início** (`.heroi`): a saudação e a frase de estado, sem botões. Uma linha fina separa o cabeçalho da grade.
 3. **A grade de widgets** (`#wgrade`). No arranjo padrão, de cima para baixo e da esquerda para a direita:
 
 | Linha (y) | Widgets (coluna inicial, largura × altura) |
@@ -80,21 +80,11 @@ Uma frase logo abaixo da saudação, montada assim:
 
 A frase se refaz sozinha a cada mudança da loja (evento `muda`) e a cada troca de lente (evento `lente`). No protótipo a loja simula as execuções com uma batida por segundo, então os números mudam enquanto você olha.
 
-### 4.3 Botão **Widgets** (tipo A)
+### 4.3 O ícone **Arrumar os widgets**, no topo (tipo A)
 
-Abre a janela "Widgets do Início" (seção 7.2). Dica do botão: "Escolher os widgets do Início".
+O botão de widgets mora no cabeçalho global, à direita, junto do sino, do tema e do perfil: um botão-ícone de grade (`#btn-widgets`, dica "Arrumar os widgets"). Ele só aparece no Início e some nas outras áreas. Abre a janela "Widgets do Início" (seção 7.2); a casca avisa a página pelo evento `lifeos:widgets`.
 
-### 4.4 Botão **Planejar a semana** (tipo B)
-
-- **O que faz:** pede a skill `/planejar-semana` ao Claude com um clique, sem digitar.
-- **Passo a passo:** clique no botão → aparece o aviso "O Claude começou. Aviso quando o resultado estiver pronto." → você é levado a `#/entregas/<id>`, a entrega desse pedido.
-- **Por trás:** `loja.criar('/planejar-semana', { modelo: 'Opus' })`. No produto real seria `claude -p "/planejar-semana"`. No protótipo isto é simulado: a loja anda as etapas do fluxo (ler contexto, Google Agenda, tarefas, hábitos, montar o plano, escrever arquivos, criar os eventos). Como o pedido é seu, **ele não passa por Aprovações**: a etapa "Aguardar você" é dada como feita na hora (o registro diz "o seu pedido já é o ok: seguiu sem passar por Aprovações") e o fluxo segue até o fim. O mesmo fluxo, quando roda por rotina, para nessa etapa e aparece em Aprovações.
-- **Celular:** em telas de até 760 px o botão não aparece. Peça pelo chat.
-
-### 4.5 Botão **Pedir ao Claude** (tipo B)
-
-- **O que faz:** põe o cursor no chat flutuante (`app.abrirPaleta()`); se o chat estiver minimizado, reabre. É o mesmo que apertar `/` ou `Ctrl`/`Cmd` + `K`.
-- **Passo a passo:** clique → escreva o pedido na barra do chat → Enter. Um pedido que começa com um verbo de ação ou com `/` vira trabalho: o resultado chega em Entregas e o chat avisa.
+O cabeçalho do Início não tem mais os botões **Planejar a semana** e **Pedir ao Claude**: os dois se fazem pelo chat flutuante (`/` ou `Ctrl`/`Cmd` + `K` põe o cursor na barra; `/planejar-semana` roda a skill e, por ser pedido seu, não passa por Aprovações).
 
 ## 5. A grade de widgets
 
@@ -249,7 +239,7 @@ A troca acontece sozinha ao redimensionar a janela.
 - A altura deixa de seguir a grade: cada widget tem altura mínima de `linhas × 60 px` e cresce com o conteúdo.
 - Todo widget é desenhado no tamanho **médio**.
 - O menu ⋯ ganha **Subir** e **Descer** (seção 7.1) e fica sempre visível.
-- O artefato tem 520 px de altura. O botão "Planejar a semana" some e os botões do cabeçalho quebram de linha.
+- O artefato tem 520 px de altura.
 - Na galáxia, em telas de até 640 px, a legenda vira uma faixa horizontal no pé e esconde as contagens.
 
 A coluna única entra no mesmo ponto em que o estilo do celular tira as alças e as bordas: **janela com até 760 px**.
@@ -290,7 +280,7 @@ A coluna única entra no mesmo ponto em que o estilo do celular tira as alças e
 - **Conforme o tamanho:** mostra `altura − 1` cartões (ao menos 1). Se houver mais, aparece o link **"e mais N"**. Não muda com pequeno, médio ou grande; só com a altura.
 - **Vazio:** um ✓ verde e "Nada espera você."
 - **Clique:** no cartão abre a aprovação (`#/aprovacoes/<id>`); em "e mais N" e no nome do widget abre `#/aprovacoes`.
-- **O Claude por trás:** uma rotina parou antes de agir fora do LifeOS (enviar, pagar, agendar, publicar). Você decide em Aprovações; o widget só avisa. Um pedido que você mesmo fez (pelo chat ou por um botão, como "Planejar a semana") não entra aqui: o pedido já é o ok.
+- **O Claude por trás:** uma rotina parou antes de agir fora do LifeOS (enviar, pagar, agendar, publicar). Você decide em Aprovações; o widget só avisa. Um pedido que você mesmo fez (pelo chat, como `/planejar-semana`, ou por um botão de uma tela) não entra aqui: o pedido já é o ok.
 
 ### 6.3 Agenda — "Hoje na Agenda" (tipo A)
 
@@ -374,7 +364,7 @@ O corpo inteiro é a galáxia, sobre um fundo de espaço que é o mesmo nos dois
 | `tema` | Troque o tema | troca o tema na hora | você troca o tema pelo botão de sol/lua |
 | `tour` | Faça o tour de uma página | abre o tour desta página | um tour é aberto |
 
-- **Tirar:** pelo ⋯ → "Tirar do Início". O widget fica marcado como fechado e não volta sozinho. Para trazer de volta, marque-o na janela Widgets.
+- **Tirar:** pelo ⋯ → "Tirar do Início". O widget fica marcado como fechado e não volta sozinho. Para trazer de volta, marque-o na janela Widgets do Início (o ícone de grade do topo).
 - **Conforme o tamanho:** o conteúdo é o mesmo; maior, cabem mais passos sem rolar.
 - **Clique no nome:** leva a `#/` (o próprio Início).
 
@@ -404,7 +394,7 @@ Todo app tem um widget, com a marca **app** no topo. O nome abre o app (`#/apps/
 
 - **Mostra:** o próprio artefato rodando dentro do widget, numa caixa isolada (um `iframe` sem acesso ao resto do app). Você usa ali mesmo: uma calculadora, um gráfico, uma página. O artefato acompanha o tema.
 - **Marca no topo:** **artefato**.
-- **Como pôr:** artefato não entra sozinho. Abra **Widgets**, grupo **Artefatos**, e marque. O arranjo padrão já traz um.
+- **Como pôr:** artefato não entra sozinho. Abra **Arrumar os widgets** (o ícone de grade do topo), grupo **Artefatos**, e marque. O arranjo padrão já traz um.
 - **Conforme o tamanho:** o artefato ocupa o corpo inteiro e se adapta ao espaço. No celular tem 520 px de altura.
 - **Clique:** o nome abre a nota do artefato na Memória (`#/memoria/<nota>`).
 - **Durante um arrasto:** os artefatos não recebem o cursor (para o gesto não "cair" dentro deles).
@@ -421,7 +411,7 @@ Clique no ⋯ do topo do widget. O menu abre abaixo do botão (ou acima, se não
 | **Subir** | só no celular | troca o widget de lugar com o anterior na ordem (por linha e depois por coluna) |
 | **Descer** | só no celular | troca com o seguinte |
 | **Abrir <área>** | sempre | leva à tela do widget (a mesma do nome) |
-| **Tirar do Início** | sempre | remove o widget da grade e avisa: "<nome> saiu do Início. Para trazer de volta, use **Widgets**." |
+| **Tirar do Início** | sempre | remove o widget da grade e avisa: "<nome> saiu do Início. Para trazer de volta, use **Arrumar os widgets**, no ícone de grade do topo." |
 
 - Um widget tirado entra na lista `fora` do arranjo e **não volta sozinho**.
 - Tirar os **Primeiros passos** também marca `fechado` em `lifeos-passos`.
@@ -429,7 +419,7 @@ Clique no ⋯ do topo do widget. O menu abre abaixo do botão (ou acima, se não
 
 ### 7.2 A janela "Widgets do Início" (tipo A)
 
-Abre pelo botão **Widgets** do cabeçalho.
+Abre pelo ícone de grade **Arrumar os widgets**, no topo, à direita (só aparece no Início).
 
 - **Topo:** o título "Widgets do Início" e um × para fechar.
 - **Texto:** "No Início, arraste um widget pelo topo para mudar de lugar e puxe as bordas dele para mudar o tamanho, como numa janela."
@@ -602,10 +592,10 @@ Em **Configurações**, o campo **Movimento** para as cenas 3D: elas deixam de g
 | Ir ao Início | aba Início, logo, ou `g` `i` | abre `#/` |
 | Ver entregas novas | clique no número da frase de estado | abre Entregas |
 | Ver o que espera o seu ok | clique no trecho "esperam o seu ok" | abre Aprovações |
-| Escolher os widgets | botão **Widgets** → marcar ou desmarcar | o widget entra no topo ou sai, na hora |
-| Voltar ao arranjo padrão | **Widgets** → **Restaurar o arranjo original** | arranjo padrão; nada mais fica "tirado" |
-| Pedir o plano da semana | botão **Planejar a semana** | o Claude começa; abre a entrega do pedido |
-| Fazer um pedido livre | botão **Pedir ao Claude**, ou `/` | cursor no chat flutuante |
+| Escolher os widgets | ícone de grade do topo (**Arrumar os widgets**) → marcar ou desmarcar | o widget entra no topo ou sai, na hora |
+| Voltar ao arranjo padrão | **Arrumar os widgets** → **Restaurar o arranjo original** | arranjo padrão; nada mais fica "tirado" |
+| Pedir o plano da semana | chat flutuante: `/planejar-semana` e Enter | o Claude começa; o "Pronto" do chat leva à entrega |
+| Fazer um pedido livre | `/` ou `Ctrl`/`Cmd` + `K`, ou clicar na barra do chat | cursor no chat flutuante |
 | Mover um widget | arrastar pelo topo | vai para o lugar livre, ou troca ao cobrir 70% do outro |
 | Rolar enquanto arrasta | levar o cursor perto do alto ou do fim da janela | a página rola sozinha |
 | Mudar a largura | puxar a borda direita ou a esquerda | largura nova, do mínimo até a borda da grade |
@@ -646,7 +636,7 @@ Aba Início, logo, trilha "LifeOS", `g` `i`, "Voltar ao Início" da página não
 | De | Para |
 |---|---|
 | Frase de estado | `#/entregas`, `#/aprovacoes` |
-| Planejar a semana | `#/entregas/<id>` (o pedido recém-criado) |
+| Ícone Arrumar os widgets (topo) | a janela Widgets do Início |
 | Widget Entregas | `#/entregas`, `#/entregas/<id>` |
 | Widget Aprovações | `#/aprovacoes`, `#/aprovacoes/<id>` |
 | Widget Agenda | `#/agenda/hoje`, `#/agenda/item/<id>` |
@@ -665,12 +655,12 @@ Aba Início, logo, trilha "LifeOS", `g` `i`, "Voltar ao Início" da página não
 
 - No Início, a etiqueta de contexto do chat mostra **"Início"**. Um pedido feito ali vai com "(sobre Início)".
 - O Início não tem um trecho de texto que o chat cite: a resposta fala do estado geral (entregas novas, coisas esperando o seu ok, tarefas abertas).
-- Nenhum widget abre uma conversa pronta no chat. O botão **Pedir ao Claude** e o passo "Faça um pedido ao Claude" só põem o cursor na barra.
+- Nenhum widget abre uma conversa pronta no chat. O passo "Faça um pedido ao Claude" só põe o cursor na barra.
 - Para falar de algo específico (uma entrega, uma nota, um e-mail), abra a tela dele pelo widget: lá o chat passa a ver aquele item.
 
 ## 12. O tour desta tela
 
-A rota `''` tem um tour com 28 regiões (em `inicio.js`): a saudação e o estado, os três botões do cabeçalho, a grade, o topo do widget (arrastar), o nome e a contagem, as bordas (redimensionar), o menu ⋯, cada widget padrão, as quatro partes da galáxia (a cena, a legenda, o zoom, os atalhos), o seletor Gráfico/Skyline 3D e o widget genérico de app. As abas e o chat flutuante não fazem parte dele: estão no capítulo "O que aparece em todas as telas" do tour completo. Regiões cujo elemento não está na tela são puladas: no arranjo padrão do computador aparecem 27 (não há app novo); no celular, 24 (somem Planejar a semana, as bordas e o seletor do Skyline).
+A rota `''` tem um tour com 26 regiões (em `inicio.js`): a saudação e o estado, o ícone Arrumar os widgets (no topo), a grade, o topo do widget (arrastar), o nome e a contagem, as bordas (redimensionar), o menu ⋯, cada widget padrão, as quatro partes da galáxia (a cena, a legenda, o zoom, os atalhos), o seletor Gráfico/Skyline 3D e o widget genérico de app. As abas e o chat flutuante não fazem parte dele: estão no capítulo "O que aparece em todas as telas" do tour completo. Regiões cujo elemento não está na tela são puladas: no arranjo padrão do computador aparecem 27 (não há app novo); no celular, 24 (somem Planejar a semana, as bordas e o seletor do Skyline).
 
 ## 13. Com a ponte (o produto)
 
@@ -689,4 +679,3 @@ O que o protótipo simulava e agora é real (`front/assets/clientes/inicio.js`):
 | Uso do plano | Só a fatia `uso` da frente de uso (e o SSE `muda` com `recurso: "uso"`; sem o dado junto, relê `GET /api/uso`). As janelas são as do plano do Claude (o mesmo que o `/usage`: sessão de 5 h, semana e as semanas por modelo, com quando reiniciam), lidas pela ponte sem chamar o modelo; sem leitura, cada medidor fica vazio ("sem leitura ainda") com o motivo; nunca um percentual estimado do custo. "O que mais usou nesta semana" soma o ≈% da semana de cada execução (a diferença antes/depois, aproximada), da fatia `maisUsou`. |
 | Widgets de artefato | Os de `ARTEFATOS` e os das chaves `inicio_artefatos` (a lista que o "Virar widget no Início" da Memória grava) e `widgets_extra` (a antiga) das preferências (`"slug"`, `"artefato:slug"` ou `{ id, titulo, tipo, nota }`), que entram no topo uma vez. |
 | O arranjo | `localStorage` (`lifeos-inicio-v2`) e `.lifeos/preferencias.json`, na mesma chave, com `quando`: vale o mais novo. Um navegador sem arranjo seu abre o das preferências; a mudança feita em outro navegador chega pelo SSE (fora do meio de um gesto). A cópia para o cofre sai 0,5 s depois do último gesto. |
-| Planejar a semana | `POST /api/execucoes` com `/planejar-semana` (origem você, Opus). |

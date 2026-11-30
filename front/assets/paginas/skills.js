@@ -8,7 +8,7 @@
 // Sem a ponte, o protótipo: o SKILL.md gerado dos dados de exemplo.
 import { loja } from '../loja.js';
 import { CONECTOR_IC, REGRAS, skillDe, execsDe, etapasDe, antigas } from '../dados/skills.js';
-import { LIGADA, custo, tituloDoCusto, usoTxt, tituloDoUso, lerSkill, gravarSkill, diffDoAprendizado, aplicarBlocos, trocarListaNoCabecalho, ferramentasDe, acaoDaFerramenta, conectorDaFerramenta, ligarRotina } from '../clientes/claude.js';
+import { LIGADA, custo, tituloDoCusto, usoTxt, tituloDoUso, lerSkill, gravarSkill, diffDoAprendizado, aplicarBlocos, trocarListaNoCabecalho, ferramentasDe, acaoDaFerramenta, conectorDaFerramenta, ligarRotina, excluirSkill, skillDeManutencao, avisarExcluido } from '../clientes/claude.js';
 
 const GATILHO = { rotina: 'rotina agendada', tarefa: 'de uma tarefa', 'você': 'você pediu', 'sugestão': 'de uma sugestão' };
 const fluxosDe = (s) => [s.nome, s.fluxo, ...loja.rotinas.filter((r) => r.skill === s.nome).map((r) => r.nome)];
@@ -18,6 +18,7 @@ const rotinasDa = (s) => loja.rotinas.filter((r) => (r.skill || '').split(/\s+/)
 // "pede aprovação": no protótipo, uma etapa com `aprova` no fluxo; com a ponte, uma rotina que a usa tem a coluna "pede o seu ok"
 const temAprovacao = (s) => (LIGADA ? rotinasDa(s).some((r) => r.aprova?.length) || (s.perms || []).some((p) => p.regra === 'aprova') : etapasDe(s.fluxo).some((e) => e.aprova));
 const quando = (t) => new Date(t).toLocaleDateString('pt-BR', { day: 'numeric', month: 'short' }).replace('.', '');
+const MANUTENCAO_TXT = 'É uma skill de manutenção do LifeOS: a agenda e o e-mail dependem dela, por isso não se exclui.';
 const semAcento = (t) => String(t).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 
 // mini gráfico de usos (12 semanas)
@@ -271,9 +272,10 @@ function detalhe(el, app) {
 
 function montarSkill(el, app, s, pag) {
   const { svg, st, ha, dur, usd, esc } = app;
-  let aba = 'skill', modo = innerWidth < 640 ? 'lista' : '3d', cru = false, editando = false, pipe = null, vivo = true; // no celular o grafo 3D fica apertado: começa em Lista
+  let aba = 'skill', modo = innerWidth < 640 ? 'lista' : '3d', cru = false, editando = false, pipe = null, vivo = true, saindo = false; // no celular o grafo 3D fica apertado: começa em Lista
   const desfeitos = new Set(), abertos = new Set(), diffs = new Map(); // por commit (com a ponte) ou pela posição (no protótipo)
   const velhas = antigasDe(s);
+  const manutencao = skillDeManutencao(s); // as três de manutenção não se excluem (a ponte responde 403)
   const caminho = `.claude/skills/${s.slug}/SKILL.md`;
   // com a ponte, a lista das execuções é a da página (as da skill e as das rotinas que a usam), com o estado do cache
   const execsDaSkill = () => {
@@ -294,7 +296,8 @@ function montarSkill(el, app, s, pag) {
   el.innerHTML = `
     <div class="titulo-pag sk-topo" data-tour="skill.topo"><span class="sk-emblema">${svg('zap')}</span>
       <div class="sk-tit"><h1 class="mono">${esc(s.nome)}</h1><p class="suave">${esc(s.desc)}</p></div>
-      <div class="acoes"><button class="btn" id="sk-editar" data-tour="skill.editar">${svg('pencil')}Editar com o Claude</button><button class="btn pri" id="sk-rodar" data-tour="skill.rodar">${svg('play')}Rodar</button></div></div>
+      <div class="acoes"><button class="btn" id="sk-editar" data-tour="skill.editar">${svg('pencil')}Editar com o Claude</button><button class="btn pri" id="sk-rodar" data-tour="skill.rodar">${svg('play')}Rodar</button>
+        <button class="btn-ic nu" id="sk-mais" data-tour="skill.mais" title="Mais" aria-label="Mais ações da skill">${svg('dots')}</button></div></div>
     <div class="colunas">
       <div>
         <nav class="abas internas" id="sk-abas" data-tour="skill.abas"></nav>
@@ -501,7 +504,7 @@ function montarSkill(el, app, s, pag) {
       </div></section>
       <section class="caixa sk-perigo"><div class="caixa-cab">Zona de perigo</div>
         <div class="item compacto"><div class="corpo"><span class="tit">Pausar a skill</span><div class="meta"><span>As rotinas que a usam param de disparar. Nada é apagado.</span></div></div><button class="btn perigo" data-zona="pausada">Pausar</button></div>
-        <div class="item compacto"><div class="corpo"><span class="tit">Arquivar a skill</span><div class="meta"><span>Sai da lista e vai para <code>.claude/skills/_arquivo/</code>. Dá para trazer de volta.</span></div></div><button class="btn perigo" data-zona="arquivada">Arquivar</button></div></section>`;
+        <div class="item compacto"><div class="corpo"><span class="tit">Excluir a skill</span><div class="meta"><span>${manutencao ? MANUTENCAO_TXT : 'A pasta da skill vai para a lixeira. Dá para restaurar em Memória › Lixeira.'}</span></div></div><button class="btn perigo" data-zona="excluir"${manutencao ? ` disabled title="${esc(MANUTENCAO_TXT)}"` : ''}>${svg('trash')}Excluir</button></div></section>`;
     desenharTeto();
   };
   const desenharTeto = () => {
@@ -527,12 +530,42 @@ function montarSkill(el, app, s, pag) {
     }
   };
   const zona = async (qual) => {
-    if (!LIGADA) { app.toast(`No protótipo a skill não é ${qual} de verdade.`); return; }
-    if (qual === 'arquivada') { app.toast(`Arquivar ainda não é pela tela: mova a pasta <code>.claude/skills/${esc(s.slug)}/</code> para <code>.claude/skills/_arquivo/</code> (ou peça ao Claude).`, 7000); return; }
+    if (!LIGADA && qual !== 'excluir') { app.toast(`No protótipo a skill não é ${qual} de verdade.`); return; }
+    if (qual === 'excluir') { confirmarExcluir(); return; }
     const ligadas = rotinasDa(s).filter((r) => r.ligada);
     if (!ligadas.length) { app.toast(`Nenhuma rotina ligada usa ${esc(s.nome)}: ela só roda quando você pede.`); return; }
     const feitas = (await Promise.all(ligadas.map((r) => ligarRotina(r, false)))).filter(Boolean);
     if (feitas.length) app.toast(`${feitas.length === 1 ? `<b>${esc(feitas[0].nome)}</b> pausada` : `${feitas.length} rotinas pausadas`}: ${esc(s.nome)} não roda sozinha até você religar.`);
+  };
+
+  /**
+   * Excluir (tipo A, decisão de 30/11/2026): a janela de confirmação e `DELETE /api/skills/:nome`. A skill sai da lista
+   * na hora; com o ok da ponte, o aviso (com "Desfazer") e a volta para a lista; se a ponte recusar (as de manutenção
+   * respondem 403), ela volta e a página fica, com a mensagem da ponte.
+   */
+  const confirmarExcluir = () => {
+    if (manutencao) { app.toast(MANUTENCAO_TXT, 6000, { erro: true }); return; }
+    const rots = rotinasDa(s);
+    const j = app.janela(`<div class="janela-cab">${svg('trash')}Excluir a skill ${esc(s.nome)}?</div>
+      <div class="janela-corpo pilha"><p>A skill <b>${esc(s.nome)}</b> vai para a lixeira. Dá para restaurar em Memória › Lixeira.</p>
+        <p class="p suave">${LIGADA ? `A pasta <code>.claude/skills/${esc(s.slug)}/</code> sai do cofre, com o <code>SKILL.md</code> e o que mais houver nela. ` : ''}${rots.length ? `${rots.length === 1 ? 'A rotina' : 'As rotinas'} ${rots.map((r) => `<b>${esc(r.nome)}</b>`).join(', ')} ${rots.length === 1 ? 'continua, mas falha' : 'continuam, mas falham'} sem ela: pause ou exclua ${rots.length === 1 ? 'a rotina' : 'as rotinas'} também.` : 'Nenhuma rotina usa esta skill.'}</p></div>
+      <div class="janela-pe"><button class="btn" data-fechar>Cancelar</button><button class="btn perigo" id="sk-ex-ok">${svg('trash')}Excluir</button></div>`);
+    const ok = j.el.querySelector('#sk-ex-ok');
+    ok.addEventListener('click', async () => {
+      if (ok.disabled) return;
+      ok.disabled = true; ok.innerHTML = `${svg('giro', 'st gira')}Excluindo…`;
+      saindo = true;
+      try {
+        const x = await excluirSkill(s);
+        j.fechar();
+        avisarExcluido(app, `Skill <b>${esc(s.nome)}</b> foi para a lixeira.`, x?.idLixeira, s.nome);
+        app.ir('skills');
+      } catch (e) {
+        saindo = false;
+        j.fechar();
+        app.toast(`A skill não foi excluída: ${esc(e?.message || 'a ponte recusou.')}`, 6000, { erro: true });
+      }
+    });
   };
 
   const ABAS = { skill: abaSkill, exec: abaExec, aprend: abaAprend, config: abaConfig };
@@ -543,6 +576,14 @@ function montarSkill(el, app, s, pag) {
     const a = e.target.closest('[data-aba]'); if (a) { aba = a.dataset.aba; montar(); return; }
     if (e.target.closest('#sk-rodar')) { rodar(app, s); return; }
     if (e.target.closest('#sk-editar')) { editarComClaude(app, s); return; }
+    const mais = e.target.closest('#sk-mais');
+    if (mais) {
+      app.menu(mais, manutencao
+        ? `<button data-sm="excluir" class="perigo" disabled title="${esc(MANUTENCAO_TXT)}">${svg('trash')}Excluir a skill</button><p class="p suave sk-mais-nota">${MANUTENCAO_TXT}</p>`
+        : `<button data-sm="excluir" class="perigo">${svg('trash')}Excluir a skill</button>`)
+        ?.addEventListener('click', (ev) => { const b = ev.target.closest('[data-sm="excluir"]'); if (b && !b.disabled) confirmarExcluir(); });
+      return;
+    }
     const m = e.target.closest('#sk-modo button');
     if (m) { modo = m.dataset.m; el.querySelectorAll('#sk-modo button').forEach((b) => b.classList.toggle('on', b === m)); el.querySelector('#sk-pipe').hidden = modo !== '3d'; el.querySelector('#sk-pipe-lista').hidden = modo === '3d'; if (modo === '3d') ligarPipe(); return; }
     const c = e.target.closest('#sk-cru button'); if (c) { cru = c.dataset.c === '1'; editando = false; desenharMd(); return; }
@@ -562,6 +603,7 @@ function montarSkill(el, app, s, pag) {
   const parar = loja.em('muda', (ev) => {
     const m = ev.detail;
     // a skill mudou no cofre (fora do app, ou pelo Claude): relê o arquivo, a não ser que você esteja editando
+    if (saindo) return; // excluindo: a página vai sair, nada de reler a skill que não existe mais
     if (pag && m?.recurso === 'skills' && (m.id === s.slug || m.op === 'recarregar') && !editando) {
       lerSkill(s.slug).then((nova) => {
         if (!vivo || nova === pag || editando) return;
@@ -604,12 +646,13 @@ export const paginas = [
         { sel: '[data-tour="skill.topo"]', titulo: 'A skill', tipo: ['A'], voce: 'Confere o nome (é o comando que você digita no chat) e a descrição de uma linha.', claude: 'Usa a descrição para saber quando esta skill serve para um pedido seu.' },
         { sel: '[data-tour="skill.rodar"]', titulo: 'Rodar', tipo: ['B'], voce: 'Abre o chat flutuante já com `/nome ` escrito. Complete se quiser e envie com Enter.', claude: 'Roda a skill no modelo escolhido no chat. O resultado chega em Entregas; o passo a passo aparece na aba Execuções e em Atividade.', experimente: 'Clique em Rodar, envie e acompanhe o pipeline abaixo mudar de cor.' },
         { sel: '[data-tour="skill.editar"]', titulo: 'Editar com o Claude', tipo: ['B'], voce: 'Abre uma janela: escreva em português o que deve mudar ("não marcar nada na sexta à tarde") e confirme em "Pedir ao Claude". Você não edita o arquivo à mão aqui.', claude: 'Muda o SKILL.md e registra a mudança em Aprendizados, onde dá para desfazer.', como: 'vira uma execução de `/criar-skill` sobre esta skill, com o arquivo dela como contexto; o app te leva para a entrega dela' },
+        { sel: '[data-tour="skill.mais"]', titulo: 'Mais: excluir', tipo: ['A'], voce: 'Abre o menu com "Excluir a skill". Uma janela confirma (e avisa se alguma rotina usa a skill); ao excluir, ela sai da lista e o aviso traz "Desfazer". Dá também para restaurar depois em Memória › Lixeira. Nas três skills de manutenção (`/aplicar-acoes`, `/espelhar-agenda` e `/espelhar-email`) o item fica apagado: a agenda e o e-mail dependem delas.', claude: 'Nada: sem a skill, ele deixa de saber fazer aquilo. As rotinas que a usavam falham até você restaurar a skill.', como: '`DELETE /api/skills/:nome`: a pasta `.claude/skills/<nome>/` vai para a `.lixeira/` do cofre (nada se apaga de verdade); as de manutenção a ponte recusa' },
         { sel: '[data-tour="skill.abas"]', titulo: 'As abas da skill', tipo: ['A'], voce: 'Troca entre SKILL.md (como ela trabalha e o arquivo), Execuções, Aprendizados e Configuração. Os números são quantas execuções e quantos aprendizados há.', claude: 'Nada: é navegação.' },
         { sel: '[data-tour="skill.pipeline"]', titulo: 'Como ela trabalha', tipo: ['A'], voce: 'Vê as etapas da skill e a ordem: o que roda em paralelo e a etapa que age fora do LifeOS (onde ela para e pede o seu ok quando é uma rotina que dispara; num pedido seu, passa direto). As cores são da última execução (verde concluída, âmbar rodando, cinza na fila, vermelho falhou, roxo aguardando você). Em "3D", arraste para girar e clique numa etapa; em "Lista", clique na linha: os dois levam ao passo correspondente no arquivo abaixo. No celular abre em Lista.', claude: 'Percorre essas etapas da esquerda para a direita toda vez que a skill roda.', experimente: 'Clique numa etapa do pipeline.' },
         { sel: '[data-tour="skill.arquivo"]', titulo: 'O SKILL.md', tipo: ['A', 'B'], voce: 'Lê o que a skill faz: quando usar, os passos, as regras, exemplos e os arquivos que lê e escreve. "Leitura" mostra o texto formatado; "Código", o arquivo cru com números de linha. "Editar" abre o arquivo inteiro para você mudar à mão e salvar, sem o Claude (Ctrl+S também salva). Ao lado do caminho vêm o número de linhas e o tamanho.', claude: 'Lê este arquivo antes de cada execução e segue o que está escrito. As regras vêm do que ele aprendeu com as suas correções.', como: 'salvar é `PUT /api/skills/:nome`: a ponte confere o cabeçalho (só `name`, `description` e `allowed-tools`) e recusa `model` e `effort`, porque o modelo é de quem roda; a mudança entra no histórico do cofre', experimente: 'Clique em "Código".' },
         { sel: '[data-tour="skill.aba-exec"]', titulo: 'Aba Execuções', tipo: ['B', 'C'], voce: 'Abre a lista das vezes que esta skill rodou: estado, número, quem disparou (você ou uma rotina), a etapa em que está ou falhou, o custo estimado, quando e quanto durou. Cada uma abre em Atividade.', claude: 'Cada linha é uma vez que ele seguiu este SKILL.md.' },
         { sel: '[data-tour="skill.aba-aprend"]', titulo: 'Aba Aprendizados', tipo: ['A', 'C'], voce: 'Abre o histórico de mudanças que o Claude fez na skill, por data. Clique no texto ou na seta para ver o antes e o depois no SKILL.md; "Desfazer" tira a regra (e "Refazer" a traz de volta).', claude: 'Quando você corrige, edita ou recusa algo, ele propõe uma mudança no SKILL.md e a registra aqui, com a origem.', como: 'cada aprendizado é um commit do `SKILL.md` no git do cofre; "Desfazer" aplica o commit ao contrário e grava o arquivo' },
-        { sel: '[data-tour="skill.aba-config"]', titulo: 'Aba Configuração', tipo: ['A'], voce: 'Abre quatro blocos. Modelo: só informa que a skill não tem modelo e lista as rotinas que a usam, cada uma com o seu. Permissões: para cada ferramenta, escolha Livre (faz sem perguntar), Pede aprovação (para e espera o seu ok) ou Nunca (bloqueado nesta skill). Teto por execução: o de quem roda (Configurações no chat, a rotina numa rotina). Zona de perigo: pausar as rotinas que a usam ou arquivar a skill.', claude: 'Respeita as permissões e o teto em toda execução desta skill: no que pede aprovação ele para; ao chegar no teto, para e avisa.', como: 'Livre vai para `allowed-tools` e Nunca para `disallowed-tools`, no cabeçalho do `SKILL.md`', experimente: 'Abra Configuração e mude uma permissão.' },
+        { sel: '[data-tour="skill.aba-config"]', titulo: 'Aba Configuração', tipo: ['A'], voce: 'Abre quatro blocos. Modelo: só informa que a skill não tem modelo e lista as rotinas que a usam, cada uma com o seu. Permissões: para cada ferramenta, escolha Livre (faz sem perguntar), Pede aprovação (para e espera o seu ok) ou Nunca (bloqueado nesta skill). Teto por execução: o de quem roda (Configurações no chat, a rotina numa rotina). Zona de perigo: pausar as rotinas que a usam ou excluir a skill (vai para a lixeira; as três de manutenção não se excluem).', claude: 'Respeita as permissões e o teto em toda execução desta skill: no que pede aprovação ele para; ao chegar no teto, para e avisa.', como: 'Livre vai para `allowed-tools` e Nunca para `disallowed-tools`, no cabeçalho do `SKILL.md`', experimente: 'Abra Configuração e mude uma permissão.' },
         { sel: '[data-tour="skill.resumo"]', titulo: 'Sobre', tipo: ['A'], voce: 'Confere que ela roda no modelo de quem chama (o do chat ou o da rotina), quantas vezes já rodou, quanto usa do plano por execução, em média (≈ % da semana), e quando foi criada.', claude: 'Nada: são os dados da skill.' },
         { sel: '[data-tour="skill.conectores"]', titulo: 'Conectores', tipo: ['A'], voce: 'Vê quais conectores (agenda, e-mail, banco…) esta skill pode usar. Sem nenhum, ela só lê e escreve na memória.', claude: 'Só toca nos conectores listados aqui, e dentro das permissões da aba Configuração.' },
         { sel: '[data-tour="skill.dispara"]', titulo: 'Quem dispara', tipo: ['A', 'C'], voce: 'Vê quem pode rodar a skill: você (pelo chat) e as rotinas que a usam, cada uma com o seu modelo e a próxima vez. O nome da rotina abre a página dela.', claude: 'Nas rotinas listadas, roda sozinho no horário, com o modelo da rotina.' },

@@ -21,7 +21,7 @@ Arquivos do protótipo: `assets/paginas/diario.js` (a tela), `assets/paginas/dia
 | Início | O widget "Diário de hoje": o botão **Escrever** (ou **Continuar**, se já há texto) e as cinco carinhas levam para `#/diario`. As carinhas do widget só abrem a tela: quem marca o humor é a tela do Diário. |
 | Memória | Na nota de um dia (`#/memoria/diario/AAAA-MM-DD.md`), o botão **Responder no Diário** (hoje, ainda sem texto) ou **Abrir no Diário** (os outros casos). Em qualquer nota da pasta `diario/`, o atalho "Abrir no Diário". |
 | Apps | O cartão "Diário" da lista de apps nativos. |
-| Tour | `?` no teclado, ou o botão **?** do cabeçalho, abre o tour desta tela. |
+| Tour | `?` no teclado, ou perfil → "Boas-vindas e tour" → "Só o tour desta página", abre o tour desta tela. |
 
 Rotas:
 

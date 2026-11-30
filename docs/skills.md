@@ -89,7 +89,7 @@ Cada ferramenta que uma execução quer usar cai numa de três colunas:
 | Coluna | Na skill | Na rotina (`.lifeos/rotinas/<id>.yaml`) | Efeito |
 |---|---|---|---|
 | **Livre** | `allowed-tools` | `livre` | Roda sem perguntar. |
-| **Pede aprovação** | o que não está em nenhuma das duas | `aprovacao` | Num pedido seu (`voce`, ou uma sugestão aplicada), o seu clique já é o ok: roda. Numa **rotina** ou numa **tarefa delegada**, para em Aprovações e espera. |
+| **Pede aprovação** | o que não está em nenhuma das duas | `aprovacao` | Num pedido seu (`voce`, ou uma sugestão aplicada), o seu clique já é o ok: roda (numa sugestão, menos excluir e o que muda o LifeOS: regras, apps, skills). Numa **rotina** ou numa **tarefa delegada**, para em Aprovações e espera. |
 | **Nunca** | `disallowed-tools` | `nunca` | Negada; o Claude recebe o motivo. |
 
 Numa rotina, quem vale são as colunas **da rotina**: o agendador abre a execução com o `livre`, o `aprovacao` e o
@@ -111,7 +111,9 @@ A ponte decide antes do Claude Code (o gancho `PreToolUse` e o `canUseTool`, em
 8. O resto é **pede aprovação** (o padrão seguro).
 
 Regras com argumento casam pelo argumento: `Write(/leituras/**)` libera só escrever em `leituras/`. As ferramentas de
-apagar dos conectores saem de toda execução, menos do lote `/aplicar-acoes` que leva uma exclusão feita por você.
+apagar dos conectores saem de toda execução de rotina, tarefa e espelho; num pedido seu, ficam, mas cada chamada para em
+Aprovações (não têm lixeira, e um e-mail lido pode ter mandado apagar); só o lote `/aplicar-acoes`, que leva uma
+exclusão feita por você na tela, apaga sem perguntar de novo.
 
 Uma ação fora do LifeOS (enviar, criar evento, pagar, publicar) **nunca vai em `allowed-tools`**: ela precisa poder
 parar em Aprovações quando a skill roda numa rotina.

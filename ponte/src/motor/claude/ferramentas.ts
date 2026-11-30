@@ -1,6 +1,6 @@
 import { createSdkMcpServer, tool, type McpSdkServerConfigWithInstance, type SdkMcpToolDefinition } from "@anthropic-ai/claude-agent-sdk";
 import { existsSync, readdirSync } from "node:fs";
-import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { z } from "zod";
 import { escapar } from "../../execucoes/forma.ts";
@@ -20,13 +20,14 @@ import {
   type ServicoPropostas,
 } from "../../contrato/servicos.ts";
 import type { Licencas } from "./aprovador.ts";
-import { caminhoDoManifesto, escreverYaml, lerDonos, lerYaml, validarManifesto, type DonoDeApp } from "./manifesto.ts";
+import { caminhoDoManifesto, escreverYaml, lerDonos, lerYaml, pastaCriadaAoRegistrar, validarManifesto, type DonoDeApp } from "./manifesto.ts";
 import { REGISTROS_FIXOS } from "../../indice/ler.ts";
 import { dentroDoCofre } from "./ganchos.ts";
 import { publicarArtefato, type Executor } from "./publicar.ts";
 import { motivoForaDaListaBranca } from "./lista-branca.ts";
 import { caminhoDaSkill, ferramentasDe, NOME_DE_SKILL } from "../../skills/skills.ts";
 import { analisarNota } from "../../cofre/formato.ts";
+import { conferirMexer, ehClaudeMd } from "../../cofre/cofre.ts";
 import { talvez, type ServicoTarefas } from "./servicos.ts";
 import { caminhoDaTela, claudeMdDoAjuste, gravarNoCofre, motivoDoHtmlDaTela } from "../../apps/vista.ts";
 import { verApp } from "../../apps/ver.ts";
@@ -247,7 +248,10 @@ export function criarFerramentas(d: DependenciasDasFerramentas): SdkMcpToolDefin
           return falha(`A pasta ${pastaNoDisco}/ já existe: o CLAUDE.md dela só entra num pedido da pessoa. Use uma pasta nova, ou registre sem claude_md.`);
         }
         const existia = existsSync(abs);
-        const texto = escreverYaml(v.manifesto);
+        // `pasta_criada` é a ponte quem marca (o que vem no manifesto não vale): só a pasta que o app criou sai com ele
+        const { pasta_criada: _ignorado, ...semMarca } = v.manifesto;
+        const manifesto = { ...semMarca, ...((await pastaCriadaAoRegistrar(d.raiz, a.slug, pasta)) ? { pasta_criada: true } : {}) } as typeof v.manifesto;
+        const texto = escreverYaml(manifesto);
         const cofre = talvez<ServicoCofre>(ctx, "cofre");
         await gravarNoCofre(d.raiz, cofre, caminho, texto, autor);
         d.emitir([{ tipo: "arquivo", caminho, op: existia ? "mudou" : "criou" }]);
@@ -282,7 +286,7 @@ export function criarFerramentas(d: DependenciasDasFerramentas): SdkMcpToolDefin
             d.emitir([{ tipo: "arquivo", caminho: doApp, op: "criou" }]);
           }
         }
-        ctx.eventos?.mudou({ recurso: "apps", id: a.slug, op: existia ? "mudou" : "criou", dado: v.manifesto });
+        ctx.eventos?.mudou({ recurso: "apps", id: a.slug, op: existia ? "mudou" : "criou", dado: manifesto });
         const telas = [a.vista_html !== undefined ? "a vista" : "", a.widget_html !== undefined ? "o widget" : ""].filter(Boolean).join(" e ");
         const ver = telas ? ` Confira ${telas} com mcp__lifeos__app_ver.` : "";
         return ok(`App ${existia ? "atualizado" : "registrado"}: ${v.manifesto.nome} (${caminho}${telas ? `, com ${telas}` : ""}).${nota}${ver}`);
@@ -464,24 +468,39 @@ export function criarFerramentas(d: DependenciasDasFerramentas): SdkMcpToolDefin
     async (a) =>
       protegido(async () => {
         const alvo = a.alvo.trim().replace(/^\/+/, "");
-        const cofre = talvez<ServicoCofre>(ctx, "cofre");
+        const cofre = talvez<ServicoCofre & { relativo?(c: string): string; donoApp?(c: string): Promise<string | null> }>(ctx, "cofre");
         if (a.tipo === "nota" || a.tipo === "pasta") {
           if (!cofre) return semServico("cofre");
           if (alvo.split("/").some((p) => p.startsWith(".") || p === "..")) return falha("Isso não é uma nota: para um app, uma rotina ou uma skill, use o tipo certo.");
-          const r = await cofre.excluir(alvo, autor);
-          return ok(`Foi para a lixeira: ${alvo} (item ${r.idLixeira}). Dá para restaurar em Memória › Lixeira.`);
+          const rel = cofre.relativo ? cofre.relativo(alvo) : alvo.replace(/\/+$/, "");
+          if (!rel) return falha("A raiz do cofre não vai para a lixeira.");
+          // a mesma conferência da rota /api/excluir: pasta fixa e CLAUDE.md nunca saem; a nota de um app pode sair
+          // (a pessoa pediu, a nota é dela), a pasta do app não (é o app inteiro: tipo app)
+          if (ehClaudeMd(rel)) return falha("O CLAUDE.md é as regras da pasta: ele não vai para a lixeira por aqui. Se a pessoa quer mudar as regras, diga isso na entrega.");
+          const st = await stat(cofre.resolver(rel)).catch(() => null);
+          const ehPasta = st?.isDirectory() ?? false;
+          if (st && ehPasta !== (a.tipo === "pasta")) return falha(ehPasta ? `${rel} é uma pasta: use o tipo pasta.` : `${rel} não é uma pasta: use o tipo nota.`);
+          await conferirMexer(cofre, rel, { estrutura: true, mesmoAssim: a.tipo === "nota" });
+          const r = await cofre.excluir(rel, autor);
+          return ok(`Foi para a lixeira: ${rel} (item ${r.idLixeira}). Dá para restaurar em Memória › Lixeira.`);
         }
         if (a.tipo === "app") {
-          const apps = talvez<{ excluir(slug: string, autor?: unknown): Promise<{ lixeira: Array<{ caminho: string }> }> }>(ctx, "apps");
+          const apps = talvez<{
+            excluir(slug: string, autor?: unknown): Promise<{ lixeira: Array<{ caminho: string }>; notas?: number; ficaram?: Array<{ caminho: string; motivo: string }> }>;
+          }>(ctx, "apps");
           if (!apps) return semServico("apps");
           const r = await apps.excluir(alvo.replace(/\/+$/, ""), autor);
-          return ok(`App excluído: foram para a lixeira ${r.lixeira.map((x) => x.caminho).join(", ") || "nada (já não havia arquivos)"}. Dá para restaurar em Memória › Lixeira.`);
+          const junto = r.notas ? ` (com ${r.notas} ${r.notas === 1 ? "nota" : "notas"} da pasta)` : "";
+          const ficou = r.ficaram?.length ? ` Ficaram: ${r.ficaram.map((x) => `${x.caminho} (${x.motivo})`).join("; ")}.` : "";
+          return ok(`App excluído: foram para a lixeira ${r.lixeira.map((x) => x.caminho).join(", ") || "nada (já não havia arquivos)"}${junto}.${ficou} Dá para restaurar em Memória › Lixeira.`);
         }
         if (a.tipo === "rotina") {
           if (!cofre) return semServico("cofre");
           const id = alvo.replace(/\.ya?ml$/, "").split("/").pop()!;
           if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(id)) return falha("Rotina: o id em minúsculas, com hífens.");
-          const r = await cofre.excluir(`.lifeos/rotinas/${id}.yaml`, autor);
+          const arquivo = new RepositorioDeRotinas(d.raiz).arquivoNoCofre(id);
+          if (!arquivo) return falha(`Não achei a rotina ${id}.`);
+          const r = await cofre.excluir(arquivo, autor);
           (ctx.servicos.get("agendador") as { recarregar?: (f?: boolean) => unknown } | undefined)?.recarregar?.(true);
           ctx.eventos?.mudou({ recurso: "rotinas", id, op: "removeu" });
           return ok(`Rotina ${id} foi para a lixeira (item ${r.idLixeira}).`);

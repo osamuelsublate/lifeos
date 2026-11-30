@@ -16,6 +16,7 @@ import { arquivo, ARQUIVOS, APP_DA_PASTA, gavetaDe } from '../dados/memoria.js';
 import { ARTEFATOS, artefato, TIPOS_ART } from '../dados/artefatos.js';
 import { loja } from '../loja.js';
 import * as I from '../clientes/inicio.js';
+import { iframeDaVista, ligarVista, origemIsolada } from './_apps-vista.js';
 import '../clientes/diario.js'; // o diário de hoje (o widget "Diário de hoje") vem do cliente do Diário
 
 const atr = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
@@ -24,7 +25,7 @@ export const PASSOS = [
   ['pipeline', 'Veja como um resultado foi feito', 'O passo a passo de uma execução, em 3D e em texto.'],
   ['aprovar', 'Aprove algo que espera você', 'O Claude nunca age fora do LifeOS sem o seu ok.'],
   ['tema', 'Troque o tema', 'Claro ou escuro, no sol/lua do cabeçalho.'],
-  ['tour', 'Faça o tour de uma página', 'O <b>?</b> do cabeçalho explica região por região.'],
+  ['tour', 'Faça o tour de uma página', 'A tecla <b>?</b> (ou o perfil → Boas-vindas e tour) explica região por região.'],
 ];
 export const lerPassos = () => { try { return JSON.parse(localStorage.getItem('lifeos-passos') || '{}'); } catch { return {}; } };
 const nivel = (v) => (v <= 0.02 ? 0 : v < 0.3 ? 1 : v < 0.55 ? 2 : v < 0.8 ? 3 : 4);
@@ -286,6 +287,16 @@ const WAPP = {
 };
 const widgetDeApp = (a) => {
   const d = INSTALADOS[a.id] || {}, w = WAPP[a.id];
+  // o widget desenhado pelo Claude (`widget.html`, docs/apps-vista.md): o iframe da origem isolada preenche o cartão
+  if (a.widgetVista && I.LIGADA && origemIsolada()) {
+    return { id: 'app:' + a.id, nome: a.nome, ic: a.ic, de: 'app', rota: 'apps/' + a.id, tam: [3, 3], min: [3, 2], tour: 'inicio.app',
+      html: () => iframeDaVista({ nome: a.nome, classe: 'wd-app-vista', widget: true }),
+      ligar(el, ctx) {
+        const m = { slug: a.id, nome: a.nome, pasta: a.pasta, skill: a.skill, skills: a.skills, ...(a.manifesto || {}) };
+        const l = ligarVista(el.querySelector('iframe.wd-app-vista'), { app: ctx.app, manifesto: m, tela: 'widget', largura: ctx.w, altura: ctx.h });
+        return () => l.parar();
+      } };
+  }
   return { id: 'app:' + a.id, nome: a.nome, ic: a.ic, de: 'app', rota: 'apps/' + a.id, tam: [3, 3], min: [3, 2], tour: 'inicio.app',
     html: w?.html || (({ app }) => { const pasta = (d.pasta || a.pasta || a.id + '/').replace(/\/$/, ''), n = (I.LIGADA ? I.notasNaPasta(pasta) : null) ?? ARQUIVOS.filter((x) => x.c.startsWith(pasta + '/') && !x.c.endsWith('CLAUDE.md')).length;
       return `<p class="wd-grande">${n}<small> ${n === 1 ? 'nota' : 'notas'} em ${app.esc(pasta)}/</small></p><p class="p suave">${app.esc(a.desc)}</p>

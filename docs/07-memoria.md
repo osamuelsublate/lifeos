@@ -59,7 +59,7 @@ Tipos usados neste documento: **A** = só o front (vale na hora, sem IA); **B** 
 - **Aba "Memória"** no cabeçalho do LifeOS. O número ao lado é quantas capturas esperam destino na caixa de entrada.
 - **`g` e depois `m`** (fora de um campo de texto): vai para `#/memoria`.
 - **`c`** (fora de um campo): abre a captura rápida, que guarda na caixa de entrada; o aviso traz o link "Abrir" para `#/memoria/entrada`.
-- **Botão `+` do cabeçalho → "Nova nota"**: leva para `#/memoria`. **"Novo artefato"**: abre a janela de artefato em qualquer tela.
+- **Captura sem teclado**: o campo do topo de `#/memoria/entrada` grava do mesmo jeito que a tecla `c`.
 - **`+` do chat flutuante → "Artefato"**: abre a janela "Novo artefato" com o texto que estava no chat. **"Memória"**: anexa uma nota à conversa.
 - De **Entregas**: o botão que abre a nota da entrega (em `entregas/`) e as ligações do texto da entrega. De **Aprovações**: "abrir o artefato". Do **Início**: o widget da Memória e os widgets de artefato. De **Skills**: a lista de arquivos da memória que a skill lê e escreve.
 - Dentro de qualquer nota, as propriedades `app`, `skill`, `entrega` e `execucao` são links para a tela, a skill, a entrega ou a execução.
@@ -778,7 +778,7 @@ Cada artefato tem uma nota em `artefatos/<Título>.md`. É uma nota comum (apare
 
 #### Como nasce um artefato (tipo B)
 
-1. **Pela janela "Novo artefato"** (5.10): o botão da galeria, o `+` do cabeçalho → Novo artefato, ou o `+` do chat → Artefato.
+1. **Pela janela "Novo artefato"** (5.10): o botão da galeria (Memória → Artefatos) ou o `+` do chat → Artefato.
 2. **De uma nota**: Pedir ao Claude → **Transformar em artefato** (a janela abre com a nota como fonte e a forma "Página").
 3. **De uma tabela**: numa pasta, **Virar gráfico** (4.16).
 4. **De uma skill** (tipo C): skills que rodam sempre mantêm os artefatos delas vivos, com uma versão nova a cada rodada.
@@ -787,7 +787,7 @@ Em todos, por trás, roda a skill `/artefato` (modelo Sonnet): ler as notas, esc
 
 #### Virar widget no Início
 
-Um artefato pode ficar no Início como widget. Isso se faz **no Início**, não na Memória: Início → **Widgets** → seção **Artefatos** ("um artefato vivo também pode ficar aqui") → marque o artefato. O widget mostra o artefato rodando e o título leva para a página dele. O arranjo do Início fica em `localStorage` (`lifeos-inicio-v2`). Ver a documentação do Início.
+Um artefato pode ficar no Início como widget. Isso se faz **no Início**, não na Memória: Início → o ícone de grade **Arrumar os widgets**, no topo → seção **Artefatos** ("um artefato vivo também pode ficar aqui") → marque o artefato. O widget mostra o artefato rodando e o título leva para a página dele. O arranjo do Início fica em `localStorage` (`lifeos-inicio-v2`). Ver a documentação do Início.
 
 #### Na ponte (o LifeOS real)
 
@@ -1134,7 +1134,7 @@ Todo menu fecha ao escolher um item, ao clicar fora, com Esc ou ao clicar de nov
 | Exportar | Botão exportar → opção | Arquivo `.html` | A |
 | Incorporar numa nota | `⋯` → Incorporar numa nota | `![[…]]` no fim da nota | A |
 | Virar app | `⋯` → Promover a app | Janela Novo app preenchida | B |
-| Virar widget | Início → Widgets → Artefatos | Artefato no Início | A |
+| Virar widget | Início → Arrumar os widgets (ícone de grade do topo) → Artefatos | Artefato no Início | A |
 | Girar o grafo | Arrastar | Gira | A |
 | Filtrar o grafo | Ajustes do grafo; legenda | Recorte novo | A |
 | Ver o diff de uma alteração | Clique na alteração | Linhas verdes e vermelhas | A |

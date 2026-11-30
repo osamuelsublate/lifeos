@@ -110,8 +110,10 @@ describe("motor-claude: os ganchos em options.hooks", () => {
     expect(await chamar(h, pre("Edit", { file_path: join(raiz, "leituras/CLAUDE.md") }))).toEqual(negado);
     expect(await chamar(h, pre("Write", { file_path: join(raiz, ".lifeos/apps/leituras/app.yaml") }))).toEqual(negado);
     expect(await chamar(h, pre("Write", { file_path: join(raiz, ".claude/settings.json") }))).toEqual(negado);
-    // apagar por conector: num pedido da pessoa vale (decisão de 30/11/2026); numa rotina, a trava nega
-    expect(await chamar(h, pre("mcp__claude_ai_Google_Calendar__delete_event", { eventId: "e" }))).toEqual({});
+    // apagar por conector: num pedido da pessoa para em Aprovações (não tem lixeira; revisão de 30/11); numa rotina, a trava nega
+    expect(await chamar(h, pre("mcp__claude_ai_Google_Calendar__delete_event", { eventId: "e" }))).toEqual({
+      hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "ask", permissionDecisionReason: expect.stringMatching(/lixeira/) },
+    });
     const daRotina = execucao("/leituras");
     daRotina.execucao.origem = "rotina";
     daRotina.pedido.origem = "rotina";

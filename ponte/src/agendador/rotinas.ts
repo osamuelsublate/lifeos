@@ -157,6 +157,16 @@ export class RepositorioDeRotinas {
     return null;
   }
 
+  /**
+   * O arquivo da rotina relativo ao cofre (`.lifeos/rotinas/<id>.yaml` ou `.yml`, o que existe; o `.yaml` primeiro,
+   * como `listar`), ou `null`. Excluir uma rotina vai por aqui: fixar `.yaml` deixava a `.yml` para trás.
+   */
+  arquivoNoCofre(id: string): string | null {
+    if (!ID_DE_ROTINA.test(id)) return null;
+    const c = this.arquivoDe(id);
+    return c ? `.lifeos/rotinas/${c.split("/").pop()}` : null;
+  }
+
   private nomesDeArquivo(): string[] {
     if (!existsSync(this.pasta)) return [];
     return readdirSync(this.pasta)

@@ -7,7 +7,7 @@
 // maxBudgetUsd do SDK) e aparece convertido em ≈% da semana do plano pela média do histórico; o US$ fica no título.
 import { loja } from '../loja.js';
 import { DIAS, rotinaDe, execsDe, cron, frase, proxima, ocorrencias, hojeIdx, antigas, passadas } from '../dados/skills.js';
-import { LIGADA, custo, tituloDoCusto, usoTxt, tituloDoUso, usdTxt, salvarRotina, ligarRotina, rodarRotina, historicoDaRotina, lerRotinas, avisoDasRotinas, acaoDaFerramenta, pareceFerramenta } from '../clientes/claude.js';
+import { LIGADA, custo, tituloDoCusto, usoTxt, tituloDoUso, usdTxt, salvarRotina, ligarRotina, rodarRotina, historicoDaRotina, lerRotinas, avisoDasRotinas, acaoDaFerramenta, pareceFerramenta, excluirRotina, avisarExcluido } from '../clientes/claude.js';
 
 const COR = { feito: 'sucesso', erro: 'perigo', aguardando: 'feito', rodando: 'atencao', fila: 'neutro', cancelado: 'neutro', interrompida: 'neutro' };
 const NOME_ESTADO = { feito: 'concluída', erro: 'falhou', aguardando: 'aguardando você', rodando: 'rodando', fila: 'na fila', cancelado: 'cancelada', interrompida: 'interrompida' };
@@ -61,6 +61,31 @@ async function rodarAgora(app, r) {
   if (!x) return;
   app.toast(`<b>${app.esc(r.nome)}</b> rodando fora do horário. Aviso quando estiver pronto.`);
   app.ir('entregas/' + x.id);
+}
+/**
+ * Excluir (tipo A, decisão de 30/11/2026): a janela de confirmação e `DELETE /api/rotinas/:id`. A rotina sai da lista na
+ * hora; com o ok da ponte, o aviso (com "Desfazer") e a volta para a lista; se a ponte recusar, ela volta e a página fica.
+ */
+function confirmarExcluir(app, r) {
+  const { svg, esc } = app;
+  const j = app.janela(`<div class="janela-cab">${svg('trash')}Excluir a rotina ${esc(r.nome)}?</div>
+    <div class="janela-corpo pilha"><p>A rotina <b>${esc(r.nome)}</b> vai para a lixeira. Dá para restaurar em Memória › Lixeira.</p>
+      <p class="p suave">${LIGADA ? `O arquivo <code>${esc(r.arquivo || `.lifeos/rotinas/${r.id}.yaml`)}</code> sai do agendador: ela não roda mais. ` : ''}A skill ${r.skill ? `<code>${esc(r.skill.split(/\s+/)[0])}</code> ` : ''}continua, e o histórico das execuções fica em Atividade.</p></div>
+    <div class="janela-pe"><button class="btn" data-fechar>Cancelar</button><button class="btn perigo" id="rot-ex-ok">${svg('trash')}Excluir</button></div>`);
+  const ok = j.el.querySelector('#rot-ex-ok');
+  ok.addEventListener('click', async () => {
+    if (ok.disabled) return;
+    ok.disabled = true; ok.innerHTML = `${svg('giro', 'st gira')}Excluindo…`;
+    try {
+      const x = await excluirRotina(r);
+      j.fechar();
+      avisarExcluido(app, `Rotina <b>${esc(r.nome)}</b> foi para a lixeira.`, x?.idLixeira, r.nome);
+      app.ir('rotinas');
+    } catch (e) {
+      j.fechar();
+      app.toast(`A rotina não foi excluída: ${esc(e?.message || 'a ponte recusou.')}`, 6000, { erro: true });
+    }
+  });
 }
 function novaRotina(app) {
   const { svg, esc } = app;
@@ -205,7 +230,8 @@ function detalhe(el, app) {
   el.innerHTML = `
     <div class="titulo-pag sk-topo" data-tour="rotina.topo"><span id="rot-st"></span>
       <div class="sk-tit"><h1>${esc(r.nome)}</h1><p class="suave">${esc(r.desc)}</p></div>
-      <div class="acoes"><button class="btn" id="rot-pausar" data-tour="rotina.pausar"></button><button class="btn pri" id="rot-rodar" data-tour="rotina.rodar">${svg('play')}Rodar agora</button></div></div>
+      <div class="acoes"><button class="btn" id="rot-pausar" data-tour="rotina.pausar"></button><button class="btn pri" id="rot-rodar" data-tour="rotina.rodar">${svg('play')}Rodar agora</button>
+        <button class="btn-ic nu" id="rot-mais" data-tour="rotina.mais" title="Mais" aria-label="Mais ações da rotina">${svg('dots')}</button></div></div>
     ${r.erro ? `<div class="aviso perigo" style="margin-bottom:16px">${svg('xc', 'st perigo')}<span>O arquivo <code>${esc(caminho)}</code> tem um erro e a rotina não roda até ser corrigido: ${esc(r.erro)}</span></div>` : ''}
     <div class="caixa rot-resumo" id="rot-resumo" data-tour="rotina.resumo"></div>
     <div class="colunas">
@@ -335,6 +361,12 @@ function detalhe(el, app) {
   el.addEventListener('click', (e) => {
     if (e.target.closest('#rot-rodar')) { rodarAgora(app, r); return; }
     if (e.target.closest('#rot-pausar')) { alternar(app, r); return; }
+    const mais = e.target.closest('#rot-mais');
+    if (mais) {
+      app.menu(mais, `<button data-rm="excluir" class="perigo">${svg('trash')}Excluir a rotina</button>`)
+        ?.addEventListener('click', (ev) => { if (ev.target.closest('[data-rm="excluir"]')) confirmarExcluir(app, r); });
+      return;
+    }
     const f = e.target.closest('#rot-freq button');
     if (f) {
       const a = { ...r.ag, freq: f.dataset.f };
@@ -423,6 +455,7 @@ export const paginas = [
         { sel: '[data-tour="rotina.topo"]', titulo: 'A rotina', tipo: ['A'], voce: 'Confere se ela está Ligada ou Pausada, o nome e o que ela faz.', claude: 'Nada: são os dados da rotina.' },
         { sel: '[data-tour="rotina.pausar"]', titulo: 'Pausar e retomar', tipo: ['A'], voce: 'Pausa a rotina (ela para de disparar até você religar) ou a retoma. É a mesma chave da lista.', claude: 'Deixa de rodar a rotina enquanto ela estiver pausada.' },
         { sel: '[data-tour="rotina.rodar"]', titulo: 'Rodar agora', tipo: ['B'], voce: 'Roda a rotina uma vez agora, fora do horário, sem mexer na agenda dela. O app te leva para a entrega dessa execução.', claude: 'Faz o mesmo trabalho do horário marcado, com o modelo da rotina. Continua sendo uma execução de rotina: se chegar a um passo que pede o seu ok, para e espera em Aprovações.', como: '`POST /api/rotinas/:id/rodar`: uma execução com `origem: rotina`', experimente: 'Clique em Rodar agora e depois abra a execução em Atividade.' },
+        { sel: '[data-tour="rotina.mais"]', titulo: 'Mais: excluir', tipo: ['A'], voce: 'Abre o menu com "Excluir a rotina". Uma janela confirma; ao excluir, a rotina sai da lista e o aviso traz "Desfazer". Dá também para restaurar depois em Memória › Lixeira.', claude: 'Nada: a rotina para de rodar porque o arquivo dela saiu do agendador. A skill que ela chamava continua.', como: '`DELETE /api/rotinas/:id`: o `.lifeos/rotinas/<id>.yaml` vai para a `.lixeira/` do cofre (nada se apaga de verdade) e o agendador relê a pasta' },
         { sel: '[data-tour="rotina.resumo"]', titulo: 'Resumo', tipo: ['A'], voce: 'Confere quando ela roda, a próxima vez, como foi a última (o número abre a execução), qual skill ela chama (abre a skill), o modelo e o tipo (ativa ou passiva).', claude: 'Nada: são os dados da rotina.' },
         { sel: '[data-tour="rotina.modelo"]', titulo: 'O modelo é da rotina', tipo: ['A'], voce: 'Escolhe aqui com qual modelo esta rotina roda: Haiku, Sonnet, Opus ou Fable. Vale a partir da próxima vez.', claude: 'Roda a skill desta rotina com o modelo escolhido aqui. A skill continua a mesma: ela não tem modelo próprio.', como: 'vai para a chave `modelo` do arquivo da rotina (`PUT /api/rotinas/:id`)', experimente: 'Troque o modelo e veja a linha `modelo` da definição mudar na hora.' },
         { sel: '[data-tour="rotina.horario"]', titulo: 'Horário', tipo: ['A'], voce: 'Escolhe a frequência (todo dia, dias úteis, uma vez por semana, uma vez por mês, a cada N horas ou só quando você pedir) e depois o dia, a hora (de meia em meia hora) ou o intervalo. O cron é escrito para você, com a frase em português e a próxima vez. Também dá para pedir ao Claude, no chat.', claude: 'Passa a rodar no novo horário a partir da próxima vez.', como: 'a mudança vai para `quando` no arquivo da rotina (`PUT /api/rotinas/:id`); a ponte deriva o `cron` e o agendador relê', experimente: 'Mude a hora e veja o cron e o arquivo abaixo mudarem.' },

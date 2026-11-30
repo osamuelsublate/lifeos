@@ -219,7 +219,7 @@ export const paginas = [
 | `area` | sim | O id da área. Decide a aba acesa, a trilha e `body[data-area]`. Para acender uma aba, tem que ser um `id` de `AREAS`; as cinco sub-áreas do Claude (`claude`, `skills`, `rotinas`, `atividade`, `insights`) acendem a aba Claude e ganham a faixa interna. |
 | `titulo` | não | O que entra na trilha depois da área: `null` (nada), um texto, ou uma função `(params) => [itens…]`. Também compõe `document.title` e o contexto do chat. |
 | `render(el, ctx)` | sim | Escreve em `el`. Devolve a **função de limpeza** (ou nada). |
-| `tour` | não | `{ nome, resumo, regioes: [...] }` (seção 11). Sem ele, o **?** mostra "ainda não tem tour". |
+| `tour` | não | `{ nome, resumo, regioes: [...] }` (seção 11). Sem ele, a tecla `?` mostra "ainda não tem tour". |
 | `classe` | não | Classes extras do `<div class="pagina">`: `tela-cheia` (largura toda), `larga` (1440 px), ou as de altura cheia de cada área (`mem-larga`, `agd-larga`, `dia-larga`, `gm-larga`). |
 
 ### 6.1 `render(el, ctx)`
@@ -490,11 +490,12 @@ Forma de uma entrega: `{ tipo, titulo, resumo, md, onde: [[rótulo, rota], …] 
 | Evento | `detail` | Quem dispara | Quem ouve | Para quê |
 |---|---|---|---|---|
 | `lifeos:pagina` | `{ caminho, area }` | a casca, no fim de cada `renderizar()` | o tour completo | Saber que a tela nova já montou. |
-| `lifeos:ajuda` | — | botão **?**, tecla `?`, "Fazer" do passo do tour (Início) | onboarding | Abrir o tour da página. |
+| `lifeos:ajuda` | — | tecla `?`, "Só o tour desta página" das boas-vindas, "Fazer" do passo do tour (Início) | onboarding | Abrir o tour da página. |
 | `lifeos:boasvindas` | — | perfil → "Boas-vindas e tour" | onboarding | Abrir as boas-vindas. |
 | `lifeos:tour-completo` | `'mapa'` ou nada | perfil → "Tour completo" (`'mapa'`) | onboarding | Com `'mapa'`, abre o mapa; sem, começa ou continua o tour completo. |
 | `lifeos:feito` | a chave do passo (`'pedir'`, `'aprovar'`, `'tema'`, `'pipeline'`, `'widget'`, `'foco'`, `'tarefa'`…) | a casca (pedido pelo chat; troca de tema pelo botão do cabeçalho ou pelo menu do perfil) e as páginas | onboarding (`marcar`) | Marcar um dos Primeiros passos em `lifeos-passos`. |
 | `lifeos:passos` | — | onboarding, quando um passo novo é marcado (e a Atividade, que grava direto) | o widget Primeiros passos, no Início | Redesenhar a lista de passos. |
+| `lifeos:widgets` | — | o ícone de grade do topo (`#btn-widgets`, só no Início) | a página do Início | Abrir a janela "Widgets do Início". |
 | `lifeos:apps-fixados` | — | `fixar()` em `paginas/_apps.js` | a casca | Redesenhar as abas. |
 
 Para marcar um passo a partir de uma página: `document.dispatchEvent(new CustomEvent('lifeos:feito', { detail: 'pedir' }))`.
@@ -692,7 +693,7 @@ O tema é o atributo `data-tema` em `<html>`: `escuro` (padrão do arquivo) ou `
 |---|---|
 | até 1012 px | `.colunas` vira uma coluna; margens da página e do cabeçalho caem para 16 px; a trilha esconde o primeiro nível. |
 | até 760 px | Ajustes do chat (ver o documento de navegação). |
-| até 640 px | `.titulo-pag` quebra; `#btn-novo` e `#btn-tema` somem; `.rotulo` pode quebrar linha. |
+| até 640 px | `.titulo-pag` quebra; `#btn-tema` some; `.rotulo` pode quebrar linha. |
 
 `prefers-reduced-motion: reduce` zera animações e transições. Layout sempre fluido: não fixe largura em px no conteúdo; confira em 400 px.
 
@@ -860,10 +861,10 @@ O catálogo está em `assets/paginas/_widgets.js`. Um widget:
 
 1. **Widget nativo:** acrescente o objeto a `NATIVOS`. Ele entra sozinho no Início de quem não o tirou (`completar()` põe no fim tudo o que existe no catálogo e não está em `fora`). Para ter lugar fixo no arranjo inicial, acrescente também a `PADRAO`.
 2. **Widget de app:** todo app de `APPS` (`paginas/_apps.js`) já ganha um widget genérico (`widgetDeApp`). Para um corpo próprio, acrescente `{ html, atualizar }` em `WAPP[<id do app>]`.
-3. **Widget de artefato:** todo artefato pode virar widget (escolhido na janela "Widgets"); nada a fazer.
+3. **Widget de artefato:** todo artefato pode virar widget (escolhido na janela "Widgets do Início", pelo ícone de grade do topo); nada a fazer.
 4. Descreva a região no `tour` do Início (`paginas/inicio.js`) com o mesmo `data-tour`.
 
-O arranjo de quem já usou o app está em `lifeos-inicio-v2`; para ver o padrão de novo, use "Widgets → Restaurar o arranjo original" ou apague a chave.
+O arranjo de quem já usou o app está em `lifeos-inicio-v2`; para ver o padrão de novo, use "Arrumar os widgets (ícone de grade do topo, no Início) → Restaurar o arranjo original" ou apague a chave.
 
 ### 17.3 Adicionar uma skill de exemplo
 
@@ -1012,7 +1013,7 @@ montadas em `motor.ts` (`montarOpcoes`):
 | `model`, `effort` | Os de quem disparou (o chat ou a rotina, pelo roteador de Configurações → Modelos). Nunca da skill. |
 | `permissionMode` | `default`. Nunca `bypassPermissions`. |
 | `allowedTools` | Só a coluna livre, sem shell, apagar ou publicar. |
-| `disallowedTools` | `Bash` e afins, a leitura de `.env*` e da configuração da ponte, a escrita em `.git/` e `.lixeira/`, a coluna nunca, e as ferramentas de apagar dos conectores (menos no lote que apaga a pedido da pessoa). |
+| `disallowedTools` | `Bash` e afins, a leitura de `.env*` e da configuração da ponte, a escrita em `.git/` e `.lixeira/`, a coluna nunca, e as ferramentas de apagar dos conectores numa rotina, tarefa ou espelho (num pedido da pessoa, elas ficam e param em Aprovações; no lote que apaga a pedido dela, vão direto). |
 | `canUseTool` e o gancho `PreToolUse` | A regra de aprovação da ponte (`contrato/aprovacao.ts`, `aprovador.ts`, `ganchos.ts`): a trava de caminho, as colunas e a origem. O gancho decide e aprova dentro dele, para uma regra `allow` de algum settings não passar por cima. Quando precisa, a execução para em Aprovações e espera a pessoa. |
 | `mcpServers` | O servidor MCP em processo `lifeos` (`ferramentas.ts`): `entregar`, `notificar`, `propor`, `tarefas_criar`, `tarefas_atualizar`, `app_registrar`, `skill_gravar`, `rotina_criar`, `regra_ensinar`, `acao_resultado` e `publicar_artefato`, cada uma validada pela ponte. |
 | `maxBudgetUsd`, `maxTurns` | Sempre: o teto por execução de Configurações → Tetos (em % da semana do plano, convertido em US$ pela razão do histórico; ver 22.3), o menor com o da rotina, e os turnos da origem. |

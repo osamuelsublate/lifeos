@@ -3,8 +3,8 @@ import { z } from "zod";
 import { registrarFatia } from "./estado.ts";
 import type { Contexto, ModuloDeRotas } from "../nucleo/contexto.ts";
 import { ErroDaPonte, conflito, invalido } from "../nucleo/erros.ts";
-import { PASTAS_FIXAS, juntar, nomeDe, pastaDe, slug } from "../cofre/caminhos.ts";
-import { ehClaudeDaRaiz, ehClaudeMd, type CofreDoDisco } from "../cofre/cofre.ts";
+import { juntar, nomeDe, pastaDe, slug } from "../cofre/caminhos.ts";
+import { conferirMexer, ehClaudeDaRaiz, type CofreDoDisco } from "../cofre/cofre.ts";
 import { partesDaData } from "../cofre/entrada.ts";
 import { prepararCofre } from "../cofre/index.ts";
 
@@ -14,22 +14,6 @@ import { prepararCofre } from "../cofre/index.ts";
  */
 
 const PREFERENCIAS = ".lifeos/preferencias.json";
-
-const somenteLeitura = (app: string) =>
-  new ErroDaPonte(403, "somente_leitura", `Esta nota é do app ${app}: mude por lá ou peça ao Claude.`);
-
-/** O que a API do usuário não mexe: notas de app, pastas fixas, `CLAUDE.md`. */
-async function conferirMexer(cofre: CofreDoDisco, rel: string, o: { estrutura?: boolean; mesmoAssim?: boolean } = {}) {
-  const dono = await cofre.donoApp(rel);
-  if (dono && !o.mesmoAssim) throw somenteLeitura(dono);
-  if (o.estrutura) {
-    if (PASTAS_FIXAS.has(rel)) {
-      const qual = rel === "entrada" ? "A caixa de entrada" : "A pasta ideias";
-      throw new ErroDaPonte(403, "proibido", `${qual} é do sistema: não sai do lugar nem pode ser excluída. As notas dentro dela podem.`);
-    }
-    if (ehClaudeMd(rel)) throw new ErroDaPonte(403, "proibido", "O CLAUDE.md é as regras da pasta: ele não sai do lugar.");
-  }
-}
 
 async function lerPreferencias(cofre: CofreDoDisco): Promise<Record<string, unknown>> {
   try {

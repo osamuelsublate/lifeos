@@ -3,7 +3,19 @@ import type { Autor, ServicoCofre } from "../contrato/servicos.ts";
 import { VOCE, cofreDe, emFila, emitir, lerTextoSeExiste } from "../dominio/comum.ts";
 import { criarServicoPreferencias } from "../dominio/preferencias.ts";
 import { hoje as hojeNoFuso } from "../dominio/tempo.ts";
-import { caminhoDoManifesto, escreverYaml, lerYaml, validarManifesto, type Manifesto } from "../motor/claude/manifesto.ts";
+import {
+  caminhoDoManifesto,
+  ehPastaDoSistema,
+  ehSkillDeManutencaoDoApp,
+  escreverYaml,
+  lerYaml,
+  partesDoApp,
+  pastaCriadaAoRegistrar,
+  validarManifesto,
+  type Manifesto,
+  type PartesDoApp,
+} from "../motor/claude/manifesto.ts";
+import { RepositorioDeRotinas } from "../agendador/rotinas.ts";
 import type { Contexto } from "../nucleo/contexto.ts";
 import { ErroDaPonte, invalido, naoAchou } from "../nucleo/erros.ts";
 import type { Bloco } from "./blocos.ts";
@@ -35,6 +47,14 @@ export interface ManifestoInvalido {
 }
 
 const PREF = "apps_fixados";
+
+const lerYamlOuNulo = (texto: string): unknown => {
+  try {
+    return lerYaml(texto);
+  } catch {
+    return null;
+  }
+};
 
 export function criarServicoApps(ctx: Contexto) {
   const cofre = (): ServicoCofre => cofreDe(ctx);
@@ -131,7 +151,10 @@ export function criarServicoApps(ctx: Contexto) {
     if (!v.ok) throw invalido(`Manifesto recusado: ${v.motivos.join("; ")}.`);
     const caminho = caminhoDoManifesto(v.manifesto.slug);
     const existia = await c.existe(caminho);
-    await c.gravarTexto(caminho, escreverYaml(v.manifesto), autor);
+    // `pasta_criada` é a ponte quem marca: só a pasta que o app criou sai com ele (manifesto.ts)
+    const { pasta_criada: _ignorado, ...semMarca } = v.manifesto;
+    const m: Manifesto = { ...semMarca, ...((await pastaCriadaAoRegistrar(c.raiz, v.manifesto.slug, v.manifesto.pasta)) ? { pasta_criada: true } : {}) };
+    await c.gravarTexto(caminho, escreverYaml(m), autor);
     if (telas.vista_html !== undefined) await c.gravarTexto(caminhoDaTela(v.manifesto.slug, "vista"), telas.vista_html, autor);
     if (telas.widget_html !== undefined) await c.gravarTexto(caminhoDaTela(v.manifesto.slug, "widget"), telas.widget_html, autor);
     const doApp = `${v.manifesto.pasta}CLAUDE.md`;
@@ -140,8 +163,8 @@ export function criarServicoApps(ctx: Contexto) {
       if (atual === null) await c.gravarTexto(doApp, claudeMd.endsWith("\n") ? claudeMd : claudeMd + "\n", autor);
       else if (existia) await c.gravarTexto(doApp, claudeMdDoAjuste(atual, claudeMd), autor);
     }
-    emitir(ctx, "apps", existia ? "mudou" : "criou", v.manifesto.slug, v.manifesto);
-    return v.manifesto;
+    emitir(ctx, "apps", existia ? "mudou" : "criou", m.slug, m);
+    return m;
   }
 
   // ------------------------------------------------------------------ fixar no menu (preferências, chave apps_fixados)
@@ -284,25 +307,90 @@ export function criarServicoApps(ctx: Contexto) {
   /**
    * Exclui o app inteiro, a pedido da pessoa (a tela, ou o Claude num pedido dela): o manifesto (com a vista e o
    * widget), a pasta das notas, a skill dona e as rotinas. Cada parte vai para a lixeira, de onde dá para restaurar;
-   * nada é apagado de vez. A pasta e a skill ficam se outro app ainda usa. O manifesto sai primeiro: enquanto ele existe,
-   * a pasta do app é protegida contra exclusão.
+   * nada é apagado de vez. Revisão de 30/11:
+   * - lê pasta, skill e rotinas do YAML campo a campo: um manifesto inválido também sai;
+   * - a pasta só vai junto se o app a criou (`pasta_criada`), nunca uma pasta do sistema, nem a que outro app usa ou
+   *   que tem dentro a pasta de outro app; a skill, nunca uma de manutenção nem a que outro app usa; a rotina, nunca a
+   *   que outro app lista; a rotina sai pelo arquivo que existe (`.yaml` ou `.yml`);
+   * - tudo é conferido antes de mover; se uma parte falha no meio, o que já saiu volta da lixeira.
+   * O manifesto sai primeiro: enquanto ele existe, a pasta do app é protegida contra exclusão.
    */
-  async function excluir(slug: string, autor: Autor = VOCE): Promise<{ slug: string; lixeira: Array<{ caminho: string; idLixeira: string }> }> {
-    const m = await manifesto(slug);
+  async function excluir(
+    slug: string,
+    autor: Autor = VOCE,
+  ): Promise<{ slug: string; lixeira: Array<{ caminho: string; idLixeira: string }>; notas: number; ficaram: Array<{ caminho: string; motivo: string }> }> {
+    if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug)) throw invalido("slug: só minúsculas, números e hífens.");
     return emFila("apps-excluir", async () => {
       const c = cofre();
-      const outros = (await listar()).apps.filter((a) => a.slug !== slug);
+      const texto = await lerTextoSeExiste(c, caminhoDoManifesto(slug));
+      if (texto === null) throw naoAchou("Esse app não existe.");
+      const p = partesDoApp(lerYamlOuNulo(texto));
+      const outros: PartesDoApp[] = [];
+      for (const s of await slugs()) {
+        if (s === slug) continue;
+        const t = await lerTextoSeExiste(c, caminhoDoManifesto(s));
+        if (t !== null) outros.push(partesDoApp(lerYamlOuNulo(t)));
+      }
+      const semBarra = (x: string | null) => (x ?? "").replace(/\/+$/, "").toLowerCase();
+
+      // o plano, conferido inteiro antes de mover qualquer coisa
+      const plano: string[] = [`.lifeos/apps/${slug}`];
+      const ficaram: Array<{ caminho: string; motivo: string }> = [];
+      let notas = 0;
+      const pasta = (p.pasta ?? "").replace(/\/+$/, "");
+      if (pasta && (await c.existe(pasta))) {
+        const k = pasta.toLowerCase();
+        const dentro = outros.find((o) => o.pasta && semBarra(o.pasta).startsWith(k + "/"));
+        const motivo = ehPastaDoSistema(pasta)
+          ? "é uma pasta do sistema"
+          : !p.pasta_criada
+            ? "já existia antes do app: as notas dela ficam"
+            : outros.some((o) => semBarra(o.pasta) === k)
+              ? "outro app usa a mesma pasta"
+              : dentro
+                ? `dentro dela está a pasta de outro app (${dentro.pasta})`
+                : null;
+        if (motivo) ficaram.push({ caminho: pasta, motivo });
+        else {
+          plano.push(pasta);
+          notas = await contarNotas(pasta);
+        }
+      }
+      const skill = (p.skill ?? "").replace(/^\//, "");
+      if (skill && (await c.existe(`.claude/skills/${skill}`))) {
+        const motivo = ehSkillDeManutencaoDoApp(skill)
+          ? "é uma skill de manutenção do LifeOS"
+          : outros.some((o) => o.skill === `/${skill}` || o.skills.includes(`/${skill}`))
+            ? "outro app usa a mesma skill"
+            : null;
+        if (motivo) ficaram.push({ caminho: `.claude/skills/${skill}`, motivo });
+        else plano.push(`.claude/skills/${skill}`);
+      }
+      const repo = new RepositorioDeRotinas(c.raiz);
+      for (const r of p.rotinas) {
+        const arquivo = repo.arquivoNoCofre(r);
+        if (!arquivo) continue;
+        if (outros.some((o) => o.rotinas.includes(r))) ficaram.push({ caminho: arquivo, motivo: "outro app usa a mesma rotina" });
+        else plano.push(arquivo);
+      }
+
       const lixeira: Array<{ caminho: string; idLixeira: string }> = [];
-      const fora = async (caminho: string) => {
-        if (!(await c.existe(caminho))) return;
-        lixeira.push({ caminho, idLixeira: (await c.excluir(caminho, autor)).idLixeira });
-      };
-      await fora(`.lifeos/apps/${slug}`);
-      const pasta = m.pasta.replace(/\/+$/, "");
-      if (pasta && !outros.some((a) => String(a.pasta ?? "").replace(/\/+$/, "") === pasta)) await fora(pasta);
-      const skill = String(m.skill ?? "").replace(/^\//, "");
-      if (skill && !outros.some((a) => String(a.skill ?? "").replace(/^\//, "") === skill)) await fora(`.claude/skills/${skill}`);
-      for (const r of m.rotinas ?? []) if (/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(r)) await fora(`.lifeos/rotinas/${r}.yaml`);
+      try {
+        for (const caminho of plano) {
+          if (!(await c.existe(caminho))) continue;
+          lixeira.push({ caminho, idLixeira: (await c.excluir(caminho, autor)).idLixeira });
+        }
+      } catch (e) {
+        // nada pela metade: o que já saiu volta, do último para o primeiro (o manifesto por último)
+        for (const item of [...lixeira].reverse()) {
+          try {
+            await c.restaurar(item.idLixeira, autor);
+          } catch {
+            /* fica na lixeira, de onde a pessoa restaura */
+          }
+        }
+        throw e;
+      }
       // sai do menu fixado e o agendador relê as rotinas
       const atual = await prefs.ler();
       if (Array.isArray(atual[PREF]) && (atual[PREF] as unknown[]).includes(slug)) {
@@ -310,7 +398,7 @@ export function criarServicoApps(ctx: Contexto) {
       }
       (ctx.servicos.get("agendador") as { recarregar?: (forcar?: boolean) => unknown } | undefined)?.recarregar?.(true);
       emitir(ctx, "apps", "removeu", slug, { slug, removido: true });
-      return { slug, lixeira };
+      return { slug, lixeira, notas, ficaram };
     });
   }
 

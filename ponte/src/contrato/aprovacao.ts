@@ -13,7 +13,9 @@ import type { ColunasDePermissao, Origem } from "./execucao.ts";
  * - "livre" → libera.
  * - "aprovação":
  *    - publicar artefato → SEMPRE para em Aprovações, mesmo quando você pediu (a revisão de privacidade);
- *    - origem `voce` ou `sugestao` → libera (o seu clique já é o ok);
+ *    - origem `voce` → libera (o seu clique já é o ok);
+ *    - origem `sugestao` → libera, menos as `NUNCA_LIVRES` (excluir, apps, skills, regras), que param em Aprovações
+ *      (revisão de 30/11: a sugestão foi escrita pelo Claude, talvez depois de ler um e-mail);
  *    - origem `rotina` ou `tarefa` → para em Aprovações.
  * - Ferramenta que não está em coluna nenhuma → trata como "aprovação" (o padrão seguro).
  *
@@ -60,7 +62,7 @@ export const SEMPRE_LIVRES = new Set([
 /**
  * Ferramentas do LifeOS que mudam a configuração do próprio LifeOS (regras ensinadas, apps, skills): nunca ficam
  * livres por uma coluna (nem por `mcp__lifeos__*`), então numa rotina ou tarefa sempre param em Aprovações. Num pedido
- * seu, o seu clique já é o ok.
+ * seu, o seu clique já é o ok; numa sugestão, não (o cartão foi o Claude quem escreveu).
  */
 export const NUNCA_LIVRES = new Set(["mcp__lifeos__regra_ensinar", "mcp__lifeos__app_registrar", "mcp__lifeos__skill_gravar", "mcp__lifeos__lixeira"]);
 
@@ -254,6 +256,8 @@ export function decidirCom(
   if (col === "nunca") return { veredito: "negar", motivo: "Bloqueado para esta skill." };
   if (col === "livre") return { veredito: "liberar" };
   if (FERRAMENTAS_DE_PUBLICAR.has(ferramenta)) return { veredito: "esperar", motivo: "Publicar sempre passa pela revisão de privacidade." };
+  // uma sugestão é um clique num cartão que o Claude escreveu: o que muda o LifeOS ou exclui (NUNCA_LIVRES) espera o ok
+  if (origem === "sugestao" && NUNCA_LIVRES.has(ferramenta)) return { veredito: "esperar", motivo: "Numa sugestão, o que exclui ou muda o LifeOS pede o seu ok." };
   return origem === "voce" || origem === "sugestao" ? { veredito: "liberar" } : { veredito: "esperar" };
 }
 

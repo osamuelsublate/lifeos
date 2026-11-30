@@ -153,7 +153,7 @@ function capituloFeito(d = 1) {
 }
 function fimDoGuia() {
   const j = app.janela(`<div class="bv"><p class="bv-sobre">Tour completo</p><h2>Você viu o LifeOS inteiro</h2>
-      <p class="bv-lead">Foram ${ROTEIRO.length} telas, do Início às Configurações. O tour de cada página continua no <b>?</b> do cabeçalho, e o mapa do tour completo fica no menu do perfil.</p></div>
+      <p class="bv-lead">Foram ${ROTEIRO.length} telas, do Início às Configurações. O tour de cada página continua na tecla <b>?</b> (ou no menu do perfil, em Boas-vindas e tour), e o mapa do tour completo também fica no menu do perfil.</p></div>
     <div class="janela-pe"><button class="btn" id="guia-mapa">Ver o mapa</button><button class="btn pri" data-fechar>Começar a usar</button></div>`);
   j.el.querySelector('#guia-mapa').addEventListener('click', () => { j.fechar(); mapaDoTour(); });
 }

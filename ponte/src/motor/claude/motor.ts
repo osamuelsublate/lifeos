@@ -76,18 +76,30 @@ function binarioDoClaude(): string {
 
 /**
  * Espera os conectores do claude.ai do Claude Code desta execução: até aparecer algum e nenhum estar `pending`, ou o
- * prazo. Sem `mcpServerStatus` (um `query` de teste), não espera. Um erro na pergunta também não segura a execução.
+ * prazo. Sem `mcpServerStatus` (um `query` de teste), não espera. Uma pergunta que passa de `porPerguntaMs` não é
+ * desistência (revisão de 30/11: o Claude Code ocupado demorava mais de 2 s e a espera inteira acabava): pergunta de
+ * novo até o prazo. Só um erro de verdade na pergunta solta a execução antes.
  */
-export async function esperarConectores(q: { mcpServerStatus?: () => Promise<McpServerStatus[]> } | null, prazoMs: number, sinal?: AbortSignal): Promise<void> {
+export async function esperarConectores(
+  q: { mcpServerStatus?: () => Promise<McpServerStatus[]> } | null,
+  prazoMs: number,
+  sinal?: AbortSignal,
+  porPerguntaMs = 2000,
+): Promise<void> {
   if (!q || typeof q.mcpServerStatus !== "function") return;
   const fim = Date.now() + prazoMs;
+  const ESTOUROU = Symbol("estourou");
   while (Date.now() < fim && !sinal?.aborted) {
+    let st: McpServerStatus[] | typeof ESTOUROU;
     try {
-      const st = await Promise.race([q.mcpServerStatus(), new Promise<never>((_, nao) => setTimeout(() => nao(new Error("sem resposta")), 2000).unref?.())]);
-      const doClaudeAi = st.filter((s) => ehDoClaudeAi(s.name));
-      if (doClaudeAi.length && !doClaudeAi.some((s) => s.status === "pending")) return;
+      const espera = Math.max(1, Math.min(porPerguntaMs, fim - Date.now()));
+      st = await Promise.race([q.mcpServerStatus(), new Promise<typeof ESTOUROU>((r) => setTimeout(() => r(ESTOUROU), espera).unref?.())]);
     } catch {
       return;
+    }
+    if (st !== ESTOUROU) {
+      const doClaudeAi = st.filter((s) => ehDoClaudeAi(s.name));
+      if (doClaudeAi.length && !doClaudeAi.some((s) => s.status === "pending")) return;
     }
     await new Promise((r) => setTimeout(r, 250));
   }
