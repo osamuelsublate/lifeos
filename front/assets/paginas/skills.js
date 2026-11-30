@@ -8,7 +8,7 @@
 // Sem a ponte, o protótipo: o SKILL.md gerado dos dados de exemplo.
 import { loja } from '../loja.js';
 import { CONECTOR_IC, REGRAS, skillDe, execsDe, etapasDe, antigas } from '../dados/skills.js';
-import { LIGADA, custo, usdTxt, TITULO_DO_CUSTO, lerSkill, gravarSkill, diffDoAprendizado, aplicarBlocos, trocarListaNoCabecalho, ferramentasDe, acaoDaFerramenta, conectorDaFerramenta, ligarRotina } from '../clientes/claude.js';
+import { LIGADA, custo, tituloDoCusto, usoTxt, tituloDoUso, lerSkill, gravarSkill, diffDoAprendizado, aplicarBlocos, trocarListaNoCabecalho, ferramentasDe, acaoDaFerramenta, conectorDaFerramenta, ligarRotina } from '../clientes/claude.js';
 
 const GATILHO = { rotina: 'rotina agendada', tarefa: 'de uma tarefa', 'você': 'você pediu', 'sugestão': 'de uma sugestão' };
 const fluxosDe = (s) => [s.nome, s.fluxo, ...loja.rotinas.filter((r) => r.skill === s.nome).map((r) => r.nome)];
@@ -234,7 +234,7 @@ function lista(el, app) {
     }).join('') || `<div class="vazio">${svg('search')}<h3>Nenhuma skill</h3><p>${f.q ? 'Nada bate com esse filtro. Quer que o Claude crie uma?' : 'Ainda não há skills em <code>.claude/skills/</code>. Quer que o Claude crie uma?'}</p>${f.q ? `<button class="btn pri" data-criar-busca>${svg('plus')}Criar “${esc(f.q)}”</button>` : ''}</div>`;
     const tot = loja.skills.reduce((n, s) => n + (s.usos || 0), 0);
     const medio = loja.skills.reduce((n, s) => n + (s.custoMedio || 0) * (s.usos || 0), 0) / Math.max(tot, 1);
-    el.querySelector('#sk-prop').innerHTML = `<p class="p suave" style="margin-top:8px">${tot.toLocaleString('pt-BR')} ${tot === 1 ? 'execução' : 'execuções'} · ${LIGADA ? `<span title="${TITULO_DO_CUSTO}">custo médio estimado ${usdTxt(medio)}</span>` : `uso médio ${usd(medio)}`}</p>`;
+    el.querySelector('#sk-prop').innerHTML = `<p class="p suave" style="margin-top:8px">${tot.toLocaleString('pt-BR')} ${tot === 1 ? 'execução' : 'execuções'} · ${LIGADA ? `<span title="${esc(tituloDoCusto(medio))}">uso médio ${custo(app, medio)} da semana por execução</span>` : `uso médio ${usd(medio)}`}</p>`;
   };
   desenhar();
   el.addEventListener('click', (e) => {
@@ -315,7 +315,7 @@ function montarSkill(el, app, s, pag) {
         <ul class="mini-lista" style="margin-top:12px">
           <li>${svg('sparkle')}<span>roda no modelo de quem chama: o do chat ou o da rotina</span></li>
           <li>${svg('play')}<span>${s.usos} ${s.usos === 1 ? 'uso' : 'usos'}</span></li>
-          <li>${svg('coins')}<span${LIGADA ? ` title="${TITULO_DO_CUSTO}"` : ''}>${custo(app, s.custoMedio)} por execução, em média${LIGADA ? ' (estimativa)' : ''}</span></li>
+          <li>${svg('coins')}<span${LIGADA ? ` title="${esc(tituloDoCusto(s.custoMedio))}"` : ''}>${custo(app, s.custoMedio)}${LIGADA ? ' da semana' : ''} por execução, em média</span></li>
           <li>${svg('calendar')}<span>criada em ${esc((pag || s).criada || '—')}</span></li></ul></section>
       <section data-tour="skill.conectores"><h3>Conectores</h3>${con.length ? `<ul class="mini-lista">${con.map((c) => `<li>${svg(CONECTOR_IC[c] || 'link')}<span>${esc(c)}</span></li>`).join('')}</ul>` : `<p class="p suave">Nenhum. Esta skill só lê e escreve na memória.</p>`}</section>
       <section data-tour="skill.dispara"><h3>Quem dispara</h3><ul class="mini-lista"><li>${svg('user')}<span>Você, pelo chat flutuante</span></li>
@@ -408,13 +408,13 @@ function montarSkill(el, app, s, pag) {
         return `<div class="item">${st(r.estado)}<div class="corpo"><a class="tit" href="#/atividade/${esc(r.id)}">${esc(r.titulo)}</a>
           <div class="meta"><span>#${esc(r.id)}</span><span>${GATILHO[r.gatilho] || esc(r.gatilho || '')}</span>
             ${r.estado === 'aguardando' ? `<span class="rotulo feito">aguarda você: ${esc(e?.aprova || '')}</span>` : r.estado === 'erro' ? `<span class="rotulo perigo">falhou${e ? ` em ${esc(e.nome)}` : ''}</span>` : r.estado === 'rodando' ? `<span class="rotulo atencao">${esc(e?.nome || 'iniciando')}</span>` : ''}</div></div>
-          <div class="fim"><span class="mono some-p"${LIGADA ? ` title="${TITULO_DO_CUSTO}"` : ''}>${custo(app, r.custo)}</span><span style="min-width:88px;text-align:right">${svg('calendar')} ${ha(r.inicio)}<br>${svg('clock')} ${r.estado === 'fila' ? '—' : dur(r)}</span></div></div>`;
+          <div class="fim"><span class="mono some-p" title="${esc(tituloDoUso(r))}">${usoTxt(app, r)}</span><span style="min-width:88px;text-align:right">${svg('calendar')} ${ha(r.inicio)}<br>${svg('clock')} ${r.estado === 'fila' ? '—' : dur(r)}</span></div></div>`;
       }).join('')}
       ${velhas.map((v, k) => `<div class="item sk-velha">${st(v.estado)}<div class="corpo"><span class="tit">${esc(s.nome)}</span>
           <div class="meta"><span>#${v.id}</span><span>${s.rotinas.length && k % 3 ? 'rotina agendada' : 'você pediu'}</span><span class="rotulo" title="Os registros de execuções antigas são compactados">arquivada</span></div></div>
           <div class="fim"><span class="mono some-p">${usd(v.custo)}</span><span style="min-width:88px;text-align:right">${svg('calendar')} ${quando(v.quando)}<br>${svg('clock')} ${v.dur} s</span></div></div>`).join('')}
       ${vivas.length + velhas.length ? '' : `<div class="vazio">${svg('play')}<h3>Ainda não rodou</h3><p>Rode pelo chat ("Rodar", no topo) ou ligue uma rotina que a use.</p></div>`}</div>
-      <p class="p suave">${LIGADA ? 'Cada execução guarda o passo a passo, os registros e o custo estimado.' : 'Execuções com mais de 7 dias ficam só com o resumo.'} <a href="#/atividade">Ver toda a atividade</a></p>`;
+      <p class="p suave">${LIGADA ? 'Cada execução guarda o passo a passo, os registros e quanto usou do plano.' : 'Execuções com mais de 7 dias ficam só com o resumo.'} <a href="#/atividade">Ver toda a atividade</a></p>`;
   };
 
   // ---- aba Aprendizados (no molde de commits: com a ponte, os commits que mudaram o SKILL.md)
@@ -493,8 +493,8 @@ function montarSkill(el, app, s, pag) {
         <div class="caixa-corpo p suave" style="border-top:1px solid var(--borda-sutil)">${pag ? 'Livre vai para <code>allowed-tools</code> e Nunca para <code>disallowed-tools</code>, no cabeçalho do <code>SKILL.md</code>; o resto pede o seu ok quando uma rotina ou uma tarefa dispara a skill. ' : ''}Agir fora do LifeOS (enviar, criar, pagar) nunca fica "livre" por padrão. As regras gerais de cada conector ficam em <a href="#/config">Configurações</a>.</div></section>
       <section class="caixa"><div class="caixa-cab">Teto por execução</div><div class="caixa-corpo pilha">
         ${pag ? `<div class="sk-campo"><div><b>Quem roda define o teto</b><p class="p suave">Uma execução que chega ao teto para e te avisa. No chat, vale o teto por execução de <a href="#/config/tetos">Configurações → Tetos</a>; numa rotina, o teto da rotina.</p></div></div>
-          ${rots.map((r) => `<div class="sk-campo"><div><b><a href="#/rotinas/${esc(r.id)}">${esc(r.nome)}</a></b><p class="p suave">teto por execução</p></div><span class="mono">${usdTxt(r.teto)}</span></div>`).join('')}
-          <p class="p suave" title="${TITULO_DO_CUSTO}">Em média ela custa ${usdTxt(s.custoMedio)} por execução (estimativa do Claude Code).</p>`
+          ${rots.map((r) => `<div class="sk-campo"><div><b><a href="#/rotinas/${esc(r.id)}">${esc(r.nome)}</a></b><p class="p suave">teto por execução</p></div><span class="mono" title="${esc(tituloDoCusto(r.teto))}">${custo(app, r.teto)}</span></div>`).join('')}
+          <p class="p suave" title="${esc(tituloDoCusto(s.custoMedio))}">Em média ela usa ${custo(app, s.custoMedio)} da semana do plano por execução.</p>`
           : `<div class="sk-campo"><div><b>Parar se passar de</b><p class="p suave">Uma execução que chega ao teto para e te avisa.</p></div>
           <label class="linha-flex"><input class="entrada mono" id="sk-teto" type="number" min="0.1" step="0.1" value="${+(s.teto / app.LIMITE * 100).toFixed(1)}" style="width:80px"> % da semana</label></div>
         <div><div class="barra"><i id="sk-teto-b"></i></div><p class="p suave" style="margin-top:6px" id="sk-teto-t"></p></div>`}
@@ -610,7 +610,7 @@ export const paginas = [
         { sel: '[data-tour="skill.aba-exec"]', titulo: 'Aba Execuções', tipo: ['B', 'C'], voce: 'Abre a lista das vezes que esta skill rodou: estado, número, quem disparou (você ou uma rotina), a etapa em que está ou falhou, o custo estimado, quando e quanto durou. Cada uma abre em Atividade.', claude: 'Cada linha é uma vez que ele seguiu este SKILL.md.' },
         { sel: '[data-tour="skill.aba-aprend"]', titulo: 'Aba Aprendizados', tipo: ['A', 'C'], voce: 'Abre o histórico de mudanças que o Claude fez na skill, por data. Clique no texto ou na seta para ver o antes e o depois no SKILL.md; "Desfazer" tira a regra (e "Refazer" a traz de volta).', claude: 'Quando você corrige, edita ou recusa algo, ele propõe uma mudança no SKILL.md e a registra aqui, com a origem.', como: 'cada aprendizado é um commit do `SKILL.md` no git do cofre; "Desfazer" aplica o commit ao contrário e grava o arquivo' },
         { sel: '[data-tour="skill.aba-config"]', titulo: 'Aba Configuração', tipo: ['A'], voce: 'Abre quatro blocos. Modelo: só informa que a skill não tem modelo e lista as rotinas que a usam, cada uma com o seu. Permissões: para cada ferramenta, escolha Livre (faz sem perguntar), Pede aprovação (para e espera o seu ok) ou Nunca (bloqueado nesta skill). Teto por execução: o de quem roda (Configurações no chat, a rotina numa rotina). Zona de perigo: pausar as rotinas que a usam ou arquivar a skill.', claude: 'Respeita as permissões e o teto em toda execução desta skill: no que pede aprovação ele para; ao chegar no teto, para e avisa.', como: 'Livre vai para `allowed-tools` e Nunca para `disallowed-tools`, no cabeçalho do `SKILL.md`', experimente: 'Abra Configuração e mude uma permissão.' },
-        { sel: '[data-tour="skill.resumo"]', titulo: 'Sobre', tipo: ['A'], voce: 'Confere que ela roda no modelo de quem chama (o do chat ou o da rotina), quantas vezes já rodou, quanto custa por execução, em média (custo estimado), e quando foi criada.', claude: 'Nada: são os dados da skill.' },
+        { sel: '[data-tour="skill.resumo"]', titulo: 'Sobre', tipo: ['A'], voce: 'Confere que ela roda no modelo de quem chama (o do chat ou o da rotina), quantas vezes já rodou, quanto usa do plano por execução, em média (≈ % da semana), e quando foi criada.', claude: 'Nada: são os dados da skill.' },
         { sel: '[data-tour="skill.conectores"]', titulo: 'Conectores', tipo: ['A'], voce: 'Vê quais conectores (agenda, e-mail, banco…) esta skill pode usar. Sem nenhum, ela só lê e escreve na memória.', claude: 'Só toca nos conectores listados aqui, e dentro das permissões da aba Configuração.' },
         { sel: '[data-tour="skill.dispara"]', titulo: 'Quem dispara', tipo: ['A', 'C'], voce: 'Vê quem pode rodar a skill: você (pelo chat) e as rotinas que a usam, cada uma com o seu modelo e a próxima vez. O nome da rotina abre a página dela.', claude: 'Nas rotinas listadas, roda sozinho no horário, com o modelo da rotina.' },
         { sel: '[data-tour="skill.memoria"]', titulo: 'Arquivos da memória', tipo: ['A'], voce: 'Confere o que ela lê e o que ela escreve na memória. Cada caminho leva para a Memória.', claude: 'Só lê e escreve nos arquivos listados aqui (além do CLAUDE.md da área).' },

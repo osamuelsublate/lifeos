@@ -10,6 +10,7 @@ import { REGRAS } from '../dados/agenda.js';
 import { loja as lojaBase } from '../loja.js';
 import { artefato } from '../dados/artefatos.js';
 import * as AP from '../clientes/aprovacoes.js';
+import { usoTxt, tituloDoUso } from '../clientes/claude.js';
 import { pedirAjuste } from '../clientes/entregas.js';
 
 if (!document.querySelector('link[data-css="entregas"]')) {
@@ -238,7 +239,7 @@ function montarRevisao(el, app, inicial) {
         const det = (y.linhas || []).filter(semTecnico).join(' · ');
         depois.push(`<li class="aprov-mini"><span class="marca-t">${svg(y.estado === 'rodando' ? 'giro' : y.estado === 'erro' ? 'x' : 'check', y.estado === 'rodando' ? 'hoje-gira' : '')}</span><div class="txt"><b>Claude</b> · ${esc(y.nome)}${det ? `: <span>${esc(det.replace(/^\+ /, 'gravou '))}</span>` : ''}</div></li>`);
       });
-      if (r?.estado === 'feito') depois.push(`<li><span class="marca-t sucesso">${svg('okc')}</span><div class="txt"><b>Execução concluída</b> · ${app.usd(r.custo || 0)} do limite semanal (estimativa) · <a href="#/atividade/${escA(x.exec)}">ver os registros</a></div></li>`);
+      if (r?.estado === 'feito') depois.push(`<li><span class="marca-t sucesso">${svg('okc')}</span><div class="txt"><b>Execução concluída</b> · <span title="${escA(tituloDoUso(r))}">${usoTxt(app, r)} do limite semanal</span> · <a href="#/atividade/${escA(x.exec)}">ver os registros</a></div></li>`);
     } else if (s === 'recusado') {
       depois.push(`<li><span class="marca-t perigo">${svg('x')}</span><div class="txt"><b>você</b> recusou${nota ? `: “${esc(nota)}”` : ''}. Nada saiu do LifeOS e a execução foi encerrada${x.decidida ? ` <span class="p fraco">· ${ha(x.decidida)}</span>` : ''}</div></li>`);
     } else if (s === 'cancelada') {
@@ -281,7 +282,7 @@ function montarRevisao(el, app, inicial) {
     // lateral
     por(el, '#ap-exec', r ? `<div class="hoje-exec">${app.st(r.estado)}<div><a href="#/atividade/${escA(r.id)}">${esc(r.titulo)} #${esc(r.id)}</a>
         <div class="p suave">${esc(AP.gatilhoTxt(r.gatilho))}</div></div></div>
-      <dl class="pares" style="margin-top:12px"><dt>Modelo</dt><dd><i class="bolinha ${escA((r.modelo || '').toLowerCase())}"></i> ${esc(r.modelo || '')}${r.esforco ? ` · ${esc(r.esforco)}` : ''}</dd><dt>Uso do plano até agora</dt><dd class="mono" title="uma estimativa, a partir do custo informado pelo Claude">${app.usd(r.custo || 0)}</dd><dt>Etapas</dt><dd>${etapas.filter((y) => y.estado === 'feito').length} de ${etapas.length}</dd></dl>`
+      <dl class="pares" style="margin-top:12px"><dt>Modelo</dt><dd><i class="bolinha ${escA((r.modelo || '').toLowerCase())}"></i> ${esc(r.modelo || '')}${r.esforco ? ` · ${esc(r.esforco)}` : ''}</dd><dt>Uso do plano até agora</dt><dd class="mono" title="${escA(tituloDoUso(r))}">${usoTxt(app, r)}</dd><dt>Etapas</dt><dd>${etapas.filter((y) => y.estado === 'feito').length} de ${etapas.length}</dd></dl>`
       : `<p class="p suave">#${esc(x.exec)} · ${esc(AP.gatilhoTxt(x.gatilho))}</p>`);
     por(el, '#ap-perm', `<p>${svg(a.ic)} ${esc(a.conector)}</p><p style="margin-top:6px"><span class="rotulo feito">${esc(a.perm)}</span></p>${x.ferramenta ? `<p class="p suave mono" style="margin-top:6px;overflow-wrap:anywhere">${esc(x.ferramenta)}</p>` : ''}`);
     por(el, '#ap-resto', resto.map((y) => `<li>${app.st(y.estado)}<span>${esc(y.nome)}</span></li>`).join('') || '<li class="suave p">Nada: a execução termina.</li>');
