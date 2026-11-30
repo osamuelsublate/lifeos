@@ -231,7 +231,8 @@ export class ServicoUso implements GanchoDeExecucoes {
     ];
     for (const r of this.rotinasDoAgendador()) {
       const t = this.tetoDaRotina(r.id, cfg);
-      const u = this.pctDesde(sem.de, r.id);
+      // com o plano lido e nada medido da rotina na semana, ela usou 0 (sem leitura, não se sabe)
+      const u = this.pctDesde(sem.de, r.id) ?? (semana !== null ? 0 : null);
       lista.push({ id: `rotina:${r.id}`, nome: `${r.nome} · semana`, usado: u, teto: t, pct: fracao(u, t), rota: `rotinas/${r.id}`, ate: sem.ate, aproximado: true });
     }
     return lista;
