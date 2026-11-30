@@ -45,6 +45,13 @@ const servicos = (aprovado = true): ServicosDoMotor => ({
   perguntar: vi.fn(async () => ({})),
 });
 
+/** O texto que o motor mandou: a entrada é um stream com uma mensagem (espera os conectores antes de mandar). */
+async function textoDoPrompt(p: unknown): Promise<string> {
+  if (typeof p === "string") return p;
+  for await (const m of p as AsyncIterable<{ message: { content: string } }>) return m.message.content;
+  return "";
+}
+
 /** Um `query` falso: grava o que recebeu e devolve as mensagens (ou um roteiro que chama o canUseTool). */
 function falso(roteiro: (o: Options) => AsyncGenerator<SDKMessage>) {
   const chamadas: Array<{ prompt: unknown; options: Options }> = [];
@@ -69,7 +76,7 @@ describe("motor-claude: MotorClaude.executar com o query injetado", () => {
     const motor = new MotorClaude({ ctx: { config, servicos: new Map(), versao: "0.1.0" }, query, arquivoDeEstado: null });
     await coletar(motor.executar(execucao({ tela: "Início › Hoje", contexto: ["agenda/semana-48.md"], anexos: ["entrada/anexos/2026-11-28/foto.jpg"], esforco: "high" }), new AbortController().signal, servicos()));
     const { prompt, options: o } = chamadas[0]!;
-    expect(prompt).toBe("/planejar-semana");
+    expect(await textoDoPrompt(prompt)).toBe("/planejar-semana");
     expect(o.cwd).toBe(config.pastaDoCofre);
     expect(o.permissionMode).toBe("default");
     expect(o.model).toBe("sonnet");
@@ -181,7 +188,7 @@ describe("motor-claude: MotorClaude.executar com o query injetado", () => {
     const motor = new MotorClaude({ ctx: { config, servicos: new Map() }, query: segunda.query, arquivoDeEstado: arquivo });
     const ev = await coletar(motor.executar(execucao({ pedido: "e na terça?", sessao: "sessao-a", tela: "Agenda › Semana" }), new AbortController().signal, servicos()));
     expect(segunda.chamadas[0]!.options.resume).toBe("sessao-a");
-    expect(segunda.chamadas[0]!.prompt).toBe("e na terça?\n\n---\nA pessoa está vendo: Agenda › Semana.");
+    expect(await textoDoPrompt(segunda.chamadas[0]!.prompt)).toBe("e na terça?\n\n---\nA pessoa está vendo: Agenda › Semana.");
     const uso = ev.find((e) => e.tipo === "uso") as Extract<EventoDoMotor, { tipo: "uso" }>;
     expect(uso.custo).toBeCloseTo(0.0579, 6);
     expect(uso.tokens).toBe(12300 - 11300);
