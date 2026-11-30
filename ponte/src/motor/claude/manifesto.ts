@@ -3,6 +3,8 @@ import { join } from "node:path";
 import { parse, stringify } from "yaml";
 import { z } from "zod";
 import { BLOCOS as BIBLIOTECA, validarBloco } from "../../apps/blocos.ts";
+import { PASTAS_FIXAS } from "../../cofre/caminhos.ts";
+import { REGISTROS_FIXOS } from "../../indice/ler.ts";
 
 /**
  * O manifesto de um app (prompt §8.9; o formato que `/criar-app` escreve, em `cofre-modelo/.claude/skills/criar-app`):
@@ -25,11 +27,47 @@ import { BLOCOS as BIBLIOTECA, validarBloco } from "../../apps/blocos.ts";
  * | `tela` | lista de blocos `{ bloco: <da biblioteca>, … }`, ao menos um | sim, menos num app com vista |
  * | `vista` | `true` quando há `vista.html` (a tela desenhada pelo Claude, docs/apps-vista.md) | não |
  * | `skills` | outras skills do app (`/nome`) que a vista pode pedir para rodar | não |
+ * | `pasta_criada` | a ponte marca ao registrar: a pasta não existia (ou estava vazia) e é do app; só então excluir o app leva a pasta | não |
+ *
+ * A `pasta` nunca é uma pasta do sistema (`PASTAS_DO_SISTEMA`), e a `skill` (e as `skills`) nunca é uma de manutenção
+ * (revisão de 30/11: um app sobre `tarefas/` levava as tarefas para a lixeira ao ser excluído, e um app com
+ * `skill: /aplicar-acoes` levava a skill da fila de ações).
  */
 
 export const BLOCOS = BIBLIOTECA;
 
 const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
+/** As pastas de Registros que são de um app (Finanças e Treino, da demonstração): um app pode morar nelas. */
+const REGISTROS_DE_APP = new Set(["financas", "treino"]);
+
+/**
+ * As pastas do sistema, que um app nunca toma (nem uma subpasta delas): as fixas da Memória (`entrada/`, `ideias/`),
+ * `artefatos/` e as de Registros que as telas leem (`tarefas/`, `diario/`, `habitos/`, `agenda/`…).
+ */
+export const PASTAS_DO_SISTEMA = new Set([...PASTAS_FIXAS, "artefatos", ...REGISTROS_FIXOS.filter((p) => !REGISTROS_DE_APP.has(p))]);
+
+/** A pasta (relativa, com ou sem `/` no fim) fica numa pasta do sistema? Sem diferenciar maiúsculas. */
+export const ehPastaDoSistema = (pasta: string) => PASTAS_DO_SISTEMA.has((pasta.replace(/^\.\//, "").split("/")[0] ?? "").toLowerCase());
+
+/** As skills de manutenção da ponte (`/aplicar-acoes`, `/espelhar-*`): não são de app nenhum. */
+export const ehSkillDeManutencaoDoApp = (skill: string) => {
+  const n = skill.trim().replace(/^\//, "");
+  return n === "aplicar-acoes" || n.startsWith("espelhar-");
+};
+
+const Pasta = z
+  .string()
+  .min(1)
+  .refine(
+    (p) => !p.startsWith("/") && !p.includes("\\") && !p.includes("\0") && !/^[a-zA-Z]:/.test(p) && p.replace(/\/$/, "").split("/").every((s) => s !== "" && s !== ".." && !s.startsWith(".")),
+    "pasta precisa ser relativa ao cofre, sem `..` e fora das pastas ocultas",
+  )
+  .transform((p) => (p.endsWith("/") ? p : p + "/"));
+const Skill = z
+  .string()
+  .regex(/^\/?[a-z0-9]+(?:-[a-z0-9]+)*$/, "skill no formato /nome")
+  .transform((s) => (s.startsWith("/") ? s : "/" + s));
 
 /** Um bloco da tela: o tipo vem da biblioteca fixa, e a forma de cada tipo (e a consulta) é a de `apps/blocos.ts`. */
 export const Bloco = z
@@ -49,28 +87,25 @@ export const Manifesto = z
     icone: z.string().min(1, "falta o ícone"),
     categoria: z.string().min(1, "falta a categoria"),
     descricao: z.string().min(1, "falta a descrição").max(280, "descrição com mais de 280 caracteres"),
-    pasta: z
-      .string()
-      .min(1)
-      .refine(
-        (p) => !p.startsWith("/") && !p.includes("\\") && !p.includes("\0") && !/^[a-zA-Z]:/.test(p) && p.replace(/\/$/, "").split("/").every((s) => s !== "" && s !== ".." && !s.startsWith(".")),
-        "pasta precisa ser relativa ao cofre, sem `..` e fora das pastas ocultas",
-      )
-      .transform((p) => (p.endsWith("/") ? p : p + "/")),
-    skill: z
-      .string()
-      .regex(/^\/?[a-z0-9]+(?:-[a-z0-9]+)*$/, "skill no formato /nome")
-      .transform((s) => (s.startsWith("/") ? s : "/" + s)),
+    pasta: Pasta,
+    skill: Skill,
     rotinas: z.array(z.string()).default([]),
     widget: z.object({ largura: z.number().int().positive(), altura: z.number().int().positive() }).optional(),
     combinado: z.record(z.string(), z.unknown()).optional(),
     // num app com vista, a tela desenhada fica no lugar dos blocos: a lista pode vir vazia
     tela: z.array(Bloco).default([]),
     vista: z.boolean().optional(),
+    pasta_criada: z.boolean().optional(),
   })
   .passthrough()
   .superRefine((m, ctx) => {
     if (!m.vista && m.tela.length === 0) ctx.addIssue({ code: "custom", path: ["tela"], message: "a tela precisa de ao menos um bloco" });
+    if (ehPastaDoSistema(m.pasta)) {
+      ctx.addIssue({ code: "custom", path: ["pasta"], message: `${m.pasta} é uma pasta do sistema (${[...PASTAS_DO_SISTEMA].join(", ")}): um app usa uma pasta própria` });
+    }
+    if (ehSkillDeManutencaoDoApp(m.skill)) ctx.addIssue({ code: "custom", path: ["skill"], message: `${m.skill} é uma skill de manutenção do LifeOS: não é de app nenhum` });
+    const outras = Array.isArray(m.skills) ? m.skills.filter((x): x is string => typeof x === "string") : [];
+    for (const x of outras.filter(ehSkillDeManutencaoDoApp)) ctx.addIssue({ code: "custom", path: ["skills"], message: `${x} é uma skill de manutenção do LifeOS: não é de app nenhum` });
   });
 export type Manifesto = z.infer<typeof Manifesto>;
 
@@ -147,4 +182,67 @@ export async function lerManifestos(raiz: string): Promise<Manifesto[]> {
     }
   }
   return lista;
+}
+
+/** O que excluir um app leva: lido campo a campo, para valer também num manifesto inválido (revisão de 30/11). */
+export interface PartesDoApp {
+  /** Relativa ao cofre, terminando em `/`, ou `null` se o YAML não tem uma pasta que valha. */
+  pasta: string | null;
+  /** `/nome`, ou `null`. */
+  skill: string | null;
+  /** As outras skills do app (`skills`). */
+  skills: string[];
+  rotinas: string[];
+  pasta_criada: boolean;
+}
+
+export function partesDoApp(bruto: unknown): PartesDoApp {
+  const o = (bruto && typeof bruto === "object" && !Array.isArray(bruto) ? bruto : {}) as Record<string, unknown>;
+  const pasta = Pasta.safeParse(typeof o.pasta === "string" ? o.pasta.trim().replace(/^\.\//, "") : undefined);
+  const skill = Skill.safeParse(typeof o.skill === "string" ? o.skill.trim() : undefined);
+  const lista = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
+  return {
+    pasta: pasta.success ? pasta.data : null,
+    skill: skill.success ? skill.data : null,
+    skills: lista(o.skills).flatMap((x) => {
+      const r = Skill.safeParse(x.trim());
+      return r.success ? [r.data] : [];
+    }),
+    rotinas: lista(o.rotinas).filter((r) => SLUG.test(r)),
+    pasta_criada: o.pasta_criada === true,
+  };
+}
+
+/** A pasta não tem nenhum arquivo além de `CLAUDE.md` (e dos ocultos), em nenhum nível? Não existir conta como vazia. */
+async function vazia(abs: string): Promise<boolean> {
+  let itens;
+  try {
+    itens = await readdir(abs, { withFileTypes: true });
+  } catch {
+    return true;
+  }
+  for (const i of itens) {
+    if (i.name.startsWith(".")) continue;
+    if (i.isDirectory()) {
+      if (!(await vazia(join(abs, i.name)))) return false;
+    } else if (!/^CLAUDE(\.local)?\.md$/i.test(i.name)) return false;
+  }
+  return true;
+}
+
+/**
+ * O `pasta_criada` de um registro: quem registra nunca escolhe (o que vem no manifesto é ignorado). Registrar de novo
+ * o mesmo app na mesma pasta guarda o que já estava (a pasta agora tem as notas do app); numa pasta nova, vale se ela
+ * não existia ou estava vazia. Só uma pasta criada pelo app vai junto quando o app é excluído.
+ */
+export async function pastaCriadaAoRegistrar(raiz: string, slug: string, pasta: string): Promise<boolean> {
+  let anterior: PartesDoApp | null = null;
+  try {
+    anterior = partesDoApp(lerYaml(await readFile(join(raiz, caminhoDoManifesto(slug)), "utf8")));
+  } catch {
+    /* app novo (ou manifesto ilegível): decide pela pasta */
+  }
+  const mesma = (a: string | null) => (a ?? "").replace(/\/+$/, "").toLowerCase() === pasta.replace(/\/+$/, "").toLowerCase();
+  if (anterior && mesma(anterior.pasta)) return anterior.pasta_criada;
+  return vazia(join(raiz, ...pasta.split("/").filter(Boolean)));
 }

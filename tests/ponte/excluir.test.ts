@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -34,14 +34,14 @@ async function montar() {
     return { status: r.statusCode, corpo: r.body ? JSON.parse(r.body) : null };
   };
   expect((await pedir("POST", "/api/instalacao", { pasta: cofre, comeco: "vazio" })).status).toBe(200);
-  // um app com pasta, skill e uma rotina
-  mkdirSync(join(cofre, "clima"), { recursive: true });
-  writeFileSync(join(cofre, "clima", "2026-11-30.md"), "---\ntipo: previsao\ndata: 2026-11-30\n---\n# hoje\n");
+  // um app com pasta (criada pelo app: a nota entra depois do registro), skill e uma rotina
   mkdirSync(join(cofre, ".claude", "skills", "clima"), { recursive: true });
   writeFileSync(join(cofre, ".claude", "skills", "clima", "SKILL.md"), "---\nname: clima\ndescription: a previsão\nallowed-tools:\n  - Read\n---\n\n# /clima\n");
   writeFileSync(join(cofre, ".lifeos", "rotinas", "clima-manha.yaml"), 'nome: Clima da manhã\nskill: /clima\nquando:\n  frequencia: diaria\n  hora: "05:00"\ncron: "0 5 * * *"\nmodelo: haiku\nteto_usd: 0.05\nlivre: [Read]\naprovacao: []\nnunca: []\navisa: [entrega]\nligada: false\nperdida: pular\n');
   const apps = ctx.servicos.get("apps") as { registrar(m: unknown): Promise<unknown> };
   await apps.registrar({ nome: "Clima", slug: "clima", icone: "apps", categoria: "Dia a dia", descricao: "A previsão", pasta: "clima/", skill: "/clima", rotinas: ["clima-manha"], tela: [{ bloco: "texto", texto: "oi" }] });
+  mkdirSync(join(cofre, "clima"), { recursive: true });
+  writeFileSync(join(cofre, "clima", "2026-11-30.md"), "---\ntipo: previsao\ndata: 2026-11-30\n---\n# hoje\n");
   return { app, ctx, cofre, pedir };
 }
 
@@ -144,5 +144,168 @@ describe("revisão de 30/11: a ferramenta passa pela mesma conferência da rota 
     expect(((await t.handler({ tipo: "nota", alvo: "viagens/lisboa.md" }, {})) as Res).isError).toBeFalsy();
     expect(((await t.handler({ tipo: "pasta", alvo: "viagens/" }, {})) as Res).isError).toBeFalsy();
     expect(existsSync(join(m.cofre, "viagens"))).toBe(false);
+  });
+});
+
+const ROTINA = 'nome: R\nskill: /r\nquando:\n  frequencia: diaria\n  hora: "05:00"\ncron: "0 5 * * *"\nmodelo: haiku\nteto_usd: 0.05\nlivre: [Read]\naprovacao: []\nnunca: []\navisa: [entrega]\nligada: false\nperdida: pular\n';
+const man = (slug: string, pasta: string, skill = `/${slug}`, extra: Record<string, unknown> = {}) => ({
+  nome: slug,
+  slug,
+  icone: "apps",
+  categoria: "x",
+  descricao: "x",
+  pasta,
+  skill,
+  rotinas: [],
+  tela: [{ bloco: "texto", texto: "oi" }],
+  ...extra,
+});
+const servicoApps = () => m.ctx.servicos.get("apps") as { registrar(b: unknown, claudeMd?: string): Promise<Record<string, unknown>> };
+const registrarPelaFerramenta = (bruto: Record<string, unknown>) =>
+  criarFerramentas({ ctx: m.ctx, ex: ex("voce"), raiz: m.cofre, emitir: () => {}, licencas: undefined as never, exec: undefined as never, fuso: "America/Sao_Paulo" } as never)
+    .find((x) => x.name === "app_registrar")!
+    .handler({ slug: bruto.slug, manifesto: bruto }, {}) as Promise<Res>;
+const manifestoNoDisco = (slug: string, yaml: string) => {
+  mkdirSync(join(m.cofre, ".lifeos", "apps", slug), { recursive: true });
+  writeFileSync(join(m.cofre, ".lifeos", "apps", slug, "app.yaml"), yaml);
+};
+const caminhos = (r: { corpo: { lixeira: Array<{ caminho: string }> } }) => r.corpo.lixeira.map((x) => x.caminho).sort();
+
+describe("revisão de 30/11: um app nunca mora numa pasta do sistema, e excluir o app só leva a pasta que ele criou", () => {
+  it("app_registrar e o serviço recusam tarefas/, diario/, habitos/, agenda/, entrada/ (e subpastas, sem diferenciar maiúsculas)", async () => {
+    mkdirSync(join(m.cofre, "tarefas"), { recursive: true });
+    writeFileSync(join(m.cofre, "tarefas", "t1.md"), "---\ntipo: tarefa\n---\n# t\n");
+    for (const pasta of ["tarefas/", "diario/", "habitos/", "agenda/", "entrada/", "ideias/", "artefatos/", "Tarefas/", "agenda/eventos/"]) {
+      const r = await registrarPelaFerramenta(man("minhas", pasta));
+      expect(r.isError, pasta).toBe(true);
+      expect(r.content[0]!.text).toMatch(/pasta do sistema/);
+      await expect(servicoApps().registrar(man("minhas", pasta)), pasta).rejects.toThrow(/pasta do sistema/);
+    }
+    expect(existsSync(join(m.cofre, ".lifeos/apps/minhas"))).toBe(false);
+    // as pastas de app da demonstração continuam valendo
+    expect((await registrarPelaFerramenta(man("financas", "financas/", "/check-financas"))).isError).toBeFalsy();
+  });
+
+  it("a pasta que já existia com notas fica (as notas são da pessoa); a que o app criou vai junto, com a conta das notas", async () => {
+    mkdirSync(join(m.cofre, "leituras"), { recursive: true });
+    writeFileSync(join(m.cofre, "leituras", "duna.md"), "# Duna\n");
+    // o serviço não recusa a pasta com notas (a ferramenta recusa), e nem um pasta_criada forjado vale
+    await servicoApps().registrar(man("leituras", "leituras/", "/leituras", { pasta_criada: true }));
+    expect(readFileSync(join(m.cofre, ".lifeos/apps/leituras/app.yaml"), "utf8")).not.toMatch(/pasta_criada/);
+    const r = await m.pedir("DELETE", "/api/apps/leituras");
+    expect(r.status).toBe(200);
+    expect(caminhos(r)).toEqual([".lifeos/apps/leituras"]);
+    expect(r.corpo.notas).toBe(0);
+    expect(r.corpo.ficaram).toEqual([{ caminho: "leituras", motivo: expect.stringMatching(/já existia/) }]);
+    expect(existsSync(join(m.cofre, "leituras", "duna.md"))).toBe(true);
+
+    // a do clima foi criada pelo app (montar): vai junto, e registrar de novo guarda a marca
+    expect(readFileSync(join(m.cofre, ".lifeos/apps/clima/app.yaml"), "utf8")).toMatch(/pasta_criada: true/);
+    expect((await registrarPelaFerramenta(man("clima", "clima/", "/clima", { rotinas: ["clima-manha"] }))).isError).toBeFalsy();
+    expect(readFileSync(join(m.cofre, ".lifeos/apps/clima/app.yaml"), "utf8")).toMatch(/pasta_criada: true/);
+    const d = await m.pedir("DELETE", "/api/apps/clima");
+    expect(d.corpo.lixeira.map((x: { caminho: string }) => x.caminho)).toContain("clima");
+    expect(d.corpo.notas).toBe(1);
+  });
+
+  it("um manifesto antigo sobre tarefas/ (mesmo marcado) sai sem levar as tarefas", async () => {
+    mkdirSync(join(m.cofre, "tarefas"), { recursive: true });
+    writeFileSync(join(m.cofre, "tarefas", "t1.md"), "---\ntipo: tarefa\n---\n# t\n");
+    manifestoNoDisco("minhas", "nome: Minhas\nslug: minhas\nicone: apps\ncategoria: x\ndescricao: x\npasta: tarefas/\nskill: /minhas\npasta_criada: true\ntela:\n  - bloco: texto\n    texto: oi\n");
+    const r = await m.pedir("DELETE", "/api/apps/minhas");
+    expect(r.status).toBe(200);
+    expect(caminhos(r)).toEqual([".lifeos/apps/minhas"]);
+    expect(existsSync(join(m.cofre, "tarefas", "t1.md"))).toBe(true);
+  });
+});
+
+describe("revisão de 30/11: excluir um app confere tudo antes e não fica pela metade", () => {
+  it("a pasta com a pasta de outro app dentro fica, e o resto sai (antes: 403 com o manifesto já fora)", async () => {
+    await servicoApps().registrar(man("casa", "casa/"));
+    await servicoApps().registrar(man("plantas", "casa/plantas/"));
+    mkdirSync(join(m.cofre, "casa", "plantas"), { recursive: true });
+    writeFileSync(join(m.cofre, "casa", "a.md"), "# a\n");
+    writeFileSync(join(m.cofre, "casa", "plantas", "b.md"), "# b\n");
+    const r = await m.pedir("DELETE", "/api/apps/casa");
+    expect(r.status).toBe(200);
+    expect(caminhos(r)).toEqual([".lifeos/apps/casa"]);
+    expect(r.corpo.ficaram[0]).toEqual({ caminho: "casa", motivo: expect.stringMatching(/outro app/) });
+    expect(existsSync(join(m.cofre, "casa", "plantas", "b.md"))).toBe(true);
+    expect(existsSync(join(m.cofre, ".lifeos/apps/plantas/app.yaml"))).toBe(true);
+  });
+
+  it("se uma parte falha no meio, o que já saiu volta da lixeira", async () => {
+    const cofre = m.ctx.servicos.get("cofre") as { excluir(c: string, a?: unknown): Promise<{ idLixeira: string }> };
+    const original = cofre.excluir.bind(cofre);
+    cofre.excluir = async (c: string, a?: unknown) => {
+      if (c.startsWith(".claude/skills/")) throw new Error("o disco falhou");
+      return original(c, a);
+    };
+    const r = await m.pedir("DELETE", "/api/apps/clima");
+    cofre.excluir = original;
+    expect(r.status).toBe(500);
+    for (const c of [".lifeos/apps/clima/app.yaml", "clima/2026-11-30.md", ".claude/skills/clima/SKILL.md", ".lifeos/rotinas/clima-manha.yaml"]) expect(existsSync(join(m.cofre, c)), c).toBe(true);
+    expect((await m.pedir("GET", "/api/apps")).corpo.apps.map((a: { slug: string }) => a.slug)).toContain("clima");
+  });
+
+  it("skill de manutenção: recusada no manifesto e, num manifesto antigo, não sai com o app", async () => {
+    const r = await registrarPelaFerramenta(man("x", "x/", "/aplicar-acoes"));
+    expect(r.isError).toBe(true);
+    expect(r.content[0]!.text).toMatch(/manutenção/);
+    expect((await registrarPelaFerramenta(man("y", "y/", "/y", { skills: ["/espelhar-agenda"] }))).isError).toBe(true);
+    manifestoNoDisco("x", "nome: X\nslug: x\nicone: apps\ncategoria: x\ndescricao: x\npasta: x/\nskill: /aplicar-acoes\ntela:\n  - bloco: texto\n    texto: oi\n");
+    const d = await m.pedir("DELETE", "/api/apps/x");
+    expect(d.status).toBe(200);
+    expect(caminhos(d)).toEqual([".lifeos/apps/x"]);
+    expect(existsSync(join(m.cofre, ".claude/skills/aplicar-acoes/SKILL.md"))).toBe(true);
+  });
+
+  it("a rotina que outro app também lista fica; a .yml sai pelo arquivo que existe", async () => {
+    writeFileSync(join(m.cofre, ".lifeos/rotinas/comum.yaml"), ROTINA);
+    writeFileSync(join(m.cofre, ".lifeos/rotinas/velha.yml"), ROTINA);
+    await servicoApps().registrar(man("a1", "a1/", "/a1", { rotinas: ["comum", "velha"] }));
+    await servicoApps().registrar(man("a2", "a2/", "/a2", { rotinas: ["comum"] }));
+    const r = await m.pedir("DELETE", "/api/apps/a1");
+    expect(r.status).toBe(200);
+    expect(caminhos(r)).toEqual([".lifeos/apps/a1", ".lifeos/rotinas/velha.yml"]);
+    expect(r.corpo.ficaram).toEqual([{ caminho: ".lifeos/rotinas/comum.yaml", motivo: "outro app usa a mesma rotina" }]);
+    expect(existsSync(join(m.cofre, ".lifeos/rotinas/comum.yaml"))).toBe(true);
+    expect(existsSync(join(m.cofre, ".lifeos/rotinas/velha.yml"))).toBe(false);
+  });
+});
+
+describe("revisão de 30/11: rotina .yml e manifesto inválido também saem", () => {
+  it("DELETE /api/rotinas/:id e a ferramenta excluem a .yml", async () => {
+    writeFileSync(join(m.cofre, ".lifeos/rotinas/velha.yml"), ROTINA);
+    writeFileSync(join(m.cofre, ".lifeos/rotinas/outra.yml"), ROTINA);
+    (m.ctx.servicos.get("agendador") as { recarregar(f?: boolean): unknown } | undefined)?.recarregar(true);
+    const d = await m.pedir("DELETE", "/api/rotinas/velha");
+    expect(d.status).toBe(200);
+    expect(existsSync(join(m.cofre, ".lifeos/rotinas/velha.yml"))).toBe(false);
+    const r = (await lixeiraDo().handler({ tipo: "rotina", alvo: "outra" }, {})) as Res;
+    expect(r.isError).toBeFalsy();
+    expect(existsSync(join(m.cofre, ".lifeos/rotinas/outra.yml"))).toBe(false);
+  });
+
+  it("um app com manifesto inválido sai, com a pasta e a skill lidas do YAML cru", async () => {
+    manifestoNoDisco("quebrado", "nome: Q\nslug: quebrado\n");
+    const d = await m.pedir("DELETE", "/api/apps/quebrado");
+    expect(d.status).toBe(200);
+    expect(caminhos(d)).toEqual([".lifeos/apps/quebrado"]);
+    expect(existsSync(join(m.cofre, ".lifeos/apps/quebrado"))).toBe(false);
+    // sem tela (inválido), mas com a pasta que ele criou e a skill
+    mkdirSync(join(m.cofre, "meio", "sub"), { recursive: true });
+    writeFileSync(join(m.cofre, "meio", "sub", "n.md"), "# n\n");
+    mkdirSync(join(m.cofre, ".claude/skills/meio"), { recursive: true });
+    writeFileSync(join(m.cofre, ".claude/skills/meio/SKILL.md"), "---\nname: meio\ndescription: x\n---\n");
+    manifestoNoDisco("meio", "nome: Meio\nslug: meio\npasta: meio/\nskill: /meio\npasta_criada: true\n");
+    const r = await m.pedir("DELETE", "/api/apps/meio");
+    expect(r.status).toBe(200);
+    expect(caminhos(r)).toEqual([".claude/skills/meio", ".lifeos/apps/meio", "meio"]);
+    expect(r.corpo.notas).toBe(1);
+    // e um YAML que nem abre
+    manifestoNoDisco("ilegivel", "nome: [\n");
+    expect((await m.pedir("DELETE", "/api/apps/ilegivel")).status).toBe(200);
+    expect(existsSync(join(m.cofre, ".lifeos/apps/ilegivel"))).toBe(false);
   });
 });
