@@ -65,6 +65,7 @@ icone: book
 categoria: Estudos
 descricao: "A fila de livros e o que ler em seguida."
 pasta: leituras/
+pasta_criada: true
 skill: /leituras
 tela:
   - bloco: botao-skill

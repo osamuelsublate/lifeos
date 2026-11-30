@@ -69,7 +69,8 @@ test("inicio-arranjo", async ({ browser: b }) => {
 
     // ---- Uso do plano: sem o dado do limite, o campo fica vazio, com o porquê
     const uso = pg.locator('.wd[data-w="uso"]');
-    t.checa("uso: nenhum percentual inventado", !(await uso.innerText()).includes("%"));
+    // o rótulo "(≈ % da semana)" pode aparecer; um número de % sem leitura do plano, não
+    t.checa("uso: nenhum percentual inventado", !/\d\s*%/.test(await uso.innerText()));
     t.checa("uso: os campos vazios explicam o porquê", (await uso.locator(".wd-pl-sem[title]").count()) >= 2);
 
     // ---- um artefato que virou widget (a chave widgets_extra, da frente de artefatos) entra no topo
