@@ -1110,10 +1110,17 @@ um segundo servidor HTTP da ponte em `127.0.0.1:<LIFEOS_PORTA_ARTEFATOS>` (padr�
 | `/v/:slug/:n` | A `vN.html`. Num artefato **vivo**, a ponte injeta `window.lifeos` com o conteúdo das notas de `de` (e só delas), lido na hora: o iframe nunca fala com a ponte. Num **retrato**, o instantâneo de `retrato.json`. |
 | `/v/:slug/publico-:n` | O retrato revisado que foi publicado, sem nada injetado. |
 | `/previa/aprovacao/:token` | O `html` de uma aprovação de publicar pendente: a prévia exata que Aprovações mostra. |
+| `/app/:slug/vista`, `/app/:slug/widget` | A tela e o widget desenhados de um app (`.lifeos/apps/<slug>/vista.html` e `widget.html`, [apps-vista.md](apps-vista.md)), com o kit (`front/assets/apps-kit/kit.css` e `kit.js`, lidos do disco no pedido; vazios se faltarem) e `window.lifeos` injetados logo depois de `<head>`, antes de qualquer script do app. Os dados são só as notas da `pasta` do app, em todos os níveis (até 200, as mais recentes; sem ocultos e sem `CLAUDE.md`), lidas como as de um artefato vivo. `agora` e `hoje` pelo relógio da ponte, no fuso dela. No widget, `?largura=<cols>&altura=<linhas>` (senão o `widget` do manifesto, senão 3×3). Código em `apps/vista-origem.ts`. |
 
 O app mostra cada versão em `<iframe sandbox="allow-scripts">` **sem `allow-same-origin`**: o artefato roda numa
 origem opaca, sem cookie, sem token e sem nenhuma rota da API. A origem isolada só aceita `GET` e `HEAD`, confere o
 `Host` (421 no resto), manda uma CSP que bloqueia a rede (menos as CDNs do design system), `sandbox allow-scripts`
 também no cabeçalho (aberto fora do iframe, a página continua sem origem), `frame-ancestors` só o app e
-`Cross-Origin-Resource-Policy: same-origin`; nunca `Set-Cookie`, nunca CORS. Se a porta estiver ocupada, a ponte sobe
+`Cross-Origin-Resource-Policy: same-origin`; nunca `Set-Cookie`, nunca CORS. As rotas `/app/` têm uma CSP mais fechada, **sem
+CDN nenhuma** (`connect-src 'none'`, scripts e estilos só em linha): a vista de um app não carrega nada de fora.
+
+`mcp__lifeos__app_ver` (livre, só lê; `apps/ver.ts`) abre essas rotas num Chromium sem janela (o `playwright`, carregado
+na hora: é `optionalDependencies` da ponte e dependência da semente), espera a rede ociosa e devolve o PNG (vista:
+1280 px de largura, a altura do conteúdo até 2400; widget: 120 px por coluna e 90 por linha da grade) e os erros do
+console. Sem o pacote ou sem o Chromium, devolve só um texto; o navegador fecha sempre, com 30 s no total. Se a porta estiver ocupada, a ponte sobe
 assim mesmo e o registro avisa que os artefatos não vão aparecer.

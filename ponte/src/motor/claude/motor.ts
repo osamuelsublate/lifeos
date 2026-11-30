@@ -4,6 +4,7 @@ import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import type { EventoDoMotor, ExecucaoEmCurso, Motor, ServicosDoMotor } from "../../contrato/execucao.ts";
 import type { Contexto } from "../../nucleo/contexto.ts";
+import { origemDosArtefatos } from "../../nucleo/config.ts";
 import { casa, FERRAMENTAS_DE_PUBLICAR, SEMPRE_NEGADAS } from "../../contrato/aprovacao.ts";
 import { ehFerramentaDeApagar } from "../../contrato/execucao.ts";
 import { criarAprovador, criarPedidoDeAprovacao, DecisoesDaChamada, Licencas, type AvisosDoAprovador } from "./aprovador.ts";
@@ -226,7 +227,7 @@ export class MotorClaude implements Motor {
         canUseTool,
         hooks: criarGanchos({ raiz, ex, ctx: this.o.ctx, emitir, aprovar }),
         mcpServers: {
-          lifeos: criarServidorLifeos({ ctx: ctxFerramentas, ex, raiz, emitir, licencas, exec: this.exec, fuso: this.o.ctx.config.fuso }, this.o.ctx.versao),
+          lifeos: criarServidorLifeos({ ctx: ctxFerramentas, ex, raiz, emitir, licencas, exec: this.exec, fuso: this.o.ctx.config.fuso, origemDosArtefatos: origemDosArtefatos(this.o.ctx.config) }, this.o.ctx.versao),
         },
       });
       // a entrada em stream: o pedido só vai ao modelo depois que os conectores do claude.ai ficam prontos. Eles carregam

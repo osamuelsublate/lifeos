@@ -27,6 +27,7 @@ const NOMES_DO_LIFEOS: Record<string, string> = {
   tarefas_criar: "Criar tarefas",
   tarefas_atualizar: "Atualizar tarefas",
   app_registrar: "Registrar o app",
+  app_ver: "Ver a tela do app",
   acao_resultado: "Confirmar as ações",
   publicar_artefato: "Publicar o artefato",
   despublicar_artefato: "Despublicar o artefato",

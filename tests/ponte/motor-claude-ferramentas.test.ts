@@ -135,15 +135,24 @@ describe("motor-claude: o servidor MCP lifeos", () => {
     expect(texto(outro)).toContain("não é o da pasta");
   });
 
-  it("app_registrar grava o CLAUDE.md da pasta do app novo, e não troca um que já existe", async () => {
+  it("app_registrar grava o CLAUDE.md da pasta do app novo; registrar de novo o mesmo app troca (é um ajuste)", async () => {
     const { chamar, eventos } = montar();
     const r = await chamar("app_registrar", { slug: "leituras", manifesto, claude_md: "# Leituras\n\nUma nota por livro. Dona: /leituras." });
     expect(r.isError).toBeUndefined();
     expect(readFileSync(join(raiz, "leituras/CLAUDE.md"), "utf8")).toBe("# Leituras\n\nUma nota por livro. Dona: /leituras.\n");
     expect(eventos).toContainEqual({ tipo: "arquivo", caminho: "leituras/CLAUDE.md", op: "criou" });
     const de_novo = await chamar("app_registrar", { slug: "leituras", manifesto, claude_md: "# Outro" });
-    expect(texto(de_novo)).toContain("já existia e não foi trocado");
-    expect(readFileSync(join(raiz, "leituras/CLAUDE.md"), "utf8")).toContain("Uma nota por livro");
+    expect(texto(de_novo)).toContain("App atualizado");
+    expect(readFileSync(join(raiz, "leituras/CLAUDE.md"), "utf8")).toBe("# Outro\n");
+  });
+
+  it("app_registrar não troca o CLAUDE.md de uma pasta que já tinha um antes do app", async () => {
+    const { chamar } = montar();
+    mkdirSync(join(raiz, "leituras"), { recursive: true });
+    writeFileSync(join(raiz, "leituras/CLAUDE.md"), "# Leituras da pessoa\n");
+    const r = await chamar("app_registrar", { slug: "leituras", manifesto, claude_md: "# Outro" });
+    expect(texto(r)).toContain("já existia e não foi trocado");
+    expect(readFileSync(join(raiz, "leituras/CLAUDE.md"), "utf8")).toBe("# Leituras da pessoa\n");
   });
 
   it("rotina_criar grava a rotina sempre pausada e recusa Bash em qualquer coluna", async () => {

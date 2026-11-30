@@ -22,7 +22,9 @@ import { BLOCOS as BIBLIOTECA, validarBloco } from "../../apps/blocos.ts";
  * | `rotinas` | lista de ids de `.lifeos/rotinas/` | não (vazia) |
  * | `widget` | `{ largura, altura }` | não |
  * | `combinado` | o que a entrevista decidiu (livre) | não |
- * | `tela` | lista de blocos `{ bloco: <da biblioteca>, … }`, ao menos um | sim |
+ * | `tela` | lista de blocos `{ bloco: <da biblioteca>, … }`, ao menos um | sim, menos num app com vista |
+ * | `vista` | `true` quando há `vista.html` (a tela desenhada pelo Claude, docs/apps-vista.md) | não |
+ * | `skills` | outras skills do app (`/nome`) que a vista pode pedir para rodar | não |
  */
 
 export const BLOCOS = BIBLIOTECA;
@@ -62,9 +64,14 @@ export const Manifesto = z
     rotinas: z.array(z.string()).default([]),
     widget: z.object({ largura: z.number().int().positive(), altura: z.number().int().positive() }).optional(),
     combinado: z.record(z.string(), z.unknown()).optional(),
-    tela: z.array(Bloco).min(1, "a tela precisa de ao menos um bloco"),
+    // num app com vista, a tela desenhada fica no lugar dos blocos: a lista pode vir vazia
+    tela: z.array(Bloco).default([]),
+    vista: z.boolean().optional(),
   })
-  .passthrough();
+  .passthrough()
+  .superRefine((m, ctx) => {
+    if (!m.vista && m.tela.length === 0) ctx.addIssue({ code: "custom", path: ["tela"], message: "a tela precisa de ao menos um bloco" });
+  });
 export type Manifesto = z.infer<typeof Manifesto>;
 
 export const caminhoDoManifesto = (slug: string) => `.lifeos/apps/${slug}/app.yaml`;
