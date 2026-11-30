@@ -187,3 +187,19 @@ test("um conflito se resolve pelo chat: Aplicar muda o evento e o conflito some"
   await page.locator("#agd-lado").waitFor();
   await expect(page.locator('[data-conf="c1"]')).toHaveCount(0);
 });
+
+test("a linha do agora segue o relógio da ponte; fora da grade (de madrugada), ela não aparece", async ({ page }) => {
+  // achado no uso real (30/11/2026, 00:15): a linha ficava nas 10:40, a hora fixa do protótipo
+  const agora = (await ponte.api("GET", "/api/estado")).agora as number;
+  const [h, m] = new Intl.DateTimeFormat("en-GB", { timeZone: "America/Sao_Paulo", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(agora).split(":").map(Number);
+  const hora = h! + m! / 60;
+  await grade(page, "agenda/semana");
+  const linha = page.locator(".agd-agora");
+  if (hora < 7 || hora >= 23) {
+    await expect(linha).toHaveCount(0);
+  } else {
+    await expect(linha).toHaveCount(1);
+    const top = await linha.evaluate((el) => parseFloat((el as HTMLElement).style.top));
+    expect(Math.abs(top - (hora - H0) * ALT)).toBeLessThan(ALT / 2); // meia hora de folga: o teste pode virar o minuto
+  }
+});
