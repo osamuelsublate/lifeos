@@ -9,6 +9,7 @@ import { RepositorioDeRotinas, regraDaAcao } from "../../agendador/rotinas.ts";
 import { SEMPRE_NEGADAS } from "../../contrato/aprovacao.ts";
 import { TIPOS_ENTREGA } from "../../contrato/notas.ts";
 import type { EventoDoMotor, ExecucaoEmCurso } from "../../contrato/execucao.ts";
+import { SKILLS_DE_MANUTENCAO } from "../../contrato/execucao.ts";
 import {
   TIPOS_DE_PROPOSTA,
   type Autor,
@@ -406,7 +407,65 @@ export function criarFerramentas(d: DependenciasDasFerramentas): SdkMcpToolDefin
       }),
   );
 
-  return [entregar, notificar, propor, tarefasCriar, tarefasAtualizar, appRegistrar, skillGravar, rotinaCriar, regraEnsinar, acaoResultado, publicar];
+  // a pessoa mandou excluir: vai para a lixeira (restaurável), pelo mesmo caminho da tela. Numa rotina, para em
+  // Aprovações (NUNCA_LIVRES). Nunca um `rm`: o LifeOS não apaga de vez.
+  const lixeira = tool(
+    "lixeira",
+    "Exclui o que a pessoa pediu para excluir, mandando para a lixeira do LifeOS (dá para restaurar em Memória › Lixeira). Use só quando ela pediu. tipo: nota ou pasta (caminho no cofre), app (slug: o app inteiro, com a pasta, a skill e as rotinas), rotina (id), skill (nome), tarefa (id), evento (id; num evento do Google, vai pela fila de ações).",
+    {
+      tipo: z.enum(["nota", "pasta", "app", "rotina", "skill", "tarefa", "evento"]),
+      alvo: z.string().min(1).describe("O caminho, o slug, o id ou o nome"),
+      escopo: z.enum(["este", "seguintes", "todos"]).optional().describe("Num evento que se repete"),
+      ocorrencia: z.string().optional().describe("Num evento que se repete: a data AAAA-MM-DD da ocorrência"),
+    },
+    async (a) =>
+      protegido(async () => {
+        const alvo = a.alvo.trim().replace(/^\/+/, "");
+        const cofre = talvez<ServicoCofre>(ctx, "cofre");
+        if (a.tipo === "nota" || a.tipo === "pasta") {
+          if (!cofre) return semServico("cofre");
+          if (alvo.split("/").some((p) => p.startsWith(".") || p === "..")) return falha("Isso não é uma nota: para um app, uma rotina ou uma skill, use o tipo certo.");
+          const r = await cofre.excluir(alvo, autor);
+          return ok(`Foi para a lixeira: ${alvo} (item ${r.idLixeira}). Dá para restaurar em Memória › Lixeira.`);
+        }
+        if (a.tipo === "app") {
+          const apps = talvez<{ excluir(slug: string, autor?: unknown): Promise<{ lixeira: Array<{ caminho: string }> }> }>(ctx, "apps");
+          if (!apps) return semServico("apps");
+          const r = await apps.excluir(alvo.replace(/\/+$/, ""), autor);
+          return ok(`App excluído: foram para a lixeira ${r.lixeira.map((x) => x.caminho).join(", ") || "nada (já não havia arquivos)"}. Dá para restaurar em Memória › Lixeira.`);
+        }
+        if (a.tipo === "rotina") {
+          if (!cofre) return semServico("cofre");
+          const id = alvo.replace(/\.ya?ml$/, "").split("/").pop()!;
+          if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(id)) return falha("Rotina: o id em minúsculas, com hífens.");
+          const r = await cofre.excluir(`.lifeos/rotinas/${id}.yaml`, autor);
+          (ctx.servicos.get("agendador") as { recarregar?: (f?: boolean) => unknown } | undefined)?.recarregar?.(true);
+          ctx.eventos?.mudou({ recurso: "rotinas", id, op: "removeu" });
+          return ok(`Rotina ${id} foi para a lixeira (item ${r.idLixeira}).`);
+        }
+        if (a.tipo === "skill") {
+          if (!cofre) return semServico("cofre");
+          const nome = alvo.replace(/^\//, "").split("/")[0]!;
+          if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(nome)) return falha("Skill: o nome em minúsculas, com hífens.");
+          if (SKILLS_DE_MANUTENCAO.has(`/${nome}`)) return falha(`/${nome} é uma skill de manutenção do LifeOS (a agenda e o e-mail dependem dela): ela não sai.`);
+          const r = await cofre.excluir(`.claude/skills/${nome}`, autor);
+          ctx.eventos?.mudou({ recurso: "skills", id: nome, op: "removeu" });
+          return ok(`Skill /${nome} foi para a lixeira (item ${r.idLixeira}).`);
+        }
+        if (a.tipo === "tarefa") {
+          const s = talvez<{ excluir(id: string, autor?: unknown): Promise<{ idLixeira: string }> }>(ctx, "tarefas");
+          if (!s || typeof s.excluir !== "function") return semServico("tarefas");
+          const r = await s.excluir(alvo, autor);
+          return ok(`Tarefa ${alvo} foi para a lixeira (item ${r.idLixeira}).`);
+        }
+        const ag = talvez<{ excluir(id: string, op?: { escopo?: string; ocorrencia?: string }, autor?: unknown): Promise<Record<string, unknown>> }>(ctx, "agenda");
+        if (!ag) return semServico("agenda");
+        const r = await ag.excluir(alvo, { ...(a.escopo ? { escopo: a.escopo } : {}), ...(a.ocorrencia ? { ocorrencia: a.ocorrencia } : {}) }, autor);
+        return ok(r.pendente ? `Evento ${alvo}: a exclusão foi para a fila do Google (ação ${String(r.acao)}); o LifeOS aplica e avisa.` : `Evento ${alvo} foi para a lixeira.`);
+      }),
+  );
+
+  return [entregar, notificar, propor, tarefasCriar, tarefasAtualizar, appRegistrar, skillGravar, rotinaCriar, regraEnsinar, acaoResultado, publicar, lixeira];
 }
 
 /** Os nomes das ferramentas do servidor `lifeos` (sem o prefixo `mcp__lifeos__`). */
@@ -422,6 +481,7 @@ export const FERRAMENTAS_DO_LIFEOS = [
   "regra_ensinar",
   "acao_resultado",
   "publicar_artefato",
+  "lixeira",
 ];
 
 /** O caminho como está no disco, achando cada parte sem diferenciar maiúsculas (`Leituras/` = `leituras/`), ou `null`. */

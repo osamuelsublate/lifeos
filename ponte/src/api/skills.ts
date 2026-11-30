@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { ModuloDeRotas } from "../nucleo/contexto.ts";
-import { invalido } from "../nucleo/erros.ts";
+import { ErroDaPonte, invalido } from "../nucleo/erros.ts";
+import { SKILLS_DE_MANUTENCAO } from "../contrato/execucao.ts";
 import { escreverNota } from "../cofre/formato.ts";
 import { skillsDe } from "../skills/servico.ts";
 import { slugDaSkill } from "../skills/skills.ts";
@@ -26,6 +27,17 @@ const rotas: ModuloDeRotas = (app, ctx) => {
   app.get("/api/skills", async () => ({ skills: skills.listar() }));
 
   app.get<{ Params: { nome: string } }>("/api/skills/:nome", async (req) => skills.pagina(slugDaSkill(req.params.nome)));
+
+  // excluir: a pasta da skill vai para a lixeira (restaurável); as três de manutenção não saem
+  app.delete<{ Params: { nome: string } }>("/api/skills/:nome", async (req) => {
+    const slug = slugDaSkill(req.params.nome);
+    if (SKILLS_DE_MANUTENCAO.has(`/${slug}`)) throw new ErroDaPonte(403, "proibido", `/${slug} é uma skill de manutenção do LifeOS: a agenda e o e-mail dependem dela.`);
+    const cofre = ctx.servicos.get("cofre") as { excluir(c: string): Promise<{ idLixeira: string }> } | undefined;
+    if (!cofre) throw new ErroDaPonte(503, "indisponivel", "O cofre não está pronto.");
+    const r = await cofre.excluir(`.claude/skills/${slug}`);
+    ctx.eventos.mudou({ recurso: "skills", id: slug, op: "removeu" });
+    return { nome: slug, removido: true, idLixeira: r.idLixeira };
+  });
 
   app.put<{ Params: { nome: string } }>("/api/skills/:nome", async (req) => {
     const slug = slugDaSkill(req.params.nome);

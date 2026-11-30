@@ -51,6 +51,8 @@ const rotas: ModuloDeRotas = async (app, ctx) => {
   app.get("/api/apps", async () => apps.listar());
   app.get("/api/apps/:slug", async (req) => apps.obter(ler(Slug, req.params).slug));
   app.patch("/api/apps/:slug", async (req) => apps.fixar(ler(Slug, req.params).slug, ler(Fixar, req.body)));
+  // excluir o app inteiro (manifesto, pasta, skill dona, rotinas): tudo para a lixeira, restaurável
+  app.delete("/api/apps/:slug", async (req) => apps.excluir(ler(Slug, req.params).slug));
   app.patch("/api/apps/:slug/registros", async (req) => apps.mudarRegistro(ler(Slug, req.params).slug, ler(Registro, req.body)));
 
   // o extrato chega em multipart: um escopo próprio, como o dos anexos

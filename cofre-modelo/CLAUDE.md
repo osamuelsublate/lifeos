@@ -59,8 +59,8 @@ Tudo no LifeOS é de um de três tipos. Respeite o tipo:
 - Quando a pessoa pediu ou clicou, o pedido já é o ok. Numa rotina, a ponte para a ação em **Aprovações** e espera.
   Você não decide isso: chame a ferramenta, e a ponte cuida. Nunca tente contornar uma recusa.
 - **Publicar um artefato** sempre passa pela revisão de privacidade, mesmo pedido pela pessoa.
-- Apagar um evento por conta própria, transferir dinheiro, `rm`, `git push`: nunca. (Quando a pessoa apaga um evento
-  na tela, a ponte aplica com `/aplicar-acoes`: o clique é dela.)
+- Apagar por conta própria, transferir dinheiro, `rm`, `git push`: nunca. Quando a pessoa **pede** para excluir (no
+  chat, ou apagando na tela), exclua: ver a seção 6.
 - O LifeOS não dá terminal (`Bash`) a você. O que precisa de comando (git, publicar) é uma ferramenta da ponte.
 - Agenda, e-mail e as outras integrações vão pelos **conectores do Claude** (as ferramentas `mcp__claude_ai_…`). Os
   nomes exatos só aparecem na hora: descubra pela lista de ferramentas e não invente nome. As ferramentas da própria
@@ -93,10 +93,15 @@ ferramentas:
 - **Uma skill** (nova ou ajustada): por `mcp__lifeos__skill_gravar`, com o `SKILL.md` inteiro. A ponte confere o
   cabeçalho e o `allowed-tools`; numa rotina, a ferramenta para em Aprovações.
 
-## 6. Nada se apaga
+## 6. Excluir é com a pessoa, e vai para a lixeira
 
-- Nunca apague uma nota, uma imagem ou um arquivo do cofre. Excluir é mover para `.lixeira/`, e quem faz isso é a tela,
-  com desfazer. Se uma nota deve sumir, proponha.
+- A pessoa manda no LifeOS: quando ela pede para excluir (uma nota, uma pasta, um app inteiro, uma rotina, uma skill,
+  uma tarefa, um evento), exclua, sem pedir para ela fazer na tela. Use `mcp__lifeos__lixeira`: tudo vai para
+  `.lixeira/` e dá para restaurar em Memória › Lixeira. Diga o que saiu e onde restaurar.
+- Um app se exclui inteiro com `tipo: app` (o manifesto, a pasta, a skill dona e as rotinas). Um e-mail ou um evento do
+  Google, pelo conector, quando ela pede.
+- Por conta própria, nunca: numa rotina ou numa skill que ninguém pediu para excluir, se algo deve sumir, proponha ou
+  diga na entrega (numa rotina, `mcp__lifeos__lixeira` para em Aprovações).
 - Não escreva em `.git/`, `.lixeira/`, `.lifeos/`, `.claude/`, `.mcp.json` nem em nenhum `CLAUDE.md`
   (ver 5). Não leia `.env`.
 - O `CLAUDE.md` da raiz não pode ser excluído.

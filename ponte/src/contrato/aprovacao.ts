@@ -61,7 +61,7 @@ export const SEMPRE_LIVRES = new Set([
  * livres por uma coluna (nem por `mcp__lifeos__*`), então numa rotina ou tarefa sempre param em Aprovações. Num pedido
  * seu, o seu clique já é o ok.
  */
-export const NUNCA_LIVRES = new Set(["mcp__lifeos__regra_ensinar", "mcp__lifeos__app_registrar", "mcp__lifeos__skill_gravar"]);
+export const NUNCA_LIVRES = new Set(["mcp__lifeos__regra_ensinar", "mcp__lifeos__app_registrar", "mcp__lifeos__skill_gravar", "mcp__lifeos__lixeira"]);
 
 /** As ferramentas que leem ou escrevem arquivo, e o campo da entrada com o caminho. */
 const CAMPO_DO_CAMINHO: Record<string, string> = {

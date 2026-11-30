@@ -259,7 +259,41 @@ export function criarServicoApps(ctx: Contexto) {
     return { formato: lidos.formato, lidos: lidos.lancamentos.length, importados, repetidos, arquivos, meses: [...porMes.keys()].sort() };
   }
 
-  return { listar, manifesto, obter, registrar, fixar, mudarRegistro, importarExtrato };
+  // ------------------------------------------------------------------ excluir (para a lixeira)
+  /**
+   * Exclui o app inteiro, a pedido da pessoa (a tela, ou o Claude num pedido dela): o manifesto (com a vista e o
+   * widget), a pasta das notas, a skill dona e as rotinas. Cada parte vai para a lixeira, de onde dá para restaurar;
+   * nada é apagado de vez. A pasta e a skill ficam se outro app ainda usa. O manifesto sai primeiro: enquanto ele existe,
+   * a pasta do app é protegida contra exclusão.
+   */
+  async function excluir(slug: string, autor: Autor = VOCE): Promise<{ slug: string; lixeira: Array<{ caminho: string; idLixeira: string }> }> {
+    const m = await manifesto(slug);
+    return emFila("apps-excluir", async () => {
+      const c = cofre();
+      const outros = (await listar()).apps.filter((a) => a.slug !== slug);
+      const lixeira: Array<{ caminho: string; idLixeira: string }> = [];
+      const fora = async (caminho: string) => {
+        if (!(await c.existe(caminho))) return;
+        lixeira.push({ caminho, idLixeira: (await c.excluir(caminho, autor)).idLixeira });
+      };
+      await fora(`.lifeos/apps/${slug}`);
+      const pasta = m.pasta.replace(/\/+$/, "");
+      if (pasta && !outros.some((a) => String(a.pasta ?? "").replace(/\/+$/, "") === pasta)) await fora(pasta);
+      const skill = String(m.skill ?? "").replace(/^\//, "");
+      if (skill && !outros.some((a) => String(a.skill ?? "").replace(/^\//, "") === skill)) await fora(`.claude/skills/${skill}`);
+      for (const r of m.rotinas ?? []) if (/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(r)) await fora(`.lifeos/rotinas/${r}.yaml`);
+      // sai do menu fixado e o agendador relê as rotinas
+      const atual = await prefs.ler();
+      if (Array.isArray(atual[PREF]) && (atual[PREF] as unknown[]).includes(slug)) {
+        await prefs.gravar({ [PREF]: (atual[PREF] as unknown[]).filter((x) => x !== slug) });
+      }
+      (ctx.servicos.get("agendador") as { recarregar?: (forcar?: boolean) => unknown } | undefined)?.recarregar?.(true);
+      emitir(ctx, "apps", "removeu", slug, { slug, removido: true });
+      return { slug, lixeira };
+    });
+  }
+
+  return { listar, manifesto, obter, registrar, fixar, mudarRegistro, importarExtrato, excluir };
 }
 
 export type ServicoApps = ReturnType<typeof criarServicoApps>;

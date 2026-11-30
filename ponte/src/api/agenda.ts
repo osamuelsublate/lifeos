@@ -11,6 +11,7 @@ import type { ModuloDeRotas } from "../nucleo/contexto.ts";
  */
 const rotas: ModuloDeRotas = async (app, ctx) => {
   const a = criarServicoAgenda(ctx);
+  ctx.servicos.set("agenda", a); // a ferramenta mcp__lifeos__lixeira exclui eventos pelo mesmo caminho da tela
   fatia(app, ctx, "agendas", () => a.agendas(), []);
   fatia(
     app,
