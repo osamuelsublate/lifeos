@@ -4,7 +4,7 @@
    O catálogo para o Claude: cofre-modelo/.claude/skills/criar-app/kit.md. */
 (function () {
   'use strict';
-  var W = window, D = document, R = D.documentElement;
+  var W = typeof window !== 'undefined' ? window : null, D = typeof document !== 'undefined' ? document : null, R = D ? D.documentElement : null;
   var L = function () { return W.lifeos || {}; };
 
   // ---------------------------------------------------------------- trecho seguro: o que K.html não escapa
@@ -418,6 +418,15 @@
     var de = (op && op.de) || 5, v = Math.max(0, Math.min(de, Math.round(numero(n) || 0))), s = '';
     for (var i = 1; i <= de; i++) s += icone(i <= v ? 'estrela-cheia' : 'estrela', { classe: i <= v ? 'k-cor' : 'k-fraco' });
     return cru('<span class="k-estrelas k-atencao" role="img" aria-label="' + v + ' de ' + de + '">' + s + '</span>');
+  }
+
+  // ---------------------------------------------------------------- o app principal: só os desenhos
+  // front/assets/icons.js importa este arquivo como módulo (document.currentScript é null), para o svg() do app conhecer
+  // os ícones do kit (o `icone` de um manifesto pode ser `sol-nuvem`, `livro`…): uma fonte só dos desenhos. Lá não há
+  // vista nem widget, então nada de K, de altura nem de ouvintes.
+  if (!W || !D || D.currentScript === null) {
+    (W || globalThis).__lifeosKitDesenhos = Object.freeze({ desenho: desenho, nomes: icones });
+    return;
   }
 
   // ---------------------------------------------------------------- tema e cores

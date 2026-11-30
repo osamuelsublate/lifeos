@@ -1,4 +1,9 @@
 // Ícones de linha (viewBox 24, traço 1.6, cantos redondos). Um estilo só para a página inteira.
+// Os ícones do kit dos apps (front/assets/apps-kit/kit.js: `sol-nuvem`, `livro`, `aviao`…) também valem aqui: o `icone`
+// de um app é escolhido pelo Claude no catálogo do kit. Os desenhos moram só no kit; o svg() cai neles quando o nome não
+// é do LifeOS.
+import './apps-kit/kit.js';
+const KIT = globalThis.__lifeosKitDesenhos || null;
 export const I = {
   okc: '<circle cx="12" cy="12" r="9"/><path d="m8 12.5 2.8 2.8L16.2 9.5"/>',
   xc: '<circle cx="12" cy="12" r="9"/><path d="m9 9 6 6M15 9l-6 6"/>',
@@ -116,7 +121,7 @@ export const I = {
 };
 
 export function svg(nome, cls = '') {
-  return `<svg class="ic ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${I[nome] || I.hex}</svg>`;
+  return `<svg class="ic ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${I[nome] || KIT?.desenho(nome) || I.hex}</svg>`;
 }
 
 // Troca todo <i data-i="nome"> pelo SVG.

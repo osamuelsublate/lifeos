@@ -1,7 +1,8 @@
 // A tela de um app (`#/apps/:id`): o manifesto desenhado pela biblioteca de blocos (apps-vida.js). Vale para todo app,
 // inclusive Finanças e Treino, que são manifestos do cofre de demonstração. Os dados de cada bloco vêm da ponte já
 // resolvidos (`GET /api/apps/:slug`, pelo cliente em clientes/apps.js); o tour sai dos blocos do manifesto.
-import { APPS } from './_apps.js';
+import { APPS, esquecerFixado } from './_apps.js';
+import { ponte } from '../ponte.js';
 import { INSTALADOS } from '../dados/apps.js';
 import { telaDoApp } from '../clientes/apps.js';
 import { DESENHISTAS, AJUDA_PADRAO, tourDe, textoDoDia } from './apps-vida.js';
@@ -20,6 +21,7 @@ const REGIOES_FIXAS = {
   carregando: { titulo: 'O app', tipo: ['A'], voce: 'A tela do app está chegando da ponte.', claude: 'Nada.' },
   vista: { titulo: 'A tela do app', tipo: ['A', 'B'], voce: 'Usa a tela que o Claude desenhou para este app, com os dados das notas da pasta. Os botões dela pedem ao LifeOS: rodar a skill do app, abrir uma nota da pasta na Memória ou pedir um ajuste. Ela se atualiza sozinha quando uma nota da pasta muda.', claude: 'Desenhou esta tela em HTML com o kit do LifeOS, a partir da entrevista; muda quando você pede um ajuste.', como: 'a `vista.html` do app (`.lifeos/apps/<app>/`), servida pela origem isolada (`/app/<app>/vista`) num iframe sem acesso ao app nem à API; ela só lê as notas da pasta, que a ponte injeta' },
   ajustar: { titulo: 'Ajustar com o Claude', tipo: ['B'], voce: 'Abre o chat flutuante já com "Ajustar o app …:". Diga o que mudar na tela ou no widget: o Claude faz a versão nova.', claude: 'Redesenha a tela (e o widget) com o kit e registra o app de novo; o git guarda as versões anteriores.' },
+  menu: { titulo: 'Mais ações do app', tipo: ['A'], voce: 'Abre o menu do app. "Excluir app" mostra o que vai para a lixeira (o app, a pasta das notas, a skill e as rotinas) e pede a sua confirmação.', claude: 'Nada: excluir é seu, na tela.', como: '`DELETE /api/apps/<app>`: tudo vai para `.lixeira/` e se restaura em Memória › Lixeira' },
   info: { titulo: 'Do que este app é feito', tipo: ['A'], voce: 'Abre e fecha o painel com as peças do app (a pasta, a tela, as skills, o widget) e o que ficou combinado na entrevista.', claude: 'Nada: são as peças que ele criou.' },
 };
 const regiao = (sel, r) => ({ sel, ...r });
@@ -30,6 +32,7 @@ function tourDoApp(m, blocos, generico) {
     const a = b.config.ajuda || AJUDA_PADRAO[b.bloco]?.(b) || { titulo: b.bloco, voce: '' };
     regs.push(regiao(`[data-tour="${tourDe(b)}"]`, { titulo: a.titulo || b.config.titulo || b.bloco, tipo: a.tipo || ['A'], voce: a.voce, claude: a.claude || 'Mantém os dados pela skill do app.', ...(a.como ? { como: a.como } : {}), ...(a.experimente ? { experimente: a.experimente } : {}) }));
   }
+  if (ponte.ligada) regs.push(regiao('[data-tour="app.menu"]', REGIOES_FIXAS.menu));
   if (generico) {
     regs.splice(1, 0, regiao('[data-tour="app.widget"]', REGIOES_FIXAS.widget));
     regs.push(regiao('[data-tour="app.pecas"]', REGIOES_FIXAS.pecas));
@@ -57,6 +60,47 @@ function pecasDoApp(m, { svg, esc }, { tour = true, vista = false } = {}) {
         <ul class="mini-lista ent-combinado">${combinado.map(([k, v]) => { const [ic, rot] = ROTULOS[k] || ['check', k]; return `<li>${svg(ic)}<span>${esc(rot)}: ${esc(comoTexto(v))}</span></li>`; }).join('')}</ul></section>` : ''}
       <section${t('claude')}><h3>O que o Claude faz aqui</h3><p class="p suave">A skill <code>${esc(m.skill)}</code> lê o que chega (e-mails, capturas, a agenda) e escreve as notas desta pasta. Você pode pedir um ajuste nesta tela a qualquer momento: ${vista ? 'o Claude redesenha a tela, como uma versão nova' : 'o Claude troca os blocos do manifesto, como uma versão nova'}.</p></section>`;
 }
+/** O `…` do título (com a ponte): o menu com "Excluir app". */
+const botaoMenu = (m, svg) => (ponte.ligada ? `<button class="btn-ic" type="button" id="ap-menu-${String(m.slug).replace(/[^\w-]/g, '-')}" data-app-menu data-tour="app.menu" title="Mais ações do app" aria-haspopup="menu">${svg('dots')}</button>` : '');
+
+/** "Excluir app": a confirmação lista o que vai para a lixeira; confirmar chama `DELETE /api/apps/<slug>`. */
+function excluirApp(app, m) {
+  const { svg, esc } = app;
+  const a = APPS.find((x) => x.id === m.slug), pasta = String(m.pasta || '').replace(/\/+$/, '');
+  const n = a?.notas ?? INSTALADOS[m.slug]?.notas ?? null;
+  const skills = [...new Set([m.skill, ...(Array.isArray(m.skills) ? m.skills : [])].filter(Boolean))];
+  const rotinas = Array.isArray(m.rotinas) ? m.rotinas : [];
+  const j = app.janela(`
+    <div class="janela-cab">${svg('trash')}Excluir o app ${esc(m.nome)}?<button class="btn-ic nu direita" data-fechar title="Fechar">${svg('x')}</button></div>
+    <div class="janela-corpo pilha" id="ap-excluir">
+      <p>Vai para a lixeira:</p>
+      <ul class="mini-lista">
+        <li>${svg(m.icone || 'apps')}<span>o app: a tela, o widget e o manifesto <code>.lifeos/apps/${esc(m.slug)}/</code></span></li>
+        ${pasta ? `<li>${svg('pasta')}<span>a pasta <code>${esc(pasta)}/</code>${n != null ? `, com ${n} ${n === 1 ? 'nota' : 'notas'}` : ''}</span></li>` : ''}
+        ${skills.map((x) => `<li>${svg('zap')}<span>a skill <code>${esc(x)}</code></span></li>`).join('')}
+        ${rotinas.length ? rotinas.map((r) => `<li>${svg('clock')}<span>a rotina <code>${esc(r)}</code></span></li>`).join('') : `<li>${svg('clock')}<span class="suave">nenhuma rotina</span></li>`}
+      </ul>
+      <p class="suave">Nada some de vez: dá para restaurar tudo em <b>Memória › Lixeira</b>. A pasta e a skill ficam se outro app ainda usa.</p>
+    </div>
+    <div class="janela-pe"><button class="btn" data-fechar>Cancelar</button><button class="btn perigo" id="ap-excluir-ok">${svg('trash')}Excluir app</button></div>`);
+  const ok = j.el.querySelector('#ap-excluir-ok');
+  ok.focus();
+  ok.addEventListener('click', async () => {
+    ok.disabled = true;
+    try {
+      await ponte.del(`/api/apps/${encodeURIComponent(m.slug)}`);
+      j.fechar();
+      const k = APPS.findIndex((x) => x.id === m.slug); if (k >= 0) APPS.splice(k, 1); // o SSE confirma; a lista já muda
+      esquecerFixado(m.slug);
+      app.toast(`O app <b>${esc(m.nome)}</b> foi para a lixeira. Dá para restaurar em Memória › Lixeira.`);
+      app.ir('apps');
+    } catch (e) {
+      ok.disabled = false;
+      app.toast(`O app não foi excluído: ${esc(e.message)}`, 6000, { erro: true });
+    }
+  });
+}
+
 const temVista = (dado) => !!(dado?.vista ?? dado?.manifesto?.vista);
 
 function render(el, app) {
@@ -131,7 +175,7 @@ function render(el, app) {
     const lateralGenerica = generico ? pecasDoApp(m, { svg, esc }) : '';
     el.innerHTML = `
       <div class="titulo-pag"><div data-tour="app.titulo">${cab}</div>
-        <div class="acoes">${por('titulo').map(html).join('')}${generico ? `<a class="btn" data-tour="app.widget" href="#/">${svg('dash')}Ver o widget no Início</a>` : ''}</div></div>
+        <div class="acoes">${por('titulo').map(html).join('')}${generico ? `<a class="btn" data-tour="app.widget" href="#/">${svg('dash')}Ver o widget no Início</a>` : ''}${botaoMenu(m, svg)}</div></div>
       ${por('topo').map((b) => `<div class="ap-topo">${html(b)}</div>`).join('')}
       <div class="colunas" style="margin-top:${por('topo').length ? 24 : 0}px">
         <div class="pilha g">${por('principal').map(html).join('') || (generico && !blocos.some((b) => b.onde !== 'titulo') ? `<div class="caixa"><div class="vazio">${svg('apps')}<p>Esta tela ainda não tem blocos.</p></div></div>` : '')}</div>
@@ -150,13 +194,14 @@ function render(el, app) {
     const regs = [regiao('[data-tour="app.titulo"]', REGIOES_FIXAS.titulo), regiao('[data-tour="app.vista"]', REGIOES_FIXAS.vista)];
     for (const b of blocos) { const x = b.config.ajuda || AJUDA_PADRAO[b.bloco]?.(b) || { titulo: b.bloco, voce: '' }; regs.push(regiao(`[data-tour="${tourDe(b)}"]`, { titulo: x.titulo || b.bloco, tipo: x.tipo || ['A'], voce: x.voce, claude: x.claude || 'Mantém os dados pela skill do app.' })); }
     regs.push(regiao('[data-tour="app.ajustar"]', REGIOES_FIXAS.ajustar), regiao('[data-tour="app.widget"]', REGIOES_FIXAS.widget), regiao('[data-tour="app.info"]', REGIOES_FIXAS.info));
+    if (ponte.ligada) regs.push(regiao('[data-tour="app.menu"]', REGIOES_FIXAS.menu));
     trocarTour(m.nome, m.resumo || m.descricao, regs);
     const novo = a?.novo ? ' <span class="rotulo marca">novo</span>' : '';
     const titulo = `<div data-tour="app.titulo"><h1>${svg(m.icone || 'apps')} ${esc(m.nome)}${novo}</h1><p class="suave">${esc(m.descricao || '')}</p></div>
         <div class="acoes">${blocos.map((b) => DESENHISTAS[b.bloco].html(b, c)).join('')}
           <button class="btn" type="button" data-vista="ajustar" data-tour="app.ajustar">${svg('sparkle')}Ajustar com o Claude</button>
           <a class="btn" data-tour="app.widget" href="#/">${svg('dash')}<span class="some-640">Ver o widget no Início</span></a>
-          <button class="btn-ic" type="button" data-vista="info" data-tour="app.info" aria-expanded="false" aria-controls="ap-vista-info" title="Do que este app é feito">${svg('info')}</button></div>`;
+          <button class="btn-ic" type="button" data-vista="info" data-tour="app.info" aria-expanded="false" aria-controls="ap-vista-info" title="Do que este app é feito">${svg('info')}</button>${botaoMenu(m, svg)}</div>`;
     const info = pecasDoApp(m, { svg, esc }, { tour: false, vista: true });
     if (vista && vista.slug === m.slug && vista.iframe.isConnected) {
       // a mesma vista: troca o título e o painel, e o iframe só recarrega (as notas ou o app mudaram)
@@ -179,6 +224,13 @@ function render(el, app) {
     el._apCtx = c;
   }
   el.addEventListener('click', (e) => {
+    const mn = e.target.closest('[data-app-menu]');
+    if (mn) {
+      const m = el._apCtx?.manifesto; if (!m) return;
+      const menu = app.menu(mn, `<button data-excluir-app style="color:var(--perigo)">${svg('trash')}Excluir app</button>`);
+      menu?.querySelector('[data-excluir-app]')?.addEventListener('click', () => { document.querySelector('.menu')?.remove(); excluirApp(app, m); });
+      return;
+    }
     const v = e.target.closest('[data-vista]'); if (!v || !vista) return;
     const m = el._apCtx?.manifesto; if (!m) return;
     if (v.dataset.vista === 'ajustar') app.abrirPaleta(`Ajustar o app ${m.nome}: `);

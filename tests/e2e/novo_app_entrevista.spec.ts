@@ -34,18 +34,18 @@ test("novo_app_entrevista", async ({ browser: b }) => {
   const hash = () => pg.evaluate<string>("location.hash");
   await pg.click("#ap-novo");
   await pg.waitForTimeout(400);
-  t.checa(`abre na primeira pergunta (${await passo()})`, (await passo()) === "pergunta 1 de 8" && (await ultima()).includes("Que parte da sua vida"));
+  t.checa(`abre na primeira pergunta (${await passo()})`, (await passo()) === "pergunta 1" && (await ultima()).includes("Que parte da sua vida"));
   t.checa("ainda não dá para criar", (await pg.locator("#ap-criar").count()) === 0);
   await pg.click("#ap-responder");
   await pg.waitForTimeout(200);
-  t.checa("resposta vazia não avança", (await passo()) === "pergunta 1 de 8");
+  t.checa("resposta vazia não avança", (await passo()) === "pergunta 1");
   await pg.click(".ent-op[data-ideia] >> text=Leituras");
   t.checa("a ideia preenche a caixa", (await pg.inputValue("#ap-desc")).includes("Leituras"));
   await pg.keyboard.press("Enter");
   await esp();
   t.checa(
     `2: o Claude entendeu o assunto e pergunta o que guardar (${await passo()})`,
-    (await passo()) === "pergunta 2 de 8" && (await ultima()).includes("Leituras") && (await ultima()).includes("um livro"),
+    (await passo()) === "pergunta 2" && (await ultima()).includes("Leituras") && (await ultima()).includes("um livro"),
   );
   t.checa("propriedades sugeridas já marcadas", (await pg.locator(".ent-op.on").count()) === 5);
   await pg.screenshot({ path: OUT + "pergunta2.png" });
@@ -72,7 +72,7 @@ test("novo_app_entrevista", async ({ browser: b }) => {
   // voltar refaz a última
   await pg.click("#ap-voltar");
   await pg.waitForTimeout(200);
-  t.checa("voltar reabre a pergunta anterior", (await ultima()).includes("ver primeiro") && (await passo()) === "pergunta 4 de 8");
+  t.checa("voltar reabre a pergunta anterior", (await ultima()).includes("ver primeiro") && (await passo()) === "pergunta 4");
   await pg.fill("#ap-desc", "Uma estante com as capas");
   await pg.keyboard.press("Enter");
   await esp();
@@ -86,7 +86,7 @@ test("novo_app_entrevista", async ({ browser: b }) => {
   await esp();
   t.checa(
     `8: o nome, já sugerido (${await passo()})`,
-    (await ultima()).includes("chamamos") && (await pg.inputValue("#ap-desc")) === "Leituras" && (await passo()) === "pergunta 8 de 8",
+    (await ultima()).includes("chamamos") && (await pg.inputValue("#ap-desc")) === "Leituras" && (await passo()) === "pergunta 8",
   );
   await pg.fill("#ap-desc", "Estante");
   await pg.keyboard.press("Enter");
@@ -132,7 +132,7 @@ test("novo_app_entrevista", async ({ browser: b }) => {
   await pg.click('.ent-op[data-op^="Nada por enquanto"]');
   await pg.click("#ap-responder");
   await esp();
-  t.checa(`sem automação, pula a frequência (${await passo()})`, (await ultima()).includes("seu ok") && (await passo()) === "pergunta 6 de 7");
+  t.checa(`sem automação, pula a frequência (${await passo()})`, (await ultima()).includes("seu ok") && (await passo()) === "pergunta 6");
   await pg.keyboard.press("Escape");
   await pg.waitForTimeout(200);
   // celular

@@ -14,7 +14,9 @@ const sem = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-�
 // com `AskUserQuestion` (o evento `pergunta` da execução), e cada resposta volta por `POST /api/execucoes/:id/responder`.
 // A primeira pergunta (o assunto) é o próprio pedido: a janela pergunta e abre a execução `/criar-app <assunto>`; a
 // partir daí quem pergunta é o Claude. As convenções que a janela lê estão na skill (`cofre-modelo/.claude/skills/criar-app`):
-// o `header` diz qual pergunta é (Guarda, Fontes, Tela, Sozinho, Frequência, Ok, Nome, Resumo), a opção cuja descrição
+// o número de perguntas varia (a skill faz só as que precisa, com `header` livre: Cidade, Funções…; o passo diz só
+// "pergunta N"); os headers conhecidos (Guarda, Fontes, Tela, Sozinho, Frequência, Ok, Nome) ganham um texto de ajuda
+// próprio na caixa, e os outros, um genérico. `Resumo` (ou a opção "Criar o app") é o resumo final. A opção cuja descrição
 // começa com "Sugestão" é a sugestão do Claude (vem marcada e é o "Você decide"), e o resumo tem a opção "Criar o app".
 const ASSUNTO = 'Que parte da sua vida esse app vai cuidar? Pode responder em uma frase.';
 const IDEIAS = [
@@ -128,10 +130,6 @@ export function novoApp(app, inicial = '', { execucao: retomar = null } = {}) {
 
   const atual = () => (refazer.length ? refazer.at(-1).q : !hist.length ? PRIMEIRA : pend ? pend.qs[pend.k] : null);
   const pensando = () => !atual() && !parou;
-  function total() {
-    const semAuto = hist.some((x) => x.q.h === 'sozinho' && lista(x.v).length && lista(x.v).every((v) => NADA.test(v)));
-    return Math.max(semAuto ? 7 : 8, hist.length + 1);
-  }
 
   const md = (t) => esc(t).replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>').replace(/\*([^*\n]+)\*/g, '<b>$1</b>').replace(/`([^`]+)`/g, '<code>$1</code>').replace(/\n/g, '<br>');
   const balao = (quem, html) => `<div class="ent-msg ${quem}">${quem === 'claude' ? `<span class="ent-av">${svg('sparkle')}</span>` : ''}<div class="ent-txt">${html}</div></div>`;
@@ -160,7 +158,7 @@ export function novoApp(app, inicial = '', { execucao: retomar = null } = {}) {
     else if (fim) { const r = resumoHtml(q); agora = balao('claude', md(r.fala)) + r.card; }
     else agora = (criou ? balao('claude', `Criando o app…${andamento()}`) : '') + balao('claude', md(q.question));
     conversa.innerHTML = feitos + agora;
-    passo.textContent = pronto ? 'pronto' : parou ? '' : criou ? (q ? 'criando · o Claude precisa de você' : 'criando') : fim ? 'resumo' : `pergunta ${Math.min(hist.length + 1, total())} de ${total()}`;
+    passo.textContent = pronto ? 'pronto' : parou ? '' : criou ? (q ? 'criando · o Claude precisa de você' : 'criando') : fim ? 'resumo' : `pergunta ${hist.length + 1}`;
     if (!q || fim || parou) area.innerHTML = '';
     else {
       const ops = q.ideias ? `<div class="ent-ops"><span class="p suave">Ideias:</span>${q.ideias.map(([n, ic, ped]) => `<button class="ent-op" data-ideia="${esc(ped)}">${svg(ic)}${esc(n)}</button>`).join('')}</div>`

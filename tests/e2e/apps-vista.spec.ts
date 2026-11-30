@@ -8,7 +8,7 @@
 //
 // A ponte do teste: cofre vazio numa pasta temporária, `LIFEOS_CLAUDE_JSON` temporário, motor simulado (nada vai ao
 // Claude de verdade).
-import { mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { expect, test, type BrowserContext, type Frame, type Page } from "@playwright/test";
 import { parse } from "yaml";
@@ -18,7 +18,7 @@ import { diasDoClima, exemplo, montarVista, type NotaDoApp } from "./apps-vista-
 const PORTA = 7950;
 const ISOLADA = `http://127.0.0.1:${PORTA + 1}`;
 const HOJE = "2026-11-30";
-const APP = { slug: "clima", nome: "Clima", pasta: "clima/", skill: "/clima", skills: ["/clima"], icone: "sol", descricao: "A previsão do tempo da semana, para eu saber se levo o guarda-chuva." };
+const APP = { slug: "clima", nome: "Clima", pasta: "clima/", skill: "/clima", skills: ["/clima"], icone: "sol-nuvem", descricao: "A previsão do tempo da semana, para eu saber se levo o guarda-chuva." };
 
 let ponte: PonteDeApps;
 test.describe.configure({ mode: "serial" });
@@ -39,7 +39,7 @@ test.beforeAll(async () => {
   // o app como o Claude registra: o manifesto, a vista e o widget (com o kit), e as notas da pasta
   gravar(".lifeos/apps/clima/app.yaml", `nome: Clima
 slug: clima
-icone: sol
+icone: sol-nuvem
 categoria: Casa
 descricao: "${APP.descricao}"
 pasta: clima/
@@ -322,4 +322,64 @@ test("com a ponte de verdade: as rotas da origem isolada e o campo vista (contra
   const w = await quadroDa(page, '.wd[data-w="app:clima"] iframe.wd-app-vista');
   await expect(w.locator(".k-widget-valor")).toBeVisible();
   expect(await w.evaluate(() => (window as any).lifeos.tamanho)).toEqual({ largura: 3, altura: 3 });
+});
+
+test("o ícone do app vem do kit: no título, no menu de Apps, no widget e na pasta da Memória", async ({ page }) => {
+  // `sol-nuvem` não é do conjunto do app: o svg() cai no desenho do kit
+  await abrir(page, "apps/clima");
+  await expect(page.locator("#conteudo h1 svg g.k-p-sol")).toHaveCount(1);
+  await abrir(page, "apps");
+  await expect(page.locator("#conteudo").locator("svg g.k-p-sol").first()).toBeVisible();
+  await abrir(page, "");
+  await expect(page.locator('.wd[data-w="app:clima"] .wd-cab svg g.k-p-sol')).toHaveCount(1);
+  // a pasta do app na Memória usa o ícone do manifesto
+  await abrir(page, "memoria/clima");
+  await expect(page.locator('.mem-no[href="#/memoria/clima"] svg.mem-ic-pasta g.k-p-sol').first()).toBeVisible();
+  // um nome que não existe em lugar nenhum continua com o ícone padrão
+  expect(await page.evaluate(() => import("./assets/icons.js").then((m) => m.svg("nao-existe").includes("m12 2.8 8 4.6v9.2")))).toBe(true);
+});
+
+test("a entrevista aceita perguntas com header livre: o passo diz só o número e a caixa tem um texto genérico", async ({ page }) => {
+  await abrir(page, "apps");
+  const q = await page.evaluate(() => import("./assets/paginas/apps.js").then((m) => m.perguntasDe({ questions: [
+    { header: "Cidade", question: "De que cidade é a previsão?", options: [{ label: "São Paulo", description: "Sugestão: a do seu fuso" }, { label: "Rio de Janeiro", description: "" }] },
+    { header: "Funções", question: "O que mais?", multiSelect: true, options: [{ label: "Avisar chuva", description: "Sugestão" }, { label: "Índice UV", description: "" }] },
+  ] })));
+  expect(q.map((x: any) => [x.h, x.tipo, x.lugar, x.sugestao, x.marcadas])).toEqual([
+    ["cidade", "um", "Escreva a sua resposta", "São Paulo", null],
+    ["funcoes", "varios", "Escreva a sua resposta", null, ["Avisar chuva"]],
+  ]);
+});
+
+test("excluir o app: a confirmação diz o que vai para a lixeira, e o app some da lista, do menu e do Início", async ({ page }) => {
+  await ponte.api("PATCH", "/api/apps/leituras", { fixado: true });
+  await abrir(page, "apps/leituras");
+  await expect(page.locator('#abas a[data-area="apps/leituras"]')).toBeVisible();
+  await page.locator("[data-app-menu]").click();
+  await page.locator("[data-excluir-app]").click();
+  const j = page.locator("#ap-excluir");
+  await expect(j).toContainText(".lifeos/apps/leituras/");
+  await expect(j).toContainText("leituras/, com 1 nota");
+  await expect(j).toContainText("/leituras");
+  await expect(j).toContainText("nenhuma rotina");
+  await expect(j).toContainText("Memória › Lixeira");
+  // cancelar não exclui
+  await page.locator(".janela [data-fechar]").last().click();
+  expect((await ponte.api("GET", "/api/apps")).apps.map((a: any) => a.slug)).toContain("leituras");
+  await page.locator("[data-app-menu]").click();
+  await page.locator("[data-excluir-app]").click();
+  await page.locator("#ap-excluir-ok").click();
+  await expect(page).toHaveURL(/#\/apps$/);
+  await expect(page.locator("#toasts")).toContainText("foi para a lixeira");
+  await expect(page.locator('#abas a[data-area="apps/leituras"]')).toHaveCount(0);
+  await expect(page.locator("#conteudo")).not.toContainText("A fila de livros");
+  expect((await ponte.api("GET", "/api/apps")).apps.map((a: any) => a.slug)).not.toContain("leituras");
+  expect(existsSync(join(ponte.cofre, ".lifeos/apps/leituras"))).toBe(false);
+  expect(existsSync(join(ponte.cofre, "leituras/torto-arado.md"))).toBe(false);
+  await abrir(page, "");
+  await expect(page.locator('.wd[data-w="app:clima"]')).toBeVisible();
+  await expect(page.locator('.wd[data-w="app:leituras"]')).toHaveCount(0);
+  await page.reload();
+  await expect(page.locator('.wd[data-w="app:clima"]')).toBeVisible({ timeout: 60000 });
+  await expect(page.locator('#abas a[data-area="apps/leituras"]')).toHaveCount(0);
 });

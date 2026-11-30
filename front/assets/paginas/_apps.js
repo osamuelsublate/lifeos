@@ -36,6 +36,9 @@ function avisarCasca(v) {
   document.dispatchEvent(new CustomEvent('lifeos:apps-fixados', { detail: v }));
 }
 
+/** Um app excluído sai do menu fixado na hora (a ponte já tirou das preferências). */
+export function esquecerFixado(id) { if (lidos().includes(id)) avisarCasca(lidos().filter((x) => x !== id)); }
+
 /**
  * Fixa ou solta um app. Otimista: o menu muda na hora; com a ponte, `PATCH /api/apps/:slug` grava, e se a ponte
  * recusar, volta como estava e `aoFalhar` recebe o erro.
