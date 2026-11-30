@@ -167,3 +167,8 @@ select.entrada.rot-col { width: auto; flex: none; height: 24px; padding: 0 4px; 
   .rot-grade { display: none; }
   .rot-dias { display: block; }
 }
+
+/* o menu "…" de uma skill ou rotina: Excluir (vai para a lixeira); nas de manutenção, apagado com a explicação */
+.menu [data-sm].perigo, .menu [data-rm].perigo { color: var(--perigo); }
+.menu [data-sm]:disabled { opacity: .5; cursor: not-allowed; background: none; }
+.menu .sk-mais-nota { padding: 4px 8px 6px; max-width: 260px; }
