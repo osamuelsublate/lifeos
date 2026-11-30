@@ -113,3 +113,36 @@ describe("excluir pelo Claude", () => {
     expect(nota.isError).toBe(true);
   });
 });
+
+const lixeiraDo = (origem: "voce" | "rotina" = "voce", o: Partial<ExecucaoEmCurso> = {}) =>
+  criarFerramentas({ ctx: m.ctx, ex: ex(origem, o), raiz: m.cofre, emitir: () => {}, licencas: undefined as never, exec: undefined as never, fuso: "America/Sao_Paulo" } as never).find((x) => x.name === "lixeira")!;
+type Res = { content: Array<{ text: string }>; isError?: boolean };
+
+describe("revisão de 30/11: a ferramenta passa pela mesma conferência da rota /api/excluir", () => {
+  it("pastas fixas, CLAUDE.md de qualquer pasta e a raiz não saem; a nota do app sai; a pasta do app não", async () => {
+    mkdirSync(join(m.cofre, "entrada"), { recursive: true });
+    mkdirSync(join(m.cofre, "ideias"), { recursive: true });
+    writeFileSync(join(m.cofre, "clima", "CLAUDE.md"), "# regras\n");
+    const t = lixeiraDo();
+    for (const [tipo, alvo] of [["pasta", "entrada"], ["pasta", "entrada/"], ["pasta", "Entrada"], ["pasta", "ideias"], ["nota", "clima/CLAUDE.md"], ["nota", "CLAUDE.md"], ["pasta", "/"], ["pasta", "clima"], ["nota", "clima"]]) {
+      const r = (await t.handler({ tipo, alvo }, {})) as Res;
+      expect(r.isError, `${tipo} ${alvo}`).toBe(true);
+    }
+    for (const c of ["entrada", "ideias", "clima/CLAUDE.md", "CLAUDE.md", "clima/2026-11-30.md"]) expect(existsSync(join(m.cofre, c)), c).toBe(true);
+    // a nota do app: é da pessoa, sai num pedido dela (a API, que é a tela das notas, segue mandando ir pelo app)
+    expect((await m.pedir("POST", "/api/excluir", { c: "clima/2026-11-30.md" })).status).toBe(403);
+    const r = (await t.handler({ tipo: "nota", alvo: "clima/2026-11-30.md" }, {})) as Res;
+    expect(r.isError).toBeFalsy();
+    expect(existsSync(join(m.cofre, "clima", "2026-11-30.md"))).toBe(false);
+  });
+
+  it("uma nota e uma pasta comuns saem para a lixeira", async () => {
+    mkdirSync(join(m.cofre, "viagens"), { recursive: true });
+    writeFileSync(join(m.cofre, "viagens", "lisboa.md"), "# Lisboa\n");
+    writeFileSync(join(m.cofre, "viagens", "CLAUDE.md"), "# regras\n");
+    const t = lixeiraDo();
+    expect(((await t.handler({ tipo: "nota", alvo: "viagens/lisboa.md" }, {})) as Res).isError).toBeFalsy();
+    expect(((await t.handler({ tipo: "pasta", alvo: "viagens/" }, {})) as Res).isError).toBeFalsy();
+    expect(existsSync(join(m.cofre, "viagens"))).toBe(false);
+  });
+});

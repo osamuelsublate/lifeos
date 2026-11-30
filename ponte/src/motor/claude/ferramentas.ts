@@ -1,6 +1,6 @@
 import { createSdkMcpServer, tool, type McpSdkServerConfigWithInstance, type SdkMcpToolDefinition } from "@anthropic-ai/claude-agent-sdk";
 import { existsSync, readdirSync } from "node:fs";
-import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { z } from "zod";
 import { escapar } from "../../execucoes/forma.ts";
@@ -27,6 +27,7 @@ import { publicarArtefato, type Executor } from "./publicar.ts";
 import { motivoForaDaListaBranca } from "./lista-branca.ts";
 import { caminhoDaSkill, ferramentasDe, NOME_DE_SKILL } from "../../skills/skills.ts";
 import { analisarNota } from "../../cofre/formato.ts";
+import { conferirMexer, ehClaudeMd } from "../../cofre/cofre.ts";
 import { talvez, type ServicoTarefas } from "./servicos.ts";
 import { caminhoDaTela, claudeMdDoAjuste, gravarNoCofre, motivoDoHtmlDaTela } from "../../apps/vista.ts";
 import { verApp } from "../../apps/ver.ts";
@@ -464,12 +465,21 @@ export function criarFerramentas(d: DependenciasDasFerramentas): SdkMcpToolDefin
     async (a) =>
       protegido(async () => {
         const alvo = a.alvo.trim().replace(/^\/+/, "");
-        const cofre = talvez<ServicoCofre>(ctx, "cofre");
+        const cofre = talvez<ServicoCofre & { relativo?(c: string): string; donoApp?(c: string): Promise<string | null> }>(ctx, "cofre");
         if (a.tipo === "nota" || a.tipo === "pasta") {
           if (!cofre) return semServico("cofre");
           if (alvo.split("/").some((p) => p.startsWith(".") || p === "..")) return falha("Isso não é uma nota: para um app, uma rotina ou uma skill, use o tipo certo.");
-          const r = await cofre.excluir(alvo, autor);
-          return ok(`Foi para a lixeira: ${alvo} (item ${r.idLixeira}). Dá para restaurar em Memória › Lixeira.`);
+          const rel = cofre.relativo ? cofre.relativo(alvo) : alvo.replace(/\/+$/, "");
+          if (!rel) return falha("A raiz do cofre não vai para a lixeira.");
+          // a mesma conferência da rota /api/excluir: pasta fixa e CLAUDE.md nunca saem; a nota de um app pode sair
+          // (a pessoa pediu, a nota é dela), a pasta do app não (é o app inteiro: tipo app)
+          if (ehClaudeMd(rel)) return falha("O CLAUDE.md é as regras da pasta: ele não vai para a lixeira por aqui. Se a pessoa quer mudar as regras, diga isso na entrega.");
+          const st = await stat(cofre.resolver(rel)).catch(() => null);
+          const ehPasta = st?.isDirectory() ?? false;
+          if (st && ehPasta !== (a.tipo === "pasta")) return falha(ehPasta ? `${rel} é uma pasta: use o tipo pasta.` : `${rel} não é uma pasta: use o tipo nota.`);
+          await conferirMexer(cofre, rel, { estrutura: true, mesmoAssim: a.tipo === "nota" });
+          const r = await cofre.excluir(rel, autor);
+          return ok(`Foi para a lixeira: ${rel} (item ${r.idLixeira}). Dá para restaurar em Memória › Lixeira.`);
         }
         if (a.tipo === "app") {
           const apps = talvez<{ excluir(slug: string, autor?: unknown): Promise<{ lixeira: Array<{ caminho: string }> }> }>(ctx, "apps");
