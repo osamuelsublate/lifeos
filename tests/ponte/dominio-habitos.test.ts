@@ -125,7 +125,9 @@ describe("hábitos", () => {
 
 describe("foco", () => {
   it("registra a sessão no jsonl e devolve a forma de FOCO_LOG e FOCO_TOTAL", async () => {
-    const r = await m.pedir("POST", "/api/foco", { tarefa: "Revisar proposta", min: 25, tipo: "pomo" });
+    // a sessão sem horário termina agora: entre 00:00 e 00:25 ela começaria ontem e sairia da conta de hoje
+    // (achado na bateria de 30/11/2026, 00:20). O horário vem fixo, dentro de hoje.
+    const r = await m.pedir("POST", "/api/foco", { tarefa: "Revisar proposta", min: 25, tipo: "pomo", inicio: isoLocal(h, "01:00", FUSO), fim: isoLocal(h, "01:25", FUSO) });
     expect(r.status).toBe(201);
     expect(r.corpo).toMatchObject({ tarefa: "Revisar proposta", min: 25, tipo: "pomo", modo: "pomodoro" });
     const ini = isoLocal(h, "00:10", FUSO);
