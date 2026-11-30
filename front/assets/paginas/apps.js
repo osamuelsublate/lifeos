@@ -65,7 +65,11 @@ export function novoApp(app, inicial = '', { execucao: retomar = null } = {}) {
     // Cancelar, ×, Esc ou clique fora: na entrevista, ela para (a execução é cancelada) e nada fica guardado; na
     // construção, a execução segue (o SSE continua ouvindo) e a janela volta se o Claude perguntar
     const veu = j.el.parentElement, meu = j;
-    const obs = new MutationObserver(() => { if (!veu.isConnected) { obs.disconnect(); if (meu !== j) return; if (!criou) fechar(); else if (pronto || parou) { pararSse?.(); pararSse = null; } } });
+    // mudou de tela (um link, o menu, o endereço): na construção, sem pergunta esperando, a janela fecha e sai da frente;
+    // o SSE segue ouvindo e ela volta se o Claude perguntar (como ao fechar no Esc). Na entrevista, ela fica.
+    const aoMudarRota = () => { if (meu === j && aberta() && (criou || pronto || parou) && !pend) j.fechar(); };
+    addEventListener('hashchange', aoMudarRota);
+    const obs = new MutationObserver(() => { if (!veu.isConnected) { obs.disconnect(); removeEventListener('hashchange', aoMudarRota); if (meu !== j) return; if (!criou) fechar(); else if (pronto || parou) { pararSse?.(); pararSse = null; } } });
     obs.observe(document.body, { childList: true });
     desenhar();
   }
