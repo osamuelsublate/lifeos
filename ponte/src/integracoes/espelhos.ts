@@ -1,7 +1,7 @@
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
 import { PedidoDeExecucao } from "../contrato/execucao.ts";
-import type { ResultadoDaAtualizacao, ServicoEspelhos, ServicoExecucoes } from "../contrato/servicos.ts";
+import type { ConectoresDescobertos, ResultadoDaAtualizacao, ServicoEspelhos, ServicoExecucoes } from "../contrato/servicos.ts";
 import type { Contexto } from "../nucleo/contexto.ts";
 import { ErroDaPonte, invalido } from "../nucleo/erros.ts";
 import { lerJson } from "./arquivos.ts";
@@ -41,9 +41,14 @@ interface LinhaDoEspelho {
   erro: string | null;
 }
 
+/** Sem conector conhecido, o espelho pede uma descoberta no máximo a cada tanto (e no "Atualizar agora", sempre). */
+const REDESCOBRIR_MS = 5 * 60_000;
+
 export class Espelhos implements ServicoEspelhos {
   intervaloMs = intervaloPadrao();
   private readonly rodando = new Map<RecursoDeConector, string>();
+  private descoberta: Promise<unknown> | null = null;
+  private ultimaDescoberta: number | null = null;
 
   constructor(
     private readonly ctx: Contexto,
@@ -104,11 +109,32 @@ export class Espelhos implements ServicoEspelhos {
     };
   }
 
+  /** Relê os conectores (sem chamar o modelo), um pedido por vez. `true` se rodou. Só com o motor do Claude. */
+  private async redescobrir(motivo: "abrir" | "manual"): Promise<boolean> {
+    if (this.ctx.config.motor !== "claude") return false;
+    const d = this.ctx.servicos.get("conectores:descobertos") as ConectoresDescobertos | undefined;
+    if (!d?.atualizar) return false;
+    if (!this.descoberta) {
+      const recente = this.ultimaDescoberta !== null && Date.now() - this.ultimaDescoberta < (motivo === "manual" ? 30_000 : REDESCOBRIR_MS);
+      if (recente) return false;
+      this.ultimaDescoberta = Date.now();
+      this.descoberta = d
+        .atualizar()
+        .then(() => this.ctx.eventos.mudou({ recurso: "conectores", op: "recarregar" }))
+        .catch(() => undefined)
+        .finally(() => (this.descoberta = null));
+    }
+    await this.descoberta;
+    return true;
+  }
+
   async atualizar(recurso: RecursoDeConector, motivo: "abrir" | "manual" = "abrir", argumentos?: Record<string, string>): Promise<ResultadoDaAtualizacao> {
     const agora = relogioDe(this.ctx).agora();
     const l = this.linha(recurso);
     const ultima = l?.ultima ?? null;
-    const conector = this.conectores.servidorPara(recurso);
+    let conector = this.conectores.servidorPara(recurso);
+    // os conectores do claude.ai chegam depois do init: antes de dizer "sem conector", pergunta ao Claude Code
+    if (!conector && (await this.redescobrir(motivo))) conector = this.conectores.servidorPara(recurso);
     if (!conector) return { execucao: null, situacao: "sem_conector", mensagem: mensagemSemConector(recurso), ultima, proxima: null };
 
     const ja = this.emCurso(recurso);

@@ -154,6 +154,8 @@ export interface ConectoresDescobertos {
   ferramentas(): string[];
   /** Quando a lista chegou (ms desde 1970), ou `null` se nunca chegou. */
   readonly atualizadoEm: number | null;
+  /** Relê os conectores sem chamar o modelo (o MotorClaude tem; o simulado não). */
+  atualizar?(): Promise<{ ferramentas: string[] }>;
 }
 
 /**

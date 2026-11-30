@@ -23,6 +23,27 @@ export interface UltimoInicio {
   em: string;
 }
 
+/** Um servidor (ou ferramenta) dos conectores do claude.ai: `claude.ai Google Calendar` / `mcp__claude_ai_…`. */
+export const ehDoClaudeAi = (nome: string) => /^claude[.\s_-]ai[.\s_-]/i.test(nome);
+
+/**
+ * O que gravar de um `system/init` novo. O Claude Code carrega os conectores do claude.ai **depois** de começar, então o
+ * init de uma execução costuma vir sem eles: nesse caso os do claude.ai de antes ficam (vieram da descoberta, que
+ * espera). Quando o init já traz algum servidor do claude.ai, vale o novo inteiro.
+ */
+export function mesclarInicio(antes: UltimoInicio | null | undefined, novo: UltimoInicio): UltimoInicio {
+  if (!antes || novo.servidores.some((s) => ehDoClaudeAi(s.name))) return novo;
+  const servidores = antes.servidores.filter((s) => ehDoClaudeAi(s.name));
+  const ferramentas = (antes.ferramentas ?? antes.conectores).filter((t) => t.startsWith("mcp__claude_ai_"));
+  if (!servidores.length && !ferramentas.length) return novo;
+  return {
+    ...novo,
+    ferramentas: [...new Set([...(novo.ferramentas ?? []), ...ferramentas])],
+    conectores: [...new Set([...novo.conectores, ...antes.conectores])],
+    servidores: [...novo.servidores, ...servidores],
+  };
+}
+
 interface Dados {
   inicio?: UltimoInicio;
   sessoes: Record<string, Acumulado & { em: string }>;

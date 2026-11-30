@@ -13,7 +13,7 @@ import { Fila } from "./fila.ts";
 import { criarGanchos } from "./ganchos.ts";
 import { comandoEquivalente, montarAppend, montarPrompt } from "./prompt.ts";
 import { executorPadrao, type Executor } from "./publicar.ts";
-import { armazemEmArquivo, armazemNaMeta, RegistroDoMotor } from "./registro.ts";
+import { armazemEmArquivo, armazemNaMeta, ehDoClaudeAi, mesclarInicio, RegistroDoMotor } from "./registro.ts";
 import { apagarPermitido } from "./trava.ts";
 
 /**
@@ -216,14 +216,17 @@ export class MotorClaude implements Motor {
           for await (const m of q) {
             emitir(tradutor.mensagem(m));
             if (m.type === "system" && m.subtype === "init") {
-              this.registro.gravarInicio({
-                versao: tradutor.versaoDoClaude,
-                ferramentas: tradutor.ferramentas,
-                conectores: tradutor.conectores,
-                servidores: tradutor.servidores,
-                skills: tradutor.skills,
-                em: new Date().toISOString(),
-              });
+              // o init vem antes dos conectores do claude.ai: não apaga os que a descoberta achou
+              this.registro.gravarInicio(
+                mesclarInicio(this.registro.inicio(), {
+                  versao: tradutor.versaoDoClaude,
+                  ferramentas: tradutor.ferramentas,
+                  conectores: tradutor.conectores,
+                  servidores: tradutor.servidores,
+                  skills: tradutor.skills,
+                  em: new Date().toISOString(),
+                }),
+              );
             }
           }
           emitir(tradutor.encerrar(controle.signal.aborted ? { cancelado: true } : { erro: "O Claude terminou sem resultado." }));
@@ -257,11 +260,16 @@ export class MotorClaude implements Motor {
 
   /**
    * Relê as ferramentas dos conectores **sem mandar mensagem ao modelo**: abre o Claude Code em modo de entrada por
-   * stream sem nenhuma mensagem, pergunta `mcpServerStatus()` (cada servidor com o estado e as `tools`) até não haver
-   * `pending` (ou o prazo acabar), e fecha. Nunca roda sozinho no startup: só quando alguém pede (Configurações →
-   * Conectores, "Reconectar"). Não confirmado ao vivo nesta frente (ver docs/integracao-com-o-claude.md).
+   * stream sem nenhuma mensagem, pergunta `mcpServerStatus()` (cada servidor com o estado e as `tools`) e fecha.
+   * Confirmado ao vivo (29/11/2026): a lista vem **vazia** no primeiro instante e os conectores do claude.ai chegam
+   * depois (~1 s), primeiro `pending`, depois `connected`/`needs-auth`. Por isso espera até haver algum do claude.ai
+   * sem `pending`; sem nenhum, desiste depois de `minimoMs` (a conta pode não ter conectores). Roda no startup da
+   * ponte (com o motor do Claude), no "Reconectar" de Configurações → Conectores e quando um espelho não acha conector.
    */
-  async atualizarConectores(prazoMs = 20_000): Promise<{ ferramentas: string[]; servidores: Array<{ name: string; status: string; source?: string }> }> {
+  async atualizarConectores(
+    prazoMs = 20_000,
+    { minimoMs = 8_000, passoMs = 500 }: { minimoMs?: number; passoMs?: number } = {},
+  ): Promise<{ ferramentas: string[]; servidores: Array<{ name: string; status: string; source?: string }> }> {
     const query = await this.carregarQuery();
     const controle = new AbortController();
     let soltar: () => void = () => {};
@@ -281,10 +289,12 @@ export class MotorClaude implements Motor {
     }) as AsyncIterable<SDKMessage> & { mcpServerStatus?: () => Promise<McpServerStatus[]> };
     try {
       if (typeof q.mcpServerStatus !== "function") throw new Error("Este SDK não tem mcpServerStatus().");
-      const fim = Date.now() + prazoMs;
+      const comeco = Date.now();
+      const fim = comeco + prazoMs;
       let st = await q.mcpServerStatus();
-      while (st.some((s) => s.status === "pending") && Date.now() < fim) {
-        await new Promise((r) => setTimeout(r, 1000));
+      const pronto = () => !st.some((s) => s.status === "pending") && (st.some((s) => ehDoClaudeAi(s.name)) || Date.now() - comeco >= minimoMs);
+      while (!pronto() && Date.now() < fim) {
+        await new Promise((r) => setTimeout(r, passoMs));
         st = await q.mcpServerStatus();
       }
       const normal = (s: string) => s.replace(/[^A-Za-z0-9_-]/g, "_");
