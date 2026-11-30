@@ -32,17 +32,17 @@ test("mudar o fuso e recarregar: continua o escolhido", async ({ page }) => {
 
 test("mudar um teto: gravado, no Insights e depois de recarregar", async ({ page }) => {
   await abrir(page, ponte, "config/tetos");
-  const semana = page.locator('input[data-teto="porSemana"]');
-  await expect(semana).toHaveValue("10");
-  await semana.fill("3.5");
+  const semana = page.locator('input[data-teto="semanaPct"]');
+  await expect(semana).toHaveValue("80");
+  await semana.fill("65");
   await semana.press("Enter");
   await semana.blur();
-  await expect.poll(async () => (await ponte.api("GET", "/api/config/tetos")).porSemana).toBe(3.5);
-  expect((await ponte.api("GET", "/api/estado")).uso.teto).toBe(3.5);
+  await expect.poll(async () => (await ponte.api("GET", "/api/config/tetos")).semanaPct).toBe(65);
+  expect((await ponte.api("GET", "/api/estado")).uso.teto).toBe(65);
   await page.reload();
-  await expect(page.locator('input[data-teto="porSemana"]')).toHaveValue("3.5");
+  await expect(page.locator('input[data-teto="semanaPct"]')).toHaveValue("65");
   await abrir(page, ponte, "insights");
-  await expect(page.locator("#ins-tetos")).toContainText("US$ 3,50");
+  await expect(page.locator("#ins-tetos")).toContainText("de 65%");
 });
 
 test("a Zona de perigo pede a palavra digitada antes de apagar", async ({ page }) => {
