@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Clima</title>
+<style>
+  .cl-hero-lado .k-chip { height: 26px; font-size: 13px; }
+  .cl-pe { justify-content: space-between; }
+</style>
+</head>
+<body>
+<main class="k-pagina" id="tela"></main>
+<script>
+(async () => {
+  const tela = document.getElementById('tela');
+  const dias = (await lifeos.notas())
+    .filter((n) => n.fm && n.fm.data)
+    .sort((a, b) => String(a.fm.data).localeCompare(String(b.fm.data)));
+  const hoje = dias.find((n) => K.dias(n.fm.data) === 0) || dias.find((n) => K.dias(n.fm.data) > 0);
+
+  if (!hoje) {
+    tela.innerHTML = K.html`<div class="k-vazio">
+      ${K.icone('sol-nuvem')}
+      <h3>Ainda não tenho a previsão</h3>
+      <p>Quando a skill do app buscar o tempo, o dia de hoje e os próximos aparecem aqui.</p>
+      <button class="k-botao k-pri" data-k-rodar="${lifeos.app.skill}">${K.icone('atualizar')}Buscar a previsão agora</button>
+    </div>`;
+    return;
+  }
+
+  const h = hoje.fm;
+  const icone = (d) => K.iconeDoClima(d.codigo ?? d.condicao);
+  const tom = (d) => (/chuva|garoa|tempestade/.test(icone(d)) ? 'k-link' : /nublado|nuvem|neblina/.test(icone(d)) ? 'k-neutro' : 'k-marca');
+  const graus = (v) => K.num(v, { casas: 0, unidade: '°' });
+  const proximos = dias.filter((n) => K.dias(n.fm.data) >= 0).slice(0, 5);
+  const menor = Math.min(...proximos.map((n) => K.numero(n.fm.min)).filter(Number.isFinite));
+  const maior = Math.max(...proximos.map((n) => K.numero(n.fm.max)).filter(Number.isFinite));
+  const pos = (v) => (((K.numero(v) - menor) / Math.max(1, maior - menor)) * 100).toFixed(0) + '%';
+  const chuvoso = proximos.slice(0, 2).find((n) => K.numero(n.fm.chuva_chance) >= 60);
+  const uv = K.numero(h.uv);
+  const nivelUv = uv >= 11 ? ['extremo', 'k-feito'] : uv >= 8 ? ['muito alto', 'k-perigo'] : uv >= 6 ? ['alto', 'k-quente'] : uv >= 3 ? ['moderado', 'k-atencao'] : ['baixo', 'k-sucesso'];
+
+  tela.innerHTML = K.html`
+    <section class="k-hero ${tom(h)} k-entra">
+      <div class="k-hero-ic">${K.icone(icone(h), { colorido: true, titulo: h.condicao })}</div>
+      <div class="k-hero-corpo">
+        <p class="k-hero-titulo">${K.icone('local')}${h.cidade || lifeos.app.nome} · ${K.data(h.data, { longa: true, relativa: false })}</p>
+        <p class="k-hero-valor">${K.num(h.agora ?? h.max, { casas: 0 })}<small>°C</small></p>
+        <p class="k-hero-legenda">${h.condicao || ''} <span class="k-suave">· máx ${graus(h.max)} · mín ${graus(h.min)}</span></p>
+      </div>
+      <div class="k-hero-lado cl-hero-lado">
+        <span class="k-chip k-link">${K.icone('guarda-chuva')}${K.pct(h.chuva_chance)} de chuva</span>
+        <span class="k-chip">${K.icone('vento')}${K.num(h.vento_kmh, { casas: 0, unidade: 'km/h' })}</span>
+        <span class="k-chip">${K.icone('umidade')}${K.pct(h.umidade)} de umidade</span>
+      </div>
+    </section>
+
+    ${chuvoso ? K.html`<div class="k-aviso k-link">${K.icone('guarda-chuva')}
+      <span><b>${K.data(chuvoso.fm.data)}</b>: ${K.pct(chuvoso.fm.chuva_chance)} de chance de chuva${chuvoso.fm.chuva_mm ? K.html`, perto de ${K.num(chuvoso.fm.chuva_mm, { unidade: 'mm' })}` : ''}. Leve o guarda-chuva.</span></div>` : ''}
+
+    <section class="k-secao">
+      <div class="k-secao-cab"><h2 class="k-titulo">Próximos dias</h2><span class="k-sub">mínima e máxima de cada dia</span></div>
+      <div class="k-dias">
+        ${proximos.map((n) => K.html`
+          <button class="k-dia ${K.dias(n.fm.data) === 0 ? 'k-hoje' : ''}" data-k-abrir="${n.caminho}">
+            <span class="k-dia-nome">${K.data(n.fm.data, { curta: true })}</span>
+            <span class="k-dia-data">${K.diaMes(n.fm.data)}</span>
+            ${K.icone(icone(n.fm), { colorido: true, titulo: n.fm.condicao })}
+            <span class="k-dia-valor">${graus(n.fm.max)}</span>
+            <span class="k-dia-sub">${graus(n.fm.min)}</span>
+            <span class="k-faixa"><i style="--de:${pos(n.fm.min)};--ate:${pos(n.fm.max)}"></i></span>
+            ${K.numero(n.fm.chuva_chance) >= 30 ? K.html`<span class="k-chip k-link">${K.icone('guarda-chuva')}${K.pct(n.fm.chuva_chance)}</span>` : ''}
+          </button>`)}
+      </div>
+    </section>
+
+    <section class="k-secao">
+      <h2 class="k-titulo">Hoje em detalhe</h2>
+      <div class="k-grade" style="--k-min: 180px">
+        <div class="k-cartao k-quente"><div class="k-stat">
+          <span class="k-stat-rotulo">${K.icone('termometro')}Sensação</span>
+          <span class="k-stat-valor">${K.num(h.sensacao, { casas: 0 })}<small>°C</small></span>
+          <span class="k-stat-nota">${K.numero(h.sensacao) > K.numero(h.agora) ? 'parece mais quente' : 'como no termômetro'}</span></div></div>
+        <div class="k-cartao k-link"><div class="k-stat">
+          <span class="k-stat-rotulo">${K.icone('umidade')}Umidade</span>
+          <span class="k-stat-valor">${K.num(h.umidade, { casas: 0 })}<small>%</small></span></div>
+          <div class="k-barra k-link"><i style="--v:${K.numero(h.umidade)}%"></i></div></div>
+        <div class="k-cartao ${nivelUv[1]}"><div class="k-stat">
+          <span class="k-stat-rotulo">${K.icone('uv')}Índice UV</span>
+          <span class="k-stat-valor">${K.num(h.uv, { casas: 0 })}</span>
+          <span class="k-stat-nota ${nivelUv[1]}">${nivelUv[0]}</span></div>
+          <div class="k-barra ${nivelUv[1]}"><i style="--v:${Math.min(100, (uv / 11) * 100)}%"></i></div></div>
+        <div class="k-cartao k-neutro"><div class="k-stat">
+          <span class="k-stat-rotulo">${K.icone('vento')}Vento</span>
+          <span class="k-stat-valor">${K.num(h.vento_kmh, { casas: 0 })}<small>km/h</small></span></div></div>
+        <div class="k-cartao k-marca"><div class="k-linha k-entre">
+          <div class="k-stat"><span class="k-stat-rotulo">${K.icone('nascer-do-sol')}Nascer do sol</span><span class="k-stat-valor">${K.hora(h.nascer)}</span></div>
+          <div class="k-stat"><span class="k-stat-rotulo">${K.icone('por-do-sol')}Pôr do sol</span><span class="k-stat-valor">${K.hora(h.por)}</span></div></div></div>
+      </div>
+    </section>
+
+    <div class="k-linha cl-pe">
+      <span class="k-sub">${h.atualizado ? `Previsão atualizada ${K.ha(h.atualizado)}` : 'Previsão do dia'}${h.fonte ? ` · ${h.fonte}` : ''}</span>
+      <span class="k-linha">
+        <button class="k-botao k-discreto" data-k-ajustar="">${K.icone('lapis')}Ajustar a tela</button>
+        <button class="k-botao" data-k-rodar="${lifeos.app.skill}">${K.icone('atualizar')}Atualizar agora</button>
+      </span>
+    </div>`;
+})();
+</script>
+</body>
+</html>
