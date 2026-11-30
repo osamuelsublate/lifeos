@@ -166,7 +166,8 @@ export class Espelhos implements ServicoEspelhos {
       {
         teto: TETO_DO_ESPELHO,
         maxTurnos: TURNOS[recurso],
-        ferramentas: ["Read", "Write", ...leitura].sort(),
+        // a agenda não escreve à mão: a ponte converte as respostas do Google (`espelho_agenda_gravar`, uso real de 30/11)
+        ferramentas: [...(recurso === "agenda" ? ["Read", "mcp__lifeos__espelho_agenda_gravar"] : ["Read", "Write"]), ...leitura].sort(),
         colunas: { livre: [], aprovacao: [], nunca: [], escrita: ESCRITA_DO_ESPELHO[recurso] },
       },
     );

@@ -232,19 +232,12 @@ describe("skills do cofre-modelo", () => {
     });
   });
 
-  it("/espelhar-agenda grava os eventos com os campos do schema Evento", () => {
-    const { corpo } = frontmatter(ler(SKILLS, "espelhar-agenda", "SKILL.md"));
-    const espelho = JSON.parse(semRecuo(blocos(corpo, "json")[0]!)) as { eventos: Array<Record<string, unknown>> };
-    expect(espelho.eventos.length).toBeGreaterThan(1);
-    for (const ev of espelho.eventos) {
-      const r = Evento.safeParse({ tipo: "evento", ...ev });
-      expect(r.success, JSON.stringify(r.error?.issues)).toBe(true);
-      expect(ev.origem).toBe("google");
-      expect(ev).toHaveProperty("externo_id");
-      expect(ev).toHaveProperty("dia_todo");
-      expect(ev).not.toHaveProperty("dia_inteiro");
-    }
-    expect(espelho.eventos.some((e) => e.repete && typeof e.repete === "object")).toBe(true);
+  it("/espelhar-agenda só consulta o Google e pede à ponte para gravar (não copia eventos à mão)", () => {
+    const { dados, corpo } = frontmatter(ler(SKILLS, "espelhar-agenda", "SKILL.md"));
+    expect(listaDeFerramentas(dados["allowed-tools"])).toEqual(["Read", "mcp__lifeos__espelho_agenda_gravar"]);
+    expect(corpo).toContain("mcp__lifeos__espelho_agenda_gravar");
+    expect(corpo).toMatch(/não leia o arquivo/i);
+    expect(blocos(corpo, "json")).toEqual([]);
   });
 
   it("rotina nova só por rotina_criar; regra ensinada só por regra_ensinar (fora de allowed-tools)", () => {

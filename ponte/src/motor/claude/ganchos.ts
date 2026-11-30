@@ -115,6 +115,8 @@ export interface DependenciasDosGanchos {
   emitir(evs: EventoDoMotor[]): void;
   /** Pede a aprovação (a mesma do `canUseTool`). Sem ela, o que espera aprovação volta como `ask`. */
   aprovar?: PedirAprovacaoDaChamada;
+  /** A sessão do Claude Code desta execução, quando o `system/init` já chegou. */
+  sessao?: () => string | null | undefined;
   /** Para testes: os donos das pastas de app (o padrão lê `.lifeos/apps/*\/app.yaml`). */
   donos?: () => Promise<DonoDeApp[]>;
 }
@@ -133,8 +135,15 @@ export function criarGanchos(d: DependenciasDosGanchos): Partial<Record<HookEven
     const restricao = restricaoDaExecucao(d.ex, input.tool_name);
     if (restricao) return negar(restricao);
     const entrada = (input.tool_input ?? {}) as Record<string, unknown>;
-    const sessao = typeof (input as { session_id?: unknown }).session_id === "string" ? (input as { session_id: string }).session_id : undefined;
-    const trava = travaDeCaminho(input.tool_name, comCaminhoReal(entrada, d.raiz), { raizDoCofre: real(d.raiz), ...(sessao ? { sessao } : {}) });
+    // a sessão da chamada (para ler a resposta grande que o Claude Code guardou em tool-results/): a que veio no gancho
+    // e a do `system/init` desta execução. No uso real (30/11) a leitura foi negada com a sessão certa na pasta: vale
+    // qualquer uma das duas
+    const doGancho = (input as { session_id?: unknown }).session_id;
+    const sessoes = [...new Set([typeof doGancho === "string" ? doGancho : "", d.sessao?.() ?? "", d.ex.sessaoDoClaude ?? ""].filter(Boolean))];
+    const travar = (sessao?: string) => travaDeCaminho(input.tool_name, comCaminhoReal(entrada, d.raiz), { raizDoCofre: real(d.raiz), ...(sessao ? { sessao } : {}) });
+    let sessao = sessoes[0];
+    let trava = travar(sessao);
+    for (const outra of sessoes.slice(1)) if (trava) [sessao, trava] = [outra, travar(outra)];
     if (trava) return negar(trava);
     // `colunas.escrita` da execução (espelhos, lote): o `settings.json` do cofre libera `Edit(/**)` antes do canUseTool
     const fora = escritaForaDoPermitido(input.tool_name, comCaminhoReal(entrada, d.raiz), d.ex.colunas, { raizDoCofre: real(d.raiz) });
@@ -150,7 +159,8 @@ export function criarGanchos(d: DependenciasDosGanchos): Partial<Record<HookEven
     }
     // as perguntas do Claude são do canUseTool (a resposta volta no updatedInput)
     if (input.tool_name === "AskUserQuestion") return {};
-    const decisao = decidirNaExecucao(d.ex, input.tool_name, entrada, d.raiz);
+    // a mesma sessão que passou na trava (a decisão confere o caminho de novo)
+    const decisao = decidirNaExecucao(d.ex, input.tool_name, entrada, d.raiz, sessao);
     if (decisao.veredito === "negar") return negar(decisao.motivo ?? "Bloqueado para esta execução.");
     // o que vem de fora (um conector, a web) entra no contexto: daí em diante, excluir pasta ou app pede o ok (trava.ts)
     const marcar = () => {

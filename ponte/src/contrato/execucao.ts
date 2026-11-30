@@ -197,6 +197,11 @@ export interface ExecucaoEmCurso {
    * instruções escondidas. O gancho `PreToolUse` do MotorClaude marca; a trava consulta (trava.ts).
    */
   leuDeFora?: boolean;
+  /**
+   * A sessão do Claude Code desta execução (do `system/init`). A trava usa para deixar ler a resposta grande de um
+   * conector que o Claude Code guardou em `tool-results/` desta sessão (o `canUseTool` não recebe a sessão).
+   */
+  sessaoDoClaude?: string;
 }
 
 export interface ColunasDePermissao {

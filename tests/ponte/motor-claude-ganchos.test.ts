@@ -126,6 +126,28 @@ describe("motor-claude: os ganchos em options.hooks", () => {
     expect(await chamar(h, pre("mcp__claude_ai_Google_Calendar__list_events", {}))).toEqual({});
   });
 
+  it("a resposta guardada em tool-results: vale a sessão do gancho ou a do system/init (uso real, 30/11: negada com a sessão certa)", async () => {
+    const { homedir } = await import("node:os");
+    const { realpathSync } = await import("node:fs");
+    const sessao = "e8ee5dd9-284a-4143-8cf2-df4d86a96fc5";
+    const config = process.env.CLAUDE_CONFIG_DIR ?? `${homedir()}/.claude`;
+    const arquivo = `${config}/projects/${realpathSync(raiz).replace(/[^a-zA-Z0-9]/g, "-")}/${sessao}/tool-results/r.txt`;
+    const g = (doInit?: string) => criarGanchos({ raiz, ex: execucao("/espelhar-agenda"), ctx: { servicos: new Map() }, emitir: () => {}, ...(doInit ? { sessao: () => doInit } : {}) }).PreToolUse![0]!.hooks[0]!;
+    const ler = { ...pre("Read", { file_path: arquivo }), session_id: "outra-coisa" } as HookInput;
+    expect(await chamar(g(), ler)).toMatchObject({ hookSpecificOutput: { permissionDecision: "deny" } });
+    expect(await chamar(g(sessao), ler)).toEqual({});
+    expect(await chamar(g(), { ...ler, session_id: sessao } as HookInput)).toEqual({});
+    // outra sessão continua fora
+    expect(await chamar(g("00000000-0000-0000-0000-000000000000"), ler)).toMatchObject({ hookSpecificOutput: { permissionDecision: "deny" } });
+    // o canUseTool (decidirNaExecucao) não recebe a sessão: usa a que o motor guardou na execução
+    const { decidirNaExecucao } = await import("../../ponte/src/motor/claude/trava.ts");
+    const ex = execucao("/espelhar-agenda");
+    expect(decidirNaExecucao(ex, "Read", { file_path: arquivo }, raiz).veredito).toBe("negar");
+    ex.sessaoDoClaude = sessao;
+    expect(decidirNaExecucao(ex, "Read", { file_path: arquivo }, raiz).veredito).toBe("liberar");
+    expect(decidirNaExecucao(ex, "Write", { file_path: arquivo }, raiz).veredito).toBe("negar");
+  });
+
   it("PreToolUse nega com permissionDecision deny e o motivo", async () => {
     const { pre: h } = montar("/rascunho");
     const r = await chamar(h, pre("Edit", { file_path: join(raiz, "leituras/duna.md"), old_string: "a", new_string: "b" }));

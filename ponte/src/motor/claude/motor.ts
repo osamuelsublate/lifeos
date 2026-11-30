@@ -238,9 +238,9 @@ export class MotorClaude implements Motor {
       const opcoes = this.montarOpcoes(ex, {
         abortController: controle,
         canUseTool,
-        hooks: criarGanchos({ raiz, ex, ctx: this.o.ctx, emitir, aprovar }),
+        hooks: criarGanchos({ raiz, ex, ctx: this.o.ctx, emitir, aprovar, sessao: () => tradutor.sessao }),
         mcpServers: {
-          lifeos: criarServidorLifeos({ ctx: ctxFerramentas, ex, raiz, emitir, licencas, exec: this.exec, fuso: this.o.ctx.config.fuso, origemDosArtefatos: origemDosArtefatos(this.o.ctx.config) }, this.o.ctx.versao),
+          lifeos: criarServidorLifeos({ ctx: ctxFerramentas, ex, raiz, emitir, licencas, exec: this.exec, fuso: this.o.ctx.config.fuso, origemDosArtefatos: origemDosArtefatos(this.o.ctx.config), sessao: () => tradutor.sessao }, this.o.ctx.versao),
         },
       });
       // a entrada em stream: o pedido só vai ao modelo depois que os conectores do claude.ai ficam prontos. Eles carregam
@@ -263,6 +263,7 @@ export class MotorClaude implements Motor {
         try {
           for await (const m of q) {
             emitir(tradutor.mensagem(m));
+            if (tradutor.sessao) ex.sessaoDoClaude = tradutor.sessao;
             if (m.type === "system" && m.subtype === "init") {
               // o init vem antes dos conectores do claude.ai: não apaga os que a descoberta achou
               this.registro.gravarInicio(

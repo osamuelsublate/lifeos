@@ -1,5 +1,5 @@
 import { createSdkMcpServer, tool, type McpSdkServerConfigWithInstance, type SdkMcpToolDefinition } from "@anthropic-ai/claude-agent-sdk";
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { z } from "zod";
@@ -31,6 +31,8 @@ import { conferirMexer, ehClaudeMd } from "../../cofre/cofre.ts";
 import { talvez, type ServicoTarefas } from "./servicos.ts";
 import { caminhoDaTela, claudeMdDoAjuste, gravarNoCofre, motivoDoHtmlDaTela } from "../../apps/vista.ts";
 import { verApp } from "../../apps/ver.ts";
+import { mesesDasConsultas, montarEspelho, paginasQueFaltam, respostasDaTranscricao, transcricaoDaSessao, type ArquivoDoMes } from "../../integracoes/espelho-agenda.ts";
+import { real as realDoCofre } from "./trava.ts";
 
 /**
  * O servidor MCP em processo `lifeos` (prompt §6.5), conferido em
@@ -55,6 +57,11 @@ export interface DependenciasDasFerramentas {
   origemDosArtefatos?: string;
   /** Carrega o `playwright` para `app_ver` (os testes trocam; sem isto, o import de verdade). */
   navegador?: () => Promise<unknown>;
+  /** A sessão do Claude Code desta execução (do `system/init`), para `espelho_agenda_gravar` achar a transcrição. */
+  sessao?: () => string | null | undefined;
+  /** Para testes: onde está a configuração do Claude Code (o padrão é `~`, com `CLAUDE_CONFIG_DIR`). */
+  home?: string;
+  env?: NodeJS.ProcessEnv;
 }
 
 type Resultado = { content: Array<{ type: "text"; text: string }>; isError?: boolean };
@@ -527,7 +534,63 @@ export function criarFerramentas(d: DependenciasDasFerramentas): SdkMcpToolDefin
       }),
   );
 
-  return [entregar, notificar, propor, tarefasCriar, tarefasAtualizar, appRegistrar, appVer, skillGravar, rotinaCriar, regraEnsinar, acaoResultado, publicar, lixeira];
+  let chamadasDoEspelho = 0;
+  const espelhoAgenda = tool(
+    "espelho_agenda_gravar",
+    "Só no /espelhar-agenda, depois de consultar o Google Agenda (list_calendars e list_events): grava o espelho em agenda/espelho/AAAA-MM.json. A ponte lê as respostas do Google desta sessão (também as guardadas em arquivo, que você não precisa ler) e converte cada evento, com o link da chamada. Não copie eventos: só chame esta ferramenta.",
+    {},
+    async () =>
+      protegido(async () => {
+        if (![ex.execucao.fluxo, ex.pedido.pedido].some((x) => (x ?? "").trim().split(/\s+/)[0] === "/espelhar-agenda"))
+          return falha("Esta ferramenta é só do /espelhar-agenda.");
+        // o espelho abre sempre uma sessão nova: numa conversa retomada, respostas antigas (outras janelas) entrariam junto
+        if (ex.pedido.sessao) return falha("O /espelhar-agenda roda numa sessão nova; numa conversa retomada, esta ferramenta não grava.");
+        const cofre = talvez<ServicoCofre>(ctx, "cofre");
+        if (!cofre) return semServico("cofre");
+        const sessao = d.sessao?.() ?? ex.sessaoDoClaude;
+        // a pasta do projeto no Claude Code é a do caminho real do cofre (com os links resolvidos), como no gancho
+        const raizReal = realDoCofre(d.raiz);
+        const arquivo = sessao ? transcricaoDaSessao(raizReal, sessao, d.home, d.env) : null;
+        if (!sessao || !arquivo) return falha("A ponte ainda não sabe a sessão desta execução. Não grave à mão: pare, e o espelho anterior continua valendo.");
+        const fuso = d.fuso ?? "America/Sao_Paulo";
+        // a transcrição está em dia quando já traz esta chamada: tudo o que veio antes dela já foi gravado
+        chamadasDoEspelho++;
+        let linhas: string[] = [];
+        for (let i = 0; i < 20; i++) {
+          linhas = existsSync(arquivo) ? readFileSync(arquivo, "utf8").split("\n") : [];
+          if (linhas.filter((l) => l.includes('"name":"mcp__lifeos__espelho_agenda_gravar"')).length >= chamadasDoEspelho) break;
+          await new Promise((ok) => setTimeout(ok, 250));
+        }
+        const r = respostasDaTranscricao(linhas, { raiz: raizReal, sessao, agora: Date.now(), fuso, ...(d.home ? { home: d.home } : {}), ...(d.env ? { env: d.env } : {}) });
+        if (!r.consultas.length) return falha("Não achei nenhuma resposta do list_events nesta sessão. Consulte os eventos de cada agenda primeiro e chame esta ferramenta de novo.");
+        const faltam = paginasQueFaltam(r);
+        if (faltam.length)
+          return falha(`Faltam páginas: ${faltam.map((f) => `${f.agenda} (pageToken ${f.pageToken})`).join("; ")}. Chame list_events de novo com esse pageToken (e a mesma janela) e depois esta ferramenta.`);
+        const anteriores = new Map<string, ArquivoDoMes | null>();
+        for (const mes of mesesDasConsultas(r, fuso)) {
+          try {
+            anteriores.set(mes, JSON.parse(await cofre.lerTexto(`agenda/espelho/${mes}.json`)) as ArquivoDoMes);
+          } catch {
+            anteriores.set(mes, null);
+          }
+        }
+        const arquivos = montarEspelho(r, anteriores, new Date().toISOString(), fuso);
+        let eventos = 0;
+        let comLink = 0;
+        for (const [mes, a] of arquivos) {
+          const caminho = `agenda/espelho/${mes}.json`;
+          await cofre.gravarTexto(caminho, JSON.stringify(a, null, 2) + "\n", autor);
+          d.emitir([{ tipo: "arquivo", caminho, op: anteriores.get(mes) ? "mudou" : "criou" }]);
+          eventos += a.eventos.length;
+          comLink += a.eventos.filter((e) => typeof e.link === "string" && e.link).length;
+        }
+        const agendas = new Set(r.consultas.map((c) => c.agenda)).size;
+        const falhas = r.falhas.length ? ` Não deu para ler: ${[...new Set(r.falhas)].join(", ")}.` : "";
+        return ok(`Espelho gravado: ${arquivos.size} mês(es) (${[...arquivos.keys()].join(", ")}), ${eventos} evento(s), ${comLink} com link de chamada, de ${agendas} agenda(s).${falhas}`);
+      }),
+  );
+
+  return [entregar, notificar, propor, tarefasCriar, tarefasAtualizar, appRegistrar, appVer, skillGravar, rotinaCriar, regraEnsinar, acaoResultado, publicar, lixeira, espelhoAgenda];
 }
 
 /** Os nomes das ferramentas do servidor `lifeos` (sem o prefixo `mcp__lifeos__`). */
@@ -545,6 +608,7 @@ export const FERRAMENTAS_DO_LIFEOS = [
   "acao_resultado",
   "publicar_artefato",
   "lixeira",
+  "espelho_agenda_gravar",
 ];
 
 /** O caminho como está no disco, achando cada parte sem diferenciar maiúsculas (`Leituras/` = `leituras/`), ou `null`. */

@@ -87,10 +87,10 @@ export const trazConteudoDeFora = (ferramenta: string) =>
  * - `mcp__lifeos__lixeira` de uma pasta ou de um app inteiro, depois que a execução leu algo de fora (`leuDeFora`),
  *   também espera o ok.
  */
-export function decidirNaExecucao(ex: ExecucaoEmCurso, ferramenta: string, entrada: Record<string, unknown>, raiz: string): Decisao {
+export function decidirNaExecucao(ex: ExecucaoEmCurso, ferramenta: string, entrada: Record<string, unknown>, raiz: string, sessao = ex.sessaoDoClaude): Decisao {
   const r = restricaoDaExecucao(ex, ferramenta);
   if (r) return { veredito: "negar", motivo: r };
-  const d = decidirCom(ex.execucao.origem, ferramenta, ex.colunas, comCaminhoReal(entrada, raiz), { raizDoCofre: real(raiz) });
+  const d = decidirCom(ex.execucao.origem, ferramenta, ex.colunas, comCaminhoReal(entrada, raiz), { raizDoCofre: real(raiz), ...(sessao ? { sessao } : {}) });
   if (d.veredito !== "liberar") return d;
   if (ehFerramentaDeApagar(ferramenta) && !ehLoteDeAcoes(ex)) {
     return { veredito: "esperar", motivo: "Apagar por um conector não passa pela lixeira do LifeOS (não tem volta): a pessoa confere o que vai ser apagado." };
