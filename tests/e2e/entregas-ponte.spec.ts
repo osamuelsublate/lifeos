@@ -128,3 +128,16 @@ test("o artefato embutido na entrega sai da origem isolada", async ({ page }) =>
   await expect(f).toHaveAttribute("sandbox", "allow-scripts");
   expect(await f.getAttribute("srcdoc")).toBeNull();
 });
+
+test("a lateral conta o que o filtro de cima mostra: em Novas sem nada novo, nada fica marcado", async ({ page }) => {
+  await entregaPronta("/revisar-habitos");
+  await ponte.api("POST", "/api/entregas/lidas");
+  await abrir(page, ponte, "entregas");
+  await page.locator('#en-ver [data-v="novas"]').click();
+  await expect(page.locator("#en-lista")).toContainText("Você já viu tudo");
+  await expect(page.locator("#en-menu .contador")).toHaveCount(0);
+  await page.locator('#en-ver [data-v="todas"]').click();
+  await expect(page.locator('#en-menu [data-t=""] .contador')).not.toHaveCount(0);
+  const todas = Number(await page.locator('#en-menu [data-t=""] .contador').textContent());
+  expect(todas).toBeGreaterThan(0);
+});

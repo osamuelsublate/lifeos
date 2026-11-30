@@ -56,11 +56,16 @@ function lista(el, app) {
     const COR = { novas: 'marca', ok: 'feito' };
     el.querySelectorAll('#en-ver button').forEach((b) => b.classList.toggle('on', b.dataset.v === f.ver));
     el.querySelectorAll('#en-ver [data-pot]').forEach((s) => { const n = grupos[s.dataset.pot].length; s.textContent = n; s.className = 'pot ' + (n ? COR[s.dataset.pot] || '' : 'zero'); });
-    el.querySelector('#en-menu').innerHTML = `<button class="${f.tipo ? '' : 'on'}" data-t="">${svg('box')}<span class="t">Todas as entregas</span><span class="contador">${todas.length}</span></button><h4>Por tipo</h4>` +
-      Object.entries(TIPOS_ENTREGA).map(([k, [nome, ic]]) => { const n = todas.filter((r) => r.entrega.tipo === k).length;
-        return n ? `<button class="${f.tipo === k ? 'on' : ''}" data-t="${k}">${svg(ic)}<span class="t">${nome}</span><span class="contador">${n}</span></button>` : ''; }).join('') +
-      `<h4>Por domínio</h4>` + DOMINIOS.map((d) => { const n = loja.entregas().filter((r) => dominioDa(r) === d.id).length;
-        return n ? `<button class="${loja.lente === d.id ? 'on' : ''}" data-lente="${d.id}">${svg(d.ic)}<span class="t">${esc(d.nome)}</span><span class="contador">${n}</span></button>` : ''; }).join('') +
+    // a lateral conta o que a vista de cima mostra (Novas, Esperam seu ok ou Todas, e a busca): em "Novas" sem nada
+    // novo, nada fica marcado. O tipo ou o domínio escolhido continua aparecendo, mesmo com zero.
+    const daVista = (r) => (f.ver === 'novas' ? !r.entrega.lida : f.ver === 'ok' ? esperaOk(r) : true) && (!f.q || `${r.entrega.titulo} ${r.entrega.resumo} ${r.fluxo || ''}`.toLowerCase().includes(f.q));
+    const naVista = todas.filter(daVista);
+    const cont = (n) => (n ? `<span class="contador">${n}</span>` : '');
+    el.querySelector('#en-menu').innerHTML = `<button class="${f.tipo ? '' : 'on'}" data-t="">${svg('box')}<span class="t">Todas as entregas</span>${cont(naVista.length)}</button><h4>Por tipo</h4>` +
+      Object.entries(TIPOS_ENTREGA).map(([k, [nome, ic]]) => { const n = naVista.filter((r) => r.entrega.tipo === k).length;
+        return n || f.tipo === k ? `<button class="${f.tipo === k ? 'on' : ''}" data-t="${k}">${svg(ic)}<span class="t">${nome}</span>${cont(n)}</button>` : ''; }).join('') +
+      `<h4>Por domínio</h4>` + DOMINIOS.map((d) => { const n = loja.entregas().filter((r) => dominioDa(r) === d.id && daVista(r)).length;
+        return n || loja.lente === d.id ? `<button class="${loja.lente === d.id ? 'on' : ''}" data-lente="${d.id}">${svg(d.ic)}<span class="t">${esc(d.nome)}</span>${cont(n)}</button>` : ''; }).join('') +
       (lente ? `<p class="p suave en-lente">Vendo só ${esc(lente.nome)}. <a href="#" data-lente="${lente.id}">Ver tudo</a></p>` : '');
     const vis = grupos[f.ver];
     el.querySelector('#en-lista').innerHTML = vis.map((r) => {
