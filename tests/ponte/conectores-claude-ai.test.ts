@@ -164,3 +164,24 @@ describe("o espelho da agenda descobre os conectores quando ainda não conhece n
     }
   });
 });
+
+describe("a resposta grande de um conector que o Claude Code guarda em arquivo", () => {
+  const raiz = "/home/pessoa/lifeos";
+  const home = "/home/pessoa";
+  const guardada = "/home/pessoa/.claude/projects/-home-pessoa-lifeos/748c913f-0129-4520-8c3f-c3a86df9b808/tool-results/mcp-claude_ai_Google_Calendar-list_events-1.txt";
+
+  it("o Read dela passa; de outro projeto, fora de tool-results, ou escrita, não", async () => {
+    const { respostaGuardadaPeloClaudeCode, travaDeCaminho } = await import("../../ponte/src/contrato/aprovacao.ts");
+    expect(respostaGuardadaPeloClaudeCode(guardada, raiz, home)).toBe(true);
+    expect(respostaGuardadaPeloClaudeCode("/home/pessoa/.claude/projects/-home-pessoa-outro/748c913f-0129/tool-results/x.txt", raiz, home)).toBe(false);
+    expect(respostaGuardadaPeloClaudeCode("/home/pessoa/.claude/projects/-home-pessoa-lifeos/748c913f-0129/x.jsonl", raiz, home)).toBe(false);
+    expect(respostaGuardadaPeloClaudeCode("/home/pessoa/.claude/projects/-home-pessoa-lifeos/748c913f-0129/tool-results/../../../../.ssh/id_rsa", raiz, home)).toBe(false);
+    expect(respostaGuardadaPeloClaudeCode("/home/pessoa/.claude/settings.json", raiz, home)).toBe(false);
+    // pela trava inteira (com o home de verdade, então montado a partir dele)
+    const { homedir } = await import("node:os");
+    const real = `${homedir()}/.claude/projects/${raiz.replace(/[^a-zA-Z0-9]/g, "-")}/748c913f-0129-4520-8c3f-c3a86df9b808/tool-results/r.txt`;
+    expect(travaDeCaminho("Read", { file_path: real }, { raizDoCofre: raiz })).toBeNull();
+    expect(travaDeCaminho("Write", { file_path: real }, { raizDoCofre: raiz })).toMatch(/Fora do cofre/);
+    expect(travaDeCaminho("Read", { file_path: `${homedir()}/.claude/settings.json` }, { raizDoCofre: raiz })).toMatch(/Fora do cofre/);
+  });
+});

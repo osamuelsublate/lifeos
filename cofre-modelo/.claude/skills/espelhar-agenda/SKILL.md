@@ -24,7 +24,10 @@ Atualiza o espelho local dos eventos do Google Agenda. É manutenção, não res
 1. O pedido (`$ARGUMENTS`) traz a janela: `de` e `ate` (datas `AAAA-MM-DD`). Sem janela, use de 7 dias atrás até 35
    dias à frente.
 2. Use o conector do Google Agenda para listar os calendários da pessoa e, de cada um, os eventos da janela (com os de
-   dia inteiro e as ocorrências de eventos que se repetem).
+   dia inteiro e as ocorrências de eventos que se repetem). Pule as agendas de sala ou recurso (estúdio, sala de
+   reunião, equipamento): os eventos delas já estão na agenda de quem marcou. Peça a janela inteira de uma vez por
+   agenda. Se o resultado vier guardado num arquivo (o Claude Code avisa o caminho), leia esse arquivo com `Read`:
+   não refaça a consulta em pedaços.
 3. Para cada mês da janela, grave `agenda/espelho/AAAA-MM.json` **inteiro de novo** (substitua o arquivo), neste
    formato:
 
@@ -46,8 +49,9 @@ Atualiza o espelho local dos eventos do Google Agenda. É manutenção, não res
    }
    ```
 
-   Os campos são os do evento do LifeOS (o schema `Evento`): `id` é `g-` mais o id no Google; `externo_id`, o id no
-   Google (de cada ocorrência, numa série); `origem`, sempre `google`; `dia_todo`, `true` num evento de dia inteiro (aí
+   Grave cada ocorrência como o Google lista (um item por data, com o id da ocorrência), ou a série uma vez só com
+   `repete`; nunca as duas coisas para a mesma série. Os campos são os do evento do LifeOS (o schema `Evento`): `id` é
+   `g-` mais o id no Google; `externo_id`, o id no Google (de cada ocorrência, numa série); `origem`, sempre `google`; `dia_todo`, `true` num evento de dia inteiro (aí
    `inicio` e `fim` são datas `AAAA-MM-DD`, com `fim` no dia seguinte, como o Google dá); `repete`, a repetição no
    formato do LifeOS (`freq` `diaria`, `semanal`, `mensal` ou `anual`; `intervalo`; `dias` com `seg`…`dom`; `ate` ou
    `vezes`), ou `null`; `rrule`, a regra do Google como veio, quando houver (se ela não couber em `repete`, deixe

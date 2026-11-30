@@ -20,13 +20,14 @@ import { relogioDe } from "./relogio.ts";
 
 export const ARQUIVO_DA_CAIXA = "email/espelho/caixa.json";
 export const PASTA_DA_AGENDA = "agenda/espelho";
-export const TETO_DO_ESPELHO = 0.03;
+/** Medido no uso real (29/11/2026): 7 agendas do Google com haiku passaram de US$ 0,03. */
+export const TETO_DO_ESPELHO = 0.1;
 export const MANUAL_MS = 60_000;
 
 const SKILL: Record<RecursoDeConector, string> = { agenda: "/espelhar-agenda", email: "/espelhar-email" };
 /** Onde cada espelho escreve: a execução lê conteúdo de fora, então não escreve em mais nada (`colunas.escrita`). */
 export const ESCRITA_DO_ESPELHO: Record<RecursoDeConector, string[]> = { agenda: [`${PASTA_DA_AGENDA}/**`], email: ["email/espelho/**"] };
-const TURNOS: Record<RecursoDeConector, number> = { agenda: 15, email: 20 };
+const TURNOS: Record<RecursoDeConector, number> = { agenda: 25, email: 20 };
 
 function intervaloPadrao(): number {
   const min = Number(process.env.LIFEOS_ESPELHO_INTERVALO_MIN ?? 15);

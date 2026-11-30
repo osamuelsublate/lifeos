@@ -17,7 +17,7 @@ describe("atualizar um espelho", () => {
     expect(r.corpo).toMatchObject({ situacao: "aberta", execucao: "1000" });
     const { pedido, extra } = p.execucoes.abertas[0]!;
     expect(pedido).toMatchObject({ pedido: "/espelhar-email", modelo: "haiku", origem: "voce" });
-    expect(extra?.teto).toBeLessThanOrEqual(0.05);
+    expect(extra?.teto).toBeLessThanOrEqual(0.1); // medido no uso real: 7 agendas passaram de US$ 0,03
     expect(extra?.ferramentas).toEqual(
       ["Read", "Write", "mcp__claude_ai_Gmail__get_thread", "mcp__claude_ai_Gmail__list_drafts", "mcp__claude_ai_Gmail__list_labels", "mcp__claude_ai_Gmail__search_threads"].sort(),
     );

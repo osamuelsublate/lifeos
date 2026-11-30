@@ -230,6 +230,32 @@ export interface EventoLido {
   caminho: string | null;
 }
 
+/** O id de uma ocorrência como o Google lista uma série (`<id>_20261130T140000Z`, `<id>_20261130`). */
+const ID_DE_OCORRENCIA = /_\d{8}(T\d{6}Z?)?$/;
+
+/**
+ * O `/espelhar-agenda` pode gravar cada ocorrência de uma série como o Google lista (achado no uso real, 29/11/2026),
+ * cada uma com o `repete` da série. Aí elas já são as datas: expandir o `repete` de cada uma repetiria o evento. Uma
+ * ocorrência vale como instância (sem `repete`/`rrule`), e a mesma série no mesmo início entra uma vez só. Uma série
+ * gravada uma vez só (o formato da skill) continua expandindo.
+ */
+function ocorrenciasSemRepetir(eventos: EventoLido[]): EventoLido[] {
+  const vistos = new Set<string>();
+  const r: EventoLido[] = [];
+  for (const ev of eventos) {
+    const id = String(ev.fm.id);
+    if (!ID_DE_OCORRENCIA.test(id)) {
+      r.push(ev);
+      continue;
+    }
+    const chave = `${id.replace(ID_DE_OCORRENCIA, "")}|${String(ev.fm.inicio)}`;
+    if (vistos.has(chave)) continue;
+    vistos.add(chave);
+    r.push({ ...ev, fm: { ...ev.fm, repete: null, rrule: null } });
+  }
+  return r;
+}
+
 /**
  * A repetição do evento. Uma `rrule` do Google que o LifeOS não sabe expandir (`BYDAY=1MO`, `BYMONTHDAY`,
  * `BYSETPOS`…) faz o evento valer como instância, mesmo que venha um `repete` junto: expandir errado é pior.
@@ -440,7 +466,7 @@ export function criarServicoAgenda(ctx: Contexto) {
         if (a.success) agendas.set(a.data.id, a.data);
       }
     }
-    return { eventos: [...eventos.values()], agendas: [...agendas.values()] };
+    return { eventos: ocorrenciasSemRepetir([...eventos.values()]), agendas: [...agendas.values()] };
   }
   async function todos(c: ServicoCofre = cofre()): Promise<EventoLido[]> {
     const [locais, { eventos: espelho }] = await Promise.all([lerLocais(c), lerEspelho(c)]);

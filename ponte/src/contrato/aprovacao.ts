@@ -127,11 +127,29 @@ export function travaDeCaminho(ferramenta: string, entrada: Record<string, unkno
   if (typeof valor !== "string") return "Caminho inválido.";
   if (!amb.raizDoCofre) return "Sem a pasta do cofre para conferir o caminho.";
   const rel = relativoAoCofre(valor, amb.raizDoCofre);
+  if (rel === null && ferramenta === "Read" && respostaGuardadaPeloClaudeCode(valor, amb.raizDoCofre)) return null;
   if (rel === null) return "Fora do cofre: o LifeOS só lê e escreve dentro da pasta do cofre.";
   if (ESCREVE.has(ferramenta) && ESCRITA_PROTEGIDA.some((r) => r.test(rel)))
     return `Caminho protegido (${rel}): use a ferramenta do LifeOS para isso, ou peça à pessoa.`;
   if (!ESCREVE.has(ferramenta) && LEITURA_PROTEGIDA.some((r) => r.test(rel))) return `Caminho protegido (${rel}).`;
   return null;
+}
+
+/**
+ * A resposta grande de um conector que o Claude Code guarda num arquivo e manda o modelo ler
+ * (`~/.claude/projects/<cofre>/<sessão>/tool-results/…`). Achado no uso real (29/11/2026): bloquear a leitura fazia o
+ * `/espelhar-agenda` refazer as consultas em pedaços e passar do teto. Só `Read`, só das sessões deste cofre (a pasta
+ * do projeto é o caminho do cofre com tudo que não é letra ou número trocado por `-`, como o Claude Code faz).
+ */
+export function respostaGuardadaPeloClaudeCode(caminho: string, raiz: string, home = homedir()): boolean {
+  const normal = normalizarComoClaudeCode(caminho, home);
+  if (normal === null || normal.includes("\0") || !isAbsolute(normal)) return false;
+  const projeto = resolve(raiz).replace(/[^a-zA-Z0-9]/g, "-");
+  const base = resolve(home, ".claude", "projects", projeto);
+  const rel = relative(base, resolve(normal));
+  if (!rel || rel.startsWith("..") || isAbsolute(rel)) return false;
+  const partes = rel.split(sep);
+  return partes.length >= 3 && /^[0-9a-f-]{8,}$/i.test(partes[0]!) && partes[1] === "tool-results" && !partes.includes("..");
 }
 
 function padraoSaiDoCofre(p: string): boolean {

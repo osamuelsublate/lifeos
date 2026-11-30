@@ -392,3 +392,37 @@ describe("anexos de evento e a fatia do estado", () => {
     expect(e.eventos.map((x: { titulo: string }) => x.titulo).sort()).toEqual(["Perto", "Semanal"]);
   });
 });
+
+describe("espelho do Google com cada ocorrência gravada (achado no uso real, 29/11/2026)", () => {
+  // o /espelhar-agenda gravou as ocorrências como o Google lista (ids `<base>_<AAAAMMDDTHHMMSSZ>`), cada uma com o
+  // `repete` da série: expandir cada uma repetia o evento (a "Reunião de Conteúdo" de segunda saía três vezes)
+  const ocorrencia = (data: string, extra: Record<string, unknown> = {}) => ({
+    id: `g-07oar75b_${data.replaceAll("-", "")}T140000Z`,
+    externo_id: `07oar75b_${data.replaceAll("-", "")}T140000Z`,
+    origem: "google",
+    agenda: "trabalho",
+    titulo: "Reunião de Conteúdo",
+    inicio: `${data}T11:00:00-03:00`,
+    fim: `${data}T12:00:00-03:00`,
+    repete: { freq: "semanal", intervalo: 1, dias: ["seg", "qui"] },
+    rrule: null,
+    ...extra,
+  });
+
+  it("cada ocorrência aparece uma vez só, sem expandir o repete de cada uma", async () => {
+    const eventos = ["2026-11-23", "2026-11-26", "2026-11-30", "2026-11-30", "2026-12-03"].map((d) => ocorrencia(d));
+    await escreverArquivo(m.raiz, "agenda/espelho/2026-11.json", JSON.stringify({ atualizado: "2026-11-29T23:09:00-03:00", agendas: [{ id: "trabalho", nome: "Trabalho" }], eventos }));
+    const l = (await m.pedir("GET", "/api/agenda/eventos?de=2026-11-30&ate=2026-12-06")).corpo as Array<{ data: string; titulo: string }>;
+    expect(l.map((e) => [e.data, e.titulo])).toEqual([
+      ["2026-11-30", "Reunião de Conteúdo"],
+      ["2026-12-03", "Reunião de Conteúdo"],
+    ]);
+  });
+
+  it("uma série gravada uma vez só (o formato da skill) continua expandindo", async () => {
+    const serie = { ...ocorrencia("2026-11-23"), id: "g-serie1", externo_id: "serie1" };
+    await escreverArquivo(m.raiz, "agenda/espelho/2026-11.json", JSON.stringify({ eventos: [serie] }));
+    const l = (await m.pedir("GET", "/api/agenda/eventos?de=2026-11-30&ate=2026-12-06")).corpo as Array<{ data: string }>;
+    expect(l.map((e) => e.data)).toEqual(["2026-11-30", "2026-12-03"]);
+  });
+});

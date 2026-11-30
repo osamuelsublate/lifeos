@@ -1069,7 +1069,7 @@ SDK não chama uma ferramenta sem o modelo, então uma ação direta da pessoa s
 5. **Desfazer em falha:** a ação que falhou, ou que ficou sem resultado, volta ao estado anterior na tela, com o aviso
    e uma notificação. O SSE `acoes` fecha cada uma.
 
-A leitura é o **espelho**: `/espelhar-agenda` e `/espelhar-email` (Haiku, teto de US$ 0,03, só as ferramentas de
+A leitura é o **espelho**: `/espelhar-agenda` e `/espelhar-email` (Haiku, teto de US$ 0,10, só as ferramentas de
 leitura do conector, escrita só na pasta do espelho) gravam `agenda/espelho/` e `email/espelho/` ao abrir a tela, no
 máximo a cada 15 min (`LIFEOS_ESPELHO_INTERVALO_MIN`). É a exceção registrada à regra "tipo A nunca chama o modelo":
 para integrações, a ação é A na tela e B por baixo. O que é só do cofre (tarefa, nota, diário, evento `local`) continua
