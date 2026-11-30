@@ -11,7 +11,7 @@ O onboarding do LifeOS tem quatro partes. Todas usam os dados de exemplo que já
 | Parte | O que é | Como abrir |
 |---|---|---|
 | **Boas-vindas** | Uma janela que explica as três peças, os tipos A/B/C e as duas regras de ouro | Sozinha, na primeira visita; depois, menu do perfil → "Boas-vindas e tour" |
-| **Tour da tela** | Região por região da tela em que você está | Botão **?** do cabeçalho, ou a tecla `?` |
+| **Tour da tela** | Região por região da tela em que você está | A tecla `?`, ou menu do perfil → "Boas-vindas e tour" → "Só o tour desta página" |
 | **Tour completo** | Um roteiro por todas as 42 telas, do Início às Configurações | Boas-vindas → "Fazer o tour completo"; ou menu do perfil → "Tour completo" |
 | **Primeiros passos** | Um widget do Início com cinco tarefas para fazer de verdade | Fica no Início até você fechar |
 
@@ -50,7 +50,7 @@ Cada rota declara o seu tour: um nome, um resumo e as **regiões** da tela.
 
 **Como funciona:**
 
-1. Aperte **?** (o botão do cabeçalho ou a tecla). Abre um cartão no centro com o nome da tela, o resumo, o endereço e a lista das regiões, cada uma com o seu tipo.
+1. Aperte a tecla **?** (ou, no menu do perfil, "Boas-vindas e tour" → "Só o tour desta página"). Abre um cartão no centro com o nome da tela, o resumo, o endereço e a lista das regiões, cada uma com o seu tipo.
 2. **Começar →** destaca a primeira região: a tela escurece em volta dela e um cartão aparece ao lado.
 3. O cartão de cada região mostra:
    - o título e o tipo (A, B ou C);
@@ -129,7 +129,7 @@ Um widget do Início com cinco tarefas. Cada uma se marca sozinha quando você f
 | Troque o tema | usa o botão de tema |
 | Faça o tour de uma página | abre um tour |
 
-O progresso fica em `lifeos-passos`. Fechar o widget o tira do Início; ele volta pela janela "Widgets".
+O progresso fica em `lifeos-passos`. Fechar o widget o tira do Início; ele volta pela janela "Widgets do Início" (o ícone de grade do topo, que só aparece no Início).
 
 ---
 

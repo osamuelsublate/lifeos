@@ -65,7 +65,6 @@ O protótipo já vem com dois apps: **Finanças** e **Treino**. Os demais nascem
 |---|---|
 | Rota do índice | `#/apps` |
 | Aba | **Apps**, no menu principal (entre Memória e Claude) |
-| Menu "+" do cabeçalho | item **Novo app**: abre a entrevista direto, de qualquer tela (sem passar pelo índice) |
 | Aba de um app fixado | cada app fixado vira uma aba própria, logo antes da aba Apps (seção 4.4) |
 | Um app | clicar no cartão dele no índice · `#/apps/financas` · `#/apps/treino` · `#/apps/<id>` |
 | Widget do Início | cada app tem um widget no Início que leva à tela dele |

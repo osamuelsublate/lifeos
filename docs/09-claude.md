@@ -73,7 +73,6 @@ No produto real, o servidor local lê os arquivos do LifeOS e dispara `claude -p
 | Teclado: `g` e depois `r` | `#/rotinas` |
 | Teclado: `g` e depois `a` | `#/atividade` |
 | Menu do perfil → **Uso do plano** | `#/insights` (Insights não tem atalho `g`). |
-| Menu **+** do cabeçalho → Nova skill / Nova rotina | `#/skills` / `#/rotinas` (abre a lista; a janela de criar você abre lá). |
 
 Os atalhos `g` + letra só valem fora de campos de texto, e a segunda tecla tem 1,2 segundo para chegar.
 
@@ -942,7 +941,6 @@ O chat leva a **tela atual** como contexto (a etiqueta à esquerda da barra; o �
 | Início: widget "Uso do plano" | `#/insights` |
 | Início: primeiro passo "pipeline" | `#/atividade/<id>` da execução em andamento |
 | Menu do perfil → Uso do plano | `#/insights` |
-| Menu **+** → Nova skill / Nova rotina | `#/skills` / `#/rotinas` |
 | Notificações de teto e de sugestão | `#/insights` |
 | Configurações → Modelos ("Ver o uso por modelo") | `#/insights` |
 | Memória (texto que cita "execução #id"; a tela da triagem cita a rotina e a skill) | `#/atividade/<id>`, `#/rotinas`, `#/skills/<nome>` |
