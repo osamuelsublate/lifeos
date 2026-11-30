@@ -305,3 +305,13 @@ describe("o pedido de /aplicar-acoes", () => {
     expect(itens).toEqual([{ id: "a-1", op: "email.lido", alvo: "m1", externo_id: "g1", dados: { lido: false }, antes: {} }]);
   });
 });
+
+describe("uso real de 30/11: o lote leva a agenda do evento", () => {
+  it("itemDoPedido mantém agenda_externo_id em mover, editar e apagar", async () => {
+    const { itemDoPedido } = await import("../../ponte/src/integracoes/acoes.ts");
+    for (const op of ["evento.mover", "evento.editar", "evento.apagar"] as const)
+      expect(itemDoPedido({ id: "a", op, alvo: "g-x", externo_id: "x", dados: { agenda_externo_id: "c_t@group.calendar.google.com", escopo: "todos", _interno: 1 } }).dados).toMatchObject({
+        agenda_externo_id: "c_t@group.calendar.google.com",
+      });
+  });
+});

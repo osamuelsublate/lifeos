@@ -197,3 +197,36 @@ describe("item 20: apagar uma série local leva junto as ocorrências destacadas
     expect(analisarNota(await lerArquivo(m.raiz, `agenda/eventos/${s.id}.md`)).fm.repete).toMatchObject({ ate: "2026-12-14" });
   });
 });
+
+describe("uso real de 30/11: mexer num evento de outra agenda do Google leva a agenda junto", () => {
+  // sem a agenda, o conector procura só na principal e responde "não encontrado" (excluir na tela um evento de Trabalho)
+  const TRABALHO = "c_trabalho@group.calendar.google.com";
+  const arquivo = JSON.stringify({
+    tipo: "espelho-agenda",
+    mes: "2026-12",
+    atualizado: "2026-12-01T07:00:00-03:00",
+    agendas: [
+      { id: "eu@exemplo.com", nome: "Pessoal" },
+      { id: TRABALHO, nome: "Trabalho" },
+      { id: "google-demo", nome: "Demo", externo_id: "primary" },
+    ],
+    eventos: [
+      { id: "g-t1", externo_id: "t1", origem: "google", agenda: TRABALHO, titulo: "Gravar Curso", inicio: "2026-12-02T15:00:00-03:00", fim: "2026-12-02T16:00:00-03:00", dia_todo: false },
+      { id: "g-d1", externo_id: "d1", origem: "google", agenda: "google-demo", titulo: "Demo", inicio: "2026-12-03T15:00:00-03:00", fim: "2026-12-03T16:00:00-03:00", dia_todo: false },
+    ],
+  });
+
+  it("apagar, mover e editar mandam a agenda em que o evento está (o calendarId)", async () => {
+    await escreverArquivo(m.raiz, "agenda/espelho/2026-12.json", arquivo);
+    expect((await m.pedir("DELETE", "/api/agenda/eventos/g-t1")).status).toBe(200);
+    expect(acoes.fila.at(-1)).toMatchObject({ op: "evento.apagar", externo_id: "t1", dados: { agenda_externo_id: TRABALHO } });
+    await escreverArquivo(m.raiz, "agenda/espelho/2026-12.json", arquivo);
+    await m.pedir("PATCH", "/api/agenda/eventos/g-t1", { ini: 16, fim: 17 });
+    expect(acoes.fila.at(-1)).toMatchObject({ op: "evento.mover", dados: { agenda_externo_id: TRABALHO } });
+    await m.pedir("PATCH", "/api/agenda/eventos/g-t1", { titulo: "Gravar Curso 2" });
+    expect(acoes.fila.at(-1)).toMatchObject({ op: "evento.editar", dados: { agenda_externo_id: TRABALHO, titulo: "Gravar Curso 2" } });
+    // a agenda com outro id no Google: vai o de lá
+    await m.pedir("DELETE", "/api/agenda/eventos/g-d1");
+    expect(acoes.fila.at(-1)).toMatchObject({ op: "evento.apagar", dados: { agenda_externo_id: "primary" } });
+  });
+});

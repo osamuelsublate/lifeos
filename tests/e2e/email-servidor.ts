@@ -7,6 +7,9 @@
  *   arquivo de controle (`LIFEOS_EMAIL_CONTROLE`, JSON `{ falhar: ["email.arquivar"], atraso: 1500 }`) diz quais
  *   operações falham e quanto o "Gmail" demora; é lido a cada lote.
  *
+ * Com `LIFEOS_EMAIL_AGENDA=1`, também um Google Agenda de mentira: o `evento.criar` do lote "cria" o evento (o espelho
+ * recebe na hora, como recebe do motor do Claude) e só depois de `confirmar` ms a ação é confirmada, como o Claude faz.
+ *
  * O resto vai para o MotorSimulado de sempre. Rodado por `email-ajuda.ts` com `tsx`, com as variáveis de uma ponte isolada.
  */
 import { readFileSync } from "node:fs";
@@ -26,19 +29,21 @@ const GMAIL = [
   "mcp__claude_ai_Gmail__send_message",
 ];
 
+const AGENDA = ["mcp__claude_ai_Google_Calendar__list_calendars", "mcp__claude_ai_Google_Calendar__list_events", "mcp__claude_ai_Google_Calendar__create_event", "mcp__claude_ai_Google_Calendar__update_event", "mcp__claude_ai_Google_Calendar__delete_event"];
 const config = lerConfig();
 const { app, ctx } = await criarServidor({ config });
 const simulado = ctx.servicos.get("motor:simulado") as Motor;
-const comGmail = process.env.LIFEOS_EMAIL_GMAIL === "1";
+const comAgenda = process.env.LIFEOS_EMAIL_AGENDA === "1";
+const comGmail = process.env.LIFEOS_EMAIL_GMAIL === "1" || comAgenda;
 
-if (comGmail) ctx.servicos.set("conectores:descobertos", { ferramentas: () => GMAIL, atualizadoEm: Date.now() });
+if (comGmail) ctx.servicos.set("conectores:descobertos", { ferramentas: () => [...GMAIL, ...(comAgenda ? AGENDA : [])], atualizadoEm: Date.now() });
 
-function controle(): { falhar: string[]; atraso: number } {
+function controle(): { falhar: string[]; atraso: number; confirmar: number } {
   try {
-    const c = JSON.parse(readFileSync(process.env.LIFEOS_EMAIL_CONTROLE ?? "", "utf8")) as { falhar?: string[]; atraso?: number };
-    return { falhar: c.falhar ?? [], atraso: c.atraso ?? 0 };
+    const c = JSON.parse(readFileSync(process.env.LIFEOS_EMAIL_CONTROLE ?? "", "utf8")) as { falhar?: string[]; atraso?: number; confirmar?: number };
+    return { falhar: c.falhar ?? [], atraso: c.atraso ?? 0, confirmar: c.confirmar ?? 0 };
   } catch {
-    return { falhar: [], atraso: 0 };
+    return { falhar: [], atraso: 0, confirmar: 0 };
   }
 }
 
@@ -47,6 +52,9 @@ const dormir = (ms: number, sinal: AbortSignal) =>
     const t = setTimeout(ok, ms);
     sinal.addEventListener("abort", () => (clearTimeout(t), nao(Object.assign(new Error("cancelada"), { name: "AbortError" }))), { once: true });
   });
+
+/** O Google de mentira: em que agenda cada evento criado está. */
+const criados = new Map<string, string>();
 
 const deTeste: Motor = {
   nome: "simulado",
@@ -59,14 +67,34 @@ const deTeste: Motor = {
     const sessao = `sessao-${em.execucao.id}`;
     yield { tipo: "inicio", sessao, etapas: [{ id: "gmail", nome: "Gmail", deps: [] }] };
     if (p.startsWith("/aplicar-acoes")) {
-      const { falhar, atraso } = controle();
+      const { falhar, atraso, confirmar } = controle();
       await dormir(atraso, sinal);
       const json = p.slice(p.indexOf(ABRE) + ABRE.length, p.indexOf(FECHA));
-      const acoes = JSON.parse(json) as Array<{ id: string; op: string }>;
+      const acoes = JSON.parse(json) as Array<{ id: string; op: string; dados: Record<string, unknown> }>;
       const it = ctx.servicos.get("integracoes") as Integracoes;
       for (const a of acoes) {
         const ok = !falhar.includes(a.op);
-        it.acoes.resultado({ id: a.id, ok, ...(ok ? {} : { erro: "o Gmail recusou (teste)" }) }, em.execucao.id);
+        let externo: string | undefined;
+        if (ok && comAgenda && a.op === "evento.apagar") {
+          // como o Google: sem o calendarId certo, procura na principal e não acha
+          const onde = criados.get(String((a as { externo_id?: unknown }).externo_id));
+          if (!onde || onde !== a.dados.agenda_externo_id) {
+            it.acoes.resultado({ id: a.id, ok: false, erro: "The requested event could not be found or has been deleted." }, em.execucao.id);
+            continue;
+          }
+          criados.delete(String((a as { externo_id?: unknown }).externo_id));
+          await it.espelhos.refletirNaAgenda("mcp__claude_ai_Google_Calendar__delete_event", { eventId: (a as { externo_id?: unknown }).externo_id, calendarId: onde }, "", em.execucao.id);
+        }
+        if (ok && comAgenda && a.op === "evento.criar") {
+          // o Google cria; a resposta do conector chega ao espelho antes de o Claude confirmar a ação
+          externo = `google${a.id.replace(/\W/g, "")}`;
+          const d = a.dados;
+          const g = { id: externo, summary: d.titulo, status: "confirmed", start: { dateTime: d.inicio }, end: { dateTime: d.fim } };
+          criados.set(externo, String(d.agenda_externo_id ?? d.agenda));
+          await it.espelhos.refletirNaAgenda("mcp__claude_ai_Google_Calendar__create_event", { calendarId: d.agenda_externo_id }, JSON.stringify(g), em.execucao.id);
+          await dormir(confirmar, sinal);
+        }
+        it.acoes.resultado({ id: a.id, ok, ...(externo ? { externo_id: externo } : {}), ...(ok ? {} : { erro: "o Gmail recusou (teste)" }) }, em.execucao.id);
       }
     }
     yield { tipo: "etapa_fechou", etapa: "gmail", estado: "feito" };

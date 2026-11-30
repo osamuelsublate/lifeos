@@ -625,7 +625,12 @@ export function criarServicoAgenda(ctx: Contexto) {
   }
 
   async function enfileirar(op: OperacaoDeAcao, alvo: EventoLido | null, dados: Record<string, unknown>, antes: Record<string, unknown>, alvoId: string) {
-    const a: NovaAcao = { op, alvo: alvoId, externo_id: (alvo?.fm.externo_id as string | null | undefined) ?? null, dados: limpar(dados), antes: limpar(antes) };
+    // a agenda do Google em que o evento ESTÁ (o `calendarId`): sem ela, o conector procura na principal e responde "não
+    // encontrado" para um evento de outra agenda (uso real, 30/11: excluir na tela um evento da agenda Trabalho)
+    const agendaDoAlvo = typeof alvo?.fm.agenda === "string" && alvo.fm.agenda ? alvo.fm.agenda : null;
+    const ondeEsta = agendaDoAlvo ? ((await lerAgendas()).find((g) => g.id === agendaDoAlvo)?.externo_id ?? agendaDoAlvo) : null;
+    const comAgenda = alvo && ondeEsta && dados.agenda_externo_id === undefined ? { ...dados, agenda_externo_id: ondeEsta } : dados;
+    const a: NovaAcao = { op, alvo: alvoId, externo_id: (alvo?.fm.externo_id as string | null | undefined) ?? null, dados: limpar(comAgenda), antes: limpar(antes) };
     return conferirAcao(acoes().enfileirar(a));
   }
 

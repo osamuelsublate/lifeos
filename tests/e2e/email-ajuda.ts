@@ -19,7 +19,7 @@ export interface PonteDoEmail {
   cofre: string;
   api: (metodo: string, caminho: string, corpo?: unknown) => Promise<any>;
   /** Diz ao Gmail de mentira quais operações falham e quanto ele demora. */
-  controlar: (c: { falhar?: string[]; atraso?: number }) => void;
+  controlar: (c: { falhar?: string[]; atraso?: number; confirmar?: number }) => void;
   fechar: () => Promise<void>;
 }
 
@@ -37,7 +37,7 @@ async function esperar(url: string, ms = 30000) {
   }
 }
 
-export async function subirPonteDoEmail(porta: number, { gmail = false } = {}): Promise<PonteDoEmail> {
+export async function subirPonteDoEmail(porta: number, { gmail = false, agenda = false } = {}): Promise<PonteDoEmail> {
   const raiz = mkdtempSync(join(tmpdir(), "lifeos-email-"));
   const config = join(raiz, "config");
   const dados = join(raiz, "dados");
@@ -58,6 +58,7 @@ export async function subirPonteDoEmail(porta: number, { gmail = false } = {}): 
       LIFEOS_TIQUE_MS: "150",
       LIFEOS_LOG: "warn",
       LIFEOS_EMAIL_GMAIL: gmail ? "1" : "0",
+      LIFEOS_EMAIL_AGENDA: agenda ? "1" : "0",
       LIFEOS_EMAIL_CONTROLE: controle,
     },
     stdio: ["ignore", "ignore", "inherit"],

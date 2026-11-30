@@ -40,7 +40,7 @@ Executa no Google Agenda e no Gmail o que a pessoa acabou de fazer na tela. O cl
    ```json
    [
      { "id": "a-1", "op": "evento.mover", "alvo": "ev-0042", "externo_id": "<id no Google>",
-       "dados": { "inicio": "2026-11-26T15:00:00-03:00", "fim": "2026-11-26T16:00:00-03:00", "escopo": "este", "ocorrencia": "2026-11-26" },
+       "dados": { "agenda_externo_id": "<id da agenda no Google>", "inicio": "2026-11-26T15:00:00-03:00", "fim": "2026-11-26T16:00:00-03:00", "escopo": "este", "ocorrencia": "2026-11-26" },
        "antes": {} },
      { "id": "a-2", "op": "email.arquivar", "alvo": "em-0108", "externo_id": "<id no Gmail>",
        "dados": { "remover": ["INBOX"] }, "antes": {} },
@@ -55,9 +55,9 @@ Executa no Google Agenda e no Gmail o que a pessoa acabou de fazer na tela. O cl
    | `op` | O que faz | `dados` |
    |---|---|---|
    | `evento.criar` | cria o evento | `titulo`, `inicio`, `fim`, a agenda (`agenda_externo_id` ou `agenda`) e o resto que vier (`dia_todo`, `local`, `repete`, `descricao`…) |
-   | `evento.mover` | muda o horário | `inicio`, `fim` e, numa série, `escopo` e `ocorrencia` |
-   | `evento.editar` | muda outros campos | os campos que mudaram e, numa série, `escopo` e `ocorrencia` |
-   | `evento.apagar` | apaga o evento (a pessoa apagou na tela) | numa série, `escopo` e `ocorrencia` |
+   | `evento.mover` | muda o horário | `agenda_externo_id`, `inicio`, `fim` e, numa série, `escopo` e `ocorrencia` |
+   | `evento.editar` | muda outros campos | `agenda_externo_id`, os campos que mudaram e, numa série, `escopo` e `ocorrencia` |
+   | `evento.apagar` | apaga o evento (a pessoa apagou na tela) | `agenda_externo_id` e, numa série, `escopo` e `ocorrencia` |
    | `agenda.editar` | muda uma agenda | os campos que mudaram (ex.: `nome`) |
    | `email.arquivar` | arquiva | `remover` (os marcadores a tirar, como `INBOX`) |
    | `email.lido` | marca como lido ou não lido | `lido` (`true` ou `false`) |
@@ -69,7 +69,9 @@ Executa no Google Agenda e no Gmail o que a pessoa acabou de fazer na tela. O cl
    | `email.enviar` | envia (a pessoa clicou em enviar) | `para`, `assunto`, `corpo` e, quando vierem, `cc`, `cco`, `conversa`, `em_resposta_a`, `rascunho_id` |
 
 3. Para cada ação, na ordem, chame **uma** ferramenta de escrita do conector que corresponde à `op` (Google Agenda
-   para `evento.*` e `agenda.*`, Gmail para `email.*`), com o `externo_id` e exatamente os campos de `dados`. O lote
+   para `evento.*` e `agenda.*`, Gmail para `email.*`), com o `externo_id` e exatamente os campos de `dados`. Em
+   `evento.*`, `dados.agenda_externo_id` é a agenda do Google em que o evento está: passe sempre como `calendarId`
+   (sem ele, o conector procura só na agenda principal e não acha o evento de outra agenda). O lote
    só traz as ferramentas de escrita de que precisa: **não leia a caixa nem a agenda**, não procure o e-mail nem o
    evento, não confira nada antes. Não mude, não complete e não interprete nada: se um campo faltar, se a `op` não
    estiver na tabela ou se não houver ferramenta para ela, a ação falha.

@@ -100,9 +100,10 @@ const SERIE = ["escopo", "ocorrencia"];
 const DO_EVENTO = ["titulo", ...TEMPO, "agenda", "local", "link", "pessoas", "descricao", "anexos"];
 const CAMPOS_DO_EVENTO: Partial<Record<OperacaoDeAcao, string[]>> = {
   "evento.criar": [...DO_EVENTO, "agenda_externo_id"],
-  "evento.mover": [...TEMPO, ...SERIE],
-  "evento.editar": [...DO_EVENTO, ...SERIE],
-  "evento.apagar": SERIE,
+  // `agenda_externo_id`: a agenda do Google em que o evento está (o `calendarId` da chamada)
+  "evento.mover": [...TEMPO, ...SERIE, "agenda_externo_id"],
+  "evento.editar": [...DO_EVENTO, ...SERIE, "agenda_externo_id"],
+  "evento.apagar": [...SERIE, "agenda_externo_id"],
   "agenda.editar": ["nome"],
 };
 

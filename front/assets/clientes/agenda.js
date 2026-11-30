@@ -362,11 +362,42 @@ function eventoDaPonte(api) {
   APIEV.set(x, String(api.id)); PORAPI_EV.set(String(api.id), x);
   return x;
 }
+/**
+ * O evento que você criou na tela vai ao Google pela fila e fica "pendente" com o id daqui; o espelho recebe o do
+ * Google (`g-…`) assim que o Claude cria, antes de ele confirmar a ação. Os dois são o mesmo: o cartão daqui passa a
+ * responder pelo id do Google, em vez de aparecer um segundo cartão até a cópia seguinte (uso real, 30/11).
+ */
+function trocarId(x, id) {
+  const velho = APIEV.get(x); if (velho && PORAPI_EV.get(velho) === x) PORAPI_EV.delete(velho);
+  APIEV.set(x, id); PORAPI_EV.set(id, x);
+}
+function criadoAqui(api) {
+  if (api.origem !== 'google' || api.removido) return null;
+  const dia = A.diaDe(api.data), ini = api.dia_todo ? null : api.ini, fim = api.dia_todo ? null : api.fim;
+  for (const { x, tipo } of ACOES.values()) {
+    if (tipo !== 'criar' || !x.pendente || !A.eventos.includes(x) || String(APIEV.get(x) || '').startsWith('g-')) continue;
+    if (x.nome !== api.titulo || x.dia !== dia || (x.ini ?? null) !== ini || (x.fim ?? null) !== fim) continue;
+    if (x.cal && api.agenda && x.cal !== api.agenda) continue;
+    return x;
+  }
+  return null;
+}
 function upsertEvento(api) {
-  const id = String(api.id), x = PORAPI_EV.get(id);
+  const id = String(api.id);
+  let x = PORAPI_EV.get(id);
+  if (!x && (x = criadoAqui(api))) {
+    trocarId(x, id);
+    const { pendente, acao } = x;
+    aplicarEvento(x, api);
+    if (pendente) Object.assign(x, { pendente, acao });
+    return;
+  }
   if (!x) { if (api.removido) return; A.eventos.push(eventoDaPonte(api)); return; }
   const st = ESTEV.get(x); if (st?.ver) return; // uma mudança daqui está em voo
+  // enquanto a fila espera o Claude confirmar, o cartão continua "pendente" (o espelho pode chegar antes)
+  const { pendente, acao } = x;
   aplicarEvento(x, api);
+  if (pendente && acao && ACOES.get(acao)?.x === x) Object.assign(x, { pendente, acao });
 }
 function tirarEvento(x) { const k = A.eventos.indexOf(x); if (k >= 0) A.eventos.splice(k, 1); const id = APIEV.get(x); if (id && PORAPI_EV.get(id) === x) PORAPI_EV.delete(id); }
 
@@ -390,9 +421,22 @@ function acompanhar(api, x, antes, tipo) {
 function aoMudarAcao(a) {
   const reg = ACOES.get(a.id); if (!reg) return;
   const { x, antes, tipo } = reg;
-  if (a.estado === 'aplicada' || a.estado === 'desfeita') { ACOES.delete(a.id); delete x.pendente; delete x.acao; avisar(); return; }
+  if (a.estado === 'aplicada' || a.estado === 'desfeita') {
+    ACOES.delete(a.id); delete x.pendente; delete x.acao;
+    // criado: o cartão passa a ser o do Google; se o espelho já trouxe outro cartão com esse id, fica um só
+    if (tipo === 'criar' && a.estado === 'aplicada' && a.externo_id) {
+      const id = 'g-' + a.externo_id, outro = PORAPI_EV.get(id), tinha = String(APIEV.get(x) || '');
+      if (outro && outro !== x) tirarEvento(outro);
+      if (A.eventos.includes(x)) trocarId(x, id);
+      // adotou outro evento do Google igual a este: a recarga devolve um cartão ao que ficou sem
+      if (tinha.startsWith('g-') && tinha !== id) recarregarEventos();
+    }
+    avisar(); return;
+  }
   if (a.estado !== 'falhou') return;
   ACOES.delete(a.id); delete x.pendente; delete x.acao;
+  // o Google já tinha criado (o espelho trouxe e o cartão adotou): o que vale é o espelho, não "voltar como estava"
+  if (tipo === 'criar' && String(APIEV.get(x) || '').startsWith('g-')) { recarregarEventos(); avisar(); return; }
   if (tipo === 'criar') tirarEvento(x);
   else { restaurar(x, antes); if (!A.eventos.includes(x)) A.eventos.push(x); }
   A.reverConflitos();
