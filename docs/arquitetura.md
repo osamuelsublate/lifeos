@@ -1012,7 +1012,7 @@ montadas em `motor.ts` (`montarOpcoes`):
 | `model`, `effort` | Os de quem disparou (o chat ou a rotina, pelo roteador de Configurações → Modelos). Nunca da skill. |
 | `permissionMode` | `default`. Nunca `bypassPermissions`. |
 | `allowedTools` | Só a coluna livre, sem shell, apagar ou publicar. |
-| `disallowedTools` | `Bash` e afins, a leitura de `.env*` e da configuração da ponte, a escrita em `.git/` e `.lixeira/`, a coluna nunca, e as ferramentas de apagar dos conectores (menos no lote que apaga a pedido da pessoa). |
+| `disallowedTools` | `Bash` e afins, a leitura de `.env*` e da configuração da ponte, a escrita em `.git/` e `.lixeira/`, a coluna nunca, e as ferramentas de apagar dos conectores numa rotina, tarefa ou espelho (num pedido da pessoa, elas ficam e param em Aprovações; no lote que apaga a pedido dela, vão direto). |
 | `canUseTool` e o gancho `PreToolUse` | A regra de aprovação da ponte (`contrato/aprovacao.ts`, `aprovador.ts`, `ganchos.ts`): a trava de caminho, as colunas e a origem. O gancho decide e aprova dentro dele, para uma regra `allow` de algum settings não passar por cima. Quando precisa, a execução para em Aprovações e espera a pessoa. |
 | `mcpServers` | O servidor MCP em processo `lifeos` (`ferramentas.ts`): `entregar`, `notificar`, `propor`, `tarefas_criar`, `tarefas_atualizar`, `app_registrar`, `skill_gravar`, `rotina_criar`, `regra_ensinar`, `acao_resultado` e `publicar_artefato`, cada uma validada pela ponte. |
 | `maxBudgetUsd`, `maxTurns` | Sempre: o menor teto que sobra (Configurações → Tetos) e os turnos da origem. |

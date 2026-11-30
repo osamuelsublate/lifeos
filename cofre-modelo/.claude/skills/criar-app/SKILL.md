@@ -159,6 +159,8 @@ Entrevista a pessoa e cria um app: uma pasta de notas, uma tela descrita por um 
 ## Regras
 
 - As rotinas do app nascem pausadas. A pessoa liga quando quiser.
-- Nunca use como pasta do app uma pasta que já tem notas da pessoa (passo 3): a ponte recusa.
+- Nunca use como pasta do app uma pasta que já tem notas da pessoa (passo 3): a ponte recusa. Nem uma pasta do sistema
+  (`entrada/`, `ideias/`, `artefatos/`, `tarefas/`, `diario/`, `habitos/`, `agenda/`, `email/`, `entregas/`, `foco/`,
+  `hoje/`), nem uma skill de manutenção (`/aplicar-acoes`, `/espelhar-…`) como skill do app: a ponte recusa também.
 - A skill dona entra só por `mcp__lifeos__skill_gravar` (o `.claude/` é protegido). Num pedido da pessoa, o clique
   dela já é o ok.

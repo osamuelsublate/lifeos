@@ -95,8 +95,17 @@ Detalhe em `ponte/src/contrato/acoes.ts`. Em resumo:
   só por `mcp__lifeos__skill_gravar`, que confere o cabeçalho (`name`, `description`, sem `model`/`effort`/`hooks`) e
   aceita em `allowed-tools` só a lista branca (`motor/claude/lista-branca.ts`). `regra_ensinar`, `app_registrar` e
   `skill_gravar` nunca ficam livres por coluna (`NUNCA_LIVRES`): numa rotina ou tarefa, param em Aprovações.
-- Ferramentas de apagar dos conectores (`ehFerramentaDeApagar`) vão em `disallowedTools` de toda execução, menos no
-  lote `/aplicar-acoes` que leva uma ação de apagar da pessoa.
+- Ferramentas de apagar dos conectores (`ehFerramentaDeApagar`) vão em `disallowedTools` das execuções de rotina,
+  tarefa e espelho. Num pedido da pessoa (`voce`), ficam, e `decidirNaExecucao` as manda para Aprovações (veredito
+  `esperar`, mesmo em Livre); só o lote `/aplicar-acoes` que leva uma ação de apagar da pessoa libera.
+- `mcp__lifeos__lixeira` com `tipo: app` ou `pasta` espera aprovação depois que a execução usou uma ferramenta que traz
+  conteúdo de fora (`trazConteudoDeFora`: um MCP que não é o `lifeos`, `WebFetch`, `WebSearch`; o gancho `PreToolUse`
+  marca `ExecucaoEmCurso.leuDeFora`). Numa `sugestao`, as `NUNCA_LIVRES` esperam.
+- A ferramenta `lixeira` (nota, pasta) passa pela mesma conferência da rota `/api/excluir` (`conferirMexer`, em
+  `cofre/cofre.ts`): `entrada/`, `ideias/` e todo `CLAUDE.md` não saem; a nota de um app sai num pedido da pessoa.
+- Um app não mora numa pasta do sistema (`PASTAS_DO_SISTEMA` em `manifesto.ts`) nem tem skill de manutenção. A ponte
+  marca `pasta_criada` no registro, e excluir o app (`DELETE /api/apps/:slug`) só leva a pasta marcada; a resposta diz
+  `notas` (quantas foram junto) e `ficaram` (o que ficou, com o motivo).
 - O lote `/aplicar-acoes` restringe com `extra.ferramentas` (a opção `tools`), e não com `allowedTools`.
 - Skills de manutenção (`SKILLS_DE_MANUTENCAO`) não viram entrega.
 - Publicar exige o `html` revisado na entrada; a licença é do hash dele (com o slug). Despublicar não é do Claude: é

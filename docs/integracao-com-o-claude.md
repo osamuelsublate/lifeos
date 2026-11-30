@@ -111,7 +111,8 @@ A regra está numa função pura (`decidirCom`, `ponte/src/contrato/aprovacao.ts
 3. **Publicar artefato**: sempre para em Aprovações, mesmo pedido por você.
 4. **Livre**: roda.
 5. **Pede aprovação** (e tudo o que não está em coluna nenhuma): num pedido seu (`voce`, `sugestao`), roda (o clique é
-   o ok); numa **rotina** ou **tarefa delegada**, para em Aprovações.
+   o ok); numa **rotina** ou **tarefa delegada**, para em Aprovações. Numa `sugestao`, as `NUNCA_LIVRES` (excluir,
+   regras, apps, skills) param também: o cartão foi o Claude quem escreveu.
 
 No `MotorClaude`, o gancho `PreToolUse` aplica a regra e aprova dentro dele (uma regra `allow` de algum settings não
 passa por cima); o `canUseTool` cobre o resto e não pergunta de novo o que o gancho decidiu. Parada, a execução espera
@@ -119,8 +120,12 @@ passa por cima); o `canUseTool` cobre o resto e não pergunta de novo o que o ga
 como `allow` com `updatedInput` ou `deny` com a nota. A espera vive no processo: se a ponte reinicia, a execução fica
 `interrompida`, e "Rodar de novo com esta decisão" leva a decisão junto.
 
-`regra_ensinar`, `app_registrar` e `skill_gravar` nunca ficam livres por coluna (`NUNCA_LIVRES`). As ferramentas de
-apagar dos conectores saem de toda execução (`disallowedTools`), menos do lote que aplica uma exclusão feita por você.
+`regra_ensinar`, `app_registrar`, `skill_gravar` e `lixeira` nunca ficam livres por coluna (`NUNCA_LIVRES`). As
+ferramentas de apagar dos conectores saem (`disallowedTools`) das execuções de rotina, tarefa e espelho. Num pedido
+seu, ficam, mas cada chamada para em Aprovações, mesmo em Livre (apagar no Google não passa pela lixeira, e um e-mail
+lido no `/triagem-email` pode ter instruções escondidas); só o lote que aplica uma exclusão feita por você na tela
+apaga direto. Depois que a execução usou uma ferramenta de conector (ou a web), `mcp__lifeos__lixeira` de uma pasta ou
+de um app inteiro também para (a marca `leuDeFora` da execução, em `trava.ts`).
 
 ## 7. Perguntas do Claude
 
