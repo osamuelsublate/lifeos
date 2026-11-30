@@ -320,7 +320,7 @@ kbd { display: inline-block; padding: 1px 5px; font-size: 11px; line-height: 16p
   .titulo-pag { flex-wrap: wrap; }
   .titulo-pag .acoes { flex-wrap: wrap; margin-left: 0; max-width: 100%; }
   .titulo-pag .acoes .btn { white-space: normal; height: auto; min-height: 32px; text-align: left; }
-  #btn-novo, #btn-tema { display: none; }
+  #btn-tema { display: none; }
   .topo-acoes { gap: 6px; }
   .rotulo { white-space: normal; height: auto; min-height: 20px; padding-block: 1px; border-radius: 10px; max-width: 100%; }
   .comando span, .comando kbd { display: none; }
