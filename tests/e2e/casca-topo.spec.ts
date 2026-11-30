@@ -15,17 +15,18 @@ test.afterAll(async () => {
   await ponte?.fechar();
 });
 
-test("o topo não tem mais o + nem o ?, e o título do Início fica só com a saudação e o estado", async ({ page }) => {
+test("o topo não tem mais o + nem o ?, e o Início começa direto nos widgets (sem a saudação)", async ({ page }) => {
   await abrir(page, ponte);
   await expect(page.locator("#btn-novo")).toHaveCount(0);
   await expect(page.locator("#btn-ajuda")).toHaveCount(0);
   // a ordem do topo: grade (só no Início), notificações, tema, perfil
   const ids = await page.locator(".topo-acoes > button").evaluateAll((bs) => bs.map((b) => b.id));
   expect(ids).toEqual(["btn-widgets", "btn-notif", "btn-tema", "btn-eu"]);
-  const heroi = page.locator(".heroi");
-  await expect(heroi.locator("#ini-ola")).toBeVisible();
-  await expect(heroi.locator("#ini-status")).toContainText(/entrega/);
-  await expect(heroi.locator("button")).toHaveCount(0);
+  // o "Boa tarde · segunda, 30 de novembro · nenhuma entrega nova" saiu: só ocupava espaço (pedido de 30/11)
+  await expect(page.locator("#wgrade")).toBeVisible();
+  await expect(page.locator(".heroi")).toHaveCount(0);
+  await expect(page.locator("#ini-ola")).toHaveCount(0);
+  await expect(page.locator("#conteudo")).not.toContainText(/Bom dia|Boa tarde|Boa noite/);
   await expect(page.locator("#conteudo")).not.toContainText("Planejar a semana");
   await expect(page.locator("#conteudo button", { hasText: "Pedir ao Claude" })).toHaveCount(0);
 });

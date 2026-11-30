@@ -3,7 +3,6 @@
 // widgets", que só aparece aqui; planejar e pedir ao Claude se fazem pelo chat flutuante). O arranjo é guardado neste navegador
 // e, com a ponte, também nas preferências do cofre (`.lifeos/preferencias.json`), para valer em outro navegador.
 // Computador: 12 colunas · tablet: 6 · celular: uma coluna, na ordem do arranjo (Subir e Descer no menu do widget).
-import { dominio, pilulaDominio } from '../dados/dominios.js';
 import { lerPassos, catalogo, widget, arranjo, arrumar, salvar, completar, tirar, por, restaurar, sincronizarArranjo, COLS, colide } from './_widgets.js';
 import * as I from '../clientes/inicio.js';
 
@@ -16,9 +15,6 @@ function render(el, app) {
   const { loja, svg, esc } = app;
   sincronizarArranjo(); completar();
   el.innerHTML = `
-    <section class="heroi" data-tour="inicio.heroi">
-      <div data-tour="inicio.status"><h1 id="ini-ola">${I.LIGADA ? I.saudacao() : 'Bom dia'}</h1><p class="suave" id="ini-status"></p></div>
-    </section>
     <div class="wgrade" id="wgrade" data-tour="inicio.grade"></div>`;
   const grade = el.querySelector('#wgrade');
   const vivos = new Map(); // id → { no, ctx, parar }
@@ -240,20 +236,14 @@ function render(el, app) {
     j.el.querySelector('#wd-rest').addEventListener('click', () => { restaurar(); for (const [, v] of vivos) { v.parar?.(); v.no.remove(); } vivos.clear(); aplicar(); des(); app.toast('O Início voltou ao arranjo original.'); });
   }
 
-  // ---------------------------------------------------------------- estado de agora (o herói) e o que muda sozinho
-  const status = () => {
-    const lente = dominio(loja.lente), naL = (r) => loja.naLente(loja.dominioDe(r)), rod = loja.rodando().length, ag = loja.aguardando().filter(naL), novas = loja.novas().filter(naL).length;
-    if (I.LIGADA) el.querySelector('#ini-ola').textContent = I.saudacao();
-    el.querySelector('#ini-status').innerHTML = `${I.LIGADA ? I.hojePorExtenso() : 'quinta, 26 de novembro'} · ${lente ? `vendo só ${pilulaDominio(lente.id, { lente: true })} · ` : ''}${novas ? `<a href="#/entregas"><b>${novas}</b> ${novas === 1 ? 'entrega nova' : 'entregas novas'}</a>` : 'nenhuma entrega nova'}${ag.length ? ` e <a href="#/aprovacoes"><b>${ag.length}</b> ${ag.length === 1 ? 'coisa espera' : 'coisas esperam'} o seu ok</a>` : ''}${rod ? ` · o Claude está preparando mais ${rod}` : ''}.`;
-  };
+  // ---------------------------------------------------------------- o que muda sozinho
   const atualizarTudo = () => {
-    status();
     // o arranjo mudou em outro navegador (as preferências chegaram pelo SSE): vale aqui também, se você não está no meio de um gesto
     if (!gesto && sincronizarArranjo()) { for (const [, v] of vivos) { v.parar?.(); v.no.remove(); } vivos.clear(); aplicar(); }
     if (completar()) comAnimacao(() => aplicar());
     for (const [id, v] of vivos) { const w = widget(id); if (w?.atualizar && v.ctx) w.atualizar(v.no.querySelector('.wd-corpo'), v.ctx); contar(id); }
   };
-  aplicar(); status();
+  aplicar();
 
   el.addEventListener('click', (e) => {
     const mn = e.target.closest('.wd-menu'); if (mn) { menuWidget(mn, mn.closest('.wd').dataset.w); return; }
@@ -284,7 +274,6 @@ export const paginas = [{
     nome: 'Início',
     resumo: 'A sua tela de widgets. Cada parte do LifeOS e cada app seu tem um widget com o que importa agora. Arraste pelo topo para mudar de lugar, puxe as bordas para mudar o tamanho e escolha no ícone de grade do topo (Arrumar os widgets) quais ficam. Para planejar a semana ou pedir qualquer coisa, use o chat flutuante. O arranjo é seu e fica guardado neste navegador.',
     regioes: [
-      { sel: '[data-tour="inicio.status"]', titulo: 'A saudação e o estado de agora', tipo: ['A'], voce: 'Lê, numa frase, a data, quantas entregas novas há, quantas coisas esperam o seu ok e quantos pedidos o Claude ainda está preparando. Os números de entregas e de aprovações são links: um clique abre Entregas ou Aprovações.', claude: 'Nada aqui: a frase só conta o que ele já deixou pronto, o que parou para o seu ok e o que ainda está rodando.', como: 'a data e a saudação são as do relógio da ponte; os números vêm das execuções (`GET /api/estado` e o SSE `/api/eventos`), e a frase se refaz sozinha sempre que uma execução muda de estado' },
       { sel: '#btn-widgets', titulo: 'Arrumar os widgets: o que fica no Início', tipo: ['A'], voce: 'O ícone de grade no topo, à direita (só aparece no Início), abre a janela "Widgets do Início". Em três grupos (Do LifeOS, Seus apps, Artefatos), marque a caixa de um widget para pôr no Início e desmarque para tirar: vale na hora. Ao lado de cada nome está o tamanho padrão dele, em colunas × linhas. "Restaurar o arranjo original" desfaz tudo o que você mexeu; "Pronto", o × ou um clique fora fecham a janela.', claude: 'Nada na janela. Quando ele cria um app novo para você, o widget do app entra sozinho no topo do Início, marcado como "novo".', como: 'um widget posto de volta entra no topo, no tamanho padrão; o que você tirou fica anotado e não volta sozinho', experimente: 'Abra o ícone de grade do topo e marque um artefato: ele aparece no topo da grade.' },
       { sel: '[data-tour="inicio.grade"]', titulo: 'A grade de widgets', tipo: ['A'], voce: 'Cada parte do LifeOS e cada app seu tem um widget. A grade tem 12 colunas e linhas de altura fixa; os widgets sobem sozinhos para não deixar buraco. Em tela de tablet a grade vira 6 colunas; no celular, uma coluna só, na ordem do arranjo (lá não se arrasta: use Subir e Descer no ⋯ de cada widget).', claude: 'Nada no arranjo: ele é seu. Os widgets mostram o que o Claude deixou pronto em cada parte e se atualizam sozinhos quando algo muda.', como: 'o arranjo (lugar e tamanho de cada widget, e quais você tirou) fica neste navegador (`localStorage`, chave `lifeos-inicio-v2`) e, com a ponte, também em `.lifeos/preferencias.json` no cofre (`PUT /api/preferencias`, a mesma chave): outro navegador abre o Início igual. Vale o arranjo mais novo' },
       { sel: '[data-tour="inicio.mover"]', titulo: 'O topo do widget: arrastar para mudar de lugar', tipo: ['A'], voce: 'Segure o topo de um widget e arraste; o retângulo tracejado mostra onde ele vai assentar. Lugar livre: ele vai. Lugar ocupado: ele só toma o lugar do outro quando cobre 70% dele (ou 70% de si mesmo, se for o menor dos dois); antes disso, ninguém sai do lugar. Perto do alto ou do fim da janela, a página rola sozinha. Pelo teclado: `Tab` até a alça (a grade de pontos que aparece à esquerda do nome) e as setas movem o widget.', claude: 'Nada: é só o front.', como: 'ao soltar, o arranjo é guardado neste navegador e nas preferências do cofre', experimente: 'Arraste "E-mail" para cima de "Esperando o seu ok": os dois só trocam de lugar quando um cobre 70% do outro.' },
