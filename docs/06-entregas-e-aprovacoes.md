@@ -984,7 +984,7 @@ Com a ponte, nada disto é simulado: a contrapartida real de cada item está na 
 
 # Parte 5 · O tour destas telas
 
-O tour de cada rota abre pelo **?** do cabeçalho (ou pela tecla `?`). Regiões cujo elemento não está na tela são puladas sozinhas.
+O tour de cada rota abre pela tecla `?` (ou pelo perfil → "Boas-vindas e tour" → "Só o tour desta página"). Regiões cujo elemento não está na tela são puladas sozinhas.
 
 ## `entregas` (12 regiões)
 

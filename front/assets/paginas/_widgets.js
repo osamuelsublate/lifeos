@@ -25,7 +25,7 @@ export const PASSOS = [
   ['pipeline', 'Veja como um resultado foi feito', 'O passo a passo de uma execução, em 3D e em texto.'],
   ['aprovar', 'Aprove algo que espera você', 'O Claude nunca age fora do LifeOS sem o seu ok.'],
   ['tema', 'Troque o tema', 'Claro ou escuro, no sol/lua do cabeçalho.'],
-  ['tour', 'Faça o tour de uma página', 'O <b>?</b> do cabeçalho explica região por região.'],
+  ['tour', 'Faça o tour de uma página', 'A tecla <b>?</b> (ou o perfil → Boas-vindas e tour) explica região por região.'],
 ];
 export const lerPassos = () => { try { return JSON.parse(localStorage.getItem('lifeos-passos') || '{}'); } catch { return {}; } };
 const nivel = (v) => (v <= 0.02 ? 0 : v < 0.3 ? 1 : v < 0.55 ? 2 : v < 0.8 ? 3 : 4);

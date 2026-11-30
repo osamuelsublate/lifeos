@@ -4,7 +4,7 @@
 
 ## 1. O que é e para que serve
 
-A **casca** é a moldura do app: o **cabeçalho** (marca, trilha, criar, notificações, ajuda, tema, perfil), o **menu principal** (as abas das áreas) e o **chat flutuante do Claude**, embaixo, no centro. Ela também cuida do que não pertence a nenhuma tela: a captura rápida, os avisos (toasts), as janelas, os menus, os atalhos de teclado, os endereços antigos e o onboarding.
+A **casca** é a moldura do app: o **cabeçalho** (marca, trilha, arrumar os widgets — só no Início —, notificações, tema, perfil), o **menu principal** (as abas das áreas) e o **chat flutuante do Claude**, embaixo, no centro. Ela também cuida do que não pertence a nenhuma tela: a captura rápida, os avisos (toasts), as janelas, os menus, os atalhos de teclado, os endereços antigos e o onboarding.
 
 A casca não tem dados próprios. Ela lê a `loja` (o "banco" simulado) para os contadores e as notificações, e entrega às páginas um objeto `app` com as funções comuns (ver [arquitetura.md](arquitetura.md)).
 
@@ -19,8 +19,8 @@ A casca está sempre na tela. Os pontos de entrada:
 | Início | hexágono da marca, ou "LifeOS" na trilha | `g` `i` |
 | Qualquer área | abas do menu principal | `g` + letra (ver [atalhos](#11-atalhos-de-teclado-globais)) |
 | Chat com o Claude | barra embaixo, no centro (ou a bolinha, se minimizado) | `/` ou `Ctrl`+`K` (`⌘`+`K`) |
-| Captura rápida | **+** → "Capturar algo" | `c` |
-| Tour da página | **?** do cabeçalho | `?` |
+| Captura rápida | Memória → Caixa de entrada (o campo do topo) | `c` |
+| Tour da página | perfil → "Boas-vindas e tour" → "Só o tour desta página" | `?` |
 | Tour completo | perfil → "Tour completo" | — |
 | Configurações | perfil → "Configurações" (não é aba) | — |
 
@@ -32,7 +32,7 @@ De cima para baixo, da esquerda para a direita:
 
 ```
 ┌──────────────────────────────────────────────────────────────────────────────┐
-│ ⬡  LifeOS / Área / item                          [+] [🔔n] [?] [☀/☾] (avatar) │  cabeçalho (fixo no topo)
+│ ⬡  LifeOS / Área / item                         [▦] [🔔n] [☀/☾] (avatar)    │  cabeçalho (fixo no topo)
 │ Início  Agenda n  Diário  E-mail n  Entregas n  Aprovações n  Memória n       │  menu principal
 │ [apps fixados]  Apps  Claude n                                    [Mais ⌄]    │
 ├──────────────────────────────────────────────────────────────────────────────┤
@@ -83,24 +83,20 @@ Regras:
 
 **Tipo A.**
 
-### 4.3 O botão "+" (Criar)
+### 4.3 O ícone de grade (Arrumar os widgets, só no Início)
 
-Abre o menu **Criar**. Clicar de novo no botão fecha.
+Um botão-ícone igual aos outros do cabeçalho (`#btn-widgets`, dica "Arrumar os widgets"), à esquerda do sino. **Só aparece no Início** (`#/`); nas outras áreas e em endereço que não existe ele some. Clicar abre a janela "Widgets do Início", a mesma de sempre: marcar ou desmarcar os widgets e "Restaurar o arranjo original" (ver a documentação do Início, 7.2). Mudar de lugar e de tamanho continua sendo direto na grade. **Tipo A.**
 
-| Item | O que faz | Tipo |
-|---|---|---|
-| **Novo pedido ao Claude** (`/`) | Põe o cursor no chat flutuante (e o traz de volta, se estiver minimizado). O texto que estava na barra é apagado. | B |
-| **Capturar algo** (`c`) | Abre a janela de [captura rápida](#7-captura-rápida). | A |
-| **Nova skill** | Vai para `#/skills` (a criação é feita lá). | — |
-| **Nova rotina** | Vai para `#/rotinas`. | — |
-| **Nova tarefa** | Vai para `#/agenda/tarefas`. | — |
-| **Nova nota** | Vai para `#/memoria`. | — |
-| **Novo artefato** | Abre a janela "Novo artefato" (o que você quer ver, a forma, as notas de origem, "Pedir ao Claude"). Detalhes na documentação da Memória. | B |
-| **Novo app** | Abre a janela **Novo app**: a entrevista, pergunta a pergunta, que termina no pedido de criação. Detalhes na documentação de Apps. | B |
+O cabeçalho não tem mais o botão **+** (Criar) nem o **?**. Onde cada coisa ficou:
 
-Os itens "Nova skill", "Nova rotina", "Nova tarefa" e "Nova nota" só navegam até a área: a criação é feita lá, e não num formulário do menu.
-
-**Celular (até 640 px):** o botão **+** não aparece. Use o chat e os botões de cada tela.
+| Antes | Agora |
+|---|---|
+| **+** → Novo pedido ao Claude | o chat flutuante: `/` ou `Ctrl`+`K` |
+| **+** → Capturar algo | tecla `c`, ou o campo de captura da Memória → Caixa de entrada |
+| **+** → Nova skill / Nova rotina / Nova tarefa / Nova nota | a própria tela: Skills, Rotinas, Agenda (Tarefas), Memória |
+| **+** → Novo artefato | Memória → Artefatos (o botão da galeria), ou o **+** do chat → Artefato |
+| **+** → Novo app | a tela Apps ("Novo app"), ou pedir no chat |
+| **?** (tour da página) | tecla `?`, ou perfil → "Boas-vindas e tour" → "Só o tour desta página" |
 
 ### 4.4 O sino (Notificações)
 
@@ -124,11 +120,7 @@ O aviso fala do **resultado**, e não de "a skill rodou". **Tipo A** (o painel) 
 
 Junto com a notificação, uma entrega nova também mostra um [toast](#8-toasts-avisos-rápidos).
 
-### 4.5 O "?" (tour da página)
-
-Abre o tour da tela em que você está, região por região (ver [13.4](#134-o-tour-de-cada-página)). É o mesmo que a tecla `?`. Se a tela não tem tour, aparece o aviso "Esta página ainda não tem tour. Ele chega junto com ela." **Tipo A.**
-
-### 4.6 O botão de tema (sol / lua)
+### 4.5 O botão de tema (sol / lua)
 
 - Troca entre **escuro** e **claro** na hora. No tema escuro o ícone é o sol ("Mudar para o tema claro"); no claro, a lua.
 - A escolha fica em `localStorage`, na chave **`lifeos-tema`** (`claro` ou `escuro`).
@@ -138,7 +130,7 @@ Abre o tour da tela em que você está, região por região (ver [13.4](#134-o-t
 
 **Celular (até 640 px):** o botão some; use o item "Tema claro / Tema escuro" do menu do perfil. **Tipo A.**
 
-### 4.7 O avatar e o menu do perfil
+### 4.6 O avatar e o menu do perfil
 
 Clicar no avatar (o círculo laranja) abre o menu, com o título **você · plano Max**:
 
@@ -150,7 +142,7 @@ Clicar no avatar (o círculo laranja) abre o menu, com o título **você · plan
 | **Tour completo** | Abre o mapa do [tour completo](#135-o-tour-completo). |
 | — | (linha divisória) |
 | **Tema claro** / **Tema escuro** | Troca o tema (o rótulo mostra o tema para o qual vai mudar), guarda a escolha e marca o passo "Troque o tema". |
-| **Boas-vindas e tour** | Abre de novo a janela de [boas-vindas](#131-boas-vindas). |
+| **Boas-vindas e tour** | Abre de novo a janela de [boas-vindas](#131-boas-vindas); o botão "Só o tour desta página" dela abre o tour da tela em que você está (o mesmo que a tecla `?`). |
 | **Tutorial em página** | Abre `tutorial.html` em outra aba: os textos do tour com um print de cada tela. |
 
 **Tipo A.**
@@ -212,7 +204,7 @@ A conta é refeita a cada mudança de largura. Larguras de referência (com os d
 |---|---|
 | até 1012 px | Margens menores; a trilha esconde o "LifeOS" inicial; o "Mais" costuma aparecer. |
 | até 760 px | O chat encosta mais no pé (8 px); o seletor de modelo e a tecla `/` somem da barra; o chip de contexto mostra só o ícone e o ×. Na Agenda, o chat sobe para 64 px do pé, para não cobrir a barra de baixo dela. |
-| até 640 px | Somem o **+** e o botão de tema do cabeçalho. Ficam: marca, trilha, sino, **?** e avatar. |
+| até 640 px | Some o botão de tema do cabeçalho. Ficam: marca, trilha, o ícone de grade (só no Início), sino e avatar. |
 
 ---
 
@@ -423,7 +415,7 @@ Vários botões das páginas apenas põem um texto na barra do chat e o cursor n
 
 Para guardar algo sem decidir onde vai.
 
-**Como abrir:** tecla `c` (fora de um campo de texto), ou **+** → "Capturar algo". Só abre uma por vez.
+**Como abrir:** tecla `c` (fora de um campo de texto). Só abre uma por vez. Sem teclado (no celular), capture pelo campo do topo de Memória → Caixa de entrada, que grava do mesmo jeito.
 
 **A janela "Capturar":**
 
@@ -480,7 +472,7 @@ Um menu abre colado ao botão que o chamou (6 px abaixo; alinhado pela direita o
 
 **Como fecham:** clicar em qualquer item (link ou botão) · clicar fora · clicar de novo no mesmo botão · `Esc` · trocar de tela. Só existe **um menu aberto por vez**: abrir outro fecha o anterior.
 
-Menus da casca: Criar (**+**), Notificações (sino), perfil (avatar), Mais (abas), anexar (**+** do chat). As páginas usam o mesmo componente (`app.menu`) para os menus "⋯".
+Menus da casca: Notificações (sino), perfil (avatar), Mais (abas), anexar (**+** do chat). As páginas usam o mesmo componente (`app.menu`) para os menus "⋯".
 
 ---
 
@@ -581,7 +573,7 @@ Tirar o widget do Início grava `fechado` na mesma chave. A anatomia do widget e
 
 ### 13.4 O tour de cada página
 
-**Como abrir:** botão **?** · tecla `?` · `?tour` no endereço (abre 0,9 s depois da carga) · "Só o tour desta página" nas boas-vindas · "Fazer" no passo do tour.
+**Como abrir:** tecla `?` · `?tour` no endereço (abre 0,9 s depois da carga) · "Só o tour desta página" nas boas-vindas (perfil → Boas-vindas e tour) · "Fazer" no passo do tour.
 
 **O que mostra:**
 
@@ -611,7 +603,7 @@ Um roteiro por **42 telas**, na ordem do menu. A primeira é "O que aparece em t
 - **No fim:** a janela "Você viu o LifeOS inteiro", com **Ver o mapa** e **Começar a usar**.
 - **O que fica guardado:** chave **`lifeos-tour-completo`**: a tela em que você parou, as telas já vistas e se chegou ao fim. Uma tela conta como vista quando você passa dela (terminando ou pulando).
 - Uma tela sem tour, ou sem nenhuma região visível, é pulada sozinha.
-- O primeiro capítulo, a casca, não pertence a nenhuma página: as regiões dele estão em `TOUR_CASCA`, no fim de `assets/app.js`, e são entregues ao motor por `definirTourDaCasca`. Ele roda no Início e tem **20 regiões**: 7 do cabeçalho (marca, trilha, criar, notificações, ajuda, tema, perfil), 3 do menu principal (as abas, um app fixado, o "Mais") e 10 do chat (a barra, anexar, contexto, mensagem e skills, áudio, modelo, enviar, minimizar, a conversa, a bolinha). Quantas aparecem depende do estado: 15 numa tela larga com o chat em repouso; 16 com um app fixado; 14 em 400 px (somem criar e tema, entra o "Mais"); 9 com o chat minimizado (as do chat dão lugar à bolinha). O modelo e a conversa só entram com o chat em foco ou a conversa aberta.
+- O primeiro capítulo, a casca, não pertence a nenhuma página: as regiões dele estão em `TOUR_CASCA`, no fim de `assets/app.js`, e são entregues ao motor por `definirTourDaCasca`. Ele roda no Início e tem **19 regiões**: 6 do cabeçalho (marca, trilha, arrumar os widgets, notificações, tema, perfil), 3 do menu principal (as abas, um app fixado, o "Mais") e 10 do chat (a barra, anexar, contexto, mensagem e skills, áudio, modelo, enviar, minimizar, a conversa, a bolinha). Quantas aparecem depende do estado: 15 numa tela larga com o chat em repouso; 16 com um app fixado; 14 em 400 px (somem criar e tema, entra o "Mais"); 9 com o chat minimizado (as do chat dão lugar à bolinha). O modelo e a conversa só entram com o chat em foco ou a conversa aberta.
 
 ### 13.6 Parâmetros e o que fica guardado
 
@@ -636,7 +628,7 @@ Um roteiro por **42 telas**, na ordem do menu. A primeira é "O que aparece em t
 | Subir um nível | clicar na área, na trilha | abre a raiz da área |
 | Ir a uma área | clicar na aba; `g` + letra | abre a área |
 | Ver abas que não couberam | clicar em **Mais** | menu com as abas escondidas |
-| Abrir o menu de criação | **+** | menu Criar |
+| Escolher os widgets do Início | no Início, o ícone de grade do topo | janela Widgets do Início |
 | Fazer um pedido | `/`, escrever começando por um verbo, `Enter` | execução criada; resultado em Entregas; "Pronto" no chat |
 | Fazer uma pergunta | `/`, escrever, `Enter` | resposta na conversa, com "Pesquisar e responder direito" (vira pedido) e "Virar tarefa" |
 | Rodar uma skill | `/`, escolher com `↑` `↓`, `Enter` para completar, `Enter` para enviar | execução da skill; resultado em Entregas |
@@ -644,8 +636,8 @@ Um roteiro por **42 telas**, na ordem do menu. A primeira é "O que aparece em t
 | Tirar a tela do contexto | clicar no chip (olho) | chip vira "LifeOS inteiro" |
 | Anexar arquivos ou imagens | **+** do chat → Arquivos / Imagens; colar; arrastar | cartões na faixa de anexos |
 | Anexar uma nota | **+** do chat → Memória → nome → Anexar (ou `Enter`) | nota na faixa de anexos |
-| Pedir um artefato | **+** do chat → Artefato (ou **+** do cabeçalho → Novo artefato) | janela Novo artefato |
-| Criar um app | **+** do cabeçalho → Novo app | a entrevista do Novo app |
+| Pedir um artefato | **+** do chat → Artefato (ou Memória → Artefatos → Novo artefato) | janela Novo artefato |
+| Criar um app | Apps → Novo app | a entrevista do Novo app |
 | Mandar um áudio | microfone → falar → `Enter` | mensagem com o áudio |
 | Parar o áudio sem enviar | microfone de novo | áudio vira anexo; o campo volta |
 | Resolver uma sugestão | botão da tela (ex.: "Resolver com o Claude") → botão no chat | ação aplicada na hora; confirmação na conversa |
@@ -657,7 +649,7 @@ Um roteiro por **42 telas**, na ordem do menu. A primeira é "O que aparece em t
 | Ver notificações | sino | painel; todas ficam lidas |
 | Trocar o tema | sol/lua; perfil → Tema | tema trocado e guardado |
 | Abrir Configurações | avatar → Configurações | `#/config` |
-| Tour da página | **?**; tecla `?` | tour região por região |
+| Tour da página | tecla `?`; perfil → Boas-vindas e tour → Só o tour desta página | tour região por região |
 | Tour completo | avatar → Tour completo | mapa das 42 telas |
 | Rever as boas-vindas | avatar → Boas-vindas e tour | janela de boas-vindas |
 
@@ -684,7 +676,7 @@ Coisas que o código faz hoje e que podem surpreender:
 | De | Para |
 |---|---|
 | Marca, trilha, abas, `g` + letra | todas as áreas |
-| **+** | Skills, Rotinas, Agenda (tarefas), Memória; janelas Capturar, Novo artefato e Novo app |
+| Ícone de grade (só no Início) | janela Widgets do Início |
 | Sino | uma entrega, uma aprovação, Insights; lista de Entregas |
 | Avatar | Insights, Configurações, Conectores, tour completo, boas-vindas, `tutorial.html` |
 | Chat (pedido) | `#/entregas/<id>` (acompanhar e abrir o resultado); a execução aparece em Atividade |

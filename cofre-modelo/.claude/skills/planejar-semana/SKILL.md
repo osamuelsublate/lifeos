@@ -1,6 +1,6 @@
 ---
 name: planejar-semana
-description: 'Monta o plano da semana a partir da agenda, das tarefas abertas e dos hábitos, propõe de dois a quatro blocos de foco, aponta os conflitos com uma sugestão para cada um e cria os blocos no calendário. Use no domingo à noite ou na segunda cedo, no botão "Planejar a semana" do Início, ou quando a pessoa disser "organiza minha semana" ou a semana mudar muito.'
+description: 'Monta o plano da semana a partir da agenda, das tarefas abertas e dos hábitos, propõe de dois a quatro blocos de foco, aponta os conflitos com uma sugestão para cada um e cria os blocos no calendário. Use no domingo à noite ou na segunda cedo, quando a pessoa pedir no chat ("/planejar-semana", "organiza minha semana") ou a semana mudar muito.'
 allowed-tools:
   - Read
   - Grep

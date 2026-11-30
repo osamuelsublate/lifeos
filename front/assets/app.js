@@ -189,6 +189,7 @@ function renderizar() {
   }
   CH.comTela = true;
   document.body.dataset.area = area || 'inicio';
+  $('#btn-widgets').hidden = !(achou && area === ''); // arrumar os widgets: só no Início
   desenharTrilha(area, trilha);
   desenharAbas(area);
   scrollTo(0, 0);
@@ -889,18 +890,8 @@ if (LIGADA) restaurarConversa();
 // clicar num domínio filtra a tela em que você está (trocar de tela limpa o filtro)
 document.addEventListener('click', (e) => { const p = e.target.closest('[data-lente]'); if (p) { e.preventDefault(); loja.verPor(loja.lente === p.dataset.lente ? null : p.dataset.lente); } });
 $('#btn-tema').addEventListener('click', () => { definirTema(temaAtual() === 'escuro' ? 'claro' : 'escuro'); document.dispatchEvent(new CustomEvent('lifeos:feito', { detail: 'tema' })); });
-$('#btn-ajuda').addEventListener('click', () => document.dispatchEvent(new CustomEvent('lifeos:ajuda')));
-$('#btn-novo').addEventListener('click', (e) => {
-  const m = menu(e.currentTarget, `<h4>Criar</h4>
-    <button data-p="">${svg('sparkle')}Novo pedido ao Claude<kbd>/</kbd></button>
-    <button data-c="">${svg('inbox')}Capturar algo<kbd>c</kbd></button>
-    <a href="#/skills">${svg('zap')}Nova skill</a><a href="#/rotinas">${svg('clock')}Nova rotina</a>
-    <a href="#/agenda/tarefas">${svg('calcheck')}Nova tarefa</a><a href="#/memoria">${svg('file')}Nova nota</a><button data-art="">${svg('board')}Novo artefato</button><button data-app="">${svg('apps')}Novo app</button>`);
-  m?.querySelector('[data-app]').addEventListener('click', () => import('./paginas/apps.js').then((x) => x.novoApp(app))); // abre direto a entrevista
-  m?.querySelector('[data-art]').addEventListener('click', () => import('./paginas/_memoria-artefatos.js').then((x) => x.novoArtefato(app)));
-  m?.querySelector('[data-p]').addEventListener('click', () => abrirPaleta());
-  m?.querySelector('[data-c]').addEventListener('click', () => abrirCaptura());
-});
+// o ícone de grade só existe no Início: abre a janela "Widgets do Início" (quem escuta é a página do Início)
+$('#btn-widgets').addEventListener('click', () => document.dispatchEvent(new CustomEvent('lifeos:widgets')));
 $('#btn-notif').addEventListener('click', (e) => {
   // o texto do aviso pode vir do Claude: só `<b>` e `<br>` passam (htmlRestrito); a rota só pode ser uma rota do app
   const pedir = LIGADA && 'Notification' in window && Notification.permission === 'default';
@@ -1015,11 +1006,10 @@ const REGIOES_DA_CASCA = [
   { sel: '[data-tour="topo.marca"]', titulo: 'A marca', tipo: ['A'], voce: 'Clica no hexágono para voltar ao Início de qualquer lugar. Pelo teclado: `g` e depois `i`.', claude: 'Nada: é navegação.' },
   { sel: '#trilha', titulo: 'Onde você está', tipo: ['A'], voce: 'Lê o caminho da tela atual (LifeOS / área / item) e clica em qualquer parte dele para subir um nível.', claude: 'Nada: é navegação. O chat usa este mesmo caminho como contexto da tela.' },
   { sel: '#topo-demo', titulo: 'Modo de demonstração', tipo: ['A'], voce: 'Avisa que este LifeOS está com o motor simulado: o cofre é de demonstração e nada é enviado ao Claude. As etapas e as entregas são feitas pela própria ponte, no mesmo formato das de verdade.', claude: 'Nada: no modo de demonstração o Claude não é chamado.', como: '`LIFEOS_MOTOR=simulado` na ponte; o `GET /api/estado` traz `motor: "simulado"`' },
-  { sel: '#btn-novo', titulo: 'Criar', tipo: ['A', 'B'], voce: 'Abre o menu de criação. "Novo pedido ao Claude" (`/`) leva o cursor ao chat; "Capturar algo" (`c`) abre a captura rápida, que guarda na caixa de entrada; "Novo artefato" abre a janela do artefato. "Novo app" abre a entrevista. Nova skill, rotina, tarefa e nota levam à tela onde cada uma é criada.', claude: 'Faz o que for pedido (um pedido, um artefato, um app). Tarefa, nota e captura são só o front.', experimente: 'Aperte `c` e capture uma ideia.' },
+  { sel: '#btn-widgets', titulo: 'Arrumar os widgets', tipo: ['A'], voce: 'Só aparece no Início: o ícone de grade abre a janela "Widgets do Início", onde você marca quais widgets ficam e restaura o arranjo original. Mudar de lugar e de tamanho se faz direto na grade, arrastando o topo e puxando as bordas de cada widget.', claude: 'Nada: o arranjo é seu.' },
   { sel: '#btn-notif', titulo: 'Notificações', tipo: ['A', 'C'], voce: 'Abre os últimos avisos; cada um leva ao resultado (a entrega) ou ao que pede atenção. São os 6 mais recentes. Ao abrir, todos ficam marcados como lidos (inclusive os que não couberam) e o número laranja some. Embaixo: "Ver todas as entregas".', claude: 'Gera os avisos quando uma entrega fica pronta ou quando algo passa de um limite. O aviso é sobre o resultado, e não sobre a skill ter rodado.' },
-  { sel: '#btn-ajuda', titulo: 'Ajuda: o tour desta página', tipo: ['A'], voce: 'Abre o tour da tela em que você está, região por região (o mesmo que a tecla `?`). No cartão do tour, as setas do teclado avançam e voltam, e Esc fecha. O tour completo, por todas as telas, fica no menu do perfil.', claude: 'Nada: é só o front.' },
   { sel: '#btn-tema', titulo: 'Tema claro ou escuro', tipo: ['A'], voce: 'Troca o tema na hora. A escolha fica guardada neste navegador; sem escolha, o app segue o tema do sistema.', claude: 'Nada: é só o front.' },
-  { sel: '#btn-eu', titulo: 'Perfil', tipo: ['A'], voce: 'Abre o menu do perfil: uso do plano, Configurações, Conectores, o tour completo (com o mapa das telas e de onde você parou), trocar o tema, rever as boas-vindas e o tutorial em página.', claude: 'Nada: é navegação.' },
+  { sel: '#btn-eu', titulo: 'Perfil', tipo: ['A'], voce: 'Abre o menu do perfil: uso do plano, Configurações, Conectores, o tour completo (com o mapa das telas e de onde você parou), trocar o tema, rever as boas-vindas (com "Só o tour desta página") e o tutorial em página. O tour da tela em que você está também abre pela tecla `?`; no cartão do tour, as setas avançam e voltam, e Esc fecha.', claude: 'Nada: é navegação.' },
   { sel: '#abas', titulo: 'O menu principal', tipo: ['A'], voce: 'Troca de área: Início, Agenda, Diário, E-mail, Entregas, Aprovações, Memória, Apps e Claude. O número ao lado conta o que espera você ali (tarefas abertas, e-mails que precisam de você, entregas novas, aprovações, capturas sem destino, execuções rodando). Os apps que você fixar entram antes da aba Apps, e as abas que não couberem na largura vão para o "Mais". Pelo teclado: `g` e a letra da área (`g` `e` = Entregas, `g` `m` = Memória).', claude: 'Mantém os contadores em dia: eles mudam quando uma execução termina.' },
   { sel: '#abas a[data-fixado]', titulo: 'Um app fixado no menu', tipo: ['A'], voce: 'Abre direto o app que você fixou (pelo alfinete, na tela Apps). Os fixados ficam antes da aba Apps, na ordem em que foram fixados; dentro do app, é a aba dele que acende.', claude: 'Nada: é navegação.' },
   { sel: '#abas-mais', titulo: 'Mais', tipo: ['A'], voce: 'Quando as abas não cabem na largura, as últimas vêm para cá: clique para abrir a lista. O número é a soma dos contadores das abas escondidas, e o "Mais" acende quando a tela atual está dentro dele.', claude: 'Nada: é navegação.' },
@@ -1041,7 +1031,6 @@ const REGIOES_DA_CASCA = [
 /** Com a ponte, o tour descreve o mecanismo real (o arquivo, a rota, a ferramenta `mcp__lifeos__…`, a rotina). */
 function textosReais(demo) {
   return {
-    '#btn-novo': { como: 'capturar: `POST /api/captura` grava `entrada/AAAA-MM-DD-HHMMSS-<slug>.md` e a rotina `/triar-entrada` sugere o destino; pedido, artefato e app abrem uma execução (`POST /api/execucoes`)' },
     '#btn-notif': { voce: 'Abre os últimos avisos; cada um leva ao resultado (a entrega) ou ao que pede atenção. São os 6 mais recentes. Ao abrir, todos ficam marcados como lidos (inclusive os que não couberam) e o número laranja some. Embaixo: "Ver todas as entregas" e, se o navegador ainda não deixou, "Avisar também fora da aba": com a permissão, "entrega pronta" e "falta o seu ok" aparecem também fora da aba, menos no horário de silêncio de Configurações → Notificações.',
       como: 'a tabela `notificacoes` da ponte: o aviso nasce quando o Claude entrega (`mcp__lifeos__entregar`), quando uma rotina para em Aprovações ou por `mcp__lifeos__notificar`; chega na hora pelo SSE `/api/eventos` e `POST /api/notificacoes/lidas` marca como lidos' },
     '#abas': { claude: 'Mantém os contadores em dia: eles saem do que a ponte sabe (`GET /api/estado`) e mudam pelo SSE quando uma execução anda, termina ou para em Aprovações.' },
@@ -1065,12 +1054,12 @@ function montarTourDaCasca() {
   if (!LIGADA) { // o protótipo: os textos e as regiões de antes
     const novas = new Set(['#topo-demo', '#chat-grava', '#chat-parar', '[data-tour="chat.pergunta"]', '#fora-do-ar']);
     return { nome: 'O LifeOS em todas as telas',
-      resumo: 'Três coisas acompanham você em qualquer tela: o cabeçalho (onde você está, criar, avisos, ajuda, tema e perfil), o menu principal (as áreas) e o chat flutuante do Claude, embaixo.',
+      resumo: 'Três coisas acompanham você em qualquer tela: o cabeçalho (onde você está, avisos, tema e perfil e, no Início, arrumar os widgets), o menu principal (as áreas) e o chat flutuante do Claude, embaixo.',
       regioes: REGIOES_DA_CASCA.filter((r) => !novas.has(sel(r))) };
   }
   const demo = loja.motor === 'simulado', reais = textosReais(demo);
   return { nome: 'O LifeOS em todas as telas',
-    resumo: `Três coisas acompanham você em qualquer tela: o cabeçalho (onde você está, criar, avisos, ajuda, tema e perfil), o menu principal (as áreas) e o chat flutuante do Claude, embaixo. Tudo vem da ponte, o servidor local que lê o seu cofre${demo ? ' (aqui, no modo de demonstração, com o motor simulado)' : ''}.`,
+    resumo: `Três coisas acompanham você em qualquer tela: o cabeçalho (onde você está, avisos, tema e perfil e, no Início, arrumar os widgets), o menu principal (as áreas) e o chat flutuante do Claude, embaixo. Tudo vem da ponte, o servidor local que lê o seu cofre${demo ? ' (aqui, no modo de demonstração, com o motor simulado)' : ''}.`,
     regioes: REGIOES_DA_CASCA.filter((r) => demo || sel(r) !== '#topo-demo').map((r) => ({ ...r, ...(reais[sel(r)] || {}) })) };
 }
 const TOUR_CASCA = montarTourDaCasca();

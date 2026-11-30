@@ -27,7 +27,7 @@ No protótipo isto é simulado: não há conector de e-mail de verdade. Os e-mai
 | Entregas | A entrega da triagem tem o atalho "Abrir o E-mail". |
 | Memória | As notas da pasta `email/` têm o atalho "Abrir no E-mail". |
 | Apps | O cartão do app nativo E-mail. |
-| Tour | `?` no teclado, ou o botão **?** do cabeçalho. |
+| Tour | `?` no teclado, ou perfil → "Boas-vindas e tour" → "Só o tour desta página". |
 
 Rotas:
 

@@ -43,7 +43,6 @@ Endereços antigos continuam valendo: `#/hoje` vira `agenda/hoje`, `#/hoje/:id` 
 |---|---|
 | Aba | **Agenda**, no cabeçalho. O número ao lado é o total de tarefas não concluídas |
 | Teclado | `g` e depois `h` (ou `g` e depois `g`), fora de campos de texto |
-| Menu **+** do cabeçalho | "Nova tarefa" abre `agenda/tarefas` |
 | Início | o widget "Hoje na Agenda" abre `agenda/hoje`, e cada item dele abre `agenda/item/:id`; o widget "Hábitos" abre `agenda/habitos` |
 | E-mail | os links "Tarefa: …", "Conflito na agenda: …" e "… na agenda" de um e-mail abrem `agenda/tarefas`, `agenda/semana` ou `agenda` |
 | Memória | as pastas `hoje`, `agenda` e `habitos` apontam para `agenda/tarefas`, `agenda/semana` e `agenda/habitos` |
@@ -353,7 +352,7 @@ Como aprovar: clique no bloco e, na janela, em **Aprovar**. O aviso é "Aprovado
 
 A proposta também pode ser movida, esticada, editada e excluída, como qualquer evento.
 
-A regra por trás: **só o que vem de rotina espera o seu ok**. Quando é você quem pede o plano da semana (pelo botão "Planejar a semana" do Início ou pelo chat), o pedido já é o ok e os blocos são criados direto.
+A regra por trás: **só o que vem de rotina espera o seu ok**. Quando é você quem pede o plano da semana (pelo chat, com `/planejar-semana`), o pedido já é o ok e os blocos são criados direto.
 
 No protótipo isto é simulado: os blocos tracejados são os da execução de exemplo da rotina de planejar a semana. Nos primeiros segundos depois de carregar a página ela ainda está "montando", e por isso os blocos só aparecem depois de uns 10 segundos. Um pedido seu de planejar a semana não desenha cartões novos no calendário.
 
