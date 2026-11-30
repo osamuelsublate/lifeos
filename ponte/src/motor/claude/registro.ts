@@ -37,8 +37,17 @@ const nomeNormal = (s: string) => s.replace(/[^A-Za-z0-9_-]/g, "_");
  * - o que chegou com um estado de verdade (não `pending`) vale, com as ferramentas que chegaram (`needs-auth` fica sem);
  * - o que chegou `pending`, ou não chegou numa lista que não é definitiva, fica como estava (com as ferramentas);
  * - numa lista definitiva (algum do claude.ai com estado de verdade), o que não veio saiu da conta e some.
+ *
+ * `escondida`: o que a execução tirou do Claude (`disallowedTools`). O init só lista o que a execução enxerga: a
+ * conversa não vê o `delete_event`, o espelho não vê as de escrita, o lote não vê as de leitura. Sem isto, cada init
+ * gravava esse recorte como "o que o conector tem", e o `delete_event` sumia da lista; aí o lote de apagar abria sem
+ * ele e a trava recusava (uso real, 30/11). Uma ferramenta escondida que se sabia continua sabida.
  */
-export function mesclarInicio(antes: UltimoInicio | null | undefined, novo: UltimoInicio): UltimoInicio {
+export function mesclarInicio(
+  antes: UltimoInicio | null | undefined,
+  novo: UltimoInicio,
+  escondida: (ferramenta: string) => boolean = () => false,
+): UltimoInicio {
   if (!antes) return novo;
   const doClaudeAi = (l: ServidorMcp[]) => new Map(l.filter((s) => ehDoClaudeAi(s.name)).map((s) => [s.name, s]));
   const novos = doClaudeAi(novo.servidores);
@@ -53,7 +62,12 @@ export function mesclarInicio(antes: UltimoInicio | null | undefined, novo: Ulti
     const v = velhos.get(nome);
     let s: ServidorMcp | undefined;
     let t: string[] = [];
-    if (n && n.status !== "pending") [s, t] = [n, ferramentasDe([...(novo.ferramentas ?? []), ...novo.conectores], nome)];
+    if (n && n.status !== "pending") {
+      const vistas = ferramentasDe([...(novo.ferramentas ?? []), ...novo.conectores], nome);
+      // só um servidor conectado agora guarda as escondidas (num `needs-auth`, nada vale)
+      const guardadas = n.status === "connected" ? ferramentasDe([...(antes.ferramentas ?? []), ...antes.conectores], nome).filter(escondida) : [];
+      [s, t] = [n, [...vistas, ...guardadas].sort()];
+    }
     else if (v && (n || !definitiva)) [s, t] = [v, ferramentasDe([...(antes.ferramentas ?? []), ...antes.conectores], nome)];
     else if (n) s = n;
     if (!s) continue;

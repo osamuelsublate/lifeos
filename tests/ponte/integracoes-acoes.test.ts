@@ -92,6 +92,27 @@ describe("fila de ações: o lote", () => {
     expect(p.execucoes.abertas[1]!.extra?.ferramentas).not.toContain("mcp__claude_ai_Google_Calendar__delete_event");
   });
 
+  it("lista velha sem o delete_event: o lote relê os conectores antes de abrir, e leva a ferramenta (uso real, 30/11)", async () => {
+    p.conectar(AGENDA.filter((t) => !t.endsWith("__delete_event")));
+    (p.ctx.config as { motor: string }).motor = "claude";
+    let releu = 0;
+    Object.assign(p.descobertos, {
+      atualizar: async () => {
+        releu++;
+        p.conectar(AGENDA);
+      },
+    });
+    p.it.acoes.enfileirar({ op: "evento.apagar", alvo: "ev-9", externo_id: "g-ev-9", antes: { titulo: "Daily" } });
+    await p.relogio.avancar(ESPERA_DO_LOTE_MS);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(releu).toBe(1);
+    expect(p.execucoes.abertas[0]!.extra?.ferramentas).toContain("mcp__claude_ai_Google_Calendar__delete_event");
+    // com a lista completa, mover não relê
+    p.it.acoes.enfileirar(mover("ev-1", "a", "b"));
+    await p.relogio.avancar(ESPERA_DO_LOTE_MS);
+    expect(releu).toBe(1);
+  });
+
   it("acao_resultado marca aplicada ou falhou, e o SSE avisa", async () => {
     p.conectar(AGENDA);
     const a = p.it.acoes.enfileirar(mover("ev-1", "2026-11-26T15:00:00-03:00", "2026-11-26T16:00:00-03:00"));

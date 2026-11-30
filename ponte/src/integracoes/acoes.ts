@@ -7,8 +7,8 @@ import {
   type AcaoDeIntegracao,
   type OperacaoDeAcao,
 } from "../contrato/acoes.ts";
-import { PedidoDeExecucao } from "../contrato/execucao.ts";
-import type { ServicoAcoes, ServicoExecucoes, ServicoNotificacoes } from "../contrato/servicos.ts";
+import { ehFerramentaDeApagar, PedidoDeExecucao } from "../contrato/execucao.ts";
+import type { ConectoresDescobertos, ServicoAcoes, ServicoExecucoes, ServicoNotificacoes } from "../contrato/servicos.ts";
 import type { Contexto } from "../nucleo/contexto.ts";
 import { ErroDaPonte, naoAchou } from "../nucleo/erros.ts";
 import { ferramentasParaOps, mensagemSemConector, NOME_DO_RECURSO, type Conectores, type RecursoDeConector } from "./conectores.ts";
@@ -316,6 +316,17 @@ export class FilaDeAcoes implements ServicoAcoes {
       vao.push(a);
     }
     if (!vao.length) return null;
+    // a lista de ferramentas de um conector pode estar velha (sem a que a operação precisa, como o `delete_event`): aí
+    // relê os conectores uma vez antes de abrir o lote, em vez de abrir sem a ferramenta e falhar (uso real, 30/11)
+    const faltaFerramenta = () =>
+      [...porConector].some(([rc, ops]) => {
+        const c = this.conectores.servidorPara(rc);
+        return !!c && ops.some((op) => !ferramentasParaOps(c, [op]).length || (op === "evento.apagar" && !ferramentasParaOps(c, [op]).some(ehFerramentaDeApagar)));
+      });
+    if (faltaFerramenta() && this.ctx.config.motor === "claude") {
+      const d = this.ctx.servicos.get("conectores:descobertos") as ConectoresDescobertos | undefined;
+      await d?.atualizar?.().catch(() => undefined);
+    }
     for (const [rc, ops] of porConector) {
       const c = this.conectores.servidorPara(rc);
       if (c) for (const f of ferramentasParaOps(c, ops)) ferramentas.add(f);

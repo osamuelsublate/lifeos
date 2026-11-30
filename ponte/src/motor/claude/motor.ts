@@ -246,6 +246,9 @@ export class MotorClaude implements Motor {
       // a entrada em stream: o pedido só vai ao modelo depois que os conectores do claude.ai ficam prontos. Eles carregam
       // depois de o Claude Code começar (~1 s), e uma execução curta (o lote /aplicar-acoes, com haiku) olhava as
       // ferramentas antes e desistia: "a ferramenta do Google Agenda não está disponível nesta sessão" (uso real, 30/11)
+      // o que esta execução não enxerga não sai da lista do conector (ver mesclarInicio)
+      const negadas = opcoes.disallowedTools ?? [];
+      const escondidas = (t: string) => negadas.some((r) => casa(t, r));
       const texto = montarPrompt(ex, !!sessaoAnterior);
       let pronto: (q: unknown) => void = () => {};
       const qPronto = new Promise<unknown>((r) => (pronto = r));
@@ -270,7 +273,7 @@ export class MotorClaude implements Motor {
                   servidores: tradutor.servidores,
                   skills: tradutor.skills,
                   em: new Date().toISOString(),
-                }),
+                }, escondidas),
               );
             }
           }

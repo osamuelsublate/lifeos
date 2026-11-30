@@ -236,6 +236,24 @@ describe("a mescla dos conectores do claude.ai, servidor a servidor (revisão de
     expect(m.servidores.map((s) => s.name)).toEqual(["lifeos", "claude.ai Gmail"]);
   });
 
+  it("uma execução que não enxerga o delete_event (está em disallowedTools) não o tira da lista da agenda", () => {
+    const comTudo: UltimoInicio = {
+      ...antes,
+      ferramentas: ["Read", "mcp__claude_ai_Google_Calendar__delete_event", "mcp__claude_ai_Google_Calendar__list_events"],
+      conectores: ["mcp__claude_ai_Google_Calendar__delete_event", "mcp__claude_ai_Google_Calendar__list_events"],
+    };
+    const negadas = ["mcp__claude_ai_Google_Calendar__delete_event"];
+    const m = mesclarInicio(comTudo, novo([ag("connected"), gm("needs-auth")], ["Read", "mcp__claude_ai_Google_Calendar__list_events"]), (t) => negadas.includes(t));
+    expect(m.conectores).toEqual(["mcp__claude_ai_Google_Calendar__delete_event", "mcp__claude_ai_Google_Calendar__list_events"]);
+    // o lote (só escrita) também não apaga as de leitura
+    const lote = mesclarInicio(m, novo([ag("connected"), gm("needs-auth")], ["mcp__claude_ai_Google_Calendar__delete_event"]), (t) => t.endsWith("__list_events"));
+    expect(lote.conectores).toEqual(["mcp__claude_ai_Google_Calendar__delete_event", "mcp__claude_ai_Google_Calendar__list_events"]);
+    // sem esconder, o que não veio saiu do conector (a lista do Claude Code vale)
+    expect(mesclarInicio(m, novo([ag("connected"), gm("needs-auth")], ["mcp__claude_ai_Google_Calendar__list_events"])).conectores).toEqual([
+      "mcp__claude_ai_Google_Calendar__list_events",
+    ]);
+  });
+
   it("a agenda que perdeu a autorização fica sem ferramentas (e o espelho não a usa)", () => {
     const m = mesclarInicio(antes, novo([ag("needs-auth"), gm("needs-auth")]));
     expect(m.conectores).toEqual([]);
