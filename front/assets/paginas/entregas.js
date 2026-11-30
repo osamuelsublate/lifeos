@@ -174,7 +174,7 @@ function mostrar(el, app, r) {
     const dom = dominioDa(r), modelo = r.modelo || '';
     c.innerHTML = `${dom ? `<dt>Domínio</dt><dd>${pilulaDominio(dom, { lente: true })}</dd>` : ''}<dt>Quem fez</dt><dd>${r.fluxo?.startsWith('/') ? `<a href="#/skills/${escA(encodeURIComponent(r.fluxo.slice(1)))}">${esc(r.fluxo)}</a>` : esc(r.fluxo || 'pedido seu')}</dd>
       <dt>Por quê</dt><dd>${ORIGEM[r.gatilho] || esc(r.gatilho || '')}</dd>${modelo ? `<dt>Modelo</dt><dd><i class="bolinha ${escA(modelo.toLowerCase())}"></i> ${esc(modelo)}</dd>` : ''}
-      <dt>Levou</dt><dd>${r.fim ? dur(r) : 'em andamento'}</dd><dt>Usou do plano</dt><dd class="mono" title="${esc(tituloDoUso(r))}">${usoTxt({ usd }, r)} <span class="suave">da semana</span></dd>`;
+      <dt>Levou</dt><dd>${r.fim ? dur(r) : 'em andamento'}</dd><dt>Usou do plano</dt><dd class="mono" title="${esc(tituloDoUso(r))}">${usoTxt({ usd }, r)}${LIGADA && usoTxt({ usd }, r) !== '—' ? ' <span class="suave">da semana</span>' : ''}</dd>`;
     const p = el.querySelector('#en-passos'), d = el.querySelector('#en-etapas');
     if (p) {
       const html = r.etapas.map((e) => `<li>${st(e.estado)}<span>${esc(e.nome)}</span></li>`).join('') || '<li class="suave p">Sem passos registrados.</li>';

@@ -39,8 +39,9 @@ test("marcar como lida, recarregar e continuar lida", async ({ page }) => {
   await expect(page.locator("#en-doc")).toContainText("Como foi");
   await expect.poll(() => contador(page, "entregas")).toBe(n0 - 1);
   await expect.poll(async () => (await ponte.api("GET", `/api/entregas/${id}`)).lida).toBe(true);
-  // "Como foi feito": o uso é uma estimativa
-  await expect(page.locator("#en-como")).toContainText("estimativa");
+  // "Como foi feito": o uso do plano em % da semana (sem medida, com o motor simulado, um traço), nunca US$
+  await expect(page.locator("#en-como")).toContainText("Usou do plano");
+  await expect(page.locator("#en-como")).not.toContainText("US$");
 
   await page.reload();
   await page.locator("#abas a").first().waitFor();
