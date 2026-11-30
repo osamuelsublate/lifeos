@@ -45,6 +45,7 @@ export async function subirPonteDeApps(porta: number, op: { relogio?: string } =
       ...process.env,
       LIFEOS_PORTA: String(porta),
       LIFEOS_PORTA_ARTEFATOS: String(porta + 1),
+      LIFEOS_COFRE: cofre, // nunca o cofre padrão (~/lifeos, o de verdade), nem até a instalação trocar
       LIFEOS_CONFIG: config,
       LIFEOS_DADOS: dados,
       LIFEOS_MOTOR: "simulado",

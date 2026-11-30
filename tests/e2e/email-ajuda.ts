@@ -50,6 +50,7 @@ export async function subirPonteDoEmail(porta: number, { gmail = false } = {}): 
     env: {
       ...process.env,
       LIFEOS_PORTA: String(porta),
+      LIFEOS_COFRE: cofre, // nunca o cofre padrão (~/lifeos, o de verdade), nem até a instalação trocar
       LIFEOS_CONFIG: config,
       LIFEOS_DADOS: dados,
       LIFEOS_MOTOR: "simulado",

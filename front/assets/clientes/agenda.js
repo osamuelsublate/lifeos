@@ -40,8 +40,15 @@ const escrever = (p) => { escritas++; const fim = () => { escritas--; if (!escri
 
 // ====================================================================================================== o "hoje"
 function acertarHoje(estado) {
-  const delta = Number(estado?.agora) ? estado.agora - Date.now() : 0; // o relógio da ponte (no teste, o do protótipo)
-  A.fixarHoje(loja.hoje(delta / 864e5));
+  // o relógio da ponte (no teste, o do protótipo), uma vez só: o `agora` do estado é o instante da ponte, e não se soma
+  // ao `loja.hoje()`, que já anda com a diferença depois que a loja a conhece (somar os dois recuava o "hoje" uns dias)
+  const agora = Number(estado?.agora);
+  if (!agora) return A.fixarHoje(loja.hoje());
+  const fuso = estado?.fuso || loja.estadoDaPonte?.fuso || undefined;
+  let iso;
+  try { iso = new Intl.DateTimeFormat('en-CA', { timeZone: fuso, year: 'numeric', month: '2-digit', day: '2-digit' }).format(agora); }
+  catch { const d = new Date(agora); iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }
+  A.fixarHoje(iso);
 }
 
 // ====================================================================================================== anexos
