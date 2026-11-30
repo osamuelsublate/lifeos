@@ -419,6 +419,25 @@ describe("espelho do Google com cada ocorrência gravada (achado no uso real, 29
     ]);
   });
 
+  it("apagar ou mover uma ocorrência vai para a fila como 'só esta', nunca a série inteira", async () => {
+    const eventos = ["2026-11-30", "2026-12-03"].map((d) => ocorrencia(d));
+    await escreverArquivo(m.raiz, "agenda/espelho/2026-11.json", JSON.stringify({ agendas: [{ id: "trabalho", nome: "Trabalho" }], eventos }));
+    const id = eventos[1]!.id;
+    const d = await m.pedir("DELETE", `/api/agenda/eventos/${encodeURIComponent(id)}`);
+    expect(d.status).toBe(200);
+    expect(acoes.fila[0]).toMatchObject({ op: "evento.apagar", alvo: id, externo_id: eventos[1]!.externo_id, dados: { escopo: "este", ocorrencia: "2026-12-03" } });
+    const p = await m.pedir("PATCH", `/api/agenda/eventos/${encodeURIComponent(eventos[0]!.id)}`, { ini: 15, fim: 16 });
+    expect(p.status).toBe(200);
+    expect(acoes.fila[1]).toMatchObject({ op: "evento.mover", dados: { escopo: "este", ocorrencia: "2026-11-30" } });
+  });
+
+  it("um id que termina em _ e 8 dígitos que não são data não vira ocorrência", async () => {
+    const serie = { ...ocorrencia("2026-11-23"), id: "g-reuniao_12345678", externo_id: "reuniao_12345678" };
+    await escreverArquivo(m.raiz, "agenda/espelho/2026-11.json", JSON.stringify({ eventos: [serie] }));
+    const l = (await m.pedir("GET", "/api/agenda/eventos?de=2026-11-30&ate=2026-12-06")).corpo as Array<{ data: string }>;
+    expect(l.map((e) => e.data)).toEqual(["2026-11-30", "2026-12-03"]);
+  });
+
   it("uma série gravada uma vez só (o formato da skill) continua expandindo", async () => {
     const serie = { ...ocorrencia("2026-11-23"), id: "g-serie1", externo_id: "serie1" };
     await escreverArquivo(m.raiz, "agenda/espelho/2026-11.json", JSON.stringify({ eventos: [serie] }));

@@ -21,27 +21,49 @@ export interface UltimoInicio {
   servidores: ServidorMcp[];
   skills: string[];
   em: string;
+  /** Quando a descoberta (que espera os conectores do claude.ai) rodou por último; o init não muda isto. */
+  descobertoEm?: string;
 }
 
 /** Um servidor (ou ferramenta) dos conectores do claude.ai: `claude.ai Google Calendar` / `mcp__claude_ai_…`. */
 export const ehDoClaudeAi = (nome: string) => /^claude[.\s_-]ai[.\s_-]/i.test(nome);
 
+const nomeNormal = (s: string) => s.replace(/[^A-Za-z0-9_-]/g, "_");
+
 /**
- * O que gravar de um `system/init` novo. O Claude Code carrega os conectores do claude.ai **depois** de começar, então o
- * init de uma execução costuma vir sem eles: nesse caso os do claude.ai de antes ficam (vieram da descoberta, que
- * espera). Quando o init já traz algum servidor do claude.ai, vale o novo inteiro.
+ * Junta o que se sabe dos conectores do claude.ai com o que chegou agora (um `system/init` de execução, ou a
+ * descoberta). O Claude Code carrega esses conectores **depois** de começar: o init costuma vir sem eles, ou com eles
+ * `pending`, e a descoberta pode desistir antes de vê-los. Servidor a servidor:
+ * - o que chegou com um estado de verdade (não `pending`) vale, com as ferramentas que chegaram (`needs-auth` fica sem);
+ * - o que chegou `pending`, ou não chegou numa lista que não é definitiva, fica como estava (com as ferramentas);
+ * - numa lista definitiva (algum do claude.ai com estado de verdade), o que não veio saiu da conta e some.
  */
 export function mesclarInicio(antes: UltimoInicio | null | undefined, novo: UltimoInicio): UltimoInicio {
-  if (!antes || novo.servidores.some((s) => ehDoClaudeAi(s.name))) return novo;
-  const servidores = antes.servidores.filter((s) => ehDoClaudeAi(s.name));
-  const ferramentas = (antes.ferramentas ?? antes.conectores).filter((t) => t.startsWith("mcp__claude_ai_"));
-  if (!servidores.length && !ferramentas.length) return novo;
-  return {
-    ...novo,
-    ferramentas: [...new Set([...(novo.ferramentas ?? []), ...ferramentas])],
-    conectores: [...new Set([...novo.conectores, ...antes.conectores])],
-    servidores: [...novo.servidores, ...servidores],
-  };
+  if (!antes) return novo;
+  const doClaudeAi = (l: ServidorMcp[]) => new Map(l.filter((s) => ehDoClaudeAi(s.name)).map((s) => [s.name, s]));
+  const novos = doClaudeAi(novo.servidores);
+  const velhos = doClaudeAi(antes.servidores);
+  const definitiva = [...novos.values()].some((s) => s.status !== "pending");
+  const ferramentasDe = (lista: string[], nome: string) => lista.filter((t) => t.startsWith(`mcp__${nomeNormal(nome)}__`));
+  const servidores: ServidorMcp[] = novo.servidores.filter((s) => !ehDoClaudeAi(s.name));
+  const ferramentas: string[] = (novo.ferramentas ?? []).filter((t) => !t.startsWith("mcp__claude_ai_"));
+  const conectores: string[] = [];
+  for (const nome of new Set([...velhos.keys(), ...novos.keys()])) {
+    const n = novos.get(nome);
+    const v = velhos.get(nome);
+    let s: ServidorMcp | undefined;
+    let t: string[] = [];
+    if (n && n.status !== "pending") [s, t] = [n, ferramentasDe([...(novo.ferramentas ?? []), ...novo.conectores], nome)];
+    else if (v && (n || !definitiva)) [s, t] = [v, ferramentasDe([...(antes.ferramentas ?? []), ...antes.conectores], nome)];
+    else if (n) s = n;
+    if (!s) continue;
+    servidores.push(s);
+    for (const f of new Set(t)) {
+      ferramentas.push(f);
+      conectores.push(f);
+    }
+  }
+  return { ...novo, servidores, ferramentas, conectores, ...(novo.descobertoEm ?? antes.descobertoEm ? { descobertoEm: novo.descobertoEm ?? antes.descobertoEm } : {}) };
 }
 
 interface Dados {

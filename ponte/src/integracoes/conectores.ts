@@ -239,7 +239,9 @@ export class Conectores {
               ? "precisa_autorizar"
               : estadoDoClaudeAi.get(id) === "failed"
                 ? "com_erro"
-                : "nao_visto",
+                : estadoDoClaudeAi.get(id) === "disabled"
+                  ? "desligado"
+                  : "nao_visto",
         ferramentas,
         recursos: recursosDoServidor(id),
         permite: permite(ferramentas),

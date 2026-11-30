@@ -268,7 +268,17 @@ export class MotorClaude implements Motor {
    */
   async atualizarConectores(
     prazoMs = 20_000,
-    { minimoMs = 8_000, passoMs = 500 }: { minimoMs?: number; passoMs?: number } = {},
+    opcoes: { minimoMs?: number; passoMs?: number } = {},
+  ): Promise<{ ferramentas: string[]; servidores: Array<{ name: string; status: string; source?: string }> }> {
+    // uma descoberta por vez (o startup, o "Reler" e o espelho podem pedir juntos): quem chega depois espera a mesma
+    this.descobrindo ??= this.descobrir(prazoMs, opcoes).finally(() => (this.descobrindo = null));
+    return this.descobrindo;
+  }
+  private descobrindo: Promise<{ ferramentas: string[]; servidores: Array<{ name: string; status: string; source?: string }> }> | null = null;
+
+  private async descobrir(
+    prazoMs: number,
+    { minimoMs = 8_000, passoMs = 500 }: { minimoMs?: number; passoMs?: number },
   ): Promise<{ ferramentas: string[]; servidores: Array<{ name: string; status: string; source?: string }> }> {
     const query = await this.carregarQuery();
     const controle = new AbortController();
@@ -291,24 +301,35 @@ export class MotorClaude implements Motor {
       if (typeof q.mcpServerStatus !== "function") throw new Error("Este SDK não tem mcpServerStatus().");
       const comeco = Date.now();
       const fim = comeco + prazoMs;
-      let st = await q.mcpServerStatus();
+      // cada pergunta com o prazo que sobra: um Claude Code que não responde não prende quem espera
+      const perguntar = () =>
+        Promise.race([
+          q.mcpServerStatus!(),
+          new Promise<never>((_, rej) => setTimeout(() => rej(new Error("O Claude Code não respondeu a tempo.")), Math.max(1000, fim - Date.now())).unref?.()),
+        ]);
+      let st = await perguntar();
       const pronto = () => !st.some((s) => s.status === "pending") && (st.some((s) => ehDoClaudeAi(s.name)) || Date.now() - comeco >= minimoMs);
       while (!pronto() && Date.now() < fim) {
         await new Promise((r) => setTimeout(r, passoMs));
-        st = await q.mcpServerStatus();
+        st = await perguntar();
       }
       const normal = (s: string) => s.replace(/[^A-Za-z0-9_-]/g, "_");
       const ferramentas = st.flatMap((s) => (s.status === "connected" ? (s.tools ?? []).map((t) => `mcp__${normal(s.name)}__${t.name}`) : []));
       const servidores = st.map((s) => ({ name: s.name, status: s.status, ...(s.source ? { source: s.source } : {}) }));
       const antes = this.registro.inicio();
-      this.registro.gravarInicio({
-        versao: antes?.versao ?? null,
-        ferramentas: [...(antes?.ferramentas ?? []).filter((t) => !t.startsWith("mcp__") || t.startsWith("mcp__lifeos__")), ...ferramentas],
-        conectores: ferramentas.filter((t) => t.startsWith("mcp__claude_ai_")),
-        servidores,
-        skills: antes?.skills ?? [],
-        em: new Date().toISOString(),
-      });
+      const agora = new Date().toISOString();
+      // os do claude.ai passam pela mescla: um `pending` no prazo, ou uma lista sem nenhum, não apaga o que se sabia
+      this.registro.gravarInicio(
+        mesclarInicio(antes, {
+          versao: antes?.versao ?? null,
+          ferramentas: [...(antes?.ferramentas ?? []).filter((t) => !t.startsWith("mcp__") || t.startsWith("mcp__lifeos__")), ...ferramentas],
+          conectores: ferramentas.filter((t) => t.startsWith("mcp__claude_ai_")),
+          servidores: [...(antes?.servidores ?? []).filter((s) => s.name === "lifeos"), ...servidores],
+          skills: antes?.skills ?? [],
+          em: agora,
+          descobertoEm: agora,
+        }),
+      );
       return { ferramentas, servidores };
     } finally {
       soltar();
@@ -326,6 +347,10 @@ export class MotorClaude implements Motor {
         return i?.ferramentas ?? i?.conectores ?? [];
       },
       servidores: () => registro.inicio()?.servidores ?? [],
+      get descobertoEm() {
+        const em = registro.inicio()?.descobertoEm;
+        return em ? Date.parse(em) : null;
+      },
       get atualizadoEm() {
         const em = registro.inicio()?.em;
         return em ? Date.parse(em) : null;

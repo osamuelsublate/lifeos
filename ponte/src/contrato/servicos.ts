@@ -154,6 +154,8 @@ export interface ConectoresDescobertos {
   ferramentas(): string[];
   /** Quando a lista chegou (ms desde 1970), ou `null` se nunca chegou. */
   readonly atualizadoEm: number | null;
+  /** Quando a descoberta que espera os conectores do claude.ai rodou por último (o init não conta). */
+  readonly descobertoEm?: number | null;
   /** Os servidores MCP com o estado (`connected`, `needs-auth`, `failed`…), da última descoberta. */
   servidores?(): Array<{ name: string; status: string }>;
   /** Relê os conectores sem chamar o modelo (o MotorClaude tem; o simulado não). */

@@ -168,21 +168,107 @@ describe("o espelho da agenda descobre os conectores quando ainda não conhece n
 describe("a resposta grande de um conector que o Claude Code guarda em arquivo", () => {
   const raiz = "/home/pessoa/lifeos";
   const home = "/home/pessoa";
-  const guardada = "/home/pessoa/.claude/projects/-home-pessoa-lifeos/748c913f-0129-4520-8c3f-c3a86df9b808/tool-results/mcp-claude_ai_Google_Calendar-list_events-1.txt";
+  const sessao = "748c913f-0129-4520-8c3f-c3a86df9b808";
+  const pasta = `/home/pessoa/.claude/projects/-home-pessoa-lifeos/${sessao}/tool-results`;
+  const semEnv = {} as NodeJS.ProcessEnv;
 
-  it("o Read dela passa; de outro projeto, fora de tool-results, ou escrita, não", async () => {
-    const { respostaGuardadaPeloClaudeCode, travaDeCaminho } = await import("../../ponte/src/contrato/aprovacao.ts");
-    expect(respostaGuardadaPeloClaudeCode(guardada, raiz, home)).toBe(true);
-    expect(respostaGuardadaPeloClaudeCode("/home/pessoa/.claude/projects/-home-pessoa-outro/748c913f-0129/tool-results/x.txt", raiz, home)).toBe(false);
-    expect(respostaGuardadaPeloClaudeCode("/home/pessoa/.claude/projects/-home-pessoa-lifeos/748c913f-0129/x.jsonl", raiz, home)).toBe(false);
-    expect(respostaGuardadaPeloClaudeCode("/home/pessoa/.claude/projects/-home-pessoa-lifeos/748c913f-0129/tool-results/../../../../.ssh/id_rsa", raiz, home)).toBe(false);
-    expect(respostaGuardadaPeloClaudeCode("/home/pessoa/.claude/settings.json", raiz, home)).toBe(false);
-    // pela trava inteira (com o home de verdade, então montado a partir dele)
+  it("só o Read da sessão desta chamada, do projeto do cofre, dentro de tool-results", async () => {
+    const { respostaGuardadaPeloClaudeCode: r } = await import("../../ponte/src/contrato/aprovacao.ts");
+    expect(r(`${pasta}/mcp-claude_ai_Google_Calendar-list_events-1.txt`, raiz, home, sessao, semEnv)).toBe(true);
+    expect(r(`${pasta}/x.txt`, raiz, home, undefined, semEnv)).toBe(false); // sem sessão, nada
+    expect(r(`/home/pessoa/.claude/projects/-home-pessoa-lifeos/00000000-0000-0000-0000-000000000000/tool-results/x.txt`, raiz, home, sessao, semEnv)).toBe(false); // outra sessão
+    expect(r(`/home/pessoa/.claude/projects/-home-pessoa-outro/${sessao}/tool-results/x.txt`, raiz, home, sessao, semEnv)).toBe(false);
+    expect(r(`/home/pessoa/.claude/projects/-home-pessoa-lifeos/${sessao}/x.jsonl`, raiz, home, sessao, semEnv)).toBe(false);
+    expect(r(`${pasta}/../../../../.ssh/id_rsa`, raiz, home, sessao, semEnv)).toBe(false);
+    expect(r(pasta, raiz, home, sessao, semEnv)).toBe(false);
+    expect(r("/home/pessoa/.claude/settings.json", raiz, home, sessao, semEnv)).toBe(false);
+    expect(r(`${pasta}/x.txt`, raiz, home, "../../etc", semEnv)).toBe(false);
+    // com CLAUDE_CONFIG_DIR, a pasta é a dele
+    const outra = { CLAUDE_CONFIG_DIR: "/opt/claude" } as NodeJS.ProcessEnv;
+    expect(r(`/opt/claude/projects/-home-pessoa-lifeos/${sessao}/tool-results/x.txt`, raiz, home, sessao, outra)).toBe(true);
+    expect(r(`${pasta}/x.txt`, raiz, home, sessao, outra)).toBe(false);
+  });
+
+  it("pela trava: Read com a sessão passa; Write, sem sessão, ou fora de tool-results, não", async () => {
+    const { travaDeCaminho } = await import("../../ponte/src/contrato/aprovacao.ts");
     const { homedir } = await import("node:os");
-    const real = `${homedir()}/.claude/projects/${raiz.replace(/[^a-zA-Z0-9]/g, "-")}/748c913f-0129-4520-8c3f-c3a86df9b808/tool-results/r.txt`;
-    expect(travaDeCaminho("Read", { file_path: real }, { raizDoCofre: raiz })).toBeNull();
-    expect(travaDeCaminho("Write", { file_path: real }, { raizDoCofre: raiz })).toMatch(/Fora do cofre/);
-    expect(travaDeCaminho("Read", { file_path: `${homedir()}/.claude/settings.json` }, { raizDoCofre: raiz })).toMatch(/Fora do cofre/);
+    const config = process.env.CLAUDE_CONFIG_DIR ?? `${homedir()}/.claude`;
+    const real = `${config}/projects/${raiz.replace(/[^a-zA-Z0-9]/g, "-")}/${sessao}/tool-results/r.txt`;
+    expect(travaDeCaminho("Read", { file_path: real }, { raizDoCofre: raiz, sessao })).toBeNull();
+    expect(travaDeCaminho("Read", { file_path: real }, { raizDoCofre: raiz })).toMatch(/Fora do cofre/);
+    expect(travaDeCaminho("Write", { file_path: real }, { raizDoCofre: raiz, sessao })).toMatch(/Fora do cofre/);
+    expect(travaDeCaminho("Read", { file_path: `${config}/settings.json` }, { raizDoCofre: raiz, sessao })).toMatch(/Fora do cofre/);
+  });
+});
+
+describe("a mescla dos conectores do claude.ai, servidor a servidor (revisão de 29/11)", () => {
+  const ag = (status: string) => ({ name: "claude.ai Google Calendar", status });
+  const gm = (status: string) => ({ name: "claude.ai Gmail", status });
+  const antes: UltimoInicio = {
+    versao: "2.1.332",
+    ferramentas: ["Read", "mcp__claude_ai_Google_Calendar__list_events"],
+    conectores: ["mcp__claude_ai_Google_Calendar__list_events"],
+    servidores: [{ name: "lifeos", status: "connected" }, ag("connected"), gm("needs-auth")],
+    skills: [],
+    em: "2026-11-29T22:00:00.000Z",
+    descobertoEm: "2026-11-29T22:00:00.000Z",
+  };
+  const novo = (servidores: Array<{ name: string; status: string }>, ferramentas: string[] = ["Read"]): UltimoInicio => ({
+    versao: "2.1.332",
+    ferramentas,
+    conectores: ferramentas.filter((t) => t.startsWith("mcp__claude_ai_")),
+    servidores: [{ name: "lifeos", status: "connected" }, ...servidores],
+    skills: [],
+    em: "2026-11-29T23:00:00.000Z",
+  });
+
+  it("init com a agenda pending e o Gmail needs-auth: a agenda continua com as ferramentas", () => {
+    const m = mesclarInicio(antes, novo([ag("pending"), gm("needs-auth")]));
+    expect(m.conectores).toEqual(["mcp__claude_ai_Google_Calendar__list_events"]);
+    expect(m.servidores).toContainEqual(ag("connected"));
+    expect(m.servidores).toContainEqual(gm("needs-auth"));
+    expect(m.descobertoEm).toBe("2026-11-29T22:00:00.000Z"); // o init não conta como descoberta
+  });
+
+  it("lista definitiva sem a agenda (saiu da conta): a agenda some", () => {
+    const m = mesclarInicio(antes, novo([gm("connected")], ["Read", "mcp__claude_ai_Gmail__search_threads"]));
+    expect(m.conectores).toEqual(["mcp__claude_ai_Gmail__search_threads"]);
+    expect(m.servidores.map((s) => s.name)).toEqual(["lifeos", "claude.ai Gmail"]);
+  });
+
+  it("a agenda que perdeu a autorização fica sem ferramentas (e o espelho não a usa)", () => {
+    const m = mesclarInicio(antes, novo([ag("needs-auth"), gm("needs-auth")]));
+    expect(m.conectores).toEqual([]);
+    expect(m.servidores).toContainEqual(ag("needs-auth"));
+  });
+
+  it("duas descobertas ao mesmo tempo abrem um Claude Code só", async () => {
+    let abertos = 0;
+    const query: FuncaoQuery = () => {
+      abertos++;
+      return Object.assign((async function* () {})(), { mcpServerStatus: async () => [AGENDA] }) as never;
+    };
+    const motor = new MotorClaude({ ctx: { config, servicos: new Map() }, query, arquivoDeEstado: null });
+    const [a, b] = await Promise.all([motor.atualizarConectores(5000, { minimoMs: 50, passoMs: 10 }), motor.atualizarConectores()]);
+    expect(abertos).toBe(1);
+    expect(a).toBe(b);
+  });
+
+  it("uma descoberta que só vê pending até o prazo não apaga a agenda conhecida", async () => {
+    let fase = 0;
+    const query: FuncaoQuery = () =>
+      Object.assign((async function* () {})(), { mcpServerStatus: async () => (fase === 0 ? [AGENDA] : [{ name: "claude.ai Google Calendar", status: "pending" }]) }) as never;
+    const motor = new MotorClaude({ ctx: { config, servicos: new Map() }, query, arquivoDeEstado: null });
+    await motor.atualizarConectores(5000, { minimoMs: 50, passoMs: 10 });
+    fase = 1;
+    await motor.atualizarConectores(200, { minimoMs: 50, passoMs: 10 });
+    expect(motor.conectoresDescobertos().ferramentas()).toContain("mcp__claude_ai_Google_Calendar__list_events");
+  });
+
+  it("um Claude Code que não responde não prende a descoberta", async () => {
+    const query: FuncaoQuery = () => Object.assign((async function* () {})(), { mcpServerStatus: () => new Promise(() => {}) }) as never;
+    const motor = new MotorClaude({ ctx: { config, servicos: new Map() }, query, arquivoDeEstado: null });
+    await expect(motor.atualizarConectores(300, { minimoMs: 50, passoMs: 10 })).rejects.toThrow(/não respondeu/);
   });
 });
 
@@ -214,5 +300,25 @@ describe("um conector do claude.ai que precisa de autorização aparece na lista
     } finally {
       await app.close();
     }
+  });
+});
+
+describe("desligar com uma aba aberta (revisão de 29/11)", () => {
+  it("o SSE aberto não prende o close(): o onClose (commit final, banco) roda logo", async () => {
+    const token = "t".repeat(64);
+    const c = { ...config, porta: 7789 };
+    const { app, ctx } = await criarServidor({ config: c, db: abrirBanco(":memory:"), token, registrar: false });
+    let fechou = false;
+    ctx.aoFechar.push(() => {
+      fechou = true;
+    });
+    await app.listen({ port: 7789, host: "127.0.0.1" });
+    const sse = await fetch(`http://127.0.0.1:7789/api/eventos?t=${token}`);
+    expect(sse.status).toBe(200);
+    const t0 = Date.now();
+    await app.close();
+    expect(Date.now() - t0).toBeLessThan(2000);
+    expect(fechou).toBe(true);
+    await sse.body?.cancel().catch(() => undefined);
   });
 });

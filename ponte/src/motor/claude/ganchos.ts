@@ -133,7 +133,8 @@ export function criarGanchos(d: DependenciasDosGanchos): Partial<Record<HookEven
     const restricao = restricaoDaExecucao(d.ex, input.tool_name);
     if (restricao) return negar(restricao);
     const entrada = (input.tool_input ?? {}) as Record<string, unknown>;
-    const trava = travaDeCaminho(input.tool_name, comCaminhoReal(entrada, d.raiz), { raizDoCofre: real(d.raiz) });
+    const sessao = typeof (input as { session_id?: unknown }).session_id === "string" ? (input as { session_id: string }).session_id : undefined;
+    const trava = travaDeCaminho(input.tool_name, comCaminhoReal(entrada, d.raiz), { raizDoCofre: real(d.raiz), ...(sessao ? { sessao } : {}) });
     if (trava) return negar(trava);
     // `colunas.escrita` da execução (espelhos, lote): o `settings.json` do cofre libera `Edit(/**)` antes do canUseTool
     const fora = escritaForaDoPermitido(input.tool_name, comCaminhoReal(entrada, d.raiz), d.ex.colunas, { raizDoCofre: real(d.raiz) });

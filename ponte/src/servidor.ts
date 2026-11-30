@@ -67,6 +67,12 @@ export async function criarServidor(op: OpcoesDoServidor = {}): Promise<{ app: F
     return res.code(500).send(erro("erro_interno", "Algo deu errado na ponte. Veja os registros em Configurações → Servidor local."));
   });
 
+  // o `server.close()` espera as conexões abertas, e o SSE de uma aba nunca acaba sozinho: sem isto o onClose (o commit
+  // final do git, o banco) não rodava antes do prazo de saída
+  app.addHook("preClose", async () => {
+    app.server.closeAllConnections?.();
+  });
+
   app.addHook("onClose", async () => {
     // uma função que falha não pode pular as seguintes (o commit final do git é uma delas)
     for (const f of ctx.aoFechar.reverse()) {

@@ -27,13 +27,13 @@ async function principal() {
   app.log.info(`LifeOS no ar em ${url} (cofre: ${config.pastaDoCofre}, motor: ${config.motor})`);
   if (process.env.LIFEOS_ABRIR === "1") abrirNavegador(url);
 
-  // o close() espera as conexões abertas (o SSE de uma aba do navegador): com prazo, para o `systemctl stop` não
-  // esperar o SIGKILL
+  // o preClose fecha as conexões abertas (o SSE de uma aba) e o onClose faz o commit final e fecha o banco; o prazo é
+  // só a última garantia, para o `systemctl stop` não esperar o SIGKILL
   let fechando = false;
   const fechar = async () => {
     if (fechando) return;
     fechando = true;
-    setTimeout(() => process.exit(0), 3000).unref();
+    setTimeout(() => process.exit(0), 10_000).unref();
     await app.close().catch(() => undefined);
     process.exit(0);
   };

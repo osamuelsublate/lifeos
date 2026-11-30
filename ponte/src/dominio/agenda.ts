@@ -230,14 +230,14 @@ export interface EventoLido {
   caminho: string | null;
 }
 
-/** O id de uma ocorrência como o Google lista uma série (`<id>_20261130T140000Z`, `<id>_20261130`). */
-const ID_DE_OCORRENCIA = /_\d{8}(T\d{6}Z?)?$/;
+/** O id de uma ocorrência como o Google lista uma série (`<id>_20261130T140000Z`, `<id>_20261130`), com data válida. */
+const ID_DE_OCORRENCIA = /_(\d{4})(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])(T\d{6}Z?)?$/;
 
 /**
  * O `/espelhar-agenda` pode gravar cada ocorrência de uma série como o Google lista (achado no uso real, 29/11/2026),
  * cada uma com o `repete` da série. Aí elas já são as datas: expandir o `repete` de cada uma repetiria o evento. Uma
- * ocorrência vale como instância (sem `repete`/`rrule`), e a mesma série no mesmo início entra uma vez só. Uma série
- * gravada uma vez só (o formato da skill) continua expandindo.
+ * ocorrência vale como instância (sem `repete`/`rrule`, com `serie_google`), e a mesma série na mesma agenda e no mesmo
+ * início entra uma vez só. Uma série gravada uma vez só (o formato da skill) continua expandindo.
  */
 function ocorrenciasSemRepetir(eventos: EventoLido[]): EventoLido[] {
   const vistos = new Set<string>();
@@ -248,10 +248,12 @@ function ocorrenciasSemRepetir(eventos: EventoLido[]): EventoLido[] {
       r.push(ev);
       continue;
     }
-    const chave = `${id.replace(ID_DE_OCORRENCIA, "")}|${String(ev.fm.inicio)}`;
+    const serie = id.replace(ID_DE_OCORRENCIA, "");
+    const chave = `${serie}|${String(ev.fm.agenda)}|${String(ev.fm.inicio)}`;
     if (vistos.has(chave)) continue;
     vistos.add(chave);
-    r.push({ ...ev, fm: { ...ev.fm, repete: null, rrule: null } });
+    // `serie_google`: mudar ou apagar vai para a fila como "só esta ocorrência", nunca como a série inteira
+    r.push({ ...ev, fm: { ...ev.fm, repete: null, rrule: null, serie_google: serie } });
   }
   return r;
 }
@@ -732,7 +734,9 @@ export function criarServicoAgenda(ctx: Contexto) {
             throw invalido("Não dá para levar um evento entre uma agenda local e uma do Google.");
         }
         const rep = repDe(atual.fm, fuso());
-        let escopo = rep ? (e.escopo ?? "todos") : "todos";
+        // uma ocorrência do espelho (`serie_google`) muda só ela no Google
+        const ocorrenciaDoGoogle = !rep && typeof atual.fm.serie_google === "string";
+        let escopo = rep ? (e.escopo ?? "todos") : ocorrenciaDoGoogle ? "este" : "todos";
         // "este e os seguintes" a partir do primeiro dia é a série inteira
         if (rep && escopo === "seguintes" && e.ocorrencia === tempoDe(atual.fm, fuso()).data) escopo = "todos";
 
@@ -760,7 +764,7 @@ export function criarServicoAgenda(ctx: Contexto) {
               if (fm.rrule && e.rrule === undefined) fm.rrule = undefined; // a regra do Google andou junto em `repete`
             }
           } else {
-            ocorr = e.ocorrencia;
+            ocorr = ocorrenciaDoGoogle ? tempoDe(atual.fm, fuso()).data : e.ocorrencia;
             tempo = novoTempo(tempoDe(atual.fm, fuso()), e, fuso());
             fm = fmDoEvento(atual.fm, e, tempo);
           }
@@ -856,8 +860,11 @@ export function criarServicoAgenda(ctx: Contexto) {
         const rep = repDe(atual.fm, fuso());
         const escopo = rep ? (escopoPedido ?? "todos") : "todos";
         if (ehExterno(atual, ag)) {
-          const ocorr = rep && escopo !== "todos" ? conferirOcorrencia(atual.fm, op.ocorrencia) : null;
-          const acao = await enfileirar("evento.apagar", atual, { escopo, ocorrencia: ocorr }, { ...atual.fm, descricao: atual.corpo }, id);
+          // uma ocorrência do espelho (`serie_google`): apaga só ela no Google, nunca a série
+          const doGoogle = !rep && typeof atual.fm.serie_google === "string";
+          const ocorr = rep && escopo !== "todos" ? conferirOcorrencia(atual.fm, op.ocorrencia) : doGoogle ? tempoDe(atual.fm, fuso()).data : null;
+          const escopoDaAcao = doGoogle ? "este" : escopo;
+          const acao = await enfileirar("evento.apagar", atual, { escopo: escopoDaAcao, ocorrencia: ocorr }, { ...atual.fm, descricao: atual.corpo }, id);
           const r = { id, removido: escopo === "todos", escopo, ocorrencia: ocorr, pendente: true, acao: acao.id };
           emitir(ctx, "eventos", escopo === "todos" ? "removeu" : "mudou", id, r);
           return r;

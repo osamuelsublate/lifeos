@@ -44,6 +44,8 @@ interface LinhaDoEspelho {
 
 /** Sem conector conhecido, o espelho pede uma descoberta no máximo a cada tanto (e no "Atualizar agora", sempre). */
 const REDESCOBRIR_MS = 5 * 60_000;
+/** Uma lista de conectores mais velha que isto é conferida de novo antes de abrir o espelho. */
+const DESCOBERTA_VELHA_MS = 6 * 60 * 60_000;
 
 export class Espelhos implements ServicoEspelhos {
   intervaloMs = intervaloPadrao();
@@ -110,6 +112,12 @@ export class Espelhos implements ServicoEspelhos {
     };
   }
 
+  private descobertaVelha(): boolean {
+    const d = this.ctx.servicos.get("conectores:descobertos") as ConectoresDescobertos | undefined;
+    if (!d?.atualizar || d.descobertoEm === undefined) return false;
+    return d.descobertoEm === null || Date.now() - d.descobertoEm > DESCOBERTA_VELHA_MS;
+  }
+
   /** Relê os conectores (sem chamar o modelo), um pedido por vez. `true` se rodou. Só com o motor do Claude. */
   private async redescobrir(motivo: "abrir" | "manual"): Promise<boolean> {
     if (this.ctx.config.motor !== "claude") return false;
@@ -134,8 +142,9 @@ export class Espelhos implements ServicoEspelhos {
     const l = this.linha(recurso);
     const ultima = l?.ultima ?? null;
     let conector = this.conectores.servidorPara(recurso);
-    // os conectores do claude.ai chegam depois do init: antes de dizer "sem conector", pergunta ao Claude Code
-    if (!conector && (await this.redescobrir(motivo))) conector = this.conectores.servidorPara(recurso);
+    // os conectores do claude.ai chegam depois do init: antes de dizer "sem conector" (ou de confiar numa lista velha,
+    // de um conector que pode ter saído da conta), pergunta ao Claude Code
+    if ((!conector || this.descobertaVelha()) && (await this.redescobrir(motivo))) conector = this.conectores.servidorPara(recurso);
     if (!conector) return { execucao: null, situacao: "sem_conector", mensagem: mensagemSemConector(recurso), ultima, proxima: null };
 
     const ja = this.emCurso(recurso);

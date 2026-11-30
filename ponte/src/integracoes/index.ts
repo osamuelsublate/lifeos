@@ -53,7 +53,7 @@ export function resumoDosConectores(c: Conectores) {
   return {
     total: lista.length,
     ligados: lista.filter((x) => x.ligado).length,
-    comErro: 0,
+    comErro: lista.filter((x) => x.estado === "com_erro" || x.estado === "precisa_autorizar").length,
     agenda: agenda ? { id: agenda.id, nome: agenda.nome } : null,
     email: email ? { id: email.id, nome: email.nome } : null,
     descobertoEm: c.descobertas().atualizadoEm,

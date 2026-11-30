@@ -1,3 +1,4 @@
+import { realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, posix, relative, resolve, sep } from "node:path";
 import type { ColunasDePermissao, Origem } from "./execucao.ts";
@@ -26,6 +27,8 @@ export type Veredito = "liberar" | "negar" | "esperar";
 export interface Ambiente {
   /** A raiz do cofre (absoluta). Sem ela, a trava de caminho nega toda ferramenta de arquivo com caminho. */
   raizDoCofre?: string;
+  /** A sessão do Claude Code desta chamada (o gancho sabe): só as respostas guardadas dela podem ser lidas. */
+  sessao?: string;
 }
 
 export interface Decisao {
@@ -127,7 +130,7 @@ export function travaDeCaminho(ferramenta: string, entrada: Record<string, unkno
   if (typeof valor !== "string") return "Caminho inválido.";
   if (!amb.raizDoCofre) return "Sem a pasta do cofre para conferir o caminho.";
   const rel = relativoAoCofre(valor, amb.raizDoCofre);
-  if (rel === null && ferramenta === "Read" && respostaGuardadaPeloClaudeCode(valor, amb.raizDoCofre)) return null;
+  if (rel === null && ferramenta === "Read" && amb.sessao && respostaGuardadaPeloClaudeCode(valor, amb.raizDoCofre, homedir(), amb.sessao)) return null;
   if (rel === null) return "Fora do cofre: o LifeOS só lê e escreve dentro da pasta do cofre.";
   if (ESCREVE.has(ferramenta) && ESCRITA_PROTEGIDA.some((r) => r.test(rel)))
     return `Caminho protegido (${rel}): use a ferramenta do LifeOS para isso, ou peça à pessoa.`;
@@ -137,19 +140,29 @@ export function travaDeCaminho(ferramenta: string, entrada: Record<string, unkno
 
 /**
  * A resposta grande de um conector que o Claude Code guarda num arquivo e manda o modelo ler
- * (`~/.claude/projects/<cofre>/<sessão>/tool-results/…`). Achado no uso real (29/11/2026): bloquear a leitura fazia o
- * `/espelhar-agenda` refazer as consultas em pedaços e passar do teto. Só `Read`, só das sessões deste cofre (a pasta
- * do projeto é o caminho do cofre com tudo que não é letra ou número trocado por `-`, como o Claude Code faz).
+ * (`<config do Claude>/projects/<cofre>/<sessão>/tool-results/…`). Achado no uso real (29/11/2026): bloquear a leitura
+ * fazia o `/espelhar-agenda` refazer as consultas em pedaços e passar do teto. Só `Read`, só da sessão desta chamada
+ * (`sessao`), e só do projeto do cofre: a pasta é o caminho do cofre com tudo que não é letra ou número trocado por
+ * `-`, como o Claude Code faz (um caminho com mais de 200 caracteres ganha um hash lá; aqui fica negado). A pasta de
+ * configuração é a do `CLAUDE_CONFIG_DIR`, ou `~/.claude`, comparada também pelo caminho real (link simbólico).
  */
-export function respostaGuardadaPeloClaudeCode(caminho: string, raiz: string, home = homedir()): boolean {
+export function respostaGuardadaPeloClaudeCode(caminho: string, raiz: string, home = homedir(), sessao?: string, env = process.env): boolean {
+  if (!sessao || !/^[0-9a-f-]{8,}$/i.test(sessao)) return false;
   const normal = normalizarComoClaudeCode(caminho, home);
   if (normal === null || normal.includes("\0") || !isAbsolute(normal)) return false;
   const projeto = resolve(raiz).replace(/[^a-zA-Z0-9]/g, "-");
-  const base = resolve(home, ".claude", "projects", projeto);
-  const rel = relative(base, resolve(normal));
-  if (!rel || rel.startsWith("..") || isAbsolute(rel)) return false;
-  const partes = rel.split(sep);
-  return partes.length >= 3 && /^[0-9a-f-]{8,}$/i.test(partes[0]!) && partes[1] === "tool-results" && !partes.includes("..");
+  const config = env.CLAUDE_CONFIG_DIR ? resolve(normalizarComoClaudeCode(env.CLAUDE_CONFIG_DIR, home) ?? "") : resolve(home, ".claude");
+  const bases = [resolve(config, "projects", projeto, sessao, "tool-results")];
+  try {
+    bases.push(realpathSync(bases[0]!));
+  } catch {
+    /* a pasta ainda não existe: só o caminho como está */
+  }
+  const alvo = resolve(normal);
+  return bases.some((base) => {
+    const rel = relative(base, alvo);
+    return !!rel && !rel.startsWith("..") && !isAbsolute(rel);
+  });
 }
 
 function padraoSaiDoCofre(p: string): boolean {
