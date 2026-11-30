@@ -102,11 +102,14 @@ test("novo_app_entrevista", async ({ browser: b }) => {
   await pg.screenshot({ path: OUT + "resumo.png" });
   await pg.click("#ap-criar");
   await pg.waitForTimeout(1500);
-  t.checa(`criar leva à execução em Entregas (${await hash()})`, (await hash()).startsWith("#/entregas/"));
+  // a janela fica aberta e mostra a construção (o human in the loop); quando o app fica pronto, ela leva à entrega
+  t.checa(`criar mostra a construção na mesma janela (${await hash()})`, (await hash()) === "#/apps" && (await pg.locator("#ap-passo").count()) === 1);
   for (let i = 0; i < 80; i++) {
     if (await pg.evaluate("import('./assets/paginas/_apps.js').then(m => m.APPS.some(a => a.id === 'estante'))")) break;
     await pg.waitForTimeout(500);
   }
+  await pg.locator('.ent-fim a[href^="#/entregas/"]').click({ timeout: 30000 });
+  t.checa(`"Ver a entrega" leva à execução em Entregas (${await hash()})`, (await hash()).startsWith("#/entregas/"));
   await pg.waitForTimeout(1000);
   let tx = await pg.innerText("#conteudo");
   t.checa("a entrega lista o que ficou combinado", tx.includes("O que ficou combinado") && tx.includes("quem indicou"));
