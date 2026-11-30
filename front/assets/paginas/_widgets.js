@@ -32,9 +32,12 @@ const nivel = (v) => (v <= 0.02 ? 0 : v < 0.3 ? 1 : v < 0.55 ? 2 : v < 0.8 ? 3 :
 const DSEM = ['seg', 'ter', 'qua', 'qui', 'sex', 'sáb', 'dom'];
 
 // ------------------------------------------------------------------ a galáxia (o widget da Memória)
-// os tipos na ordem da legenda e as cores (fixas, as mesmas nos dois temas: o fundo é sempre o espaço)
+// os tipos na ordem da legenda e as cores: no escuro o fundo é o espaço (cores claras, que brilham); no claro o fundo é o
+// do cartão (as mesmas cores, mais escuras e saturadas, para aparecer no branco)
 export const GX_TIPOS = [['skill', 'Skills'], ['rotina', 'Rotinas'], ['app', 'Apps'], ['appnota', 'Notas dos apps'], ['artefato', 'Artefatos'], ['nota', 'Notas']];
 export const GX_CORES = { claude: '#ff6a2b', skill: '#4f9bff', rotina: '#e6a817', app: '#1fc28a', appnota: '#7fe0bd', artefato: '#ef6fa3', nota: '#dfe4ff' };
+export const GX_CORES_CLARO = { claude: '#c94a0c', skill: '#1a62d6', rotina: '#b27800', app: '#0e8a5f', appnota: '#2fa57c', artefato: '#cf2f72', nota: '#5866a0' };
+const gxCor = (t) => `--ce:${GX_CORES[t] || GX_CORES.claude};--cc:${GX_CORES_CLARO[t] || GX_CORES_CLARO.claude}`; // a bolinha da legenda e da dica (o CSS escolhe pelo tema)
 const gxOcultos = () => { try { return JSON.parse(localStorage.getItem('lifeos-galaxia-ocultos') || '[]'); } catch { return []; } };
 const APPS_NATIVOS = { Agenda: ['agenda', 'Calendário, tarefas, hábitos e foco'], 'E-mail': ['email', 'A caixa, com a triagem e os rascunhos do Claude'],
   'Diário': ['diario', 'Uma pergunta por dia e o seu humor'], Entregas: ['entregas', 'O que o Claude deixou pronto para você'] };
@@ -179,7 +182,7 @@ const NATIVOS = [
       <div class="gx-cena" id="ini-gx" data-tour="inicio.gx-cena"></div>
       <div class="gx-dica" id="ini-gx-dica" role="tooltip" hidden></div>
       <div class="gx-chips" id="ini-gx-chips" data-tour="inicio.gx-chips"></div>
-      <div class="gx-legenda" id="ini-gx-leg" data-tour="inicio.gx-legenda">${GX_TIPOS.map(([t, nome]) => `<button class="gx-leg" data-tipo="${t}" aria-pressed="true" title="Mostrar ou esconder ${nome.toLowerCase()}"><i style="--c:${GX_CORES[t]}"></i>${nome}<small data-n="${t}"></small></button>`).join('')}</div>
+      <div class="gx-legenda" id="ini-gx-leg" data-tour="inicio.gx-legenda">${GX_TIPOS.map(([t, nome]) => `<button class="gx-leg" data-tipo="${t}" aria-pressed="true" title="Mostrar ou esconder ${nome.toLowerCase()}"><i style="${gxCor(t)}"></i>${nome}<small data-n="${t}"></small></button>`).join('')}</div>
       <div class="gx-ctl" data-tour="inicio.gx-zoom"><button class="btn-ic nu" data-gx="mais" title="Aproximar">${app.svg('plus')}</button><button class="btn-ic nu" data-gx="menos" title="Afastar">${app.svg('minus')}</button><button class="btn-ic nu" data-gx="centro" title="Recentrar">${app.svg('target')}</button></div>
     </div>`,
     ligar(el, { app }) {
@@ -197,7 +200,7 @@ const NATIVOS = [
         if (!c) { dica.hidden = true; ultimo = null; return; }
         if (c !== ultimo) {
           ultimo = c;
-          dica.innerHTML = `<b>${app.esc(c.nome)}</b><small><i style="--c:${GX_CORES[c.tipo] || '#ff6a2b'}"></i>${app.esc(c.rotuloTipo)}${c.grupo ? ' · ' + app.esc(c.grupo) : ''}</small>${c.desc ? `<p>${app.esc(c.desc)}</p>` : ''}<span class="gx-abrir">Clique para abrir</span>`;
+          dica.innerHTML = `<b>${app.esc(c.nome)}</b><small><i style="${gxCor(c.tipo)}"></i>${app.esc(c.rotuloTipo)}${c.grupo ? ' · ' + app.esc(c.grupo) : ''}</small>${c.desc ? `<p>${app.esc(c.desc)}</p>` : ''}<span class="gx-abrir">Clique para abrir</span>`;
         }
         dica.hidden = false;
         const W = el.clientWidth, H = el.clientHeight, dw = dica.offsetWidth, dh = dica.offsetHeight;
@@ -208,7 +211,7 @@ const NATIVOS = [
       };
       corposP.then((corpos) => { if (vivo) contar(corpos); return Promise.all([corpos, app.tres()]); }).then(([corpos, t]) => {
         if (!vivo) return;
-        gx = t.galaxia(alvo, { corpos, cores: GX_CORES, ocultos, aoPassar: passar, aoClicar: (c) => { if (c.rota) app.ir(c.rota); } });
+        gx = t.galaxia(alvo, { corpos, cores: GX_CORES, coresClaro: GX_CORES_CLARO, ocultos, aoPassar: passar, aoClicar: (c) => { if (c.rota) app.ir(c.rota); } });
         alvo.gx = gx;
       }).catch(() => alvo.classList.add('sem-3d'));
       const clique = (e) => {
