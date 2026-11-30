@@ -6,6 +6,7 @@ import { HOST, type Config } from "../nucleo/config.ts";
 import type { Contexto } from "../nucleo/contexto.ts";
 import { lerArtefato, lerVersao, PASTA, SLUG } from "./galeria.ts";
 import { previaDoToken } from "./previas.ts";
+import { cspDasVistas, htmlDaTelaDoApp, rotaDeApp } from "../apps/vista-origem.ts";
 
 /**
  * A origem isolada dos artefatos (prompt §8.7 e §13): um segundo servidor HTTP da ponte, em
@@ -20,6 +21,9 @@ import { previaDoToken } from "./previas.ts";
  * - `/v/:slug/publico-:n` — o retrato revisado que foi publicado (`publico-vN.html`), sem nada injetado.
  * - `/previa/aprovacao/:token` — o `html` da entrada de uma aprovação pendente de `mcp__lifeos__publicar_artefato`
  *   (ver `previas.ts`): a prévia exata que a tela de Aprovações mostra.
+ * - `/app/:slug/vista` e `/app/:slug/widget` — a tela desenhada de um app (`.lifeos/apps/<slug>/vista.html` e
+ *   `widget.html`), com o kit e só as notas da pasta do app injetados, e uma CSP sem CDN nenhuma
+ *   (`apps/vista-origem.ts`, docs/apps-vista.md). No widget, `?largura=<cols>&altura=<linhas>`.
  * - `?tema=claro|escuro` em qualquer uma: o tema inicial (o app manda `postMessage({ tema })` quando ele muda).
  *
  * Travas: `Host` só `127.0.0.1:<porta>` (421 no resto, contra DNS rebinding); CSP que bloqueia rede, exceto as CDNs do
@@ -216,6 +220,17 @@ export function tratadorDaOrigem(ctx: Contexto) {
     }
     const tema = url.searchParams.get("tema");
     const raiz = ctx.config.pastaDoCofre;
+    if (caminho.startsWith("/app/")) {
+      const cspApp = cspDasVistas(ctx.config);
+      try {
+        const r = rotaDeApp(caminho);
+        const html = r ? htmlDaTelaDoApp(ctx.config, r.slug, r.tela, { tema, largura: url.searchParams.get("largura"), altura: url.searchParams.get("altura") }) : null;
+        if (html !== null) return responder(res, 200, html, cspApp, cabeca);
+        return responder(res, 404, PAGINA_DE_ERRO(r ? `Este app não tem ${r.tela === "vista" ? "a tela desenhada" : "o widget desenhado"}.` : "Nada aqui."), cspApp, cabeca);
+      } catch {
+        return responder(res, 500, PAGINA_DE_ERRO("Não deu para montar este app."), cspApp, cabeca);
+      }
+    }
     try {
       let m = /^\/v\/([^/]+)\/(publico-)?v?([1-9]\d{0,4})$/.exec(caminho);
       if (m && SLUG.test(m[1]!)) {

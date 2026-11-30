@@ -149,12 +149,14 @@ describe("motor-claude: canUseTool com a tabela de origens (usa decidir)", () =>
         ex.colunas = { ...colunas, livre: ["Bash"] };
         expect((await negar(origem, "Bash", { command: "ls" }, ex)).behavior).toBe("deny");
       });
-      it(`${origem}: ferramenta de apagar de um conector é negada`, async () => {
-        const ex = execucao(origem);
-        ex.colunas = { ...colunas, livre: ["mcp__claude_ai_Google_Calendar__*"] };
-        const r = await negar(origem, "mcp__claude_ai_Google_Calendar__delete_event", { eventId: "e1" }, ex);
-        expect(r).toEqual({ behavior: "deny", message: expect.stringContaining("nunca apaga") });
-      });
+      // decisão de 30/11/2026: num pedido da pessoa (voce), apagar por conector vale; nos outros, nunca
+      if (origem !== "voce")
+        it(`${origem}: ferramenta de apagar de um conector é negada`, async () => {
+          const ex = execucao(origem);
+          ex.colunas = { ...colunas, livre: ["mcp__claude_ai_Google_Calendar__*"] };
+          const r = await negar(origem, "mcp__claude_ai_Google_Calendar__delete_event", { eventId: "e1" }, ex);
+          expect(r).toEqual({ behavior: "deny", message: expect.stringContaining("não apaga por conta própria") });
+        });
     }
 
     it("ler dentro do cofre por caminho relativo é livre", async () => {

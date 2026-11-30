@@ -4,6 +4,7 @@ import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import type { EventoDoMotor, ExecucaoEmCurso, Motor, ServicosDoMotor } from "../../contrato/execucao.ts";
 import type { Contexto } from "../../nucleo/contexto.ts";
+import { origemDosArtefatos } from "../../nucleo/config.ts";
 import { casa, FERRAMENTAS_DE_PUBLICAR, SEMPRE_NEGADAS } from "../../contrato/aprovacao.ts";
 import { ehFerramentaDeApagar } from "../../contrato/execucao.ts";
 import { criarAprovador, criarPedidoDeAprovacao, DecisoesDaChamada, Licencas, type AvisosDoAprovador } from "./aprovador.ts";
@@ -69,6 +70,25 @@ function binarioDoClaude(): string {
     return join(dirname(pkg), process.platform === "win32" ? "claude.exe" : "claude");
   } catch {
     return "claude";
+  }
+}
+
+/**
+ * Espera os conectores do claude.ai do Claude Code desta execução: até aparecer algum e nenhum estar `pending`, ou o
+ * prazo. Sem `mcpServerStatus` (um `query` de teste), não espera. Um erro na pergunta também não segura a execução.
+ */
+export async function esperarConectores(q: { mcpServerStatus?: () => Promise<McpServerStatus[]> } | null, prazoMs: number, sinal?: AbortSignal): Promise<void> {
+  if (!q || typeof q.mcpServerStatus !== "function") return;
+  const fim = Date.now() + prazoMs;
+  while (Date.now() < fim && !sinal?.aborted) {
+    try {
+      const st = await Promise.race([q.mcpServerStatus(), new Promise<never>((_, nao) => setTimeout(() => nao(new Error("sem resposta")), 2000).unref?.())]);
+      const doClaudeAi = st.filter((s) => ehDoClaudeAi(s.name));
+      if (doClaudeAi.length && !doClaudeAi.some((s) => s.status === "pending")) return;
+    } catch {
+      return;
+    }
+    await new Promise((r) => setTimeout(r, 250));
   }
 }
 
@@ -207,10 +227,22 @@ export class MotorClaude implements Motor {
         canUseTool,
         hooks: criarGanchos({ raiz, ex, ctx: this.o.ctx, emitir, aprovar }),
         mcpServers: {
-          lifeos: criarServidorLifeos({ ctx: ctxFerramentas, ex, raiz, emitir, licencas, exec: this.exec, fuso: this.o.ctx.config.fuso }, this.o.ctx.versao),
+          lifeos: criarServidorLifeos({ ctx: ctxFerramentas, ex, raiz, emitir, licencas, exec: this.exec, fuso: this.o.ctx.config.fuso, origemDosArtefatos: origemDosArtefatos(this.o.ctx.config) }, this.o.ctx.versao),
         },
       });
-      const q = query({ prompt: montarPrompt(ex, !!sessaoAnterior), options: opcoes });
+      // a entrada em stream: o pedido só vai ao modelo depois que os conectores do claude.ai ficam prontos. Eles carregam
+      // depois de o Claude Code começar (~1 s), e uma execução curta (o lote /aplicar-acoes, com haiku) olhava as
+      // ferramentas antes e desistia: "a ferramenta do Google Agenda não está disponível nesta sessão" (uso real, 30/11)
+      const texto = montarPrompt(ex, !!sessaoAnterior);
+      let pronto: (q: unknown) => void = () => {};
+      const qPronto = new Promise<unknown>((r) => (pronto = r));
+      const temConectores = (this.registro.inicio()?.servidores ?? []).some((sv) => ehDoClaudeAi(sv.name));
+      const entrada = async function* (): AsyncGenerator<SDKUserMessage> {
+        await esperarConectores((await qPronto) as { mcpServerStatus?: () => Promise<McpServerStatus[]> }, temConectores ? 8000 : 1500, controle.signal);
+        yield { type: "user", message: { role: "user", content: texto }, parent_tool_use_id: null, session_id: "" } as SDKUserMessage;
+      };
+      const q = query({ prompt: entrada(), options: opcoes });
+      pronto(q);
       consumo = (async () => {
         try {
           for await (const m of q) {

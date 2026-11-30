@@ -1,7 +1,7 @@
 import { isAbsolute, resolve } from "node:path";
 import { realDoQueExiste } from "../../cofre/caminhos.ts";
 import { casa, decidirCom, normalizarComoClaudeCode, SEMPRE_NEGADAS, type Decisao } from "../../contrato/aprovacao.ts";
-import { ehFerramentaDeApagar, type ExecucaoEmCurso } from "../../contrato/execucao.ts";
+import { ehFerramentaDeApagar, ehManutencao, type ExecucaoEmCurso } from "../../contrato/execucao.ts";
 
 /**
  * A trava de segurança do MotorClaude (docs/contrato.md §5), usada em duas camadas: o `canUseTool` (que só vê o que
@@ -51,15 +51,23 @@ export function comCaminhoReal(entrada: Record<string, unknown>, raiz: string): 
 const ehLoteDeAcoes = (ex: ExecucaoEmCurso) =>
   [ex.execucao.fluxo, ex.pedido.pedido].some((s) => (s ?? "").trim().split(/\s+/)[0] === "/aplicar-acoes");
 
-/** Uma ferramenta de apagar só vale no lote `/aplicar-acoes` que a lista em `opcoes.ferramentas` (a pessoa apagou). */
+/**
+ * Uma ferramenta de apagar de conector vale: no lote `/aplicar-acoes` que a lista em `opcoes.ferramentas` (a pessoa
+ * apagou na tela), e num pedido dela (`origem: voce`, o chat): quem manda é ela (decisão de 30/11/2026). Numa
+ * execução com a lista de ferramentas fechada (um espelho), só o que está na lista. Numa rotina ou tarefa, nunca.
+ */
 export function apagarPermitido(ex: ExecucaoEmCurso, ferramenta: string): boolean {
-  return ehLoteDeAcoes(ex) && (ex.opcoes?.ferramentas ?? []).some((r) => casa(ferramenta, r));
+  if (ehLoteDeAcoes(ex)) return (ex.opcoes?.ferramentas ?? []).some((r) => casa(ferramenta, r));
+  if (ex.execucao.origem !== "voce" || ehManutencaoDaExecucao(ex)) return false;
+  const lista = ex.opcoes?.ferramentas;
+  return !lista || lista.some((r) => casa(ferramenta, r));
 }
+const ehManutencaoDaExecucao = (ex: ExecucaoEmCurso) => [ex.execucao.fluxo, ex.pedido.pedido].some((s) => ehManutencao(s ?? ""));
 
 /** O que esta execução nunca usa, antes de qualquer coluna. `null` = nada a objetar. */
 export function restricaoDaExecucao(ex: ExecucaoEmCurso, ferramenta: string): string | null {
   if (SEMPRE_NEGADAS.has(ferramenta)) return "O LifeOS não dá shell ao Claude: o que precisa de comando é ferramenta da ponte (mcp__lifeos__…).";
-  if (ehFerramentaDeApagar(ferramenta) && !apagarPermitido(ex, ferramenta)) return "O Claude nunca apaga por conta própria. Se algo deve sumir, diga na entrega.";
+  if (ehFerramentaDeApagar(ferramenta) && !apagarPermitido(ex, ferramenta)) return "O Claude não apaga por conta própria: só quando a pessoa pede (no chat). Se algo deve sumir, diga na entrega.";
   if (ex.opcoes?.semFerramentas?.some((r) => casa(ferramenta, r))) return "Esta ferramenta foi tirada desta execução.";
   const lista = ex.opcoes?.ferramentas;
   if (lista && ferramenta.startsWith("mcp__") && !lista.some((r) => casa(ferramenta, r))) return "Fora das ferramentas desta execução.";

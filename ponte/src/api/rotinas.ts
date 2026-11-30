@@ -71,6 +71,17 @@ const rotas: ModuloDeRotas = (app, ctx) => {
     return ag.atualizar(req.params.id, c);
   });
 
+  // excluir: o YAML vai para a lixeira (restaurável) e o agendador esquece a rotina
+  app.delete<{ Params: { id: string } }>("/api/rotinas/:id", async (req) => {
+    achar(req.params.id);
+    const cofre = ctx.servicos.get("cofre") as { excluir(c: string): Promise<{ idLixeira: string }> } | undefined;
+    if (!cofre) throw new ErroDaPonte(503, "indisponivel", "O cofre não está pronto.");
+    const r = await cofre.excluir(`.lifeos/rotinas/${req.params.id}.yaml`);
+    ag.recarregar(true);
+    ctx.eventos.mudou({ recurso: "rotinas", id: req.params.id, op: "removeu" });
+    return { id: req.params.id, removido: true, idLixeira: r.idLixeira };
+  });
+
   app.post<{ Params: { id: string } }>("/api/rotinas/:id/ligar", async (req) => {
     achar(req.params.id);
     return ag.ligar(req.params.id, true);

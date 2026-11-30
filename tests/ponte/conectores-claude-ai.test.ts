@@ -322,3 +322,22 @@ describe("desligar com uma aba aberta (revisão de 29/11)", () => {
     await sse.body?.cancel().catch(() => undefined);
   });
 });
+
+describe("a execução espera os conectores do claude.ai antes de mandar o pedido (uso real, 30/11)", () => {
+  it("o pedido só sai depois que a agenda deixa de estar pending", async () => {
+    const { esperarConectores } = await import("../../ponte/src/motor/claude/motor.ts");
+    let n = 0;
+    const q = { mcpServerStatus: async () => (n++ < 3 ? (n === 1 ? [] : [{ name: "claude.ai Google Calendar", status: "pending" }]) : [AGENDA]) as never };
+    const t0 = Date.now();
+    await esperarConectores(q, 5000);
+    expect(n).toBe(4);
+    expect(Date.now() - t0).toBeLessThan(3000);
+  });
+  it("sem mcpServerStatus (query de teste) ou com prazo curto, não segura", async () => {
+    const { esperarConectores } = await import("../../ponte/src/motor/claude/motor.ts");
+    await esperarConectores({}, 5000);
+    const t0 = Date.now();
+    await esperarConectores({ mcpServerStatus: async () => [] as never }, 300);
+    expect(Date.now() - t0).toBeLessThan(1500);
+  });
+});

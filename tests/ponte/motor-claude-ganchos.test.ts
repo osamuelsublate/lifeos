@@ -110,7 +110,13 @@ describe("motor-claude: os ganchos em options.hooks", () => {
     expect(await chamar(h, pre("Edit", { file_path: join(raiz, "leituras/CLAUDE.md") }))).toEqual(negado);
     expect(await chamar(h, pre("Write", { file_path: join(raiz, ".lifeos/apps/leituras/app.yaml") }))).toEqual(negado);
     expect(await chamar(h, pre("Write", { file_path: join(raiz, ".claude/settings.json") }))).toEqual(negado);
-    expect(await chamar(h, pre("mcp__claude_ai_Google_Calendar__delete_event", { eventId: "e" }))).toEqual(negado);
+    // apagar por conector: num pedido da pessoa vale (decisão de 30/11/2026); numa rotina, a trava nega
+    expect(await chamar(h, pre("mcp__claude_ai_Google_Calendar__delete_event", { eventId: "e" }))).toEqual({});
+    const daRotina = execucao("/leituras");
+    daRotina.execucao.origem = "rotina";
+    daRotina.pedido.origem = "rotina";
+    const hr = criarGanchos({ raiz, ex: daRotina, ctx: { servicos: new Map() }, emitir: () => {} }).PreToolUse![0]!.hooks[0]!;
+    expect(await chamar(hr, pre("mcp__claude_ai_Google_Calendar__delete_event", { eventId: "e" }))).toEqual(negado);
     // o que pode: ler e escrever dentro do cofre (a skill dona na pasta do app)
     expect(await chamar(h, pre("Read", { file_path: join(raiz, "leituras/duna.md") }))).toEqual({});
     expect(await chamar(h, pre("Grep", { pattern: "x" }))).toEqual({});

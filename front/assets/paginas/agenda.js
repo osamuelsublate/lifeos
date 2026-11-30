@@ -27,7 +27,22 @@ const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 const atr = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
 const feitoPasso = (k) => document.dispatchEvent(new CustomEvent('lifeos:feito', { detail: k }));
 const por = (raiz, sel, html) => { const n = raiz.querySelector(sel); if (n && n.__h !== html) { n.innerHTML = html; n.__h = html; } };
-function agoraH() { const n = new Date(), h = n.getHours() + n.getMinutes() / 60; return h >= 7.5 && h <= 21.5 ? h : 10 + 40 / 60; }
+/**
+ * A hora de agora (em horas, 10.5 = 10:30). Com a ponte: o relógio dela, no fuso dela, e `null` fora da grade (a linha
+ * do "agora" não aparece de madrugada). Sem a ponte, o protótipo: fora do horário da grade, as 10:40 dos exemplos.
+ */
+function agoraH() {
+  if (ganchos.ligada) {
+    try {
+      const [h, m] = new Intl.DateTimeFormat('en-GB', { timeZone: loja.estadoDaPonte?.fuso || undefined, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(loja.agora()).split(':').map(Number);
+      const x = h + m / 60;
+      return x >= H0 && x < H1 ? x : null;
+    } catch { /* fuso inválido: o do navegador, abaixo */ }
+  }
+  const n = new Date(), h = n.getHours() + n.getMinutes() / 60;
+  if (ganchos.ligada) return h >= H0 && h < H1 ? h : null;
+  return h >= 7.5 && h <= 21.5 ? h : 10 + 40 / 60;
+}
 const dataCurta = (d) => `${dataDe(d).getDate()} ${MESES[dataDe(d).getMonth()]}`;
 const rotData = (d) => (d === null ? '' : d === HOJE ? 'Hoje' : d === HOJE + 1 ? 'Amanhã' : d === HOJE - 1 ? 'Ontem' : d > HOJE && d <= HOJE + 6 ? cap(DIAS[sem(d)]) : dataCurta(d));
 const dataCheia = (d) => `${SEMANA_CHEIA[sem(d)]}, ${dataDe(d).getDate()} de ${MES_CHEIO[dataDe(d).getMonth()]}`;
@@ -430,7 +445,7 @@ function montar(el, app, vista) {
             return `<div class="agd-bloco ${i.deposito} ${(fim - ini) * ALT < 36 ? 'curto' : ''} ${p && p !== 'criado' ? 'prop' : ''} ${i.conflito ? 'conf' : ''} ${ev && i.ref.pendente ? 'pend' : ''} ${i.feito && tar ? 'feita' : ''}" style="--dc:${corItem(i)};top:${(ini - H0) * ALT}px;height:${Math.max(20, (fim - ini) * ALT - 2)}px;left:calc(${(i.col || 0) * w}% + 2px);width:calc(${w}% - 4px)"
               ${hab ? '' : `role="button" tabindex="0" data-cal="${atr(i.id)}" data-bloco="${atr(i.id)}" data-tour="${p ? 'agd.cal-prop' : 'agd.cal-cartao'}"`} title="${atr(i.titulo)} · ${tipo}${i.rep ? ' · ' + atr(repeticaoTxt(i.ref)) : ''}${ev && i.ref.pendente ? ' · pendente: o Claude ainda não confirmou no Google Agenda' : ''}">
               <b>${tar ? `<i class="agd-chk-mini prio-${i.ref.prioridade || 0}" data-feito="${i.id}" title="${i.feito ? 'Reabrir' : 'Concluir'}"></i>` : ''}<span>${esc(i.titulo)}</span></b><small>${hh(i.ini)}–${hh(fim)}${p === 'aguarda' ? ' · falta o seu ok' : ''}${ev && i.ref.pendente ? ' · pendente' : ''}${ex}</small>${hab ? '' : '<i class="agd-alca" data-alca title="Arraste para mudar a duração"></i>'}</div>`; }).join('')}
-          ${d === HOJE ? `<i class="agd-agora" style="top:${(agora - H0) * ALT}px" title="Agora"></i>` : ''}</div>`).join('')}
+          ${d === HOJE && agora !== null ? `<i class="agd-agora" style="top:${(agora - H0) * ALT}px" title="Agora"></i>` : ''}</div>`).join('')}
       </div></div></div>`;
   }
   function centroCal() {
@@ -517,7 +532,7 @@ function montar(el, app, vista) {
       por(raiz, '#agd-lado', ladoCal());
       const rolo = raiz.querySelector('#agd-sem-rolo'), top = rolo?.scrollTop;
       por(raiz, '#agd-centro', centroCal());
-      const r2 = raiz.querySelector('#agd-sem-rolo'); if (r2) r2.scrollTop = top ?? Math.max(0, (Math.min(agoraH(), 18) - H0 - 2) * ALT);
+      const r2 = raiz.querySelector('#agd-sem-rolo'); if (r2) r2.scrollTop = top ?? Math.max(0, (Math.min(agoraH() ?? 9, 18) - H0 - 2) * ALT);
     } else if (vista === 'habitos') { por(raiz, '#agd-centro', centroHab()); por(raiz, '#agd-det', detHab()); }
     else { por(raiz, '#agd-centro', centroFoco()); por(raiz, '#agd-det', detFoco()); }
   }
@@ -663,7 +678,7 @@ function montar(el, app, vista) {
     if ((x = alvo('[data-cor-lista]'))) { e.preventDefault(); e.stopPropagation(); menuCorLista(x, x.dataset.corLista); return; }
     if ((x = alvo('[data-cor-cal]'))) { e.preventDefault(); e.stopPropagation(); menuCorLista(x, x.dataset.corCal, true); return; }
     if (alvo('#agd-nova-agenda')) { e.preventDefault(); janelaAgenda(); return; }
-    if (alvo('#agd-cal-novo')) { const h = Math.min(H1 - 1, Math.ceil(agoraH() * 2) / 2); janelaCal({ novo: { dia: S.cal.modo === 'dia' ? S.cal.base : HOJE, ini: h, fim: h + 1 } }); return; }
+    if (alvo('#agd-cal-novo')) { const h = Math.min(H1 - 1, Math.ceil((agoraH() ?? 9) * 2) / 2); janelaCal({ novo: { dia: S.cal.modo === 'dia' ? S.cal.base : HOJE, ini: h, fim: h + 1 } }); return; }
     if ((x = alvo('[data-cal]')) && vista === 'cal') { const dz = x.closest('[data-drop-hora], [data-drop-dia]'); janelaCal({ id: x.dataset.cal, de: dz ? +(dz.dataset.dropHora ?? dz.dataset.dropDia) : null }); return; }
     if (vista === 'cal' && (x = alvo('.agd-mes-d')) && !alvo('a, button, .agd-chip')) { janelaCal({ novo: { dia: +x.dataset.dropDia, ini: 9, fim: 10 } }); return; }
     if ((x = alvo('[data-cal]'))) { app.ir('agenda/item/' + x.dataset.cal); return; }
