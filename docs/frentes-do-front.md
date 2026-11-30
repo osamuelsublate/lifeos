@@ -19,6 +19,10 @@ Combinado comum para toda frente que liga uma área do front à ponte. Leia ante
 4. **Data real**: use `loja.hoje()` (a casca), nunca o "26/11/2026" fixo dos dados.
 5. **Sem a ponte** (página aberta por um servidor de arquivos), a área continua funcionando com os dados de exemplo,
    como o protótipo.
+   **Com a ponte, nenhum dado de exemplo**: os arrays de `dados/<area>.js` começam vazios (`ponte.ligada ? [] : [...]`
+   ou esvaziados no fim do módulo), a lista vazia que a ponte devolve continua vazia, e o que a ponte ainda não manda
+   fica vazio, com o estado vazio da tela. Os exemplos do cofre de demonstração chegam pela ponte (a semente), nunca
+   do front. `tests/e2e/vazio-sem-ficticios.spec.ts` varre todas as telas num cofre vazio procurando os exemplos.
 6. **Apague a simulação da área** quando ela estiver ligada (o que o prompt §3.4 item 5 manda), sem tirar do projeto o
    que o motor simulado da ponte usa.
 7. **Onboarding**: o tour da tela continua com cobertura de 100% e descreve o mecanismo real (o arquivo, a rota, a

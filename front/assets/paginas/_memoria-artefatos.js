@@ -142,7 +142,7 @@ export function artefatosDoCofre(ctx) {
     ['sparkle', 'Pelo chat flutuante', 'Aperte / e escreva o que quer ver. No + do chat, escolha "Artefato".'],
     ['file', 'De uma nota', 'Na nota, Pedir ao Claude → Transformar em artefato.'],
     ['list', 'De uma tabela', 'Numa pasta, Virar gráfico: uma coluna das notas vira barras.'],
-    ['zap', 'De uma skill', 'O /check-financas e a Vigia de passagens mantêm os deles vivos.'],
+    ['zap', 'De uma skill', ponte.ligada ? 'Uma skill ou uma rotina (o /check-financas, por exemplo) mantém os seus vivos.' : 'O /check-financas e a Vigia de passagens mantêm os deles vivos.'],
   ];
   const chips = (a, link = true) => {
     const p = publicando(a), aj = ajustando(a);

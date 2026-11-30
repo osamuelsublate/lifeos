@@ -42,7 +42,10 @@ export function acaoDaFerramenta(ferramenta = '', tipo = 'acao', fluxo = '') {
   if (/(move|mover|update|atualizar|patch|reschedule|remarcar)/.test(nome) && /(event|evento|agenda|calendar)/.test(srv + nome)) return D.mover;
   if (/(event|evento|agenda_criar|calendar)/.test(srv + nome)) return D.agendar;
   const doFluxo = ACOES[fluxo] || ACOES[String(fluxo).split(' ')[0]];
-  return doFluxo ? { ...doFluxo } : D.outro;
+  if (!doFluxo) return D.outro;
+  // com a ponte, as notas que a ação muda vêm da execução: as do exemplo (`email/enviados/2026-11.md`) não valem
+  const { memoria, ...semAsNotasDoExemplo } = doFluxo;
+  return LIGADA ? semAsNotasDoExemplo : { ...doFluxo };
 }
 
 // ------------------------------------------------------------------ o rascunho: os campos da `entrada`

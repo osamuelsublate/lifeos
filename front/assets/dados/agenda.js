@@ -62,7 +62,7 @@ const CAMPOS = {
   12: { dominio: 'casa', dia: isoDe(3), inicio: '17:30', fim: '18:15', prazo: 'hoje', ate: 3 },
   13: { dominio: 'estudos', dia: isoDe(5), inicio: '09:00', fim: '10:00' },
 };
-if (!loja.tarefas.some((t) => t.id === 8)) loja.tarefas.push(...NOVAS);
+if (!ponte.ligada && !loja.tarefas.some((t) => t.id === 8)) loja.tarefas.push(...NOVAS);
 for (const t of loja.tarefas) if (CAMPOS[t.id] && t.dominio === undefined) Object.assign(t, CAMPOS[t.id]);
 
 // ------------------------------------------------------------------ a lista de tarefas (no molde dos apps de tarefas): prioridade, tags,
@@ -84,7 +84,7 @@ const MAIS = [
   { id: 27, txt: 'Agendar um café com o Bruno', dominio: 'trabalho', dia: isoDe(8), tags: ['rede'] },
   { id: 28, txt: 'Ligar para a mãe', dominio: 'pessoas', dia: isoDe(6), prioridade: 1 },
 ].map((t) => ({ quando: 'depois', feita: false, ...t }));
-if (!loja.tarefas.some((t) => t.id === 14)) loja.tarefas.push(...MAIS);
+if (!ponte.ligada && !loja.tarefas.some((t) => t.id === 14)) loja.tarefas.push(...MAIS);
 const sub = (...l) => l.map(([txt, f]) => ({ txt, feito: !!f }));
 const DETALHES = {
   1: { prioridade: 3, tags: ['proposta', 'atlas'], sub: sub(['Conferir o escopo das 3 opções', 1], ['Checar o reajuste contra o IPCA', 1], ['Ajustar o prazo de entrega para 15/01'], ['Enviar a versão final até 15:00']) },
@@ -640,3 +640,13 @@ export const PREVIAS = {
   '/pagar-contas': 'Boleto: Condomínio Ed. Aurora\nValor: R$ 742,00 (igual a outubro)\nVencimento: 30/11/2026\nPagar em: 27/11, da conta corrente ····4821',
   '/agendar': 'Evento: Dentista (Dra. Helena)\nQuando: terça, 1 de dezembro, 10:00–11:00\nOnde: Clínica Sorriso, Rua das Flores, 120\nLembrete: 1 hora antes',
 };
+
+// ------------------------------------------------------------------ com a ponte, nada de exemplo
+// Os compromissos, hábitos, conflitos, o foco e os detalhes de tarefa acima são do protótipo. Com a ponte, começam
+// vazios: `clientes/agenda.js` enche com o que vem dela (os conflitos, de `GET /api/conflitos`), e o que ela ainda não
+// mandou fica vazio, com o estado vazio da tela. As agendas (Trabalho, Pessoal…) também vêm da ponte.
+if (ponte.ligada) {
+  for (const arr of [eventos, HABITOS, conflitos, FOCO_LOG]) arr.length = 0;
+  for (const k of Object.keys(EXTRA)) delete EXTRA[k];
+  Object.assign(FOCO_TOTAL, { pomos: 0, minutos: 0, sequencia: 0 });
+}

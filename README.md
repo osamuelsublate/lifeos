@@ -169,7 +169,7 @@ Mais em [`docs/arquitetura.md`](docs/arquitetura.md) §25 e em [`docs/contrato.m
 | `npm test` | A ponte (vitest, `tests/ponte/`): rotas por `app.inject`, cofre temporário, motor simulado. |
 | `npm run lint` | O `tsc` da ponte, sem emitir. |
 | `npm run test:e2e` | Os testes de navegador (Playwright, `tests/e2e/`) contra uma ponte isolada em `127.0.0.1:7740`, com o cofre de demonstração e o motor simulado. Um arquivo: `npm run test:e2e -- calendario`. |
-| `npx playwright test --config tests/e2e/<frente>.config.ts` | Os testes de uma frente, cada arquivo com a sua ponte: `casca`, `claude`, `email`, `entregas` e `acabamento` (a instalação limpa). |
+| `npx playwright test --config tests/e2e/<frente>.config.ts` | Os testes de uma frente, cada arquivo com a sua ponte: `casca`, `claude`, `email`, `entregas`, `acabamento` (a instalação limpa) e `vazio` (o cofre vazio não mostra nada do protótipo, e os conflitos da agenda com eventos de verdade). |
 
 Nenhum teste gasta dinheiro: o motor dos testes é o simulado. O `MotorClaude` de verdade só roda com
 `LIFEOS_TESTE_REAL=1`, com o login do Claude Code da máquina: `tests/ponte/ponte-claude-real.test.ts` sobe a ponte

@@ -965,7 +965,7 @@ async function ponteVoltou() {
 }
 if (LIGADA) ponte.aoMudarConexao((fora) => { desenharForaDoAr(fora); if (fora) foraT = setTimeout(tentarPonte, 3000); else ponteVoltou(); });
 $('#btn-eu').addEventListener('click', (e) => {
-  menu(e.currentTarget, `<h4>você · plano Max</h4>
+  menu(e.currentTarget, `<h4>você${loja.plano.nome ? ` · plano ${esc(loja.plano.nome)}` : ''}</h4>
     <a href="#/insights">${svg('bars')}Uso do plano</a><a href="#/config">${svg('gear')}Configurações</a><a href="#/config/conectores">${svg('link')}Conectores</a><button id="m-guia">${svg('route')}Tour completo</button>
     <hr><button id="m-tema">${svg(temaAtual() === 'escuro' ? 'sol' : 'moon')}Tema ${temaAtual() === 'escuro' ? 'claro' : 'escuro'}</button>
     <button id="m-tour">${svg('ajuda')}Boas-vindas e tour</button><a href="tutorial.html" target="_blank">${svg('book')}Tutorial em página</a>`)

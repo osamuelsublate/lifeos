@@ -457,7 +457,10 @@ function montar(el, app, vista) {
             <button class="agd-hab-chk ${h.hoje ? 'on' : ''}" data-habchk="${h.id}" ${cai ? '' : 'disabled'} title="${cai ? (h.hoje ? 'Desfazer o de hoje' : 'Feito hoje') : 'Não é dia deste hábito'}" data-tour="agd.hab-chk">${svg('check')}</button></div>`; }).join('')}</div></div>`;
   }
   function detHab() {
-    const h = HABITOS.find((x) => x.id === S.hab.sel) || HABITOS[0], n = numerosDoHabito(h);
+    const h = HABITOS.find((x) => x.id === S.hab.sel) || HABITOS[0];
+    // nenhum hábito ainda (um cofre novo): o estado vazio, no lugar do detalhe
+    if (!h) return `<div class="agd-det-vazio">${svg('sprout')}<p>Nenhum hábito ainda. Crie um em “Novo hábito”: cada um vira uma nota em <code>habitos/</code>, e os check-ins, linhas em <code>habitos/registro.jsonl</code>.</p></div>`;
+    const n = numerosDoHabito(h);
     return `<div class="agd-det-barra"><span class="agd-hab-ic g" style="--dc:${cor(h.dominio)}">${svg(h.ic || 'sprout')}</span><b class="agd-hab-nome">${esc(h.nome)}</b><span class="direita"></span>
         <a class="btn-ic nu agd-det-fechar" href="#/agenda/habitos" title="Fechar">${svg('x')}</a></div>
       <div class="agd-det-corpo" data-tour="agd.hab-detalhe">

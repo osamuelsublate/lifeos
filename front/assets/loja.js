@@ -208,6 +208,8 @@ if (!LIGADA) setInterval(() => {
 }, 1000);
 
 // ------------------------------------------------------------------ notificações, tarefas, hábitos, skills, rotinas, uso
+// Os exemplos daqui (e os de dados/*.js) são só do protótipo, sem a ponte. Com ela, tudo começa vazio e a hidratação
+// (`GET /api/estado`) enche: uma lista vazia da ponte continua vazia, e o que a ponte não manda nunca cai num exemplo.
 const notificacoes = LIGADA ? [] : [
   { txt: '<b>SP–Lisboa caiu para R$ 3.480</b><br>Menor preço em 30 dias, abaixo do seu teto', quando: min(213), lida: false, rota: 'entregas/1039' },
   { txt: '<b>Seu resumo de quinta, 26 de novembro</b><br>4 compromissos e prazo da proposta às 15:00', quando: min(94), lida: false, rota: 'entregas/1040' },
@@ -220,7 +222,7 @@ function publicar(run, { quando = Date.now(), lida = false } = {}) {
 }
 function notificar(txt, rota) { notificacoes.unshift({ txt, quando: Date.now(), lida: false, rota }); avisar('notif'); }
 
-const tarefas = [
+const tarefas = LIGADA ? [] : [
   { id: 1, txt: 'Revisar proposta do cliente', quando: 'agora', feita: false },
   { id: 2, txt: 'Pagar boleto do condomínio', quando: 'depois', feita: false },
   { id: 3, txt: 'Ligar para o dentista', quando: 'depois', feita: false },
@@ -229,15 +231,15 @@ const tarefas = [
   { id: 6, txt: 'Responder e-mails', quando: 'depois', feita: true },
   { id: 7, txt: 'Organizar documentos da viagem', quando: 'depois', feita: true },
 ];
-tarefas.push(...tarefasGeradas(1350, 1000, (d) => { const x = new Date(2026, 10, 23 + d); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`; })); // o volume (dados/_volume.js)
+if (!LIGADA) tarefas.push(...tarefasGeradas(1350, 1000, (d) => { const x = new Date(2026, 10, 23 + d); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`; })); // o volume (dados/_volume.js)
 
 // 52 semanas × 7 dias, 0..1 (fração dos 6 hábitos feitos no dia); determinístico
-const habitos = Array.from({ length: 52 }, (_, s) => Array.from({ length: 7 }, (_, d) => {
+const habitos = LIGADA ? Array.from({ length: 52 }, () => Array(7).fill(0)) : Array.from({ length: 52 }, (_, s) => Array.from({ length: 7 }, (_, d) => {
   const v = (Math.sin(s * 1.7 + d * 2.3) + Math.cos(s * 0.6 - d) + 2) / 4;
   const tendencia = 0.1 + s / 75;
   return s === 51 && d > 2 ? 0 : Math.max(0, Math.min(1, v * 0.95 + tendencia * 0.5 - 0.28 - (d > 4 ? 0.16 : 0)));
 }));
-const skills = [
+const skills = LIGADA ? [] : [
   { nome: '/planejar-semana', desc: 'Monta a semana a partir da agenda, das tarefas e dos hábitos', modelo: 'Opus', esforco: 'alto', usos: 48 },
   { nome: '/triagem-email', desc: 'Classifica a caixa e escreve rascunhos de resposta', modelo: 'Haiku', esforco: 'baixo', usos: 212 },
   { nome: '/diario', desc: 'Resume o que você escreveu e acha padrões', modelo: 'Opus', esforco: 'alto', usos: 96 },
@@ -245,17 +247,18 @@ const skills = [
   { nome: '/check-financas', desc: 'Categoriza gastos e fecha a semana', modelo: 'Sonnet', esforco: 'médio', usos: 27 },
   { nome: '/compras', desc: 'Monta a lista e compara preços', modelo: 'Haiku', esforco: 'baixo', usos: 19 },
 ];
-const rotinas = [
+const rotinas = LIGADA ? [] : [
   { nome: 'Resumo do dia', quando: '07:00 · todo dia', proxima: 'amanhã 07:00', tipo: 'ativa' },
   { nome: '/triagem-email', quando: '08:30 · dias úteis', proxima: 'amanhã 08:30', tipo: 'ativa' },
   { nome: 'Vigia de passagens', quando: 'a cada 6 h', proxima: 'hoje 18:00', tipo: 'passiva' },
   { nome: '/check-financas', quando: 'sex 18:00', proxima: 'sex 18:00', tipo: 'ativa' },
   { nome: '/diario', quando: '22:30 · todo dia', proxima: 'hoje 22:30', tipo: 'ativa' },
 ];
-const uso = { semana: 62, gastoSemana: 6.8, teto: 15, mix: [['Haiku', 46, 'haiku'], ['Sonnet', 41, 'sonnet'], ['Opus', 13, 'opus']], cache: 37 };
+const uso = LIGADA ? { semana: 0, gastoSemana: 0, teto: 0, pctDoTeto: 0, mix: [], cache: null, execucoesSemana: 0 } : { semana: 62, gastoSemana: 6.8, teto: 15, mix: [['Haiku', 46, 'haiku'], ['Sonnet', 41, 'sonnet'], ['Opus', 13, 'opus']], cache: 37 };
 // os limites do plano do Claude, como ele mostra: a sessão (janela de 5 h), a semana com todos os modelos e a semana do Opus
-const plano = { nome: 'Max', sessao: { pct: 37, reinicia: Date.now() + (2 * 60 + 14) * 60e3 }, semana: { reinicia: 'seg, 08:00' }, opus: { pct: 22, reinicia: 'seg, 08:00' } };
-Object.defineProperty(plano.semana, 'pct', { get: () => Math.round((uso.gastoSemana / uso.teto) * 100), enumerable: true });
+const janelaVazia = () => ({ pct: null, reinicia: null, status: null });
+const plano = LIGADA ? { nome: '', sessao: janelaVazia(), semana: janelaVazia(), opus: janelaVazia() } : { nome: 'Max', sessao: { pct: 37, reinicia: Date.now() + (2 * 60 + 14) * 60e3 }, semana: { reinicia: 'seg, 08:00' }, opus: { pct: 22, reinicia: 'seg, 08:00' } };
+if (!LIGADA) Object.defineProperty(plano.semana, 'pct', { get: () => Math.round((uso.gastoSemana / uso.teto) * 100), enumerable: true });
 
 // ------------------------------------------------------------------ a ponte: o cache, a forma e as escritas otimistas
 const aprovacoes = []; // `GET /api/estado` → aprovacoes: as pendentes e as últimas resolvidas (a forma da ponte)
