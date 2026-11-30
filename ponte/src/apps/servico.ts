@@ -12,6 +12,7 @@ import { padraoDaFonte, type Registro } from "./consulta.ts";
 import { escreverCsv, lerCsv } from "./csv.ts";
 import { COLUNAS, ErroDeExtrato, juntarNoMes, lerExtrato } from "./importar.ts";
 import { criarLeitor, resolverTela, type BlocoResolvido } from "./resolver.ts";
+import { caminhoDaTela, claudeMdDoAjuste, motivoDoHtmlDaTela, telasDoApp } from "./vista.ts";
 
 /**
  * Os apps do cofre (prompt §8.9): os manifestos de `.lifeos/apps/<slug>/app.yaml`, a tela resolvida, fixar no menu,
@@ -22,6 +23,10 @@ import { criarLeitor, resolverTela, type BlocoResolvido } from "./resolver.ts";
 export interface AppNaLista extends Manifesto {
   /** Quantas notas (e arquivos de dados) a pasta tem. */
   notas: number;
+  /** Tem `vista.html` (a tela desenhada, na origem isolada): o front mostra o iframe no lugar dos blocos. */
+  vista: boolean;
+  /** Tem `widget.html`: o Início mostra o widget desenhado no lugar do de sempre. */
+  widget_vista: boolean;
 }
 
 export interface ManifestoInvalido {
@@ -76,7 +81,7 @@ export function criarServicoApps(ctx: Contexto) {
     for (const s of await slugs()) {
       const v = await lerUm(s);
       if (!v) continue;
-      if (v.ok) apps.push({ ...v.manifesto, notas: await contarNotas(v.manifesto.pasta) });
+      if (v.ok) apps.push({ ...v.manifesto, notas: await contarNotas(v.manifesto.pasta), ...telasDoApp(ctx.config.pastaDoCofre, s) });
       else invalidos.push({ slug: s, motivos: v.motivos });
     }
     // a ordem do índice: a de criação (o mtime do manifesto), com Finanças e Treino na frente quando vêm da demonstração
@@ -101,23 +106,39 @@ export function criarServicoApps(ctx: Contexto) {
     return v.manifesto;
   }
 
-  async function obter(slug: string): Promise<{ manifesto: Manifesto; blocos: BlocoResolvido[]; hoje: string; notas: number }> {
+  async function obter(slug: string): Promise<{ manifesto: Manifesto; blocos: BlocoResolvido[]; hoje: string; notas: number; vista: boolean; widget_vista: boolean }> {
     const m = await manifesto(slug);
     const leitor = criarLeitor(cofre(), m.pasta, hoje());
     const blocos = await resolverTela(m.tela as Bloco[], leitor);
-    return { manifesto: m, blocos, hoje: leitor.hoje, notas: await contarNotas(m.pasta) };
+    return { manifesto: m, blocos, hoje: leitor.hoje, notas: await contarNotas(m.pasta), ...telasDoApp(ctx.config.pastaDoCofre, slug) };
   }
 
-  /** Valida e grava um manifesto (o mesmo que `mcp__lifeos__app_registrar`, para quem está dentro da ponte). */
-  async function registrar(bruto: unknown, claudeMd?: string, autor: Autor = VOCE): Promise<Manifesto> {
-    const v = validarManifesto(bruto);
-    if (!v.ok) throw invalido(`Manifesto recusado: ${v.motivos.join("; ")}.`);
+  /**
+   * Valida e grava um manifesto (o mesmo que `mcp__lifeos__app_registrar`, para quem está dentro da ponte), com a
+   * vista e o widget desenhados, se vierem. Registrar de novo um app que existe atualiza tudo (o `CLAUDE.md` da pasta
+   * também, guardando as regras ensinadas).
+   */
+  async function registrar(bruto: unknown, claudeMd?: string, autor: Autor = VOCE, telas: { vista_html?: string; widget_html?: string } = {}): Promise<Manifesto> {
+    for (const [campo, html] of Object.entries(telas)) {
+      if (html === undefined) continue;
+      const motivo = motivoDoHtmlDaTela(campo, html);
+      if (motivo) throw invalido(motivo);
+    }
     const c = cofre();
+    const slugBruto = bruto && typeof bruto === "object" ? String((bruto as Record<string, unknown>).slug ?? "") : "";
+    const comVista = telas.vista_html !== undefined || (/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slugBruto) && (await c.existe(caminhoDaTela(slugBruto, "vista"))));
+    const v = validarManifesto(bruto && typeof bruto === "object" && comVista ? { ...(bruto as object), vista: true } : bruto);
+    if (!v.ok) throw invalido(`Manifesto recusado: ${v.motivos.join("; ")}.`);
     const caminho = caminhoDoManifesto(v.manifesto.slug);
     const existia = await c.existe(caminho);
     await c.gravarTexto(caminho, escreverYaml(v.manifesto), autor);
-    if (claudeMd?.trim() && !(await c.existe(`${v.manifesto.pasta}CLAUDE.md`))) {
-      await c.gravarTexto(`${v.manifesto.pasta}CLAUDE.md`, claudeMd.endsWith("\n") ? claudeMd : claudeMd + "\n", autor);
+    if (telas.vista_html !== undefined) await c.gravarTexto(caminhoDaTela(v.manifesto.slug, "vista"), telas.vista_html, autor);
+    if (telas.widget_html !== undefined) await c.gravarTexto(caminhoDaTela(v.manifesto.slug, "widget"), telas.widget_html, autor);
+    const doApp = `${v.manifesto.pasta}CLAUDE.md`;
+    if (claudeMd?.trim()) {
+      const atual = await lerTextoSeExiste(c, doApp);
+      if (atual === null) await c.gravarTexto(doApp, claudeMd.endsWith("\n") ? claudeMd : claudeMd + "\n", autor);
+      else if (existia) await c.gravarTexto(doApp, claudeMdDoAjuste(atual, claudeMd), autor);
     }
     emitir(ctx, "apps", existia ? "mudou" : "criou", v.manifesto.slug, v.manifesto);
     return v.manifesto;

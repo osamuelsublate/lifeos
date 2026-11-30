@@ -27,6 +27,8 @@ import { motivoForaDaListaBranca } from "./lista-branca.ts";
 import { caminhoDaSkill, ferramentasDe, NOME_DE_SKILL } from "../../skills/skills.ts";
 import { analisarNota } from "../../cofre/formato.ts";
 import { talvez, type ServicoTarefas } from "./servicos.ts";
+import { caminhoDaTela, claudeMdDoAjuste, gravarNoCofre, motivoDoHtmlDaTela } from "../../apps/vista.ts";
+import { verApp } from "../../apps/ver.ts";
 
 /**
  * O servidor MCP em processo `lifeos` (prompt §6.5), conferido em
@@ -47,6 +49,10 @@ export interface DependenciasDasFerramentas {
   exec: Executor;
   /** Para a data das regras ensinadas. */
   fuso?: string;
+  /** A origem isolada (`http://127.0.0.1:7731`), para o print de `app_ver`. */
+  origemDosArtefatos?: string;
+  /** Carrega o `playwright` para `app_ver` (os testes trocam; sem isto, o import de verdade). */
+  navegador?: () => Promise<unknown>;
 }
 
 type Resultado = { content: Array<{ type: "text"; text: string }>; isError?: boolean };
@@ -193,16 +199,22 @@ export function criarFerramentas(d: DependenciasDasFerramentas): SdkMcpToolDefin
 
   const appRegistrar = tool(
     "app_registrar",
-    "Valida e registra o manifesto de um app (.lifeos/apps/<slug>/app.yaml). Passe o manifesto, ou só o slug se o arquivo já foi escrito.",
+    "Valida e registra o manifesto de um app (.lifeos/apps/<slug>/app.yaml), com a tela e o widget desenhados (vista_html, widget_html). Passe o manifesto, ou só o slug se o arquivo já foi escrito. Registrar de novo um app que existe atualiza o manifesto, o CLAUDE.md da pasta, a vista e o widget.",
     {
       slug: z.string().min(1),
       manifesto: z.record(z.string(), z.unknown()).optional().describe("O manifesto inteiro; sem ele, a ponte lê o app.yaml do slug"),
-      claude_md: z.string().optional().describe("O CLAUDE.md da pasta do app novo (a ponte grava; o Claude não escreve CLAUDE.md)"),
+      claude_md: z.string().optional().describe("O CLAUDE.md da pasta do app (a ponte grava; o Claude não escreve CLAUDE.md). Num app que já existe, troca o de antes e guarda as regras ensinadas"),
+      vista_html: z.string().optional().describe("A tela do app: um documento HTML completo (<!doctype html>…), até 300 KB, sem CDN. Vira .lifeos/apps/<slug>/vista.html"),
+      widget_html: z.string().optional().describe("O widget do Início: um documento HTML completo, até 300 KB. Vira .lifeos/apps/<slug>/widget.html"),
     },
     async (a) =>
       protegido(async () => {
         const caminho = caminhoDoManifesto(a.slug);
         if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(a.slug)) return falha("slug: só minúsculas, números e hífens.");
+        for (const [campo, html] of [["vista_html", a.vista_html], ["widget_html", a.widget_html]] as const) {
+          const motivo = html === undefined ? null : motivoDoHtmlDaTela(campo, html);
+          if (motivo) return falha(`App recusado: ${motivo}`);
+        }
         const abs = join(d.raiz, caminho);
         let bruto: unknown = a.manifesto;
         if (!bruto) {
@@ -213,6 +225,9 @@ export function criarFerramentas(d: DependenciasDasFerramentas): SdkMcpToolDefin
             return falha(`O ${caminho} não é YAML válido: ${e instanceof Error ? e.message : e}.`);
           }
         }
+        // `vista: true` quando há vista (a que vem agora ou a que já estava gravada)
+        const comVista = a.vista_html !== undefined || existsSync(join(d.raiz, caminhoDaTela(a.slug, "vista")));
+        if (bruto && typeof bruto === "object" && !Array.isArray(bruto)) bruto = comVista ? { ...bruto, vista: true } : bruto;
         const v = validarManifesto(bruto);
         if (!v.ok) return falha(`Manifesto recusado: ${v.motivos.join("; ")}.`);
         if (v.manifesto.slug !== a.slug) return falha(`O slug do manifesto (${v.manifesto.slug}) não é o da pasta (${a.slug}).`);
@@ -227,40 +242,68 @@ export function criarFerramentas(d: DependenciasDasFerramentas): SdkMcpToolDefin
           );
         }
         const claudeNoDisco = semCaixa(d.raiz, `${pasta}CLAUDE.md`);
-        if (a.claude_md?.trim() && !claudeNoDisco && pastaNoDisco && ex.execucao.origem !== "voce") {
+        if (a.claude_md?.trim() && !claudeNoDisco && pastaNoDisco && !jaDoApp && ex.execucao.origem !== "voce") {
           return falha(`A pasta ${pastaNoDisco}/ já existe: o CLAUDE.md dela só entra num pedido da pessoa. Use uma pasta nova, ou registre sem claude_md.`);
         }
         const existia = existsSync(abs);
         const texto = escreverYaml(v.manifesto);
         const cofre = talvez<ServicoCofre>(ctx, "cofre");
-        if (cofre) await cofre.gravarTexto(caminho, texto, autor);
-        else {
-          await mkdir(dirname(abs), { recursive: true });
-          await writeFile(abs, texto, "utf8");
-        }
+        await gravarNoCofre(d.raiz, cofre, caminho, texto, autor);
         d.emitir([{ tipo: "arquivo", caminho, op: existia ? "mudou" : "criou" }]);
+        // a vista e o widget: um ajuste troca o arquivo (o commit da execução guarda o de antes)
+        for (const [tela, html] of [["vista", a.vista_html], ["widget", a.widget_html]] as const) {
+          if (html === undefined) continue;
+          const arq = caminhoDaTela(a.slug, tela);
+          const tinha = existsSync(join(d.raiz, arq));
+          await gravarNoCofre(d.raiz, cofre, arq, html, autor);
+          d.emitir([{ tipo: "arquivo", caminho: arq, op: tinha ? "mudou" : "criou" }]);
+        }
         let nota = "";
         if (a.claude_md?.trim()) {
           const doApp = `${v.manifesto.pasta}CLAUDE.md`;
           const absDoApp = join(d.raiz, doApp);
           if (!dentroDoCofre(d.raiz, absDoApp)) return falha("A pasta do app sai do cofre.");
-          if (existsSync(absDoApp)) {
+          if (existsSync(absDoApp) && existia && jaDoApp) {
+            // registrar de novo o mesmo app (a pasta já é dele): o CLAUDE.md novo vale, com as regras ensinadas de antes
+            const atual = await readFile(absDoApp, "utf8");
+            const novo = claudeMdDoAjuste(atual, a.claude_md);
+            if (novo !== atual) {
+              await gravarNoCofre(d.raiz, cofre, doApp, novo, autor);
+              d.emitir([{ tipo: "arquivo", caminho: doApp, op: "mudou" }]);
+            }
+          } else if (existsSync(absDoApp)) {
             if ((await readFile(absDoApp, "utf8")) !== a.claude_md) {
               nota = ` O ${doApp} já existia e não foi trocado (para acrescentar uma regra, use mcp__lifeos__regra_ensinar).`;
             }
           } else {
             const conteudo = a.claude_md.endsWith("\n") ? a.claude_md : a.claude_md + "\n";
-            if (cofre) await cofre.gravarTexto(doApp, conteudo, autor);
-            else {
-              await mkdir(dirname(absDoApp), { recursive: true });
-              await writeFile(absDoApp, conteudo, "utf8");
-            }
+            await gravarNoCofre(d.raiz, cofre, doApp, conteudo, autor);
             d.emitir([{ tipo: "arquivo", caminho: doApp, op: "criou" }]);
           }
         }
         ctx.eventos?.mudou({ recurso: "apps", id: a.slug, op: existia ? "mudou" : "criou", dado: v.manifesto });
-        return ok(`App registrado: ${v.manifesto.nome} (${caminho}).${nota}`);
+        const telas = [a.vista_html !== undefined ? "a vista" : "", a.widget_html !== undefined ? "o widget" : ""].filter(Boolean).join(" e ");
+        const ver = telas ? ` Confira ${telas} com mcp__lifeos__app_ver.` : "";
+        return ok(`App ${existia ? "atualizado" : "registrado"}: ${v.manifesto.nome} (${caminho}${telas ? `, com ${telas}` : ""}).${nota}${ver}`);
       }),
+  );
+
+  // a revisão por print: só lê (abre a origem isolada num Chromium sem janela), então é livre
+  const appVer = tool(
+    "app_ver",
+    "Tira um print da vista (1280 px de largura, até 2400 de altura) ou do widget (o tamanho da grade do Início) de um app, como a pessoa vai ver, e lista os erros do console. Só lê. Sem navegador na máquina, devolve um texto dizendo isso.",
+    {
+      slug: z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, "slug: só minúsculas, números e hífens"),
+      tela: z.enum(["vista", "widget"]),
+      tema: z.enum(["claro", "escuro"]).optional(),
+    },
+    async (a) => {
+      try {
+        return await verApp({ origem: d.origemDosArtefatos, raiz: d.raiz, slug: a.slug, tela: a.tela, ...(a.tema ? { tema: a.tema } : {}), ...(d.navegador ? { carregar: d.navegador } : {}) });
+      } catch (e) {
+        return falha(`Não deu para tirar o print: ${e instanceof Error ? e.message : String(e)}`);
+      }
+    },
   );
 
   const skillGravar = tool(
@@ -406,7 +449,7 @@ export function criarFerramentas(d: DependenciasDasFerramentas): SdkMcpToolDefin
       }),
   );
 
-  return [entregar, notificar, propor, tarefasCriar, tarefasAtualizar, appRegistrar, skillGravar, rotinaCriar, regraEnsinar, acaoResultado, publicar];
+  return [entregar, notificar, propor, tarefasCriar, tarefasAtualizar, appRegistrar, appVer, skillGravar, rotinaCriar, regraEnsinar, acaoResultado, publicar];
 }
 
 /** Os nomes das ferramentas do servidor `lifeos` (sem o prefixo `mcp__lifeos__`). */
@@ -417,6 +460,7 @@ export const FERRAMENTAS_DO_LIFEOS = [
   "tarefas_criar",
   "tarefas_atualizar",
   "app_registrar",
+  "app_ver",
   "skill_gravar",
   "rotina_criar",
   "regra_ensinar",

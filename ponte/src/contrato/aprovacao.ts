@@ -50,6 +50,7 @@ export const SEMPRE_LIVRES = new Set([
   "mcp__lifeos__propor",
   "mcp__lifeos__acao_resultado",
   "mcp__lifeos__rotina_criar", // a ponte força `ligada: false` e confere as colunas
+  "mcp__lifeos__app_ver", // só lê: o print da vista de um app na origem isolada
   "Read",
   "Grep",
   "Glob",
