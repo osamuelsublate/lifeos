@@ -223,7 +223,7 @@ cinza, raio, neve, lua). `titulo` vira o rótulo acessível. Nome desconhecido v
   `pencil`, `refresh`, `file`, `fileup`, `copy`, `external`, `lotus`, `drop`, `bed`, `sparkle`, `send`, `chevdown`,
   `chevright`, `arrowleft`, `menu`, `home`, `laptop`, `branch`, `database`, `coins`, `trend`, `card`, `flask`,
   `notebook`, `chef`, `route`, `user`, `gear`, `play`, `dots`, `clock`, `hex`, `cube`, `list`, `apps`, `monitor`,
-  `board`, `hook`, `pctimg`, `doc`, `dash`, `shuffle`, `mic`, `wave`, `at`, `tag`, `trash`, `link`, `pulso`, `ajuda`,
+  `board`, `hook`, `pctimg`, `doc`, `dash`, `shuffle`, `mic`, `wave`, `at`, `tag`, `trash`, `link`, `video`, `pulso`, `ajuda`,
   `plus`, `minus`, `arrowup`, `list2`. `K.icone(lifeos.app.icone)` desenha o ícone do app.
 
 ## A API `K` (kit.js)

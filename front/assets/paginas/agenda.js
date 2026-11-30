@@ -441,7 +441,7 @@ function montar(el, app, vista) {
           ${blocos.map((i) => { const fim = Math.min(H1, i.fim ?? i.ini + 0.5), ini = Math.max(H0, i.ini), w = 100 / (i.cols || 1), ev = i.deposito === 'evento';
             const p = ev ? estadoProposta(i.ref) : null, selv = S.cal.sel === String(i.id);
             const hab = i.deposito === 'habito', tar = i.deposito === 'tarefa', tipo = hab ? 'hábito' : tar ? 'tarefa' : p ? 'proposta do Claude' : 'evento';
-            const ex = [i.rep ? svg('repetir') : '', ev && i.ref.link ? svg('link') : '', ev && pessoasDe(i.ref).length ? svg('users') : '', i.ref.anexos?.length ? svg('fileup') : ''].join('');
+            const ex = [i.rep ? svg('repetir') : '', ev && /^https?:\/\//i.test(i.ref.link || '') ? `<a class="agd-entrar" data-entrar href="${atr(i.ref.link)}" target="_blank" rel="noopener" title="Entrar na chamada: ${atr(i.ref.link)}">${svg('video')}</a>` : ev && i.ref.link ? svg('link') : '', ev && pessoasDe(i.ref).length ? svg('users') : '', i.ref.anexos?.length ? svg('fileup') : ''].join('');
             return `<div class="agd-bloco ${i.deposito} ${(fim - ini) * ALT < 36 ? 'curto' : ''} ${p && p !== 'criado' ? 'prop' : ''} ${i.conflito ? 'conf' : ''} ${ev && i.ref.pendente ? 'pend' : ''} ${i.feito && tar ? 'feita' : ''}" style="--dc:${corItem(i)};top:${(ini - H0) * ALT}px;height:${Math.max(20, (fim - ini) * ALT - 2)}px;left:calc(${(i.col || 0) * w}% + 2px);width:calc(${w}% - 4px)"
               ${hab ? '' : `role="button" tabindex="0" data-cal="${atr(i.id)}" data-bloco="${atr(i.id)}" data-tour="${p ? 'agd.cal-prop' : 'agd.cal-cartao'}"`} title="${atr(i.titulo)} · ${tipo}${i.rep ? ' · ' + atr(repeticaoTxt(i.ref)) : ''}${ev && i.ref.pendente ? ' · pendente: o Claude ainda não confirmou no Google Agenda' : ''}">
               <b>${tar ? `<i class="agd-chk-mini prio-${i.ref.prioridade || 0}" data-feito="${i.id}" title="${i.feito ? 'Reabrir' : 'Concluir'}"></i>` : ''}<span>${esc(i.titulo)}</span></b><small>${hh(i.ini)}–${hh(fim)}${p === 'aguarda' ? ' · falta o seu ok' : ''}${ev && i.ref.pendente ? ' · pendente' : ''}${ex}</small>${hab ? '' : '<i class="agd-alca" data-alca title="Arraste para mudar a duração"></i>'}</div>`; }).join('')}
@@ -679,6 +679,7 @@ function montar(el, app, vista) {
     if ((x = alvo('[data-cor-cal]'))) { e.preventDefault(); e.stopPropagation(); menuCorLista(x, x.dataset.corCal, true); return; }
     if (alvo('#agd-nova-agenda')) { e.preventDefault(); janelaAgenda(); return; }
     if (alvo('#agd-cal-novo')) { const h = Math.min(H1 - 1, Math.ceil((agoraH() ?? 9) * 2) / 2); janelaCal({ novo: { dia: S.cal.modo === 'dia' ? S.cal.base : HOJE, ini: h, fim: h + 1 } }); return; }
+    if (alvo('[data-entrar]')) return; // o link da chamada abre numa aba nova, sem abrir o evento
     if ((x = alvo('[data-cal]')) && vista === 'cal') { const dz = x.closest('[data-drop-hora], [data-drop-dia]'); janelaCal({ id: x.dataset.cal, de: dz ? +(dz.dataset.dropHora ?? dz.dataset.dropDia) : null }); return; }
     if (vista === 'cal' && (x = alvo('.agd-mes-d')) && !alvo('a, button, .agd-chip')) { janelaCal({ novo: { dia: +x.dataset.dropDia, ini: 9, fim: 10 } }); return; }
     if ((x = alvo('[data-cal]'))) { app.ir('agenda/item/' + x.dataset.cal); return; }

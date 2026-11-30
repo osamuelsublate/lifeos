@@ -122,6 +122,31 @@ describe("cada arquivo do espelho vale para o seu mês (uso real, 30/11: tudo ap
   });
 });
 
+describe("o link da chamada do Google (uso real, 30/11: nenhum evento mostrava o Meet)", () => {
+  const base = { origem: "google", agenda: "primary", titulo: "Abertura", inicio: "2026-11-30T09:00:00-03:00", fim: "2026-11-30T09:30:00-03:00", dia_todo: false };
+  it("vem do `conferenceUrl`, do `hangoutLink` ou do `conferenceData`; o `location` vira local; o `link` gravado vence", async () => {
+    await escreverArquivo(
+      m.raiz,
+      "agenda/espelho/2026-11.json",
+      espelho("2026-11", [
+        { ...base, id: "g-a", conferenceUrl: "https://meet.google.com/aaa-bbbb-ccc", location: "Sala 2" },
+        { ...base, id: "g-b", hangoutLink: "https://meet.google.com/bbb-cccc-ddd" },
+        { ...base, id: "g-c", conferenceData: { solutionName: "Zoom", entryPoints: [{ entryPointType: "phone", uri: "tel:+551100" }, { entryPointType: "video", uri: "https://zoom.us/j/1" }] } },
+        { ...base, id: "g-d", link: "https://meet.google.com/ddd", conferenceUrl: "https://meet.google.com/outro" },
+        { ...base, id: "g-e", link: null, conferenceUrl: "javascript:alert(1)" },
+      ]),
+    );
+    const l = (await m.pedir("GET", "/api/agenda/eventos?de=2026-11-30&ate=2026-11-30")).corpo as Array<Record<string, unknown>>;
+    const por = Object.fromEntries(l.map((e) => [e.id, e]));
+    expect(por["g-a"]).toMatchObject({ link: "https://meet.google.com/aaa-bbbb-ccc", local: "Sala 2" });
+    expect(por["g-b"]!.link).toBe("https://meet.google.com/bbb-cccc-ddd");
+    expect(por["g-c"]!.link).toBe("https://zoom.us/j/1");
+    expect(por["g-d"]!.link).toBe("https://meet.google.com/ddd");
+    expect(por["g-e"]!.link).toBeNull();
+    expect(por["g-a"]).not.toHaveProperty("conferenceUrl");
+  });
+});
+
 describe("item 8: série do Google com 'todos', arrastando uma ocorrência", () => {
   it("move a série pelo deslocamento, sem trazer o começo da série para a ocorrência", async () => {
     await escreverArquivo(m.raiz, "agenda/espelho/2026-12.json", espelho("2026-12", [{ ...daily, repete: { freq: "semanal", intervalo: 1, dias: ["qua"] }, rrule: null, inicio: "2026-12-02T09:00:00-03:00", fim: "2026-12-02T09:15:00-03:00" }]));

@@ -223,6 +223,21 @@ export function novoTempo(base: Tempo | null, e: EntradaEvento, fuso: string): T
 
 // ------------------------------------------------------------------ eventos: leitura
 
+/**
+ * O link da chamada e o local, se o espelho trouxe os campos como o Google dá (`conferenceUrl`, `hangoutLink`,
+ * `conferenceData`, `location`) em vez de `link` e `local` (uso real, 30/11: nenhum evento mostrava o Meet). Só um
+ * `http(s)`; os campos do Google saem do evento.
+ */
+export function linkELocalDoGoogle(fm: Record<string, unknown>): void {
+  const http = (v: unknown) => (typeof v === "string" && /^https?:\/\//i.test(v.trim()) ? v.trim() : null);
+  const cd = fm.conferenceData && typeof fm.conferenceData === "object" ? (fm.conferenceData as Record<string, unknown>) : null;
+  const entradas = Array.isArray(cd?.entryPoints) ? (cd.entryPoints as Array<Record<string, unknown>>) : [];
+  const video = (cd?.videoEntryPoint as Record<string, unknown> | undefined)?.uri ?? entradas.find((e) => e?.entryPointType === "video")?.uri;
+  if (!http(fm.link)) fm.link = http(fm.conferenceUrl) ?? http(fm.hangoutLink) ?? http(video) ?? (typeof fm.link === "string" && fm.link.trim() ? fm.link : null);
+  if (!(typeof fm.local === "string" && fm.local.trim()) && typeof fm.location === "string" && fm.location.trim()) fm.local = fm.location.trim();
+  for (const k of ["conferenceUrl", "hangoutLink", "conferenceData", "location"]) delete fm[k];
+}
+
 /** Um evento lido (do `.md` local ou do espelho), antes de virar a forma da API. */
 export interface EventoLido {
   fm: Record<string, unknown>;
@@ -466,6 +481,7 @@ export function criarServicoAgenda(ctx: Contexto) {
         if (!x || typeof x !== "object") continue;
         const fm = normalizarValor({ tipo: "evento", origem: "google", ...(x as Record<string, unknown>) }) as Record<string, unknown>;
         if (!fm.id || !fm.inicio) continue;
+        linkELocalDoGoogle(fm);
         const corpo = String(fm.descricao ?? fm.desc ?? "");
         delete fm.descricao;
         delete fm.desc;

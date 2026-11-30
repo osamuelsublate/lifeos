@@ -416,6 +416,9 @@
 .agd-bloco b span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .agd-bloco small { display: flex; align-items: center; gap: 4px; }
 .agd-bloco small .ic { width: 11px; height: 11px; }
+.agd-bloco .agd-entrar { display: inline-flex; align-items: center; color: var(--link, var(--marca)); border-radius: 4px; padding: 1px; }
+.agd-bloco .agd-entrar:hover { background: var(--bg-sutil); }
+.agd-bloco .agd-entrar .ic { width: 12px; height: 12px; }
 .agd-bloco.evento { background: color-mix(in srgb, var(--dc) 26%, var(--bg)); }
 .agd-bloco.evento:hover, .agd-bloco.tarefa:hover { filter: brightness(1.08); }
 .agd-bloco.tarefa { cursor: pointer; background: var(--bg); border: 1px solid color-mix(in srgb, var(--dc) 70%, transparent); border-left: 3px solid var(--dc); }

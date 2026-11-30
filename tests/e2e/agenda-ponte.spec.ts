@@ -121,6 +121,36 @@ test("um evento do Google sem conector volta para o horário de antes, com o avi
   expect(acoes.acoes).toEqual([]);
 });
 
+test("o link da chamada do Google aparece no cartão e abre numa aba, sem abrir o evento", async ({ page, context }) => {
+  const pasta = join(ponte.cofre, "agenda", "espelho");
+  mkdirSync(pasta, { recursive: true });
+  writeFileSync(
+    join(pasta, `${hoje.slice(0, 7)}.json`),
+    JSON.stringify({
+      atualizado: new Date().toISOString(),
+      agendas: [{ id: "google-principal", nome: "Google", cor: "#1a73e8", externo_id: "primary" }],
+      eventos: [
+        // como o Google dá (o espelho antigo gravava `link: null` e o Meet ficava de fora)
+        { id: "g-meet", agenda: "google-principal", titulo: "Abertura da semana", inicio: `${hoje}T14:00:00-03:00`, fim: `${hoje}T15:00:00-03:00`, externo_id: "meet1", link: null, conferenceUrl: "https://meet.google.com/abc-defg-hij" },
+      ],
+    }),
+  );
+  await grade(page, `agenda/dia/${hoje}`);
+  const entrar = page.locator('[data-bloco="g-meet"] a[data-entrar]');
+  await expect(entrar).toHaveAttribute("href", "https://meet.google.com/abc-defg-hij");
+  await expect(entrar).toHaveAttribute("target", "_blank");
+  // a aba nova não sai daqui: só confere que o clique pede a aba e não abre a janela do evento
+  await context.route("https://meet.google.com/**", (r) => r.fulfill({ status: 200, body: "ok" }));
+  const [aba] = await Promise.all([context.waitForEvent("page"), entrar.click()]);
+  await aba.close();
+  await expect(page.locator("#agd-jc-tipo")).toHaveCount(0);
+  // o cartão abre o evento, com o link no campo e o "Abrir"
+  await page.locator('[data-bloco="g-meet"] b').click();
+  await expect(page.locator("#agd-jc-link")).toHaveValue("https://meet.google.com/abc-defg-hij");
+  await expect(page.locator("#agd-jc-abrir")).toBeVisible();
+  await page.keyboard.press("Escape");
+});
+
 test("mudar uma série pergunta o alcance: só este, este e os seguintes, todos", async ({ page }) => {
   const seg = segundaDe(hoje);
   const s = await ponte.api("POST", "/api/agenda/eventos", { titulo: "Corrida", agenda: "pessoal", data: seg, ini: 7, fim: 8, rep: { freq: "dia", cada: 1 } });
