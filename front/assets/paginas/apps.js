@@ -45,7 +45,7 @@ export function perguntasDe(p) {
 const lista = (v) => (Array.isArray(v) ? v : v ? [v] : []);
 const ICONES_DO_RESUMO = [[/pasta/, 'pasta'], [/onde vem|fonte/, 'database'], [/tela/, 'monitor'], [/skill/, 'zap'], [/quando|roda/, 'clock'], [/ok|aprova/, 'shield'], [/inicio|widget/, 'dash']];
 
-export function novoApp(app, inicial = '') {
+export function novoApp(app, inicial = '', { execucao: retomar = null } = {}) {
   const { loja, svg, esc } = app;
   // A janela fica aberta do assunto até o app pronto: depois de "Criar o app" ela mostra o que o Claude está fazendo,
   // e uma pergunta nova dele (o human in the loop da construção) aparece aqui mesmo. Fechada no meio da construção, a
@@ -68,6 +68,14 @@ export function novoApp(app, inicial = '') {
     desenhar();
   }
   const aberta = () => !!j?.el.isConnected;
+  /** Retomar uma execução `/criar-app` já em andamento (a página foi recarregada): o SSE manda o histórico desde o começo. */
+  function retomarExecucao(id) {
+    const ex = loja.execucoes?.find?.((r) => String(r.id) === String(id));
+    const assunto = String(ex?.titulo || '').replace(/^\/criar-app\s*/, '').trim();
+    hist.push({ q: PRIMEIRA, v: assunto, dito: assunto });
+    exec = { r: ex || { id }, id: String(id) };
+    pararSse = ponte.execucao(String(id), aoEvento);
+  }
   const hist = [];      // [{ q, v, dito }]: o que já foi respondido, na ordem
   const refazer = [];   // o que "Voltar" tirou: o de cima é a pergunta mostrada de novo
   let pend = null;      // a pergunta que o Claude está esperando: { id, qs, k, respostas }
@@ -100,7 +108,12 @@ export function novoApp(app, inicial = '') {
       pend = { id: ev.id, qs: perguntasDe(ev.perguntas), k: 0, respostas: {} }; if (!pend.qs.length) pend = null; parou = null;
       if (pend && criou && !aberta()) { montar(); app.toast('O Claude precisa de uma resposta sua para terminar o app.', 6000); return; }
     }
-    else if (ev.tipo === 'resposta' && pend?.id === ev.pergunta) pend = null; // respondida (aqui, ou em outra aba)
+    else if (ev.tipo === 'resposta' && pend?.id === ev.pergunta) {
+      // respondida em outro lugar (ou o histórico de uma janela retomada): vira conversa, e o "Criar o app" marca a construção
+      const ans = ev.respostas?.answers ?? {};
+      for (const q of pend.qs) { const v = ans[q.question]; if (v === undefined) continue; hist.push({ q, v, dito: lista(v).join(', ') }); if (q.tipo === 'resumo' && sem(lista(v)[0]) === 'criar o app') criou = true; }
+      pend = null;
+    }
     else if (ev.tipo === 'etapa_linha' && criou && ev.linha) { feito.push(String(ev.linha)); if (feito.length > 40) feito.shift(); }
     else if (ev.tipo === 'estado' && ['erro', 'cancelado', 'interrompida'].includes(ev.estado)) { pend = null; parou = ev.erro || (ev.estado === 'cancelado' ? 'A execução foi cancelada.' : 'A execução parou.'); }
     else if (ev.tipo === 'fim') {
@@ -233,7 +246,20 @@ export function novoApp(app, inicial = '') {
     desenhar();
   }
   function aoTeclar(e) { if (e.key === 'Enter' && !e.shiftKey && e.target.id === 'ap-desc') { e.preventDefault(); enviarCaixa(); } }
+  if (retomar) retomarExecucao(retomar);
   montar();
+}
+
+/**
+ * Ao abrir o LifeOS: um "Novo app" ainda em andamento (a página foi recarregada no meio da entrevista ou da
+ * construção) reabre a janela, com a conversa até ali, para uma pergunta do Claude não ficar presa.
+ */
+export function retomarNovoAppPendente(app) {
+  // rodando também: a pergunta pode chegar depois de recarregar, e sem a janela ninguém a veria
+  const ex = (app.loja.execucoes || []).find((r) => ['fila', 'rodando', 'aguardando'].includes(r.estado) && /^\/criar-app\b/.test(String(r.fluxo || r.titulo || '')) && !r.aprovacao);
+  if (!ex || document.querySelector('#ap-passo')) return false;
+  novoApp(app, '', { execucao: ex.id });
+  return true;
 }
 
 // ====================================================================================================== índice

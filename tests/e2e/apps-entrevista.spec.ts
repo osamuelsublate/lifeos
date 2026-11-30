@@ -119,3 +119,25 @@ test("uma pergunta do Claude na construção aparece na mesma janela, e ela volt
   const ex = ((await ponte.api("GET", "/api/execucoes?limite=5")) as Array<{ titulo: string; estado: string }>).find((e) => e.titulo.startsWith("/criar-app Clima"));
   expect(ex?.estado).toBe("feito");
 });
+
+test("recarregar a página no meio da construção: a janela volta com a conversa e a pergunta", async ({ page }) => {
+  await abrir(page, "apps");
+  await page.click("#ap-novo");
+  await page.fill("#ap-desc", "Clima: outra previsão, para recarregar");
+  await page.keyboard.press("Enter");
+  await expect(ultima(page)).toContainText("Certo, um app de");
+  for (let i = 0; i < 12 && (await passo(page).textContent()) !== "resumo"; i++) {
+    await expect(page.locator(".ent-pensa")).toHaveCount(0);
+    const decide = page.locator("[data-decide]");
+    if (await decide.count()) await decide.click();
+    else await page.click("#ap-responder");
+  }
+  await page.click("#ap-criar");
+  await expect(passo(page)).toHaveText("criando");
+  await page.reload();
+  // a janela volta sozinha: primeiro com a conversa, depois com a pergunta da construção
+  await expect(page.locator(".ent-msg.eu").first()).toContainText("Clima: outra previsão", { timeout: 20000 });
+  await expect(passo(page)).toHaveText("criando · o Claude precisa de você", { timeout: 20000 });
+  await page.locator("[data-op]", { hasText: "Rotinas pedindo ok" }).click();
+  await expect(passo(page)).toHaveText("pronto", { timeout: 30000 });
+});
