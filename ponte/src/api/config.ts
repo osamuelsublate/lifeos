@@ -84,7 +84,15 @@ const rotas: ModuloDeRotas = (app, ctx) => {
       case "permissoes":
         return lerPermissoes(ctx);
       case "tetos":
-        return { ...c.tetos, uso: uso.tetos(), rotinasDoCofre: uso.rotinasDoAgendador().map((r) => ({ ...r, teto: uso.tetoDaRotina(r.id, c) })), avisoDoArquivo, estimativa: true, moeda: "USD" };
+        return {
+          ...c.tetos,
+          unidade: "pct_semana",
+          uso: uso.tetos(),
+          rotinasDoCofre: uso.rotinasDoAgendador().map((r) => ({ ...r, teto: uso.tetoDaRotina(r.id, c), proprio: typeof c.tetos.rotinasPct[r.id] === "number" })),
+          limites: uso.limites(),
+          conversao: uso.conversao(),
+          avisoDoArquivo,
+        };
       default:
         return { ...c[secao], avisoDoArquivo };
     }
@@ -134,14 +142,14 @@ const rotas: ModuloDeRotas = (app, ctx) => {
       }
       return ler("notificacoes");
     }
-    if (secao === "tetos" && corpo.rotinas !== undefined) {
+    if (secao === "tetos" && corpo.rotinasPct !== undefined) {
       // as rotinas entram por cima das que já estão (`null` tira o teto próprio da rotina)
-      const atual = { ...configDoCofre(ctx).tetos.rotinas } as Record<string, number>;
-      for (const [k, v] of Object.entries(z.record(z.string(), z.number().nullable()).parse(corpo.rotinas))) {
+      const atual = { ...configDoCofre(ctx).tetos.rotinasPct } as Record<string, number>;
+      for (const [k, v] of Object.entries(z.record(z.string(), z.number().nullable()).parse(corpo.rotinasPct))) {
         if (v === null) delete atual[k];
         else atual[k] = v;
       }
-      corpo.rotinas = atual;
+      corpo.rotinasPct = atual;
     }
     if (!(secao in SECOES_DO_ARQUIVO)) throw naoAchou("Seção desconhecida.");
     await gravarSecao(ctx, secao as SecaoDoArquivo, corpo);

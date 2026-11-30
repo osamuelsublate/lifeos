@@ -96,12 +96,12 @@ describe("as seções", () => {
   });
 
   it("tetos e modelos: validados e gravados", async () => {
-    const r = await m.pedir("PUT", "/api/config/tetos", { porSemana: 7.5, aviso: 90, rotinas: { "resumo-do-dia": 2 } });
+    const r = await m.pedir("PUT", "/api/config/tetos", { semanaPct: 70, porExecucaoPct: 2.5, rotinasPct: { "resumo-do-dia": 5 } });
     expect(r.status).toBe(200);
-    expect(r.corpo).toMatchObject({ porSemana: 7.5, aviso: 90, rotinas: { "resumo-do-dia": 2 }, estimativa: true });
-    expect((await m.pedir("GET", "/api/estado")).corpo.uso.teto).toBe(7.5);
-    expect((await m.pedir("PUT", "/api/config/tetos", { aviso: 30 })).status).toBe(400);
-    expect((await m.pedir("PUT", "/api/config/tetos", { porSemana: -1 })).status).toBe(400);
+    expect(r.corpo).toMatchObject({ semanaPct: 70, porExecucaoPct: 2.5, rotinasPct: { "resumo-do-dia": 5 }, unidade: "pct_semana" });
+    expect((await m.pedir("GET", "/api/estado")).corpo.uso.teto).toBe(70);
+    expect((await m.pedir("PUT", "/api/config/tetos", { semanaPct: 130 })).status).toBe(400);
+    expect((await m.pedir("PUT", "/api/config/tetos", { porExecucaoPct: -1 })).status).toBe(400);
     const mo = await m.pedir("PUT", "/api/config/modelos", { padrao: "haiku", regras: [{ alvo: "/diario", modelo: "opus", esforco: "high" }] });
     expect(mo.corpo).toMatchObject({ padrao: "haiku", regras: [{ alvo: "/diario", modelo: "opus" }] });
     expect((await m.pedir("PUT", "/api/config/modelos", { regras: [{ alvo: "/x", modelo: "gpt" }] })).status).toBe(400);
@@ -110,8 +110,8 @@ describe("as seções", () => {
 
   it("um .lifeos/config.json quebrado: a leitura vale os padrões e a escrita dá 409", async () => {
     escrever(m.cofre, ".lifeos/config.json", "{ nada");
-    expect((await m.pedir("GET", "/api/config/tetos")).corpo).toMatchObject({ porSemana: 10 });
-    expect((await m.pedir("PUT", "/api/config/tetos", { porSemana: 3 })).status).toBe(409);
+    expect((await m.pedir("GET", "/api/config/tetos")).corpo).toMatchObject({ semanaPct: 80 });
+    expect((await m.pedir("PUT", "/api/config/tetos", { semanaPct: 3 })).status).toBe(409);
   });
 });
 
