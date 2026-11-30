@@ -86,7 +86,8 @@ export async function verApp(o: OpcoesDoVer): Promise<ResultadoDoVer> {
     let total = altura0;
     if (o.tela === "vista") {
       // como o iframe do app, que cresce até a altura do conteúdo (o kit manda a altura): até 2400 px
-      total = Number(await pagina.evaluate("Math.ceil(Math.max(document.documentElement.scrollHeight, document.body ? document.body.scrollHeight : 0))")) || altura0;
+      // a altura do conteúdo (não a da janela): a do <html> e a do <body>, a maior
+      total = Number(await pagina.evaluate("Math.ceil(Math.max(document.documentElement.getBoundingClientRect().height, document.body ? document.body.scrollHeight : 0))")) || altura0;
       altura = Math.max(120, Math.min(ALTURA_MAXIMA_DA_VISTA, total));
       if (altura !== altura0) {
         await pagina.setViewportSize({ width: largura, height: altura });
