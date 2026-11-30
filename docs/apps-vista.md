@@ -16,8 +16,9 @@ A vista roda na **origem isolada** (`127.0.0.1:<LIFEOS_PORTA_ARTEFATOS>`, padrã
   'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; frame-src
   'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors http://127.0.0.1:<porta do app>;
   sandbox allow-scripts`.
-- Os dados chegam **injetados pela ponte** no momento do pedido (como no artefato vivo): só as notas da `pasta` do app
-  (até 200 arquivos `.md/.csv/.json/.jsonl/.txt`, sem ocultos e sem `CLAUDE.md`). Nada de `fetch`.
+- Os dados chegam **injetados pela ponte** no momento do pedido (como no artefato vivo): só as notas da `pasta` do app,
+  em todos os níveis (até 200 arquivos `.md/.csv/.json/.jsonl/.txt`, os mais recentes se houver mais; sem ocultos e sem
+  `CLAUDE.md`). Nada de `fetch`. `lifeos.notas('clima/2026/')` (uma subpasta, com a barra) devolve as de dentro.
 - A vista **pede** ações por `postMessage` ao app; o app confere (a mensagem vem do `contentWindow` daquele iframe, a
   ação é da lista fechada, a skill é do app, a nota é da pasta do app) e só então age. A vista não age sozinha.
 
@@ -30,8 +31,15 @@ A vista roda na **origem isolada** (`127.0.0.1:<LIFEOS_PORTA_ARTEFATOS>`, padrã
 | `.lifeos/apps/<slug>/widget.html` | o widget do Início (opcional; sem ele, o widget de sempre) |
 
 O Claude **não escreve em `.lifeos/`**: a vista e o widget entram pela ferramenta `mcp__lifeos__app_registrar`
-(campos `vista_html` e `widget_html`, até 300 KB cada). Registrar de novo um app que já existe atualiza o manifesto, a
-vista e o widget (é assim que um ajuste vira versão nova: o git guarda as anteriores).
+(campos `vista_html` e `widget_html`, até 300 KB cada, documentos HTML completos: com `<!doctype` ou `<html`; senão a
+ferramenta recusa e diz o motivo). Registrar de novo um app que já existe atualiza o manifesto, o `CLAUDE.md` da pasta
+(as "Regras ensinadas" do antigo continuam, se o novo não trouxer a seção), a vista e o widget (é assim que um ajuste
+vira versão nova: o git guarda as anteriores). Sem `vista_html`, a vista que já estava fica (e o `vista: true` também).
+
+Num app com vista, a `tela:` de blocos do manifesto pode vir vazia (sem vista, continua exigindo ao menos um bloco).
+`skills:` (opcional) lista as outras skills do app que a vista pode pedir com `lifeos.rodar`. `GET /api/apps` e
+`GET /api/apps/<slug>` dizem `vista` e `widget_vista` (booleanos, pelo arquivo no disco), para o front saber se mostra
+o iframe.
 
 ## As rotas na origem isolada
 
