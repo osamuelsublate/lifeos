@@ -60,7 +60,7 @@ A exceção registrada: uma ação no Google é A na tela e B por baixo (seção
 | Perguntas do Claude | `AskUserQuestion` | Botões no chat (pedido seu) ou um item em Aprovações (rotina). |
 | Rotinas | (nada no SDK) | O agendador da própria ponte (croner), lendo `.lifeos/rotinas/*.yaml`. |
 | Conectores | MCP (os conectores do claude.ai e o `.mcp.json`) | Carregados pelo SDK com o login claude.ai; descobertos no `system/init`. |
-| Uso do plano | `total_cost_usd`, `modelUsage`, `rate_limit_event` | Custo estimado por execução; percentuais do plano só com `rate_limit_event`. |
+| Uso do plano | o método de uso do SDK (`/usage`), `total_cost_usd`, `modelUsage`, `rate_limit_event` | As janelas do plano em % (lidas sem chamar o modelo); o ≈% de cada execução pela diferença antes/depois; o custo estimado como dado secundário; `rate_limit_event` quando o SDK não tem o método. |
 | Tetos | `maxBudgetUsd`, `maxTurns` | O menor teto que sobra (Configurações → Tetos), em toda execução. |
 | Modelos | `model`, `effort` | Os de quem dispara (o chat, a rotina), com o roteador de Configurações → Modelos. |
 
@@ -181,13 +181,15 @@ toda execução. Cada ferramenta é validada pela ponte e grava como "o Claude, 
 
 ## 11. Uso, tetos e modelos
 
-- **Uso**: o custo de cada execução é o `total_cost_usd` do SDK (uma estimativa a preço de lista, não cobrança; numa
-  sessão retomada, a diferença para o acumulado), com os tokens e o `modelUsage` por modelo. Insights e Tetos mostram
-  dólares rotulados como estimativa. Os **percentuais do plano** (sessão de 5 h, semana, Opus) só aparecem quando o
-  Claude Code manda `rate_limit_event`; sem ele, um traço com a explicação. Nunca um percentual inventado.
-- **Tetos** (`.lifeos/config.json`): por execução, por semana e por rotina no mês. O que não cabe não começa e vira
-  entrega `problema`; o que começa leva no `maxBudgetUsd` o menor teto que sobra; `error_max_budget_usd` vira
-  `problema`. O aviso sai a 80% (configurável) e ao estourar, uma vez por teto e período.
+- **Uso**: em **% do plano**, como o plano mede. As janelas (sessão de 5 h, semana, por modelo) vêm do método de uso
+  do SDK (`usage_EXPERIMENTAL_…({ skipBehaviors: true })`, o mesmo do `/usage`), chamado num Claude Code aberto sem
+  mensagem: o modelo não é chamado. O de cada execução é a diferença antes/depois (≈). O custo (`total_cost_usd`,
+  estimativa a preço de lista; numa sessão retomada, a diferença para o acumulado), os tokens e o `modelUsage` ficam
+  como dado secundário. Sem o método, as janelas vêm do `rate_limit_event`. Detalhes: arquitetura §22.3.
+- **Tetos** (`.lifeos/config.json`), em % da semana: por execução, a semana (pausar ou avisar) e por rotina. Com
+  pausar, o que começaria com a semana no teto não começa e vira entrega `problema`; o que começa leva no
+  `maxBudgetUsd` o teto por execução convertido de % em US$ pela razão do histórico (sem histórico, um teto em US$);
+  `error_max_budget_usd` vira `problema`. O aviso sai uma vez por semana do plano.
 - **Modelos**: os apelidos `haiku`, `sonnet`, `opus` e `fable`. O modelo é de quem dispara (o seletor do chat ou o
   campo da rotina); o roteador de Configurações → Modelos pode escolher por skill ou rotina. Nunca na skill.
 
@@ -222,7 +224,7 @@ conectores do claude.ai não carregam.
 | Telegram e notificação no celular pelo LifeOS | O Telegram é o plugin de canais do Claude Code, fora da ponte. "Espelhar no celular" em Notificações fica gravado e não manda nada. |
 | Aprovação que sobrevive a reiniciar a ponte (`defer` + `resume`) | A espera vive no processo; reiniciar deixa a execução `interrompida`, com "Rodar de novo com esta decisão". |
 | Tarefas agendadas na nuvem do Claude Code | Não leem a pasta local. As rotinas são do agendador da ponte, e o LifeOS precisa estar ligado. |
-| Percentual do plano fora do `rate_limit_event` | Não há API documentada; sem o evento, o campo fica vazio. |
+| Percentual do plano por execução exato | O plano não informa o uso por sessão: o % de cada execução é a diferença antes/depois do `/usage`, aproximado (outras sessões contam junto). |
 | Conectores de banco e de compras | `/pagar-contas` e `/compras` só preparam e param em Aprovações. |
 | `push` do cofre | Nunca automático; se a pessoa configurar um remoto, é com ela. |
 | Espelho atualizado sozinho de tempos em tempos | Hoje só ao abrir a tela (e no "Atualizar" do E-mail), no máximo a cada 15 min. |
@@ -408,8 +410,9 @@ https://code.claude.com/docs/en/agent-sdk/cost-tracking.md. O código está em `
   percentuais de `plano` (sessão = `five_hour`, semana = `seven_day`, Opus = `seven_day_opus`). **Não está documentada a
   escala de `utilization`**: a ponte lê um valor até 1 como fração e acima de 1 como %. `resetsAt` abaixo de 10¹² é
   lido como segundos. Sem evento, os campos ficam `null` e a tela mostra um traço com a explicação.
-- **Custo**: `total_cost_usd` é estimativa ("An estimate, not a billing statement"). Insights e Tetos mostram dólares
-  rotulados como estimativa e nunca convertem custo em % do plano.
+- **Custo**: `total_cost_usd` é estimativa ("An estimate, not a billing statement"). As telas mostram % do plano; o
+  custo aparece só como dado secundário. A única conversão de US$ para % é a razão do histórico (custo ÷ % medido),
+  usada para o `maxBudgetUsd` e para dar um ≈% às execuções sem medida.
 - **`modelUsage`** (por modelo: `inputTokens`, `outputTokens`, `cacheReadInputTokens`, `cacheCreationInputTokens`,
   `costUSD`) é cumulativo na sessão: a ponte guarda a parte de cada modelo **na proporção** do custo e dos tokens da
   execução (que já são a diferença), em `uso_execucao`.
