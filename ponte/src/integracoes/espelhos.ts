@@ -7,6 +7,9 @@ import { ErroDaPonte, invalido } from "../nucleo/erros.ts";
 import { lerJson } from "./arquivos.ts";
 import { mensagemSemConector, type Conectores, type RecursoDeConector } from "./conectores.ts";
 import { relogioDe } from "./relogio.ts";
+import { aplicarNoEspelho, instanteDoGoogle, mudancaNaAgenda, type ArquivoDoMes, type MudancaNaAgenda } from "./espelho-agenda.ts";
+import type { Autor, ServicoCofre } from "../contrato/servicos.ts";
+import { partes, somarDias } from "../dominio/tempo.ts";
 
 /**
  * Os espelhos: o Claude lê o conector e grava um cache no cofre; a tela lê o cache, sem gastar nada.
@@ -47,11 +50,32 @@ const REDESCOBRIR_MS = 5 * 60_000;
 /** Uma lista de conectores mais velha que isto é conferida de novo antes de abrir o espelho. */
 const DESCOBERTA_VELHA_MS = 6 * 60 * 60_000;
 
+/** A janela que cobre as duas (`de` e `ate` em `AAAA-MM-DD`). */
+function juntarJanelas(a: Record<string, string> | null, b: Record<string, string>): Record<string, string> {
+  if (!a) return b;
+  const r: Record<string, string> = { ...a, ...b };
+  if (a.de && b.de) r.de = a.de < b.de ? a.de : b.de;
+  if (a.ate && b.ate) r.ate = a.ate > b.ate ? a.ate : b.ate;
+  // a skill recusa janelas de mais de 400 dias: juntas passariam disso, vale a mais nova
+  return r.de && r.ate && r.ate > somarDias(r.de, 390) ? b : r;
+}
+
 export class Espelhos implements ServicoEspelhos {
   intervaloMs = intervaloPadrao();
   private readonly rodando = new Map<RecursoDeConector, string>();
   private descoberta: Promise<unknown> | null = null;
   private ultimaDescoberta: number | null = null;
+  /** As escritas nos arquivos do espelho da agenda, uma de cada vez (`naFilaDaAgenda`). */
+  private fila: Promise<unknown> = Promise.resolve();
+  /** As execuções que mudaram o Google Agenda (com os dias tocados): quando cada uma acaba, uma cópia nova confere. */
+  private readonly mudaram = new Map<string, string[]>();
+  /** Um pedido de conferir chegou com uma cópia rodando (que pode ter lido o Google antes da mudança): roda outra no fim. */
+  private conferirDeNovo: Record<string, string> | null = null;
+  /**
+   * As mudanças ao vivo da última hora. Uma cópia que leu o Google antes de uma delas gravaria o que era: depois de
+   * gravar, a cópia reaplica as que vieram depois do começo dela (`reaplicarAoVivo`).
+   */
+  private aoVivo: Array<{ quando: number; m: Exclude<MudancaNaAgenda, { op: "conferir" }> }> = [];
 
   constructor(
     private readonly ctx: Contexto,
@@ -137,21 +161,127 @@ export class Espelhos implements ServicoEspelhos {
     return true;
   }
 
-  async atualizar(recurso: RecursoDeConector, motivo: "abrir" | "manual" = "abrir", argumentos?: Record<string, string>): Promise<ResultadoDaAtualizacao> {
+  /**
+   * Uma execução escreveu no Google Agenda por um conector (o chat, uma rotina, o `/aplicar-acoes`): o espelho reflete
+   * na hora, com o evento que o Google devolveu, e quando a execução acaba uma cópia nova confere tudo (uma série
+   * inteira, um convite respondido, o que a resposta não traz). A tela nunca fica mostrando o que não é mais verdade.
+   */
+  async refletirNaAgenda(ferramenta: string, entrada: unknown, resposta: unknown, execucao: string): Promise<boolean> {
+    const m = mudancaNaAgenda(ferramenta, entrada, resposta);
+    if (!m) return false;
+    this.conferirNoFim(execucao, m.op === "gravar" ? this.diaDe(m.evento) : null);
+    if (m.op === "conferir") return false;
+    const ex = (this.ctx.servicos.get("execucoes") as ServicoExecucoes | undefined)?.obter(execucao);
+    const autor: Autor = { tipo: "execucao", id: execucao, titulo: ex?.titulo ?? "Agenda" };
+    const quando = Date.now();
+    this.aoVivo = [...this.aoVivo.filter((x) => quando - x.quando < 3600_000), { quando, m }];
+    return this.naFilaDaAgenda(() => this.gravarMudancas([m], autor)).catch(() => false);
+  }
+
+  /** O dia (`AAAA-MM-DD`, no fuso) em que um evento do Google começa, ou `null`. */
+  private diaDe(g: Record<string, unknown>): string | null {
+    const ini = g.start as { dateTime?: unknown; date?: unknown } | undefined;
+    const v = typeof ini?.dateTime === "string" ? ini.dateTime : typeof ini?.date === "string" ? ini.date : null;
+    if (!v) return null;
+    if (/^\d{4}-\d{2}-\d{2}$/.test(v)) return v;
+    const t = instanteDoGoogle(v, this.ctx.config.fuso);
+    return t === null ? null : partes(t, this.ctx.config.fuso).data;
+  }
+
+  /**
+   * Toda escrita nos arquivos do espelho da agenda passa por aqui, uma de cada vez: a ao vivo e a da cópia
+   * (`espelho_agenda_gravar`). Assim uma não lê o arquivo antes da outra gravar e desfaz o que ela fez.
+   */
+  naFilaDaAgenda<T>(f: () => Promise<T>): Promise<T> {
+    const feito = this.fila.then(f);
+    this.fila = feito.catch(() => undefined);
+    return feito;
+  }
+
+  /** Para a cópia, já dentro da fila: reaplica as mudanças ao vivo que vieram depois de `desde` (o começo dela). */
+  async reaplicarAoVivo(desde: number, autor: Autor): Promise<boolean> {
+    const depois = this.aoVivo.filter((x) => x.quando >= desde).map((x) => x.m);
+    return depois.length ? this.gravarMudancas(depois, autor) : false;
+  }
+
+  private async gravarMudancas(ms: Array<Exclude<MudancaNaAgenda, { op: "conferir" }>>, autor: Autor): Promise<boolean> {
+    const cofre = this.ctx.servicos.get("cofre") as ServicoCofre | undefined;
+    if (!cofre) return false;
+    // pelo cofre, sem o cache de `lerJson` (mtime e tamanho iguais em duas escritas seguidas desfariam a do meio)
+    const arquivos = new Map<string, ArquivoDoMes | null>();
+    for (const mes of this.mesesDaAgenda()) {
+      try {
+        const v = JSON.parse(await cofre.lerTexto(`${PASTA_DA_AGENDA}/${mes}.json`)) as ArquivoDoMes | null;
+        if (v && typeof v === "object" && Array.isArray(v.eventos)) arquivos.set(mes, v);
+      } catch {
+        /* um arquivo ilegível fica como está */
+      }
+    }
+    const atualizado = new Date(relogioDe(this.ctx).agora()).toISOString();
+    const mudados = new Set<string>();
+    for (const m of ms)
+      for (const [mes, a] of aplicarNoEspelho(arquivos, m, atualizado, this.ctx.config.fuso)) {
+        arquivos.set(mes, a);
+        mudados.add(mes);
+      }
+    if (!mudados.size) return false;
+    for (const mes of [...mudados].sort()) await cofre.gravarTexto(`${PASTA_DA_AGENDA}/${mes}.json`, JSON.stringify(arquivos.get(mes), null, 2) + "\n", autor);
+    this.ctx.eventos.mudou({ recurso: "espelho-agenda", op: "recarregar" });
+    return true;
+  }
+
+  /**
+   * Quando a execução acabar, uma cópia nova da agenda (sem esperar o intervalo), uma por execução, na janela da tela
+   * (35 dias para trás, 70 para a frente) estendida até os dias que a execução mexeu.
+   */
+  private conferirNoFim(execucao: string, dia: string | null) {
+    const ja = this.mudaram.get(execucao);
+    if (ja) {
+      if (dia) ja.push(dia);
+      return;
+    }
+    const execucoes = this.ctx.servicos.get("execucoes") as ServicoExecucoes | undefined;
+    if (!execucoes) return;
+    const dias = dia ? [dia] : [];
+    this.mudaram.set(execucao, dias);
+    const conferir = () => {
+      this.mudaram.delete(execucao);
+      void this.atualizar("agenda", "mudanca", this.janelaDaConferencia(dias)).catch(() => undefined);
+    };
+    execucoes.esperar(execucao).then(conferir, conferir);
+  }
+
+  private janelaDaConferencia(dias: string[]): Record<string, string> {
+    const hoje = partes(relogioDe(this.ctx).agora(), this.ctx.config.fuso).data;
+    let de = somarDias(hoje, -35);
+    let ate = somarDias(hoje, 70);
+    // a skill recusa janelas de mais de 400 dias: um dia muito longe fica para a cópia ao abrir aquele mês
+    for (const d of dias) {
+      if (d < de && d >= somarDias(ate, -390)) de = d;
+      if (d >= ate && d <= somarDias(de, 390)) ate = somarDias(d, 1);
+    }
+    return { de, ate };
+  }
+
+  async atualizar(recurso: RecursoDeConector, motivo: "abrir" | "manual" | "mudanca" = "abrir", argumentos?: Record<string, string>): Promise<ResultadoDaAtualizacao> {
     const agora = relogioDe(this.ctx).agora();
     const l = this.linha(recurso);
     const ultima = l?.ultima ?? null;
     let conector = this.conectores.servidorPara(recurso);
     // os conectores do claude.ai chegam depois do init: antes de dizer "sem conector" (ou de confiar numa lista velha,
     // de um conector que pode ter saído da conta), pergunta ao Claude Code
-    if ((!conector || this.descobertaVelha()) && (await this.redescobrir(motivo))) conector = this.conectores.servidorPara(recurso);
+    if ((!conector || this.descobertaVelha()) && (await this.redescobrir(motivo === "abrir" ? "abrir" : "manual"))) conector = this.conectores.servidorPara(recurso);
     if (!conector) return { execucao: null, situacao: "sem_conector", mensagem: mensagemSemConector(recurso), ultima, proxima: null };
 
     const ja = this.emCurso(recurso);
-    if (ja) return { execucao: ja, situacao: "rodando", ultima, proxima: null };
+    if (ja) {
+      // a cópia que está rodando pode ter lido o Google antes da mudança: mais uma, quando ela acabar
+      if (motivo === "mudanca" && recurso === "agenda") this.conferirDeNovo = juntarJanelas(this.conferirDeNovo, argumentos ?? {});
+      return { execucao: ja, situacao: "rodando", ultima, proxima: null };
+    }
 
     const espera = motivo === "manual" ? MANUAL_MS : this.intervaloMs;
-    if (ultima !== null && agora - ultima < espera) {
+    if (motivo !== "mudanca" && ultima !== null && agora - ultima < espera) {
       return { execucao: l?.execucao ?? null, situacao: "recente", ultima, proxima: ultima + espera };
     }
 
@@ -188,6 +318,11 @@ export class Espelhos implements ServicoEspelhos {
       this.ctx.db.prepare("UPDATE espelhos SET estado = ?, erro = ? WHERE recurso = ? AND execucao = ?").run(estado, erro, recurso, ex.id);
       this.ctx.eventos.mudou({ recurso: "espelho", id: recurso, op: "mudou", dado: this.estado(recurso) });
       this.ctx.eventos.mudou({ recurso: recurso === "email" ? "email" : "espelho-agenda", op: "recarregar" });
+      if (recurso === "agenda" && this.conferirDeNovo) {
+        const janela = this.conferirDeNovo;
+        this.conferirDeNovo = null;
+        void this.atualizar("agenda", "mudanca", janela).catch(() => undefined);
+      }
     };
     execucoes.esperar(ex.id).then(fim, () => fim({ estado: "erro" }));
     return { execucao: ex.id, situacao: "aberta", ultima: agora, proxima: agora + this.intervaloMs };

@@ -1,5 +1,6 @@
 import type { McpServerStatus, Options, SDKMessage, SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
-import type { ConectoresDescobertos } from "../../contrato/servicos.ts";
+import type { ConectoresDescobertos, ServicoEspelhos } from "../../contrato/servicos.ts";
+import { ObservadorDaAgenda } from "./agenda-ao-vivo.ts";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import type { EventoDoMotor, ExecucaoEmCurso, Motor, ServicosDoMotor } from "../../contrato/execucao.ts";
@@ -261,9 +262,12 @@ export class MotorClaude implements Motor {
       pronto(q);
       consumo = (async () => {
         try {
+          const espelhos = this.o.ctx.servicos.get("espelhos") as ServicoEspelhos | undefined;
+          const agenda = new ObservadorDaAgenda(async (f, e, r) => espelhos?.refletirNaAgenda?.(f, e, r, ex.execucao.id));
           for await (const m of q) {
             emitir(tradutor.mensagem(m));
             if (tradutor.sessao) ex.sessaoDoClaude = tradutor.sessao;
+            await agenda.mensagem(m);
             if (m.type === "system" && m.subtype === "init") {
               // o init vem antes dos conectores do claude.ai: não apaga os que a descoberta achou
               this.registro.gravarInicio(

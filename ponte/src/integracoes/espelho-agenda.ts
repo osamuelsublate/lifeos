@@ -259,6 +259,8 @@ export interface ArquivoDoMes {
   mes: string;
   atualizado: string;
   agendas: AgendaDoGoogle[];
+  /** O id da agenda principal (o `primary` do Google), para o espelho ao vivo pôr ali o que foi criado sem agenda. */
+  principal?: string;
   eventos: Array<Record<string, unknown>>;
 }
 
@@ -296,7 +298,8 @@ export function montarEspelho(r: RespostasDaSessao, anteriores: Map<string, Arqu
     const entram = [...novos.values()].filter((e) => mesDe(e.inicio) === mes);
     const eventos = [...ficam, ...entram].sort((a, b) => String(a.inicio).localeCompare(String(b.inicio)) || String(a.titulo).localeCompare(String(b.titulo)));
     const agendas = r.agendas ?? (Array.isArray(antes?.agendas) ? antes.agendas : []);
-    saida.set(mes, { tipo: "espelho-agenda", mes, atualizado, agendas, eventos });
+    const principal = r.principal ?? (typeof antes?.principal === "string" ? antes.principal : null);
+    saida.set(mes, { tipo: "espelho-agenda", mes, atualizado, agendas, ...(principal ? { principal } : {}), eventos });
   }
   return saida;
 }
@@ -308,4 +311,110 @@ export const mesesDasConsultas = (r: RespostasDaSessao, fuso: string) => [...new
 export function paginasQueFaltam(r: RespostasDaSessao): Array<{ agenda: string; pageToken: string }> {
   const pedidas = new Set(r.consultas.map((c) => c.pageToken).filter(Boolean));
   return r.consultas.filter((c) => c.proxima && !pedidas.has(c.proxima)).map((c) => ({ agenda: c.agenda, pageToken: c.proxima! }));
+}
+
+// ------------------------------------------------------------------------------------------------- ao vivo
+
+/**
+ * O que uma chamada a um conector de agenda escreve no Google. `null` = só leitura (listar, consultar, sugerir).
+ * `gravar`: a resposta é o evento como ficou; `apagar`: o evento saiu; `outra`: mudou algo (responder a um convite, uma
+ * ferramenta nova) que a resposta não basta para refletir.
+ */
+export function escritaNaAgenda(ferramenta: string): "gravar" | "apagar" | "outra" | null {
+  if (!/^mcp__.*calendar.*__/i.test(ferramenta)) return null;
+  const op = (ferramenta.split("__").pop() ?? "").toLowerCase();
+  if (/^(list|get|search|suggest|find|query|read|check|free)/.test(op) || !op) return null;
+  if (/event/.test(op) && /^(delete|remove|trash|cancel|apagar|excluir|remover)/.test(op)) return "apagar";
+  if (/^(create|update|patch|move|insert|import|quick_?add|edit)_?event$/.test(op)) return "gravar";
+  return "outra";
+}
+
+/** A mudança que uma escrita bem-sucedida no conector fez, para o espelho refletir na hora (sem esperar a cópia). */
+export type MudancaNaAgenda =
+  | { op: "gravar"; evento: Record<string, unknown>; agenda: string | null }
+  | { op: "apagar"; externo: string; agenda: string | null }
+  /** Mudou algo que só uma cópia nova mostra direito (a série inteira, uma resposta que não deu para ler). */
+  | { op: "conferir" };
+
+const PARECE_ERRO = /\b(error|erro|fail|falh|denied|negad|not found|não encontr|forbidden|invalid|inválid|unauthori)/i;
+
+/** O texto de uma resposta de ferramenta: a do `tool_result` (string ou blocos), ou um `{ content }`. */
+function textoDaResposta(r: unknown): string {
+  if (r && typeof r === "object" && !Array.isArray(r) && "content" in r) return textoDoResultado((r as { content: unknown }).content);
+  return textoDoResultado(r);
+}
+
+export function mudancaNaAgenda(ferramenta: string, entrada: unknown, resposta: unknown): MudancaNaAgenda | null {
+  const tipo = escritaNaAgenda(ferramenta);
+  if (!tipo) return null;
+  const e = entrada && typeof entrada === "object" ? (entrada as Record<string, unknown>) : {};
+  const agenda = texto(e.calendarId) ?? texto(e.calendar_id);
+  if (tipo === "outra") return { op: "conferir" };
+  const corpo = textoDaResposta(resposta).trim();
+  if (tipo === "apagar") {
+    const id = texto(e.eventId) ?? texto(e.event_id) ?? texto(e.id);
+    return id && !PARECE_ERRO.test(corpo.slice(0, 300)) ? { op: "apagar", externo: id, agenda } : { op: "conferir" };
+  }
+  let g: unknown;
+  try {
+    g = JSON.parse(corpo);
+  } catch {
+    return { op: "conferir" };
+  }
+  const ev = g && typeof g === "object" && !Array.isArray(g) ? ((g as { event?: unknown }).event ?? g) : null;
+  if (!ev || typeof ev !== "object" || Array.isArray(ev)) return { op: "conferir" };
+  const o = ev as Record<string, unknown>;
+  if (!texto(o.id) || !o.start) return { op: "conferir" };
+  // a série inteira (a resposta é o evento-mãe, com a regra): as ocorrências só uma cópia nova traz
+  if (Array.isArray(o.recurrence) && o.recurrence.length) return { op: "conferir" };
+  return { op: "gravar", evento: o, agenda };
+}
+
+/**
+ * Aplica uma mudança nos arquivos de mês. Devolve só os arquivos que mudaram. `gravar` tira o evento de onde estava
+ * (pode ter mudado de mês) e põe no mês do novo início, na mesma agenda em que estava (ou a da chamada, ou a principal);
+ * cancelado no Google = apagar. `apagar` tira o evento e, se era uma série, as ocorrências dela.
+ */
+export function aplicarNoEspelho(
+  anteriores: Map<string, ArquivoDoMes | null>,
+  m: Exclude<MudancaNaAgenda, { op: "conferir" }>,
+  atualizado: string,
+  fuso: string,
+): Map<string, ArquivoDoMes> {
+  const existentes = [...anteriores].filter((x): x is [string, ArquivoDoMes] => !!x[1] && Array.isArray(x[1].eventos));
+  const externo = m.op === "apagar" ? m.externo : String(m.evento.id);
+  const id = `g-${externo}`;
+  const antigo = existentes.flatMap(([, a]) => a.eventos).find((e) => e && e.id === id);
+  const principal = existentes.map(([, a]) => a.principal).find((p): p is string => typeof p === "string" && !!p) ?? null;
+  const agendaPedida = m.agenda && m.agenda !== "primary" ? m.agenda : (principal ?? m.agenda ?? "primary");
+  const agenda = typeof antigo?.agenda === "string" && antigo.agenda !== "primary" ? antigo.agenda : agendaPedida;
+  const novo = m.op === "gravar" ? eventoDoGoogle(m.evento, agenda) : null;
+  const sai = (e: Record<string, unknown>) => e?.id === id || (m.op === "apagar" && e?.serie_google === externo);
+  // regravar um mês adianta o `atualizado` dele, e o leitor fica com a cópia do arquivo mais novo de cada id: uma cópia
+  // velha de um evento que outro mês já tem mais nova sai junto, ou passaria a vencer (revisão de 30/11)
+  const quando = (a: ArquivoDoMes | null | undefined) => {
+    const t = Date.parse(String(a?.atualizado ?? ""));
+    return Number.isFinite(t) ? t : 0;
+  };
+  const vencida = (e: Record<string, unknown>, mes: string, a: ArquivoDoMes | null | undefined) =>
+    existentes.some(([outro, b]) => outro !== mes && quando(b) > quando(a) && b.eventos.some((x) => x && x.id === e?.id));
+  const saida = new Map<string, ArquivoDoMes>();
+  for (const [mes, a] of existentes) {
+    const ficam = a.eventos.filter((e) => !sai(e));
+    if (ficam.length !== a.eventos.length) saida.set(mes, { ...a, atualizado, eventos: ficam.filter((e) => !vencida(e, mes, a)) });
+  }
+  if (novo) {
+    const t = instanteDoGoogle(novo.inicio, fuso);
+    const mes = /^\d{4}-\d{2}-\d{2}$/.test(novo.inicio) ? novo.inicio.slice(0, 7) : t === null ? null : partes(t, fuso).data.slice(0, 7);
+    if (mes) {
+      const original = anteriores.get(mes) ?? null;
+      const base = saida.get(mes) ?? original;
+      const agendas = base?.agendas ?? existentes.find(([, a]) => a.agendas?.length)?.[1].agendas ?? [];
+      const eventos = [...(base?.eventos ?? []).filter((e) => !sai(e) && !vencida(e, mes, original)), novo].sort(
+        (a, b) => String(a.inicio).localeCompare(String(b.inicio)) || String(a.titulo).localeCompare(String(b.titulo)),
+      );
+      saida.set(mes, { tipo: "espelho-agenda", mes, atualizado, agendas, ...(principal ? { principal } : {}), eventos });
+    }
+  }
+  return saida;
 }

@@ -16,6 +16,7 @@ import {
   type ServicoAcoes,
   type ServicoCofre,
   type ServicoEntregas,
+  type ServicoEspelhos,
   type ServicoNotificacoes,
   type ServicoPropostas,
 } from "../../contrato/servicos.ts";
@@ -566,21 +567,31 @@ export function criarFerramentas(d: DependenciasDasFerramentas): SdkMcpToolDefin
         const faltam = paginasQueFaltam(r);
         if (faltam.length)
           return falha(`Faltam páginas: ${faltam.map((f) => `${f.agenda} (pageToken ${f.pageToken})`).join("; ")}. Chame list_events de novo com esse pageToken (e a mesma janela) e depois esta ferramenta.`);
-        const anteriores = new Map<string, ArquivoDoMes | null>();
-        for (const mes of mesesDasConsultas(r, fuso)) {
-          try {
-            anteriores.set(mes, JSON.parse(await cofre.lerTexto(`agenda/espelho/${mes}.json`)) as ArquivoDoMes);
-          } catch {
-            anteriores.set(mes, null);
+        // na fila das escritas do espelho: uma mudança ao vivo (o chat mexeu no Google) não se perde entre ler e gravar,
+        // e a que veio depois desta cópia começar (ela pode ter lido o Google antes) vai por cima de novo
+        const espelhos = talvez<ServicoEspelhos>(ctx, "espelhos");
+        const gravar = async () => {
+          const anteriores = new Map<string, ArquivoDoMes | null>();
+          for (const mes of mesesDasConsultas(r, fuso)) {
+            try {
+              anteriores.set(mes, JSON.parse(await cofre.lerTexto(`agenda/espelho/${mes}.json`)) as ArquivoDoMes);
+            } catch {
+              anteriores.set(mes, null);
+            }
           }
-        }
-        const arquivos = montarEspelho(r, anteriores, new Date().toISOString(), fuso);
+          const arquivos = montarEspelho(r, anteriores, new Date().toISOString(), fuso);
+          for (const [mes, a] of arquivos) {
+            const caminho = `agenda/espelho/${mes}.json`;
+            await cofre.gravarTexto(caminho, JSON.stringify(a, null, 2) + "\n", autor);
+            d.emitir([{ tipo: "arquivo", caminho, op: anteriores.get(mes) ? "mudou" : "criou" }]);
+          }
+          await espelhos?.reaplicarAoVivo?.(ex.execucao.inicio, autor);
+          return arquivos;
+        };
+        const arquivos = espelhos?.naFilaDaAgenda ? await espelhos.naFilaDaAgenda(gravar) : await gravar();
         let eventos = 0;
         let comLink = 0;
-        for (const [mes, a] of arquivos) {
-          const caminho = `agenda/espelho/${mes}.json`;
-          await cofre.gravarTexto(caminho, JSON.stringify(a, null, 2) + "\n", autor);
-          d.emitir([{ tipo: "arquivo", caminho, op: anteriores.get(mes) ? "mudou" : "criou" }]);
+        for (const a of arquivos.values()) {
           eventos += a.eventos.length;
           comLink += a.eventos.filter((e) => typeof e.link === "string" && e.link).length;
         }

@@ -170,7 +170,16 @@ export interface ServicoEspelhos {
   /** O conteúdo de `agenda/espelho/<mes>.json` (`mes` = `AAAA-MM`), ou `null` se ainda não há espelho do mês. */
   lerAgenda(mes: string): Promise<unknown | null>;
   /** Abre `/espelhar-agenda` ou `/espelhar-email`, com trava (nunca dois iguais) e intervalo mínimo. */
-  atualizar(recurso: "agenda" | "email", motivo?: "abrir" | "manual"): Promise<ResultadoDaAtualizacao>;
+  atualizar(recurso: "agenda" | "email", motivo?: "abrir" | "manual" | "mudanca"): Promise<ResultadoDaAtualizacao>;
+  /**
+   * Uma execução escreveu no Google Agenda por um conector: o espelho grava na hora o evento que o Google devolveu, e
+   * uma cópia nova confere tudo quando a execução acaba. `true` se algum arquivo do espelho mudou agora.
+   */
+  refletirNaAgenda?(ferramenta: string, entrada: unknown, resposta: unknown, execucao: string): Promise<boolean>;
+  /** As escritas nos arquivos do espelho da agenda, uma de cada vez (a ao vivo e a da cópia). */
+  naFilaDaAgenda?<T>(f: () => Promise<T>): Promise<T>;
+  /** Já dentro da fila: reaplica as mudanças ao vivo que vieram depois de `desde` (ms). */
+  reaplicarAoVivo?(desde: number, autor: Autor): Promise<boolean>;
 }
 
 export interface ResultadoDaAtualizacao {
