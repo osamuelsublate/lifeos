@@ -58,6 +58,15 @@ Servidor local (a versão e o método do login, nunca a conta).
 `ANTHROPIC_API_KEY` também funciona para o motor, mas **os conectores do claude.ai só carregam com o login
 claude.ai**: com a chave de API, a agenda e a caixa ficam na demonstração.
 
+### A pasta do cofre como confiável
+
+Na primeira vez numa pasta, o `claude` pergunta se você confia nos arquivos dela. Sem esse aceite, o Claude Code
+ignora as permissões do `.claude/settings.json` do cofre (e avisa em toda execução: "Ignoring … permissions.allow
+entries … this workspace has not been trusted"). Ao criar o cofre, o assistente da primeira vez grava o mesmo aceite:
+`projects["<pasta do cofre>"].hasTrustDialogAccepted: true` no `~/.claude.json` (ou no `.claude.json` de
+`CLAUDE_CONFIG_DIR`), sem mexer em mais nada do arquivo. Se preferir fazer à mão, rode `claude` uma vez dentro da
+pasta do cofre e aceite o aviso.
+
 ## 4. Google Agenda e Gmail
 
 A ponte **não tem OAuth próprio** e não guarda senha nem token do Google. Decisão do usuário (`docs/contrato.md` §1):

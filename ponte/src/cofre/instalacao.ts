@@ -1,3 +1,4 @@
+import { marcarComoConfiavel, pastaConfiavel, type ResultadoDaConfianca } from "./confianca.ts";
 import { constants, existsSync } from "node:fs";
 import { copyFile, mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
@@ -67,6 +68,8 @@ export interface EstadoDaInstalacao {
   /** O cofre de demonstração pode ser gerado (a frente semente registrou o serviço)? */
   demonstracao: boolean;
   pronto: boolean;
+  /** A pasta está marcada como confiável no Claude Code (`null`: não deu para saber). */
+  confiavel: boolean | null;
 }
 
 async function temConteudoVisivel(pasta: string): Promise<boolean> {
@@ -98,6 +101,7 @@ export async function estadoDaInstalacao(ctx: Contexto): Promise<EstadoDaInstala
     git: { disponivel: versao !== null, versao },
     demonstracao: ctx.servicos.has("semente"),
     pronto: configurado && existe && tem.claudeMd && tem.lifeos && tem.git && versao !== null,
+    confiavel: existe ? pastaConfiavel(pasta) : false,
   };
 }
 
@@ -220,6 +224,15 @@ export async function instalar(ctx: Contexto, pedido: { pasta: string; comeco: "
     if (r.codigo !== 0) throw new Error(`git commit: ${r.stderr.trim()}`);
   }
 
+  // a pasta que você escolheu vira "confiável" no Claude Code (o aceite do aviso da primeira vez): sem isso, ele ignora
+  // as permissões do .claude/settings.json do cofre em toda execução. Não dar não impede a instalação.
+  let confianca: ResultadoDaConfianca;
+  try {
+    confianca = marcarComoConfiavel(pasta);
+  } catch (e) {
+    confianca = { situacao: "pulada", motivo: e instanceof Error ? e.message : String(e) };
+  }
+
   // o commit agrupado do que você mudou no cofre de antes sai lá, antes da troca (depois, a raiz já é a nova e o
   // lote se perderia, ou cairia no cofre novo)
   if (resolve(ctx.config.pastaDoCofre) !== pasta) await prepararCofre(ctx).git.descarregar();
@@ -240,5 +253,5 @@ export async function instalar(ctx: Contexto, pedido: { pasta: string; comeco: "
   const estado = await estadoDaInstalacao(ctx);
   ctx.eventos.mudou({ recurso: "instalacao", op: "mudou", dado: estado });
   ctx.eventos.mudou({ recurso: "nota", op: "recarregar" });
-  return { ...estado, criados: criados.filter((c, i) => criados.indexOf(c) === i).sort(), adotado: tinhaNotas };
+  return { ...estado, criados: criados.filter((c, i) => criados.indexOf(c) === i).sort(), adotado: tinhaNotas, confianca };
 }

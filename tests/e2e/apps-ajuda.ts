@@ -48,6 +48,7 @@ export async function subirPonteDeApps(porta: number, op: { relogio?: string } =
       LIFEOS_CONFIG: config,
       LIFEOS_DADOS: dados,
       LIFEOS_MOTOR: "simulado",
+      LIFEOS_CLAUDE_JSON: join(config, "claude.json"), // nunca o ~/.claude.json de verdade
       LIFEOS_TIQUE_MS: "150",
       LIFEOS_LOG: "warn",
       ...(op.relogio ? { LIFEOS_RELOGIO: op.relogio } : {}),

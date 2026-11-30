@@ -53,6 +53,7 @@ export async function subirPonteDoEmail(porta: number, { gmail = false } = {}): 
       LIFEOS_CONFIG: config,
       LIFEOS_DADOS: dados,
       LIFEOS_MOTOR: "simulado",
+      LIFEOS_CLAUDE_JSON: join(config, "claude.json"), // nunca o ~/.claude.json de verdade
       LIFEOS_TIQUE_MS: "150",
       LIFEOS_LOG: "warn",
       LIFEOS_EMAIL_GMAIL: gmail ? "1" : "0",

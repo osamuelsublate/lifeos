@@ -29,7 +29,8 @@ let proc: ChildProcess | null = null;
 test.beforeAll(async () => {
   casa = mkdtempSync(join(tmpdir(), "lifeos-limpa-"));
   const env: NodeJS.ProcessEnv = {};
-  for (const [k, v] of Object.entries(process.env)) if (!k.startsWith("LIFEOS_")) env[k] = v;
+  // nada de CLAUDE_CONFIG_DIR: o .claude.json desta instalação é o da pasta pessoal temporária, nunca o de verdade
+  for (const [k, v] of Object.entries(process.env)) if (!k.startsWith("LIFEOS_") && k !== "CLAUDE_CONFIG_DIR") env[k] = v;
   Object.assign(env, { HOME: casa, LIFEOS_PORTA: String(PORTA), LIFEOS_PORTA_ARTEFATOS: String(PORTA + 1), LIFEOS_LOG: "warn", PLAYWRIGHT_BROWSERS_PATH: NAVEGADORES });
   proc = spawn(process.execPath, ["--import", "tsx", "--disable-warning=ExperimentalWarning", join(RAIZ, "ponte/src/cli.ts")], {
     cwd: RAIZ,
@@ -82,6 +83,8 @@ test("máquina limpa: o assistente cria o cofre de demonstração e o menu do pe
   expect(existsSync(join(casa, "lifeos", "CLAUDE.md"))).toBe(true);
   expect(existsSync(join(casa, "lifeos", ".git"))).toBe(true);
   expect(JSON.parse(readFileSync(join(casa, ".config", "lifeos", "config.json"), "utf8"))).toMatchObject({ motor: "simulado" });
+  // a pasta do cofre ficou confiável no Claude Code (no .claude.json da pasta pessoal desta instalação)
+  expect(JSON.parse(readFileSync(join(casa, ".claude.json"), "utf8")).projects[join(casa, "lifeos")]).toMatchObject({ hasTrustDialogAccepted: true });
 
   // fecha as boas-vindas pelo teclado (no viewport menor da bateria, o chat flutuante cobre o "Explorar sozinho")
   await page.keyboard.press("Escape");
