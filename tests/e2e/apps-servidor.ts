@@ -121,6 +121,17 @@ async function* entrevista(em: ExecucaoEmCurso, sinal: AbortSignal, servicos: Se
   }
   yield { tipo: "etapa_fechou", etapa: "entrevista", estado: "feito" };
   yield { tipo: "etapa_abriu", etapa: etapas[1]! };
+  // como no uso real (29/11/2026): na construção, o LifeOS recusa uma rotina que consulta a web sem ok, e o Claude
+  // pergunta de novo, depois da entrevista. "Clima" faz isso (com uma pausa, para o teste fechar a janela antes)
+  if (/^clima/i.test(ideia)) {
+    yield { tipo: "etapa_linha", etapa: "cria", linha: "LifeOS · skill gravar" };
+    yield { tipo: "etapa_linha", etapa: "cria", linha: "falhou: Rotina recusada: em livre, WebSearch fora da lista do que fica livre" };
+    await new Promise((ok) => setTimeout(ok, 2500));
+    const q = { header: "Ok", multiSelect: false, question: "O LifeOS recusou deixar a rotina consultar a web sem o seu ok. Como ficam as atualizações?", options: [op("Rotinas pedindo ok", true), op("Só quando eu pedir")] };
+    const extra = (await servicos.perguntar({ questions: [q] }, sinal)) as { answers?: Record<string, Resp> };
+    r.Construcao = extra?.answers?.[q.question] ?? "";
+    yield { tipo: "etapa_linha", etapa: "cria", linha: `LifeOS · rotina criar (${String(r.Construcao)})` };
+  }
 
   // cria como a skill faz: o manifesto (com o CLAUDE.md da pasta) pela ponte, e a entrega
   const apps = ctx.servicos.get("apps") as ServicoApps;

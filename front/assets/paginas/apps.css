@@ -238,3 +238,8 @@ a.rotulo.feito:hover { text-decoration: none; filter: brightness(1.1); }
 .v-icones .apps-novo { align-content: start; gap: 8px; padding: 14px 6px 10px; border-color: transparent; }
 .v-icones .apps-novo .apps-ic { background: none; border-style: dashed; border-color: var(--borda); color: var(--marca); }
 .v-icones .apps-fixar { top: 2px; right: 2px; }
+/* a construção do app, na mesma janela da entrevista */
+.ent-feito { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 2px; }
+.ent-feito li { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 52ch; }
+.ent-feito li::before { content: '· '; }
+.ent-fim { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }

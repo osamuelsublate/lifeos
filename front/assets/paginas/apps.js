@@ -47,16 +47,33 @@ const ICONES_DO_RESUMO = [[/pasta/, 'pasta'], [/onde vem|fonte/, 'database'], [/
 
 export function novoApp(app, inicial = '') {
   const { loja, svg, esc } = app;
-  const j = app.janela(`
+  // A janela fica aberta do assunto até o app pronto: depois de "Criar o app" ela mostra o que o Claude está fazendo,
+  // e uma pergunta nova dele (o human in the loop da construção) aparece aqui mesmo. Fechada no meio da construção, a
+  // execução segue e a janela volta sozinha se o Claude perguntar de novo (achado no uso real, 29/11/2026).
+  let j, conversa, area, pe, passo;
+  function montar() {
+    j = app.janela(`
     <div class="janela-cab">${svg('apps')}Novo app<span class="suave p ent-passo" id="ap-passo"></span><button class="btn-ic nu direita" data-fechar title="Fechar">${svg('x')}</button></div>
     <div class="ent-corpo" id="ap-conversa" aria-live="polite"></div>
     <div class="ent-resposta" id="ap-resposta"></div>
     <div class="janela-pe" id="ap-pe"></div>`, { classe: 'ent' });
-  const conversa = j.el.querySelector('#ap-conversa'), area = j.el.querySelector('#ap-resposta'), pe = j.el.querySelector('#ap-pe'), passo = j.el.querySelector('#ap-passo');
+    conversa = j.el.querySelector('#ap-conversa'); area = j.el.querySelector('#ap-resposta'); pe = j.el.querySelector('#ap-pe'); passo = j.el.querySelector('#ap-passo');
+    j.el.addEventListener('click', aoClicar);
+    j.el.addEventListener('keydown', aoTeclar);
+    // Cancelar, ×, Esc ou clique fora: na entrevista, ela para (a execução é cancelada) e nada fica guardado; na
+    // construção, a execução segue (o SSE continua ouvindo) e a janela volta se o Claude perguntar
+    const veu = j.el.parentElement, meu = j;
+    const obs = new MutationObserver(() => { if (!veu.isConnected) { obs.disconnect(); if (meu !== j) return; if (!criou) fechar(); else if (pronto || parou) { pararSse?.(); pararSse = null; } } });
+    obs.observe(document.body, { childList: true });
+    desenhar();
+  }
+  const aberta = () => !!j?.el.isConnected;
   const hist = [];      // [{ q, v, dito }]: o que já foi respondido, na ordem
   const refazer = [];   // o que "Voltar" tirou: o de cima é a pergunta mostrada de novo
   let pend = null;      // a pergunta que o Claude está esperando: { id, qs, k, respostas }
   let exec = null, pararSse = null, criou = false, parou = null, rascunho = inicial;
+  let pronto = null;    // a construção terminou bem: { texto }
+  const feito = [];     // o que o Claude fez na construção (as linhas das etapas), para mostrar o andamento
   const tem = () => !!ponte.ligada;
 
   // a execução: aberta com a resposta da primeira pergunta; as perguntas chegam pelo SSE dela
@@ -77,10 +94,23 @@ export function novoApp(app, inicial = '') {
     exec = null; pend = null; parou = null;
   }
   function aoEvento(ev) {
-    if (!ev || !j.el.isConnected) return;
-    if (ev.tipo === 'pergunta') { pend = { id: ev.id, qs: perguntasDe(ev.perguntas), k: 0, respostas: {} }; if (!pend.qs.length) pend = null; parou = null; desenhar(); }
-    else if (ev.tipo === 'estado' && ['erro', 'cancelado', 'interrompida'].includes(ev.estado) && !criou) { pend = null; parou = ev.erro || (ev.estado === 'cancelado' ? 'A execução foi cancelada.' : 'A execução parou.'); desenhar(); }
-    else if (ev.tipo === 'fim' && !criou && !pend) { parou = ev.ok ? 'O Claude terminou sem chegar ao resumo. Veja a execução em Atividade.' : (ev.texto || 'A execução parou.'); desenhar(); }
+    if (!ev || (!aberta() && !criou)) return;
+    if (ev.tipo === 'pergunta') {
+      if (pend?.id === ev.id) return; // o SSE reconectou e mandou de novo
+      pend = { id: ev.id, qs: perguntasDe(ev.perguntas), k: 0, respostas: {} }; if (!pend.qs.length) pend = null; parou = null;
+      if (pend && criou && !aberta()) { montar(); app.toast('O Claude precisa de uma resposta sua para terminar o app.', 6000); return; }
+    }
+    else if (ev.tipo === 'resposta' && pend?.id === ev.pergunta) pend = null; // respondida (aqui, ou em outra aba)
+    else if (ev.tipo === 'etapa_linha' && criou && ev.linha) { feito.push(String(ev.linha)); if (feito.length > 40) feito.shift(); }
+    else if (ev.tipo === 'estado' && ['erro', 'cancelado', 'interrompida'].includes(ev.estado)) { pend = null; parou = ev.erro || (ev.estado === 'cancelado' ? 'A execução foi cancelada.' : 'A execução parou.'); }
+    else if (ev.tipo === 'fim') {
+      pend = null;
+      if (criou && ev.ok) { pronto = { texto: ev.texto || '' }; app.toast('O app novo está pronto.'); }
+      else if (!criou || !ev.ok) parou = ev.ok ? 'O Claude terminou sem chegar ao resumo. Veja a execução em Atividade.' : (ev.texto || 'A execução parou.');
+      if (!aberta()) { pararSse?.(); pararSse = null; }
+    }
+    else return;
+    if (aberta()) desenhar();
   }
 
   const atual = () => (refazer.length ? refazer.at(-1).q : !hist.length ? PRIMEIRA : pend ? pend.qs[pend.k] : null);
@@ -102,17 +132,22 @@ export function novoApp(app, inicial = '') {
     return { fala: fala.join('\n').trim() || 'Pronto, já tenho o que preciso. Confira o que eu vou criar:', card: `<div class="ent-resumo" id="ap-resumo"><div class="ent-res-cab">${svg(ic)}<b>${esc(nome || 'Novo app')}</b><span class="suave p">${esc(ideia)}</span></div>${dl}</div>` };
   }
 
+  /** O andamento da construção: as últimas coisas que o Claude fez, numa linha cada. */
+  const andamento = () => (feito.length ? `<ul class="ent-feito p suave">${feito.slice(-5).map((l) => `<li>${esc(l.replace(/^falhou: /, 'tentou de novo: '))}</li>`).join('')}</ul>` : '');
   function desenhar() {
-    if (!j.el.isConnected) return;
-    const q = atual(), fim = q?.tipo === 'resumo';
+    if (!aberta()) return;
+    const q = atual(), fim = q?.tipo === 'resumo' && !criou;
     const feitos = hist.map((x) => balao('claude', md(x.q.question)) + balao('eu', esc(x.dito))).join('');
+    const verEx = `<a href="#/atividade/${esc(exec?.id || '')}" data-fechar>Ver a execução</a>`;
     let agora;
-    if (parou) agora = balao('claude', `${esc(parou)} <a href="#/atividade/${esc(exec?.id || '')}">Ver a execução</a>`);
+    if (parou) agora = balao('claude', `${esc(parou)} ${verEx}`);
+    else if (pronto) agora = balao('claude', `${pronto.texto ? md(pronto.texto) : 'Pronto: o app foi criado.'}<div class="ent-fim"><a class="btn p pri" href="#/apps" data-fechar>${svg('apps')}Abrir Apps</a><a class="btn p" href="#/entregas/${esc(exec?.id || '')}" data-fechar>Ver a entrega</a></div>`);
+    else if (criou && !q) agora = balao('claude', `Criando o app… <span class="ent-pensa"><i></i><i></i><i></i></span>${andamento()}`);
     else if (!q) agora = balao('claude', '<span class="ent-pensa"><i></i><i></i><i></i></span>');
     else if (fim) { const r = resumoHtml(q); agora = balao('claude', md(r.fala)) + r.card; }
-    else agora = balao('claude', md(q.question));
+    else agora = (criou ? balao('claude', `Criando o app…${andamento()}`) : '') + balao('claude', md(q.question));
     conversa.innerHTML = feitos + agora;
-    passo.textContent = fim ? 'resumo' : `pergunta ${Math.min(hist.length + 1, total())} de ${total()}`;
+    passo.textContent = pronto ? 'pronto' : parou ? '' : criou ? (q ? 'criando · o Claude precisa de você' : 'criando') : fim ? 'resumo' : `pergunta ${Math.min(hist.length + 1, total())} de ${total()}`;
     if (!q || fim || parou) area.innerHTML = '';
     else {
       const ops = q.ideias ? `<div class="ent-ops"><span class="p suave">Ideias:</span>${q.ideias.map(([n, ic, ped]) => `<button class="ent-op" data-ideia="${esc(ped)}">${svg(ic)}${esc(n)}</button>`).join('')}</div>`
@@ -121,9 +156,10 @@ export function novoApp(app, inicial = '') {
       area.innerHTML = `${ops}<div class="ent-linha"><textarea class="entrada" id="ap-desc" rows="1" placeholder="${esc(q.lugar || 'Escreva a sua resposta')}"></textarea><button class="btn pri" id="ap-responder">Responder</button></div>`;
       const txt = area.querySelector('#ap-desc'); txt.value = q.local ? rascunho : refazer.length && q.tipo === 'texto' ? String(refazer.at(-1).v ?? '') : q.valor || ''; txt.focus(); if (q.valor && !q.local) txt.select();
     }
-    const podeVoltar = (hist.length || (pend && pend.k)) && !parou && (q || pensando() === false);
-    pe.innerHTML = `${podeVoltar && q ? `<button class="btn" id="ap-voltar" title="Refazer a última resposta">${svg('arrowleft')}Voltar</button>` : ''}<span class="direita"></span>
-      <button class="btn" data-fechar>Cancelar</button>${fim ? `<button class="btn pri" id="ap-criar">${svg('sparkle')}Criar o app</button>` : ''}`;
+    const podeVoltar = !criou && (hist.length || (pend && pend.k)) && !parou && (q || pensando() === false);
+    const rodando = criou && !pronto && !parou;
+    pe.innerHTML = `${podeVoltar && q ? `<button class="btn" id="ap-voltar" title="Refazer a última resposta">${svg('arrowleft')}Voltar</button>` : ''}${rodando ? `<button class="btn" id="ap-parar" title="Cancela a criação do app">Parar</button>` : ''}<span class="direita"></span>
+      ${rodando ? `<button class="btn" data-fechar title="O Claude continua; se ele precisar de você, esta janela volta">Fechar</button>` : `<button class="btn" data-fechar>${criou ? 'Fechar' : 'Cancelar'}</button>`}${fim ? `<button class="btn pri" id="ap-criar">${svg('sparkle')}Criar o app</button>` : ''}`;
     conversa.scrollTop = conversa.scrollHeight;
   }
 
@@ -169,8 +205,9 @@ export function novoApp(app, inicial = '') {
     if (!txt) return app.toast(q.tipo === 'um' ? 'Escolha uma opção ou escreva a resposta.' : 'Escreva a resposta para continuar.');
     responder(q, txt, txt);
   }
-  j.el.addEventListener('click', (e) => {
+  function aoClicar(e) {
     const q = atual(), alvo = (sel) => e.target.closest(sel);
+    if (alvo('#ap-parar')) { const id = exec?.id; if (id) loja.cancelar(id); parou = 'Você parou a criação do app. O que já foi feito ficou no cofre.'; pend = null; return desenhar(); }
     if (alvo('[data-ideia]')) { const t = area.querySelector('#ap-desc'); t.value = alvo('[data-ideia]').dataset.ideia; t.focus(); return; }
     if (alvo('[data-decide]') && q) { const v = q.tipo === 'varios' ? q.marcadas : q.sugestao; return responder(q, v, 'Você decide: ' + lista(v).join(', ')); }
     const op = alvo('[data-op]');
@@ -190,19 +227,13 @@ export function novoApp(app, inicial = '') {
     if (!alvo('#ap-criar') || !q || q.tipo !== 'resumo') return;
     const sim = q.resumo?.find((o) => sem(o.label) === 'criar o app')?.label || 'Criar o app';
     criou = true;
-    const id = exec?.id;
+    hist.push({ q, v: sim, dito: sim });
     enviar({ answers: { [q.question]: sim } });
     feitoPasso('pedir');
-    j.fechar();
-    app.toast('O Claude está criando o app. Aviso quando estiver pronto.');
-    app.ir('entregas/' + id);
-  });
-  j.el.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && e.target.id === 'ap-desc') { e.preventDefault(); enviarCaixa(); } });
-  // Cancelar, ×, Esc ou clique fora: a entrevista para (a execução é cancelada) e nada fica guardado
-  const veu = j.el.parentElement;
-  const obs = new MutationObserver(() => { if (!veu.isConnected) { obs.disconnect(); if (!criou) fechar(); else pararSse?.(); } });
-  obs.observe(document.body, { childList: true });
-  desenhar();
+    desenhar();
+  }
+  function aoTeclar(e) { if (e.key === 'Enter' && !e.shiftKey && e.target.id === 'ap-desc') { e.preventDefault(); enviarCaixa(); } }
+  montar();
 }
 
 // ====================================================================================================== índice

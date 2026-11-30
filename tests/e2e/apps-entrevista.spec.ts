@@ -48,6 +48,9 @@ test("do assunto ao app pronto, com o widget, e ele continua lá depois de recar
   await expect(page.locator("#ap-resumo")).toContainText("vinhos/");
   await expect(page.locator("#ap-resumo dt")).toHaveCount(7);
   await page.click("#ap-criar");
+  // a janela fica: mostra a construção e, no fim, o app pronto
+  await expect(passo(page)).toHaveText("pronto", { timeout: 30000 });
+  await page.locator(".ent-fim a", { hasText: "Ver a entrega" }).click();
   await expect(page).toHaveURL(/#\/entregas\//);
   // o app chega pela ponte (o manifesto registrado), sem recarregar
   await expect.poll(() => page.evaluate("import('./assets/paginas/_apps.js').then(m => m.APPS.some(a => a.id === 'vinhos'))"), { timeout: 30000 }).toBe(true);
@@ -87,4 +90,32 @@ test("voltar à primeira pergunta recomeça a execução; cancelar a cancela", a
   await expect(ultima(page)).toContainText("Certo, um app de Plantas");
   await page.keyboard.press("Escape");
   await expect.poll(async () => (await abertas()).sort()).toEqual(["cancelado", "cancelado"]);
+});
+
+test("uma pergunta do Claude na construção aparece na mesma janela, e ela volta se você fechou", async ({ page }) => {
+  await abrir(page, "apps");
+  await page.click("#ap-novo");
+  await page.fill("#ap-desc", "Clima: a previsão de hoje e dos próximos dias");
+  await page.keyboard.press("Enter");
+  await expect(ultima(page)).toContainText("Certo, um app de");
+  for (let i = 0; i < 12 && (await passo(page).textContent()) !== "resumo"; i++) {
+    await expect(page.locator(".ent-pensa")).toHaveCount(0);
+    const decide = page.locator("[data-decide]");
+    if (await decide.count()) await decide.click();
+    else await page.click("#ap-responder");
+  }
+  await expect(passo(page)).toHaveText("resumo");
+  await page.click("#ap-criar");
+  await expect(passo(page)).toHaveText("criando");
+  await expect(page.locator(".ent-feito")).toContainText("skill gravar");
+  // fecha no meio da construção: a execução segue, e a janela volta com a pergunta
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#ap-passo")).toHaveCount(0);
+  await expect(passo(page)).toHaveText("criando · o Claude precisa de você", { timeout: 15000 });
+  await expect(ultima(page)).toContainText("recusou deixar a rotina consultar a web");
+  await page.locator("[data-op]", { hasText: "Só quando eu pedir" }).click();
+  await expect(passo(page)).toHaveText("pronto", { timeout: 30000 });
+  await expect(page.locator(".ent-fim")).toContainText("Abrir Apps");
+  const ex = ((await ponte.api("GET", "/api/execucoes?limite=5")) as Array<{ titulo: string; estado: string }>).find((e) => e.titulo.startsWith("/criar-app Clima"));
+  expect(ex?.estado).toBe("feito");
 });

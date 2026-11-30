@@ -57,7 +57,9 @@ Entrevista a pessoa e cria um app: uma pasta de notas, uma tela descrita por um 
    6. `Frequência` (única): "E com que frequência isso roda?" Só quando eu pedir · Todo dia, às 08:00 · Toda semana,
       domingo às 18:00 · Quando chegar algo novo. **Pule esta pergunta** se a resposta da 5 foi só "Nada por enquanto".
    7. `Ok` (única): "O que precisa do seu ok antes de eu fazer?" "Só o que sair do LifeOS (e-mail, compra, mensagem)" ·
-      "Também qualquer mudança nas minhas notas".
+      "Também qualquer mudança nas minhas notas". Se uma fonte for a web e houver automação, diga já aqui que a
+      busca na web de uma rotina sempre espera o ok (ela para em Aprovações): a ponte não deixa uma rotina buscar na
+      web sozinha. Não descubra isso só na hora de criar.
    8. `Nome` (texto): "Última: como chamamos o app?" A primeira opção é o nome sugerido (até 28 caracteres): a janela
       põe ele na caixa.
 
@@ -103,7 +105,8 @@ Entrevista a pessoa e cria um app: uma pasta de notas, uma tela descrita por um 
      entrega.
 
    Nas colunas: escrever só na pasta do app, com o caminho (`Edit(/<pasta>/**)`, `Write(/<pasta>/**)`); o que sai do
-   LifeOS em `aprovacao`; se a pergunta 7 pediu, também as mudanças nas notas (aí `Edit` e `Write` da pasta vão para
+   LifeOS em `aprovacao`; `WebSearch` e `WebFetch` (busca na web) sempre em `aprovacao`, nunca em `livre` (a ponte
+   recusa); se a pergunta 7 pediu, também as mudanças nas notas (aí `Edit` e `Write` da pasta vão para
    `aprovacao`).
 8. Monte o manifesto e registre-o com `mcp__lifeos__app_registrar`, com o manifesto (`manifesto`) e o texto do passo 5
    (`claude_md`). A ponte grava `.lifeos/apps/<slug>/app.yaml` e `<pasta>/CLAUDE.md`. O manifesto é **só YAML, nunca
@@ -144,8 +147,9 @@ Entrevista a pessoa e cria um app: uma pasta de notas, uma tela descrita por um 
    das notas da `pasta` (e nada fora dela): `fonte` (padrão: as notas da pasta; `*.csv` para planilhas), `onde`,
    `desdobrar` (um campo lista), `agrupar` (com `por: dia|semana|mes`), `somar`, `contar` ou `maximo`, `ordenar`
    (`-campo` para decrescente) e `limite`. Datas aceitam `@hoje`, `@semana`, `@mes` e deslocamentos (`@hoje-7d`).
-   Os campos de cada bloco estão em `ponte/src/apps/blocos.ts`; Finanças e Treino do cofre de demonstração
-   (`.lifeos/apps/financas/app.yaml`) são bons exemplos. Se a tela pedida precisa de um bloco que não existe, use o mais próximo e diga na entrega o que faltou.
+   Monte os blocos pelos exemplos acima; se o cofre tiver outros apps, os `.lifeos/apps/*/app.yaml` deles também
+   servem de exemplo. Quem confere os campos é a `mcp__lifeos__app_registrar`: ela diz qual campo não vale e por quê.
+   Não procure o código do LifeOS: ele não está no cofre. Se a tela pedida precisa de um bloco que não existe, use o mais próximo e diga na entrega o que faltou.
    Se `mcp__lifeos__app_registrar` recusar o manifesto, corrija pelo motivo que ela devolver.
 9. Termine chamando `mcp__lifeos__entregar` com `tipo: criado`, `titulo` liderando pelo resultado ("App novo pronto:
    Leituras"), `resumo` "a pasta, a tela e a skill · ganhou um widget no Início", no `md` as três partes (**O que eu
