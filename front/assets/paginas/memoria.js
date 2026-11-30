@@ -23,6 +23,12 @@ const FIXAS = ['entrada', 'ideias'];
 // os ícones que uma pasta sua pode ter: do mesmo conjunto (mesmo traço) dos ícones do LifeOS
 const ICONES_PASTA = ['pasta', 'home', 'users', 'heart', 'laptop', 'plane', 'grad', 'book', 'notebook', 'wallet', 'coins', 'cart', 'dumbbell', 'heartpulse', 'pill', 'bed', 'lotus',
   'chef', 'coffee', 'sprout', 'flame', 'drop', 'camera', 'image', 'headphones', 'playbox', 'code', 'cpu', 'flask', 'rocket', 'target', 'flag', 'globe', 'pin', 'route', 'calendar', 'board', 'box', 'card', 'trend', 'zap', 'cloud'];
+/** As pastas de primeiro nível da gaveta Notas: com a ponte, só as que existem no cofre (a árvore dela); sem ela, as do
+ * protótipo. A lista fixa `PASTAS` traz pastas de exemplo (financas, hoje, treino) que não existem num cofre de verdade. */
+const pastasDeNotas = () => {
+  const reais = COFRE.gavetaDaPasta instanceof Map && COFRE.gavetaDaPasta.size ? [...COFRE.gavetaDaPasta].filter(([, g]) => g === 'notas').map(([p]) => p) : null;
+  return reais ?? Object.keys(PASTAS).filter((p) => ehLivre(p));
+};
 const ehLivre = (c) => !!c && c.includes('/') ? gavetaDe(c.split('/')[0]) === 'notas' : gavetaDe(c) === 'notas';
 const PREP = { Agenda: 'na', 'Diário': 'no', 'E-mail': 'no', Treino: 'no', 'Finanças': 'em', Entregas: 'em' };
 function donoDe(a) {
@@ -842,7 +848,7 @@ function render(el, app) {
     const j = app.janela(`<div class="janela-cab">${svg('pencil')}Nova nota</div>
       <div class="janela-corpo"><label class="p suave" for="mem-nn-nome">Nome</label><input class="entrada" id="mem-nn-nome" placeholder="Ex.: encanador" autocomplete="off">
         <label class="p suave" style="display:block;margin-top:12px" for="mem-nn-pasta">Pasta</label>
-        <select class="entrada" id="mem-nn-pasta">${[...new Set([...Object.keys(PASTAS).filter((p) => ehLivre(p)), ...ARQUIVOS.filter((a) => a.c.includes('/') && ehLivre(a.c)).flatMap((a) => { const p2 = a.c.split('/').slice(0, -1); return p2.map((_, k) => p2.slice(0, k + 1).join('/')); })])].sort()
+        <select class="entrada" id="mem-nn-pasta">${[...new Set([...pastasDeNotas(), ...ARQUIVOS.filter((a) => a.c.includes('/') && ehLivre(a.c)).flatMap((a) => { const p2 = a.c.split('/').slice(0, -1); return p2.map((_, k) => p2.slice(0, k + 1).join('/')); })])].sort()
           .map((p) => `<option ${(pastaIni && ehLivre(pastaIni) ? pastaIni : 'entrada') === p ? 'selected' : ''}>${esc(p)}</option>`).join('')}</select>
         <p class="p suave" style="margin-top:12px">Crie em branco e escreva você, ou diga o que guardar e deixe o Claude escrever a nota, escolher as propriedades e ligar com as outras.</p>
         <textarea class="entrada" id="mem-nn-txt" rows="3" placeholder="Para o Claude (opcional): o encanador vem na terça às 9 h, cobrar o orçamento" style="margin-top:8px"></textarea></div>

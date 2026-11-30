@@ -1,3 +1,4 @@
+import { readdirSync } from "node:fs";
 import { lstat, readdir, readFile, stat } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve } from "node:path";
 import type { ServicoIndice } from "../contrato/servicos.ts";
@@ -443,6 +444,18 @@ export class IndiceDoCofre implements ServicoIndice {
       p.n++;
       p.quando = Math.max(p.quando, a.quando);
       pastas.set(nome, p);
+    }
+    // as pastas de primeiro nível que existem no disco mesmo vazias (o cofre-modelo traz casa/, leituras/… com um
+    // .gitkeep): sem elas, a árvore escondia a estrutura da pessoa e a "Nova nota" não as conhecia (uso real, 30/11)
+    try {
+      for (const d of readdirSync(this.raiz, { withFileTypes: true })) {
+        if (!d.isDirectory() || d.name.startsWith(".") || IGNORADAS.has(d.name) || pastas.has(d.name)) continue;
+        const g = this.gavetaDe(d.name, `${d.name}/x`);
+        if (g === "raiz") continue;
+        pastas.set(d.name, { nome: d.name, c: d.name, gaveta: g, n: 0, quando: 0 });
+      }
+    } catch {
+      /* sem cofre ainda */
     }
     const ordenar = (k: Gaveta) =>
       [...pastas.values()]
