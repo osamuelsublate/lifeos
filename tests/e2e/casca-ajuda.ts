@@ -38,7 +38,8 @@ async function esperar(url: string, ms = 30000) {
   }
 }
 
-export async function subirPonte(porta: number): Promise<PonteDeTeste> {
+/** `comeco`: o cofre de demonstração (padrão) ou o vazio (o `cofre-modelo/`, como na instalação com "cofre vazio"). */
+export async function subirPonte(porta: number, { comeco = "demonstracao" }: { comeco?: "demonstracao" | "vazio" } = {}): Promise<PonteDeTeste> {
   const raiz = mkdtempSync(join(tmpdir(), "lifeos-casca-"));
   const config = join(raiz, "config");
   const dados = join(raiz, "dados");
@@ -79,7 +80,7 @@ export async function subirPonte(porta: number): Promise<PonteDeTeste> {
     if (!r.ok) throw new Error(`${metodo} ${caminho}: ${r.status} ${t}`);
     return t ? JSON.parse(t) : null;
   };
-  await api("POST", "/api/instalacao", { pasta: cofre, comeco: "demonstracao" });
+  await api("POST", "/api/instalacao", { pasta: cofre, comeco });
   return {
     url,
     artefatos: `http://127.0.0.1:${porta + 1000}`,
