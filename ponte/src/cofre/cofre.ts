@@ -6,7 +6,7 @@ import { validarFrontmatter } from "../contrato/notas.ts";
 import type { Autor, NotaLida, ServicoCofre } from "../contrato/servicos.ts";
 import { ErroDaPonte, conflito, naoAchou } from "../nucleo/erros.ts";
 import type { Barramento, Operacao } from "../nucleo/eventos.ts";
-import { PASTA_LIXEIRA, ehIgnorado, juntar, nomeDe, normalizar, pastaDe, resolverNoCofre } from "./caminhos.ts";
+import { PASTAS_FIXAS, PASTA_LIXEIRA, ehIgnorado, juntar, nomeDe, normalizar, pastaDe, resolverNoCofre } from "./caminhos.ts";
 import { chaveDoAlvo, ehNota as ehNotaDoIndice } from "../indice/ler.ts";
 import { Resolvedor } from "../indice/resolver.ts";
 import { acharLigacoes, analisarNota, escreverNota, reescreverLigacoesCom } from "./formato.ts";
@@ -62,6 +62,29 @@ const tira = (s: string) => s.replace(/\.md$/i, "");
 export const ehClaudeDaRaiz = (rel: string) => rel.toLowerCase() === "claude.md";
 /** Um `CLAUDE.md` de qualquer pasta, sem diferenciar maiúsculas. */
 export const ehClaudeMd = (rel: string) => nomeDe(rel).toLowerCase() === "claude.md";
+
+/**
+ * O que não sai do lugar nem vai para a lixeira por fora do app dono: notas de app (salvo `mesmoAssim`), as pastas
+ * fixas (`entrada/`, `ideias/`) e todo `CLAUDE.md` (com `estrutura`). A rota `/api/excluir` e a ferramenta
+ * `mcp__lifeos__lixeira` passam pela mesma conferência (revisão de 30/11: a ferramenta pulava esta). Sem diferenciar
+ * maiúsculas: no macOS e em `/mnt/c`, `Entrada/` é a mesma pasta que `entrada/`.
+ */
+export async function conferirMexer(
+  cofre: { donoApp?(caminho: string): Promise<string | null> },
+  rel: string,
+  o: { estrutura?: boolean; mesmoAssim?: boolean } = {},
+): Promise<void> {
+  const dono = typeof cofre.donoApp === "function" ? await cofre.donoApp(rel) : null;
+  if (dono && !o.mesmoAssim) throw new ErroDaPonte(403, "somente_leitura", `Esta nota é do app ${dono}: mude por lá ou peça ao Claude.`);
+  if (o.estrutura) {
+    const r = rel.replace(/\/+$/, "").toLowerCase();
+    if (PASTAS_FIXAS.has(r)) {
+      const qual = r === "entrada" ? "A caixa de entrada" : "A pasta ideias";
+      throw new ErroDaPonte(403, "proibido", `${qual} é do sistema: não sai do lugar nem pode ser excluída. As notas dentro dela podem.`);
+    }
+    if (ehClaudeMd(rel)) throw new ErroDaPonte(403, "proibido", "O CLAUDE.md é as regras da pasta: ele não sai do lugar.");
+  }
+}
 
 export class CofreDoDisco implements ServicoCofre {
   private proprios = new Map<string, { mtime: number | null; ate: number }>();

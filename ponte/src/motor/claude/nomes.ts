@@ -106,7 +106,8 @@ export function resumoDaAcao(ferramenta: string, entrada: Record<string, unknown
   if (mcp?.servidor === "lifeos") rotulo = NOMES_DO_LIFEOS[mcp.ferramenta] ?? mcp.ferramenta;
   else if (mcp) rotulo = `${nomeDoConector(mcp.servidor)} · ${mcp.ferramenta.replace(/_/g, " ")}`;
   else rotulo = NOMES_DE_FERRAMENTA[ferramenta] ?? ferramenta;
-  const campo = ["assunto", "subject", "titulo", "title", "summary", "slug", "para", "to", "command", "file_path"].find(
+  // por último, o alvo de um apagar (o id do evento, da conversa): a pessoa vê em Aprovações o que vai sair
+  const campo = ["assunto", "subject", "titulo", "title", "summary", "slug", "para", "to", "command", "file_path", "alvo", "eventId", "event_id", "threadId", "thread_id", "messageId", "message_id", "id"].find(
     (k) => typeof entrada[k] === "string" && (entrada[k] as string).length > 0,
   );
   return campo ? `${rotulo}: ${curto(String(entrada[campo]), 100)}` : rotulo;

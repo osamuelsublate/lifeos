@@ -10,7 +10,7 @@ import type { ServicoGit } from "../../contrato/servicos.ts";
 import { lerDonos, type DonoDeApp } from "./manifesto.ts";
 import { talvez } from "./servicos.ts";
 import type { PedirAprovacaoDaChamada } from "./aprovador.ts";
-import { caminhoReal, comCaminhoReal, decidirNaExecucao, real, restricaoDaExecucao } from "./trava.ts";
+import { caminhoReal, comCaminhoReal, decidirNaExecucao, real, restricaoDaExecucao, trazConteudoDeFora } from "./trava.ts";
 
 /**
  * Os ganchos em código (`options.hooks`), conferidos em https://code.claude.com/docs/en/agent-sdk/hooks.md e nos
@@ -152,10 +152,21 @@ export function criarGanchos(d: DependenciasDosGanchos): Partial<Record<HookEven
     if (input.tool_name === "AskUserQuestion") return {};
     const decisao = decidirNaExecucao(d.ex, input.tool_name, entrada, d.raiz);
     if (decisao.veredito === "negar") return negar(decisao.motivo ?? "Bloqueado para esta execução.");
-    if (decisao.veredito === "liberar") return {}; // sem decisão: o SDK segue (deny, ask, allow, canUseTool)
-    if (!d.aprovar) return pedirAoSdk(decisao.motivo ?? "Esta ação precisa do seu ok.");
+    // o que vem de fora (um conector, a web) entra no contexto: daí em diante, excluir pasta ou app pede o ok (trava.ts)
+    const marcar = () => {
+      if (trazConteudoDeFora(input.tool_name)) d.ex.leuDeFora = true;
+    };
+    if (decisao.veredito === "liberar") {
+      marcar();
+      return {}; // sem decisão: o SDK segue (deny, ask, allow, canUseTool)
+    }
+    if (!d.aprovar) {
+      marcar();
+      return pedirAoSdk(decisao.motivo ?? "Esta ação precisa do seu ok.");
+    }
     const r = await d.aprovar(input.tool_name, entrada, input.tool_use_id, signal);
     if (r.behavior === "deny") return negar(r.message);
+    marcar();
     return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "allow", updatedInput: r.updatedInput ?? entrada } };
   };
 

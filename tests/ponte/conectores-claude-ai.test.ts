@@ -340,4 +340,20 @@ describe("a execução espera os conectores do claude.ai antes de mandar o pedid
     await esperarConectores({ mcpServerStatus: async () => [] as never }, 300);
     expect(Date.now() - t0).toBeLessThan(1500);
   });
+  it("uma pergunta que demora não é desistência: pergunta de novo até o prazo (revisão de 30/11)", async () => {
+    const { esperarConectores } = await import("../../ponte/src/motor/claude/motor.ts");
+    let n = 0;
+    const lenta = { mcpServerStatus: () => (n++ === 0 ? new Promise<never>(() => {}) : Promise.resolve([AGENDA] as never)) };
+    await esperarConectores(lenta, 5000, undefined, 100);
+    expect(n).toBe(2);
+    // sempre sem resposta: segura até o prazo, e não mais
+    const t0 = Date.now();
+    await esperarConectores({ mcpServerStatus: () => new Promise<never>(() => {}) }, 600, undefined, 100);
+    expect(Date.now() - t0).toBeGreaterThanOrEqual(550);
+    expect(Date.now() - t0).toBeLessThan(1500);
+    // um erro de verdade solta na hora
+    const t1 = Date.now();
+    await esperarConectores({ mcpServerStatus: () => Promise.reject(new Error("fechou")) }, 5000, undefined, 100);
+    expect(Date.now() - t1).toBeLessThan(500);
+  });
 });

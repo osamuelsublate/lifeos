@@ -185,6 +185,11 @@ export interface ExecucaoEmCurso {
   colunas: ColunasDePermissao;
   /** O que quem abriu pediu além do pedido (`ServicoExecucoes.abrir(pedido, extra)`), para o motor. */
   opcoes?: { maxTurnos?: number; teto?: number; ferramentas?: string[]; semFerramentas?: string[]; dataDoDisparo?: string };
+  /**
+   * Esta execução já usou uma ferramenta que traz conteúdo de fora (um conector, a web): um e-mail lido pode ter
+   * instruções escondidas. O gancho `PreToolUse` do MotorClaude marca; a trava consulta (trava.ts).
+   */
+  leuDeFora?: boolean;
 }
 
 export interface ColunasDePermissao {

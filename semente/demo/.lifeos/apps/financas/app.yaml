@@ -6,6 +6,8 @@ icone: wallet
 categoria: Finanças
 descricao: Gastos categorizados e contas a pagar
 pasta: financas/
+# a pasta vem com o app (a demonstração a semeia junto): excluir o app a leva para a lixeira
+pasta_criada: true
 skill: /check-financas
 skills: [/check-financas, /pagar-contas]
 rotinas: [check-financas, pagar-contas]
