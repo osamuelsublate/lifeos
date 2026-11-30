@@ -37,7 +37,7 @@ const RELOGIO = `${HOJE_DO_PROTOTIPO}T09:05:00-03:00`;
 
 /**
  * O cofre do teste: o de demonstração (padrão), gerado uma vez por bateria; `LIFEOS_E2E_COFRE=vazio` usa uma pasta
- * vazia (o front cai nos dados de exemplo do protótipo).
+ * vazia (as telas ficam vazias: com a ponte, o front nunca mostra os dados de exemplo do protótipo).
  */
 const COFRE = join(TMP, "cofre");
 if (process.env.LIFEOS_E2E_COFRE !== "vazio" && !existsSync(COFRE)) {
