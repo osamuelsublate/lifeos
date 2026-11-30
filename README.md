@@ -172,7 +172,9 @@ Mais em [`docs/arquitetura.md`](docs/arquitetura.md) §25 e em [`docs/contrato.m
 | `npx playwright test --config tests/e2e/<frente>.config.ts` | Os testes de uma frente, cada arquivo com a sua ponte: `casca`, `claude`, `email`, `entregas` e `acabamento` (a instalação limpa). |
 
 Nenhum teste gasta dinheiro: o motor dos testes é o simulado. O `MotorClaude` de verdade só roda com
-`LIFEOS_TESTE_REAL=1`. A voz de verdade (baixa o modelo) só com `LIFEOS_TESTE_VOZ=1`; o volume inteiro da semente, com
+`LIFEOS_TESTE_REAL=1`, com o login do Claude Code da máquina: `tests/ponte/ponte-claude-real.test.ts` sobe a ponte
+num cofre vazio, com tetos de US$ 0,05 por execução e US$ 0,20 no total, e roda com haiku uma pergunta, uma skill que
+só lê, uma rotina que para em Aprovações e uma pergunta do Claude respondida (cerca de US$ 0,02 por rodada). A voz de verdade (baixa o modelo) só com `LIFEOS_TESTE_VOZ=1`; o volume inteiro da semente, com
 `LIFEOS_TESTE_VOLUME=1`. Os testes de navegador precisam do chromium do Playwright (`npx playwright install
 chromium`); `LIFEOS_CHROME` aponta outro executável.
 
