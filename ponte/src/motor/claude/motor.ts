@@ -325,6 +325,7 @@ export class MotorClaude implements Motor {
         const i = registro.inicio();
         return i?.ferramentas ?? i?.conectores ?? [];
       },
+      servidores: () => registro.inicio()?.servidores ?? [],
       get atualizadoEm() {
         const em = registro.inicio()?.em;
         return em ? Date.parse(em) : null;

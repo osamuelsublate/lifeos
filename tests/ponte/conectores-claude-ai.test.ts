@@ -185,3 +185,34 @@ describe("a resposta grande de um conector que o Claude Code guarda em arquivo",
     expect(travaDeCaminho("Read", { file_path: `${homedir()}/.claude/settings.json` }, { raizDoCofre: raiz })).toMatch(/Fora do cofre/);
   });
 });
+
+describe("um conector do claude.ai que precisa de autorização aparece na lista", () => {
+  it("Gmail em needs-auth (sem ferramentas) vira 'precisa_autorizar', e não atende o e-mail", async () => {
+    const { app, ctx } = await criarServidor({ config, db: abrirBanco(":memory:"), token: "t".repeat(64), registrar: false });
+    ctx.servicos.set("conectores:descobertos", {
+      ferramentas: () => ["mcp__claude_ai_Google_Calendar__list_events"],
+      servidores: () => [
+        { name: "lifeos", status: "connected" },
+        { name: "claude.ai Google Calendar", status: "connected" },
+        { name: "claude.ai Gmail", status: "needs-auth" },
+        { name: "claude.ai Slack", status: "failed" },
+      ],
+      atualizadoEm: Date.now(),
+    });
+    await app.ready();
+    try {
+      const it = ctx.servicos.get("integracoes") as Integracoes;
+      const lista = it.conectores.listar();
+      expect(lista.map((c) => [c.id, c.estado])).toEqual([
+        ["claude_ai_Gmail", "precisa_autorizar"],
+        ["claude_ai_Google_Calendar", "conectado"],
+        ["claude_ai_Slack", "com_erro"],
+      ]);
+      expect(lista.find((c) => c.id === "claude_ai_Gmail")!.recursos).toContain("email");
+      expect(it.conectores.servidorPara("email")).toBeNull();
+      expect(it.conectores.servidorPara("agenda")?.id).toBe("claude_ai_Google_Calendar");
+    } finally {
+      await app.close();
+    }
+  });
+});

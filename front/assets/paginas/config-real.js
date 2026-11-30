@@ -75,7 +75,7 @@ export function renderReal(el, app, { SECOES, GRUPOS }) {
       <div class="aviso marca" data-tour="cfg.conectores.orientacao" style="margin-bottom:16px">${svg('link', 'ins-ic-marca')}<div><b>Conecte no claude.ai.</b><div class="p suave">${esc(D.orientacao || '')}</div></div></div>
       <div class="caixa"><div class="caixa-cab" data-tour="cfg.conectores.cab">${l.filter((c) => c.ligado).length} ligados <span class="suave p" style="font-weight:400">de ${l.length}</span>
         <button class="btn p direita" id="cfg-reler">${svg('refresh')}Reler os conectores</button></div>
-      ${l.length ? l.map((c, k) => { const [cls, txt] = c.estado === 'conectado' ? ['sucesso', 'conectado'] : c.estado === 'desligado' ? ['', 'desligado'] : ['atencao', 'ainda não visto pelo Claude'];
+      ${l.length ? l.map((c, k) => { const [cls, txt] = c.estado === 'conectado' ? ['sucesso', 'conectado'] : c.estado === 'desligado' ? ['', 'desligado'] : c.estado === 'precisa_autorizar' ? ['atencao', 'precisa autorizar no claude.ai'] : c.estado === 'com_erro' ? ['perigo', 'com erro no claude.ai'] : ['atencao', 'ainda não visto pelo Claude'];
         return `<div class="item cfg-con" data-con="${escA(c.id)}"${k === 0 ? ' data-tour="cfg.conectores.item"' : ''}><span class="cfg-con-ic">${svg(c.recursos?.includes('email') ? 'mail' : c.recursos?.includes('agenda') ? 'calendar' : 'link')}</span>
           <div class="corpo"><span class="tit">${esc(c.nome)}</span> <span class="rotulo ${c.tipo === 'não oficial' ? 'atencao' : ''}">${esc(c.tipo)}</span> <span class="rotulo ${cls}">${txt}</span>
             <div class="meta"><span>${c.origem === 'claude.ai' ? 'da sua conta do Claude' : 'do .mcp.json do cofre'}</span><span>${c.ferramentas.length} ferramentas</span></div>

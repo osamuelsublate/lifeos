@@ -46,7 +46,8 @@ export interface Conector {
   servidor: string;
   ligado: boolean;
   /** `conectado` (o Claude viu as ferramentas), `desligado`, `nao_visto` (configurado, mas o Claude ainda não viu). */
-  estado: "conectado" | "desligado" | "nao_visto";
+  /** `precisa_autorizar`/`com_erro`: o Claude Code vê o conector do claude.ai, mas sem ferramentas (autorize lá). */
+  estado: "conectado" | "desligado" | "nao_visto" | "precisa_autorizar" | "com_erro";
   ferramentas: FerramentaDoConector[];
   recursos: RecursoDeConector[];
   permite: string[];
@@ -149,13 +150,13 @@ export class Conectores {
   }
 
   /** As ferramentas do último `system/init` (vazia se o motor ainda não registrou o serviço). */
-  descobertas(): { ferramentas: string[]; atualizadoEm: number | null } {
+  descobertas(): { ferramentas: string[]; servidores: Array<{ name: string; status: string }>; atualizadoEm: number | null } {
     const s = this.ctx.servicos.get("conectores:descobertos") as ConectoresDescobertos | undefined;
-    if (!s) return { ferramentas: [], atualizadoEm: null };
+    if (!s) return { ferramentas: [], servidores: [], atualizadoEm: null };
     try {
-      return { ferramentas: [...new Set(s.ferramentas())], atualizadoEm: s.atualizadoEm ?? null };
+      return { ferramentas: [...new Set(s.ferramentas())], servidores: s.servidores?.() ?? [], atualizadoEm: s.atualizadoEm ?? null };
     } catch {
-      return { ferramentas: [], atualizadoEm: null };
+      return { ferramentas: [], servidores: [], atualizadoEm: null };
     }
   }
 
@@ -198,7 +199,14 @@ export class Conectores {
   listar(): Conector[] {
     const c = this.configuracoes();
     const porServidor = new Map<string, FerramentaDoConector[]>();
-    for (const completo of this.descobertas().ferramentas) {
+    const descobertas = this.descobertas();
+    // os do claude.ai que o Claude Code vê sem ferramentas (precisam de autorização lá) também aparecem
+    const estadoDoClaudeAi = new Map<string, string>();
+    for (const sv of descobertas.servidores) {
+      const id = String(sv.name ?? "").replace(/[^A-Za-z0-9_-]/g, "_");
+      if (ehClaudeAi(id)) estadoDoClaudeAi.set(id, String(sv.status ?? ""));
+    }
+    for (const completo of descobertas.ferramentas) {
       const p = separar(completo);
       if (!p || p.servidor === "lifeos") continue; // o servidor interno do LifeOS não é conector
       const l = porServidor.get(p.servidor) ?? [];
@@ -206,7 +214,7 @@ export class Conectores {
       porServidor.set(p.servidor, l);
     }
     const doMcp = new Map(Object.keys(c.mcp).map((nome) => [prefixoDoMcpJson(nome), nome]));
-    const ids = new Set([...porServidor.keys(), ...doMcp.keys()]);
+    const ids = new Set([...porServidor.keys(), ...doMcp.keys(), ...estadoDoClaudeAi.keys()]);
     ids.delete("lifeos");
     const lista: Conector[] = [];
     for (const id of ids) {
@@ -223,7 +231,15 @@ export class Conectores {
         tipo: origem === "claude.ai" ? "oficial" : cfg?.command ? "local" : "API",
         servidor,
         ligado,
-        estado: !ligado ? "desligado" : ferramentas.length ? "conectado" : "nao_visto",
+        estado: !ligado
+          ? "desligado"
+          : ferramentas.length
+            ? "conectado"
+            : estadoDoClaudeAi.get(id) === "needs-auth"
+              ? "precisa_autorizar"
+              : estadoDoClaudeAi.get(id) === "failed"
+                ? "com_erro"
+                : "nao_visto",
         ferramentas,
         recursos: recursosDoServidor(id),
         permite: permite(ferramentas),
