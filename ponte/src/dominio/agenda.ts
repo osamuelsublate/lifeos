@@ -228,6 +228,12 @@ export interface EventoLido {
   fm: Record<string, unknown>;
   corpo: string;
   caminho: string | null;
+  /**
+   * Só numa série do espelho: os meses (`AAAA-MM`) que têm o próprio arquivo de espelho sem esta série. Cada arquivo
+   * vale para o seu mês: a série gravada inteira em outubro não repete por cima das datas que o arquivo de novembro já
+   * lista (uso real, 30/11: tudo aparecia duas vezes), nem traz de volta uma ocorrência que saiu de lá.
+   */
+  mesesDeOutroEspelho?: string[];
 }
 
 /** O id de uma ocorrência como o Google lista uma série (`<id>_20261130T140000Z`, `<id>_20261130`), com data válida. */
@@ -349,7 +355,9 @@ export function datasNaJanela(ev: EventoLido, de: string, ate: string, fuso: str
   const extra = t.diaTodo ? t.durDias - 1 : Math.max(0, diasEntre(t.data, partes(instanteDe(t.data, t.hora!, fuso) + t.durMin * 60000 - 1, fuso).data));
   const rep = repDe(ev.fm, fuso);
   if (!rep) return t.data <= ate && somarDias(t.data, extra) >= de ? [t.data] : [];
-  return ocorrencias(rep, t.data, somarDias(de, -extra), ate, excecoesDe(ev.fm, fuso));
+  const datas = ocorrencias(rep, t.data, somarDias(de, -extra), ate, excecoesDe(ev.fm, fuso));
+  const fora = ev.mesesDeOutroEspelho;
+  return fora?.length ? datas.filter((d) => !fora.includes(d.slice(0, 7))) : datas;
 }
 
 // ------------------------------------------------------------------ o serviço
@@ -420,7 +428,7 @@ export function criarServicoAgenda(ctx: Contexto) {
    * acontece: fica uma por `id`, a do arquivo mais novo (pelo `atualizado` do espelho, ou pela data do arquivo).
    */
   async function lerEspelho(c: ServicoCofre): Promise<{ eventos: EventoLido[]; agendas: Agenda[] }> {
-    const arquivos: Array<{ v: unknown; quando: number; caminho: string }> = [];
+    const arquivos: Array<{ v: unknown; quando: number; caminho: string; mes: string | null }> = [];
     for (const caminho of await arquivosDe(c, PASTA_ESPELHO, ".json", false)) {
       const t = await lerTextoSeExiste(c, caminho);
       if (!t) continue;
@@ -437,14 +445,23 @@ export function criarServicoAgenda(ctx: Contexto) {
             (s) => s.mtimeMs,
             () => 0,
           );
-      arquivos.push({ v, quando, caminho });
+      const mesDoArquivo = String((v as { mes?: unknown } | null)?.mes ?? "");
+      const mes = /^\d{4}-(0[1-9]|1[0-2])$/.test(mesDoArquivo) ? mesDoArquivo : (/(\d{4}-(0[1-9]|1[0-2]))\.json$/.exec(caminho)?.[1] ?? null);
+      arquivos.push({ v, quando, caminho, mes });
     }
     // do mais velho para o mais novo: o mais novo sobrescreve
     arquivos.sort((a, b) => a.quando - b.quando || a.caminho.localeCompare(b.caminho));
     const eventos = new Map<string, EventoLido>();
     const agendas = new Map<string, Agenda>();
-    for (const { v } of arquivos) {
+    const idsDoMes = new Map<string, Set<string>>();
+    for (const { v, mes } of arquivos) {
       const lista = Array.isArray(v) ? v : ((v as { eventos?: unknown[] } | null)?.eventos ?? []);
+      const ids = mes ? (idsDoMes.get(mes) ?? new Set<string>()) : null;
+      if (mes && ids) idsDoMes.set(mes, ids);
+      for (const x of Array.isArray(lista) ? lista : []) {
+        const id = x && typeof x === "object" ? (x as { id?: unknown }).id : null;
+        if (ids && id) ids.add(String(id));
+      }
       for (const x of Array.isArray(lista) ? lista : []) {
         if (!x || typeof x !== "object") continue;
         const fm = normalizarValor({ tipo: "evento", origem: "google", ...(x as Record<string, unknown>) }) as Record<string, unknown>;
@@ -467,6 +484,13 @@ export function criarServicoAgenda(ctx: Contexto) {
         });
         if (a.success) agendas.set(a.data.id, a.data);
       }
+    }
+    // uma série (gravada inteira) não repete nos meses cujo arquivo não a traz: lá, vale o que o arquivo lista
+    for (const ev of eventos.values()) {
+      const id = String(ev.fm.id);
+      if (ID_DE_OCORRENCIA.test(id) || !(ev.fm.repete || ev.fm.rrule)) continue;
+      const fora = [...idsDoMes].filter(([, ids]) => !ids.has(id)).map(([mes]) => mes);
+      if (fora.length) ev.mesesDeOutroEspelho = fora.sort();
     }
     return { eventos: ocorrenciasSemRepetir([...eventos.values()]), agendas: [...agendas.values()] };
   }

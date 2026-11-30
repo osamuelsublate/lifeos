@@ -95,6 +95,33 @@ describe("item 2: a mesma série em dois arquivos de mês do espelho", () => {
   });
 });
 
+describe("cada arquivo do espelho vale para o seu mês (uso real, 30/11: tudo aparecia duas vezes)", () => {
+  // novembro e dezembro gravados ocorrência a ocorrência; outubro (gravado depois) com a série inteira
+  const planning = { id: "g-plan", externo_id: "plan", origem: "google", agenda: "primary", titulo: "Planning", dia_todo: false, repete: { freq: "semanal", intervalo: 1, dias: ["seg"] }, rrule: null };
+  const em = (dia: string) => ({ ...planning, id: `g-plan_${dia.replace(/-/g, "")}T120000Z`, externo_id: `plan_${dia.replace(/-/g, "")}T120000Z`, inicio: `${dia}T09:00:00-03:00`, fim: `${dia}T10:00:00-03:00` });
+  beforeEach(async () => {
+    await escreverArquivo(m.raiz, "agenda/espelho/2026-11.json", espelho("2026-11", [em("2026-11-23"), em("2026-11-30")], "2026-11-29T21:30:00-03:00"));
+    await escreverArquivo(m.raiz, "agenda/espelho/2026-12.json", espelho("2026-12", [em("2026-12-07")], "2026-11-29T21:30:00-03:00"));
+    await escreverArquivo(m.raiz, "agenda/espelho/2026-10.json", espelho("2026-10", [{ ...planning, inicio: "2026-10-26T09:00:00-03:00", fim: "2026-10-26T10:00:00-03:00" }], "2026-11-30T12:00:00-03:00"));
+  });
+
+  it("a série de outubro não repete por cima de novembro e dezembro", async () => {
+    const semana = (await m.pedir("GET", "/api/agenda/eventos?de=2026-11-30&ate=2026-12-06")).corpo as Array<{ inicio: string }>;
+    expect(semana.map((e) => e.inicio)).toEqual(["2026-11-30T09:00:00-03:00"]);
+    // dezembro só lista o dia 7: o 14 não vem da série (ela saiu de lá)
+    const dez = (await m.pedir("GET", "/api/agenda/eventos?de=2026-12-01&ate=2026-12-31")).corpo as Array<{ inicio: string }>;
+    expect(dez.map((e) => e.inicio)).toEqual(["2026-12-07T09:00:00-03:00"]);
+    expect((await m.pedir("GET", "/api/conflitos?de=2026-11-30&ate=2026-12-06")).corpo).toEqual([]);
+  });
+
+  it("em outubro e nos meses sem arquivo, a série continua repetindo", async () => {
+    const out = (await m.pedir("GET", "/api/agenda/eventos?de=2026-10-26&ate=2026-10-31")).corpo as Array<{ inicio: string }>;
+    expect(out.map((e) => e.inicio.slice(0, 10))).toEqual(["2026-10-26"]);
+    const jan = (await m.pedir("GET", "/api/agenda/eventos?de=2027-01-01&ate=2027-01-10")).corpo as Array<{ inicio: string }>;
+    expect(jan.map((e) => e.inicio.slice(0, 10))).toEqual(["2027-01-04"]);
+  });
+});
+
 describe("item 8: série do Google com 'todos', arrastando uma ocorrência", () => {
   it("move a série pelo deslocamento, sem trazer o começo da série para a ocorrência", async () => {
     await escreverArquivo(m.raiz, "agenda/espelho/2026-12.json", espelho("2026-12", [{ ...daily, repete: { freq: "semanal", intervalo: 1, dias: ["qua"] }, rrule: null, inicio: "2026-12-02T09:00:00-03:00", fim: "2026-12-02T09:15:00-03:00" }]));
