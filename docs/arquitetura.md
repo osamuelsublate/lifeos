@@ -359,8 +359,8 @@ app.discutir({
 | `habitos` | 52 semanas × 7 dias, valores de 0 a 1 | Determinístico. |
 | `skills` | `[{ nome, desc, modelo, esforco, usos, … }]` | `dados/skills.js` acrescenta o resto (`slug`, `regras`, `perms`, `aprendizados`…) e o volume. |
 | `rotinas` | `[{ nome, quando, proxima, tipo, … }]` | Idem. |
-| `uso` | `{ semana, gastoSemana, teto, mix, cache }` | O uso da semana. |
-| `plano` | `{ nome, sessao, semana, opus }` | Os limites do plano; `plano.semana.pct` é calculado de `uso`. |
+| `uso` | `{ semana, gastoSemana, teto, mix, cache }` | O uso da semana. Com a ponte, a fatia `uso`, em % do plano: `semanaPct`, `sessaoPct`, `teto` (% da semana), `maisUsou`, `usdPorPct`, e o custo `gastoSemana` como secundário (22.3). |
+| `plano` | `{ nome, sessao, semana, opus }` | Os limites do plano; no protótipo, `plano.semana.pct` é calculado de `uso`. Com a ponte, a leitura do `/usage`: mais `sonnet`, `modelos`, `origem`, `quando` e `motivo`. |
 | `FLUXOS` | `nome → { modelo, esforco, custo, etapas }` | As etapas de cada skill ou rotina (8.4). |
 | `lente` | id de domínio ou `null` | O filtro de domínio da área atual. Não é persistido. |
 
@@ -1016,7 +1016,7 @@ montadas em `motor.ts` (`montarOpcoes`):
 | `disallowedTools` | `Bash` e afins, a leitura de `.env*` e da configuração da ponte, a escrita em `.git/` e `.lixeira/`, a coluna nunca, e as ferramentas de apagar dos conectores numa rotina, tarefa ou espelho (num pedido da pessoa, elas ficam e param em Aprovações; no lote que apaga a pedido dela, vão direto). |
 | `canUseTool` e o gancho `PreToolUse` | A regra de aprovação da ponte (`contrato/aprovacao.ts`, `aprovador.ts`, `ganchos.ts`): a trava de caminho, as colunas e a origem. O gancho decide e aprova dentro dele, para uma regra `allow` de algum settings não passar por cima. Quando precisa, a execução para em Aprovações e espera a pessoa. |
 | `mcpServers` | O servidor MCP em processo `lifeos` (`ferramentas.ts`): `entregar`, `notificar`, `propor`, `tarefas_criar`, `tarefas_atualizar`, `app_registrar`, `skill_gravar`, `rotina_criar`, `regra_ensinar`, `acao_resultado` e `publicar_artefato`, cada uma validada pela ponte. |
-| `maxBudgetUsd`, `maxTurns` | Sempre: o menor teto que sobra (Configurações → Tetos) e os turnos da origem. |
+| `maxBudgetUsd`, `maxTurns` | Sempre: o teto por execução de Configurações → Tetos (em % da semana do plano, convertido em US$ pela razão do histórico; ver 22.3), o menor com o da rotina, e os turnos da origem. |
 | `settings` | `blockReadsOutsideWorkingDirectories` e `blockWritesOutsideWorkingDirectories`. |
 | `resume` | A sessão da conversa do chat, quando há. |
 | `env` | O ambiente da ponte com `LIFEOS_EXECUCAO=<id>`. |
@@ -1024,7 +1024,7 @@ montadas em `motor.ts` (`montarOpcoes`):
 O stream do SDK vira eventos em `etapas.ts` (sem E/S, testado com streams gravados): `system/init` dá a sessão e os
 conectores descobertos; `tool_use` e `tool_result` abrem e fecham etapas, agrupadas ("Ler contexto", "Escrever
 arquivos", uma etapa por conector, "Aguardar você"); `text_delta` vira texto aos poucos; `rate_limit_event` é guardado
-para os percentuais do plano; `result` dá o uso e o fim. No fim de cada execução, um commit no cofre.
+para os percentuais do plano quando a leitura do `/usage` não existe (22.3); `result` dá o uso e o fim. No fim de cada execução, um commit no cofre.
 
 `GET /api/motor` mostra a versão do Claude Code e o método do login (`claude --version` e `claude auth status`, sem
 chamar o modelo). Nos testes, o `MotorClaude` só roda com `LIFEOS_TESTE_REAL=1`; os testes de unidade injetam um
@@ -1036,6 +1036,42 @@ O porte dos `FLUXOS` e do `passo()` da `loja.js` do protótipo como um gerador d
 (`LIFEOS_TIQUE_MS`), etapas que começam quando as dependências terminam, linhas de registro, perguntas e entregas de
 exemplo (`entregas-simuladas.ts`), e a **mesma regra de aprovação** (`decidirCom`). É o motor da demonstração e de todos
 os testes: nenhum teste gasta dinheiro. O cabeçalho mostra "Demonstração · motor simulado" quando ele está ligado.
+
+### 22.3 O uso do plano e os tetos, em % (`uso/plano.ts`, `uso/servico.ts`)
+
+O plano do Claude mede o uso em **% do limite** (a sessão de 5 h e a semana, como o `/usage`), e é assim que o LifeOS
+mostra e limita: o US$ do SDK (`total_cost_usd`, estimativa a preço de lista) fica só como campo secundário.
+
+- **A leitura.** `MotorClaude.lerUsoDoPlano()` abre o Claude Code em modo stream **sem mandar mensagem** (o mesmo
+  padrão de `atualizarConectores`), chama `usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET({ skipBehaviors:
+  true })` e fecha; o modelo não é chamado. Forma real conferida em 30/11/2026 (SDK 0.3.332, ~1 s): `{ session,
+  subscription_type, rate_limits_available, rate_limits: { five_hour, seven_day, seven_day_opus, seven_day_sonnet,
+  model_scoped: [{ display_name, utilization, resets_at }], … }, behaviors: null }`, com `utilization` já em % (0 a
+  100) e `resets_at` em ISO. Com login por chave de API, `rate_limits` vem `null` ("sem plano").
+- **O leitor** (`LeitorDoPlano`): uma leitura por vez (a promessa é compartilhada; quem pede uma leitura *depois* de
+  um instante não pega a que já estava em curso), prazo de 15 s, cada tentativa gravada na tabela `uso_plano`
+  (migração `510-uso-plano.sql`; 35 dias), e a tela usa a **última boa** (uma falha não a apaga; o motivo aparece).
+  Lê ao subir a ponte (fora dos testes), a cada 5 min enquanto houver execução no dia, `POST /api/uso/ler`, e
+  **antes e depois** de cada execução do motor do Claude. O "antes" usa a leitura de até 2 min atrás, ou começa uma
+  junto com a execução, sem segurá-la. Com o motor simulado não há fonte: nada é lido e as janelas ficam vazias, com
+  o motivo. Um SDK sem o método dá `sem_metodo`, e as janelas voltam a vir do `rate_limit_event`, como antes.
+- **O % de cada execução** (`pctSemana`, `pctSessao`, na execução e em `uso_execucao`): a diferença da utilização
+  entre a leitura antes e a depois. **Aproximado**: outras sessões do Claude no mesmo período (o terminal, o
+  claude.ai, outra execução da ponte) contam junto, e o plano informa inteiros; por isso as telas mostram "≈". Nunca
+  negativo: se a janela reinicia no meio, fica zero. "O que mais usou nesta semana" soma esses % por skill, rotina
+  ou pedidos avulsos, na semana do plano (os 7 dias até o `resets_at` da janela semanal).
+- **Os tetos** (Configurações → Tetos, `.lifeos/config.json`): `porExecucaoPct` (padrão 3% da semana), `semanaPct`
+  (80%), `porRotinaPct` e `rotinasPct` (10%: a soma da rotina na semana do plano), `aoBater` (`avisar`, ou `pausar`)
+  e `porExecucaoUsdSemHistorico` (US$ 1). Antes de cada execução, com a última leitura: em `pausar`, a semana no
+  teto (ou a rotina no dela) recusa a execução, que vira entrega `problema` ("Não comecei: o teto de uso já foi
+  usado"). O teto por execução vira o `maxBudgetUsd` (o SDK só aceita US$) pela **razão aprendida do histórico**:
+  soma do custo ÷ soma dos % das execuções medidas nos últimos 28 dias (com pelo menos 1 ponto somado); em `pausar`,
+  o que sobra da semana e da rotina também entra, e vale o menor. Sem histórico, vale `porExecucaoUsdSemHistorico`.
+  Chegar ao teto da semana (ou ao de uma rotina) avisa uma vez por semana do plano, pelo sino.
+- **A configuração antiga** (em US$: `porExecucao`, `porSemana`, `porRotinaMes`, `rotinas`, `aviso`) é migrada na
+  leitura (`migrarTetos`): os tetos em % vão para os padrões, o `porExecucao` antigo vira o teto em US$ sem
+  histórico, e a escolha de pausar/avisar fica (num arquivo antigo sem ela, `pausar`, o padrão de antes). A próxima
+  gravação já sai na forma nova.
 
 ## 23. Execuções, aprovações e entregas
 

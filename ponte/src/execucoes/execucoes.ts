@@ -242,6 +242,21 @@ export class Execucoes implements ServicoExecucoes {
     this.ctx.eventos.mudou({ recurso: "execucoes", id, op, dado: loja });
   }
 
+  /**
+   * Grava campos calculados por fora numa execução (o % do plano que ela usou, que chega depois do fim) e avisa a
+   * tela, sem passar pelo registro de eventos (não é um passo da execução).
+   */
+  anotar(id: string, campos: Pick<Execucao, "pctSemana" | "pctSessao">): void {
+    if (this.fechando) return;
+    const ex = this.ativos.get(id)?.ex ?? this.obter(id);
+    if (!ex) return;
+    Object.assign(ex, campos);
+    this.salvar(ex);
+    const loja = this.paraLoja(ex);
+    this.ctx.eventos.emitir("execucao", loja);
+    this.ctx.eventos.mudou({ recurso: "execucoes", id, op: "mudou", dado: loja });
+  }
+
   private salvar(ex: Execucao) {
     this.ctx.db
       .prepare("UPDATE execucoes SET estado = ?, inicio = ?, fim = ?, titulo = ?, dados = ? WHERE id = ?")

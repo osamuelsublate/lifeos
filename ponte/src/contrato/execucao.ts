@@ -59,6 +59,13 @@ export interface Execucao {
   sessao?: string | null;
   rotina?: string | null;
   teto?: number | null;
+  /**
+   * Quanto do plano a execução usou, em pontos de % da semana (e da sessão de 5 h): a diferença entre a leitura do
+   * plano antes e a depois dela (uso/plano.ts). Aproximado: outras sessões do Claude no mesmo período contam junto.
+   * Chega um pouco depois do fim; ausente = não medido (o motor simulado, ou sem leitura).
+   */
+  pctSemana?: number | null;
+  pctSessao?: number | null;
   erro?: string | null;
   /** A execução que esta repete ("Tentar de novo", "Rodar de novo com esta decisão"). */
   de?: string | null;

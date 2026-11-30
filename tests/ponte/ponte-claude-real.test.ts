@@ -108,9 +108,10 @@ describe.skipIf(!REAL)("ponte com o Claude de verdade", () => {
     token = readFileSync(join(config, "token"), "utf8").trim();
     const inst = await api("POST", "/api/instalacao", { pasta: cofre, comeco: "vazio" });
     expect(inst).toBeTruthy();
-    const tetos = await api("PUT", "/api/config/tetos", { porExecucao: 0.05, porSemana: 0.2, aoBater: "pausar" });
-    expect(tetos.porExecucao).toBe(0.05);
-    expect(tetos.porSemana).toBe(0.2);
+    // sem histórico para converter % em US$, o maxBudgetUsd é o teto em US$ (o que segura o gasto deste teste)
+    const tetos = await api("PUT", "/api/config/tetos", { porExecucaoUsdSemHistorico: 0.05, porExecucaoPct: 1, aoBater: "pausar" });
+    expect(tetos.porExecucaoUsdSemHistorico).toBe(0.05);
+    expect(tetos.porExecucaoPct).toBe(1);
     // uma nota para a skill de memória achar
     mkdirSync(join(cofre, "ideias"), { recursive: true });
     writeFileSync(join(cofre, "ideias", "cafe.md"), "---\ntipo: ideia\n---\n# Café\n\nConclusão de outubro: café depois das 15h atrapalha o meu sono.\n");

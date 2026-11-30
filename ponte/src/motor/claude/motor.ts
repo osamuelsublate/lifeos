@@ -16,6 +16,7 @@ import { comandoEquivalente, montarAppend, montarPrompt } from "./prompt.ts";
 import { executorPadrao, type Executor } from "./publicar.ts";
 import { armazemEmArquivo, armazemNaMeta, ehDoClaudeAi, mesclarInicio, RegistroDoMotor } from "./registro.ts";
 import { apagarPermitido } from "./trava.ts";
+import { METODO_DE_USO, PRAZO_DA_LEITURA_MS, SemMetodoDeUso } from "../../uso/plano.ts";
 
 /**
  * O motor de verdade: o Claude Agent SDK (prompt §6.2). As opções do `query()` foram conferidas em
@@ -379,6 +380,49 @@ export class MotorClaude implements Motor {
       soltar();
       controle.abort();
       (q as AsyncIterable<SDKMessage> & { return?: () => Promise<unknown> }).return?.().catch(() => {});
+    }
+  }
+
+  /**
+   * O uso do plano (o mesmo do `/usage`) **sem mandar mensagem ao modelo**: abre o Claude Code em modo stream sem
+   * nenhuma mensagem, como `atualizarConectores`, chama o método experimental do SDK com `skipBehaviors: true` (não
+   * varre as transcrições locais) e fecha. Sem o método (um SDK futuro), lança `SemMetodoDeUso`; quem chama cai no
+   * `rate_limit_event`. A forma da resposta e a leitura dela ficam em uso/plano.ts.
+   */
+  async lerUsoDoPlano(prazoMs = PRAZO_DA_LEITURA_MS): Promise<unknown> {
+    const query = await this.carregarQuery();
+    const controle = new AbortController();
+    let soltar: () => void = () => {};
+    const espera = new Promise<void>((r) => (soltar = r));
+    async function* semMensagem(): AsyncGenerator<SDKUserMessage> {
+      await espera; // nunca manda nada: o modelo não é chamado
+    }
+    const q = query({
+      prompt: semMensagem(),
+      options: {
+        cwd: this.o.ctx.config.pastaDoCofre,
+        abortController: controle,
+        permissionMode: "default",
+        disallowedTools: [...SEMPRE_NEGADAS],
+        env: { ...process.env, LIFEOS_EXECUCAO: "uso" },
+      },
+    }) as AsyncIterable<SDKMessage> & Record<string, unknown>;
+    let relogio: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const metodo = q[METODO_DE_USO];
+      if (typeof metodo !== "function") throw new SemMetodoDeUso();
+      return await Promise.race([
+        (metodo as (o: { skipBehaviors: boolean }) => Promise<unknown>).call(q, { skipBehaviors: true }),
+        new Promise<never>((_, nao) => {
+          relogio = setTimeout(() => nao(new Error("O Claude Code não respondeu a tempo.")), prazoMs);
+          relogio.unref?.();
+        }),
+      ]);
+    } finally {
+      clearTimeout(relogio);
+      soltar();
+      controle.abort();
+      (q as { return?: () => Promise<unknown> }).return?.().catch(() => {});
     }
   }
 

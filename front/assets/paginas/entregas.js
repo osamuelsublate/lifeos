@@ -12,6 +12,7 @@ import { loja as LOJA } from '../loja.js';
 import { caminhoDaEntrega } from '../dados/cofre.js';
 import { LIGADA, garantir, markdown, pedirAjuste } from '../clientes/entregas.js';
 import * as AP from '../clientes/aprovacoes.js';
+import { usoTxt, tituloDoUso } from '../clientes/claude.js';
 
 // o estilo próprio destas duas áreas (fora do index.html, que é da casca)
 if (!document.querySelector('link[data-css="entregas"]')) {
@@ -173,7 +174,7 @@ function mostrar(el, app, r) {
     const dom = dominioDa(r), modelo = r.modelo || '';
     c.innerHTML = `${dom ? `<dt>Domínio</dt><dd>${pilulaDominio(dom, { lente: true })}</dd>` : ''}<dt>Quem fez</dt><dd>${r.fluxo?.startsWith('/') ? `<a href="#/skills/${escA(encodeURIComponent(r.fluxo.slice(1)))}">${esc(r.fluxo)}</a>` : esc(r.fluxo || 'pedido seu')}</dd>
       <dt>Por quê</dt><dd>${ORIGEM[r.gatilho] || esc(r.gatilho || '')}</dd>${modelo ? `<dt>Modelo</dt><dd><i class="bolinha ${escA(modelo.toLowerCase())}"></i> ${esc(modelo)}</dd>` : ''}
-      <dt>Levou</dt><dd>${r.fim ? dur(r) : 'em andamento'}</dd><dt>Usou do plano</dt><dd class="mono" title="do limite da semana; é uma estimativa a partir do custo informado pelo Claude">${usd(r.custo || 0)} <span class="suave">(estimativa)</span></dd>`;
+      <dt>Levou</dt><dd>${r.fim ? dur(r) : 'em andamento'}</dd><dt>Usou do plano</dt><dd class="mono" title="${esc(tituloDoUso(r))}">${usoTxt({ usd }, r)}${LIGADA && usoTxt({ usd }, r) !== '—' ? ' <span class="suave">da semana</span>' : ''}</dd>`;
     const p = el.querySelector('#en-passos'), d = el.querySelector('#en-etapas');
     if (p) {
       const html = r.etapas.map((e) => `<li>${st(e.estado)}<span>${esc(e.nome)}</span></li>`).join('') || '<li class="suave p">Sem passos registrados.</li>';

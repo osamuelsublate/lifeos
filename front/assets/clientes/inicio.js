@@ -149,10 +149,10 @@ function contarMemoria(deNovo = false) {
 }
 
 // ------------------------------------------------------------------ Uso do plano
-// Só o que é seguro (prompt §8.12): os percentuais da sessão e da semana só quando o dado chega da frente "uso" (a
-// fatia `uso` do estado e o SSE `uso`; a mesma forma de `GET /api/uso`, do SDKRateLimitEvent). Sem ele, o campo fica
-// vazio. Nunca um percentual inventado a partir do custo. (Não se pergunta à rota antes de a fatia existir: um 404
-// a cada visita só sujaria o console.)
+// Em % do plano (prompt §8.12): as janelas (sessão de 5 h, semana, por modelo) são as do seu plano do Claude, o mesmo
+// número do /usage, que a ponte lê no Claude Code sem chamar o modelo (a fatia `uso` do estado e o SSE `uso`; a mesma
+// forma de `GET /api/uso`). Sem leitura, o campo fica vazio, com o motivo. Nunca um percentual inventado a partir do
+// custo. "O que mais usou" soma o % (≈) que cada execução usou, na semana do plano.
 const USO = { dado: null, lido: false, lendo: null };
 export function lerUso(deNovo = false) {
   const f = estado().uso;
@@ -166,27 +166,33 @@ const pct = (v) => (typeof v === 'number' && Number.isFinite(v) ? Math.max(0, Ma
 const reinicio = (v) => {
   if (typeof v === 'string' && v.trim()) return v;
   if (typeof v !== 'number') return null;
-  const falta = Math.max(0, v - agoraDaPonte()), h = Math.floor(falta / 36e5), m = Math.round((falta % 36e5) / 6e4);
-  return `em ${h ? `${h} h ` : ''}${m} min`;
+  const falta = Math.max(0, v - agoraDaPonte());
+  if (falta < 12 * 36e5) { const h = Math.floor(falta / 36e5), m = Math.round((falta % 36e5) / 6e4); return `em ${h ? `${h} h ` : ''}${m} min`; }
+  const d = new Date(v), hm = d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+  return `${d.toLocaleDateString('pt-BR', { weekday: 'short' }).replace('.', '')}, ${hm}`;
 };
-/** Os medidores do plano: `{ nome, sessao, semana, opus }`, cada um `{ pct, reinicia }` com `pct: null` quando o dado não chegou. */
+/**
+ * Os medidores do plano: `{ nome, sessao, semana, opus, sonnet, modelos, motivo, origem }`, cada janela
+ * `{ pct, reinicia }` com `pct: null` quando não há leitura (e `motivo` diz por quê).
+ */
 export function medidoresDoPlano() {
   if (!USO.lido) lerUso();
   const d = USO.dado || {}, lim = d.limites || d;
   const um = (x) => ({ pct: pct(x?.pct ?? x?.percentual ?? x?.utilizacao), reinicia: reinicio(x?.reinicia ?? x?.resetsAt ?? x?.reiniciaEm) });
-  return { nome: d.plano?.nome || d.plano || null, sessao: um(lim.sessao), semana: um(lim.semana), opus: um(lim.opus ?? lim.semanaOpus), lido: USO.lido };
+  const modelos = Array.isArray(lim.modelos) ? lim.modelos.filter((m) => m && m.nome).map((m) => ({ nome: String(m.nome), ...um(m) })) : [];
+  return { nome: lim.nome || null, sessao: um(lim.sessao), semana: um(lim.semana), opus: um(lim.opus ?? lim.semanaOpus), sonnet: um(lim.sonnet), modelos,
+    motivo: lim.motivo || '', origem: lim.origem ?? null, quando: lim.quando ?? null, lido: USO.lido };
 }
-/** "US$ 0,42": o custo estimado de uma execução da ponte (`total_cost_usd`, em dólares), nunca uma fração do plano. */
-export function custoEstimado(v) {
+/** "≈2,5%": o quanto do plano (em % da semana) somou um fluxo, nunca um valor em dinheiro. */
+export function pctAproximado(v) {
   const n = Number(v) || 0;
-  if (n > 0 && n < 0.01) return '< US$ 0,01';
-  return `US$ ${n.toFixed(2).replace('.', ',')}`;
+  return `≈${String(Math.round(n * 10) / 10).replace('.', ',')}%`;
 }
-/** O custo estimado por fluxo nos últimos 7 dias (das execuções), do maior para o menor. */
+/** Quem mais usou a semana do plano: `[[fluxo, pct]]` (a soma dos % das execuções medidas), do maior para o menor. */
 export function maisUsadosNaSemana(n = 3) {
-  const desde = agoraDaPonte() - 7 * 864e5, por = {};
-  for (const r of loja.execucoes) if ((r.inicio || 0) > desde && r.custo) por[r.fluxo] = (por[r.fluxo] || 0) + r.custo;
-  return Object.entries(por).sort((a, b) => b[1] - a[1]).slice(0, n);
+  if (!USO.lido) lerUso();
+  const l = Array.isArray(USO.dado?.maisUsou) ? USO.dado.maisUsou : [];
+  return l.filter((x) => x && Number(x.pct) > 0).slice(0, n).map((x) => [String(x.nome), Number(x.pct)]);
 }
 
 // ------------------------------------------------------------------ apps e artefatos

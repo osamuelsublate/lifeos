@@ -169,11 +169,13 @@ Mais em [`docs/arquitetura.md`](docs/arquitetura.md) §25 e em [`docs/contrato.m
 | `npm test` | A ponte (vitest, `tests/ponte/`): rotas por `app.inject`, cofre temporário, motor simulado. |
 | `npm run lint` | O `tsc` da ponte, sem emitir. |
 | `npm run test:e2e` | Os testes de navegador (Playwright, `tests/e2e/`) contra uma ponte isolada em `127.0.0.1:7740`, com o cofre de demonstração e o motor simulado. Um arquivo: `npm run test:e2e -- calendario`. |
-| `npx playwright test --config tests/e2e/<frente>.config.ts` | Os testes de uma frente, cada arquivo com a sua ponte: `casca`, `claude`, `email`, `entregas`, `acabamento` (a instalação limpa) e `vazio` (o cofre vazio não mostra nada do protótipo, e os conflitos da agenda com eventos de verdade). |
+| `npx playwright test --config tests/e2e/<frente>.config.ts` | Os testes de uma frente, cada arquivo com a sua ponte: `casca`, `claude`, `email`, `entregas`, `uso` (o uso do plano em %, com um motor do Claude de teste que responde o
+`/usage`), `acabamento` (a instalação limpa) e `vazio` (o cofre vazio não mostra nada do protótipo, e os conflitos da agenda com eventos de verdade). |
 
 Nenhum teste gasta dinheiro: o motor dos testes é o simulado. O `MotorClaude` de verdade só roda com
 `LIFEOS_TESTE_REAL=1`, com o login do Claude Code da máquina: `tests/ponte/ponte-claude-real.test.ts` sobe a ponte
-num cofre vazio, com tetos de US$ 0,05 por execução e US$ 0,20 no total, e roda com haiku uma pergunta, uma skill que
+num cofre vazio, com o limite de custo de US$ 0,05 por execução (o teto em US$ de quando ainda não há histórico
+para converter o teto em % da semana), e roda com haiku uma pergunta, uma skill que
 só lê, uma rotina que para em Aprovações e uma pergunta do Claude respondida (cerca de US$ 0,02 por rodada). A voz de verdade (baixa o modelo) só com `LIFEOS_TESTE_VOZ=1`; o volume inteiro da semente, com
 `LIFEOS_TESTE_VOLUME=1`. Os testes de navegador precisam do chromium do Playwright (`npx playwright install
 chromium`); `LIFEOS_CHROME` aponta outro executável.

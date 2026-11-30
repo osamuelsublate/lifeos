@@ -9,6 +9,7 @@
 // - Sem a ponte, nada disto roda: as páginas seguem com os dados de exemplo (`dados/skills.js`).
 import { loja } from '../loja.js';
 import { ponte } from '../ponte.js';
+import { usoDaExecucao, usoDoCusto } from './uso.js';
 
 export const LIGADA = ponte.ligada;
 
@@ -17,17 +18,22 @@ export const LIGADA = ponte.ligada;
 const MANUTENCAO = /^\/(aplicar-acoes|espelhar-[a-z0-9-]+)$/;
 export const ehManutencao = (r) => MANUTENCAO.test(String(r?.fluxo || '').trim()) || MANUTENCAO.test(String(r?.titulo || '').trim().split(/\s+/)[0]);
 
-// ------------------------------------------------------------------ o uso: custo estimado, nunca % inventado
-/** "US$ 0,03": a estimativa do Claude Code (`total_cost_usd`), não uma cobrança. */
+// ------------------------------------------------------------------ o uso: em % da semana do plano (o US$ é secundário)
+/** "US$ 0,03": a estimativa do Claude Code (`total_cost_usd`), não uma cobrança. Só como dado secundário (no título). */
 export function usdTxt(v) {
   const n = Number(v) || 0;
   if (n <= 0) return 'US$ 0';
   if (n < 0.01) return '<US$ 0,01';
   return 'US$ ' + n.toFixed(n < 100 ? 2 : 0).replace('.', ',');
 }
-export const TITULO_DO_CUSTO = 'custo estimado pelo Claude Code (total_cost_usd): é uma estimativa, não uma cobrança';
-/** O uso de uma execução ou de uma rotina: com a ponte, o custo estimado; sem ela, a % do limite do protótipo. */
-export const custo = (app, v) => (LIGADA ? usdTxt(v) : app.usd(v));
+export const TITULO_DO_CUSTO = 'em % da semana do seu plano do Claude (o mesmo que o /usage), aproximado';
+/** Um valor em US$ (soma, média, teto) com a ponte: ≈% da semana pela média do histórico; sem ela, a % do protótipo. */
+export const custo = (app, v) => (LIGADA ? usoDoCusto(v).txt : app.usd(v));
+/** O título de um valor em US$ convertido: de onde vem a % e o US$ (secundário). */
+export const tituloDoCusto = (v) => (LIGADA ? usoDoCusto(v).titulo : 'do limite da semana');
+/** O uso de uma execução: com a ponte, o ≈% medido (ou convertido do custo); sem ela, a % do protótipo. */
+export const usoTxt = (app, r) => (LIGADA ? usoDaExecucao(r).txt : app.usd(r?.custo || 0));
+export const tituloDoUso = (r) => (LIGADA ? usoDaExecucao(r).titulo : 'do limite da semana');
 export const tokensTxt = (n) => `${((Number(n) || 0) / 1000).toFixed(1).replace('.', ',')}K`;
 
 // ------------------------------------------------------------------ as ferramentas, em português (igual a skills/skills.ts da ponte)

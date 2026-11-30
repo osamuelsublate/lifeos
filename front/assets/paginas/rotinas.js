@@ -3,11 +3,11 @@
 //
 // Com a ponte, cada rotina é um arquivo `.lifeos/rotinas/<id>.yaml` que o agendador da ponte lê: mudar o horário, o
 // modelo, o teto ou as colunas é `PUT /api/rotinas/:id` (tipo A, otimista); ligar e pausar, `/ligar` e `/pausar`;
-// "Rodar agora" abre uma execução com `origem: rotina` (tipo C). O teto é por execução, em custo estimado (US$), e o
-// uso do mês é a soma do custo estimado das execuções: nada de % do plano somado de tetos.
+// "Rodar agora" abre uma execução com `origem: rotina` (tipo C). O teto da rotina é por execução (`teto_usd`, o
+// maxBudgetUsd do SDK) e aparece convertido em ≈% da semana do plano pela média do histórico; o US$ fica no título.
 import { loja } from '../loja.js';
 import { DIAS, rotinaDe, execsDe, cron, frase, proxima, ocorrencias, hojeIdx, antigas, passadas } from '../dados/skills.js';
-import { LIGADA, custo, usdTxt, TITULO_DO_CUSTO, salvarRotina, ligarRotina, rodarRotina, historicoDaRotina, lerRotinas, avisoDasRotinas, acaoDaFerramenta, pareceFerramenta, excluirRotina, avisarExcluido } from '../clientes/claude.js';
+import { LIGADA, custo, tituloDoCusto, usoTxt, tituloDoUso, usdTxt, salvarRotina, ligarRotina, rodarRotina, historicoDaRotina, lerRotinas, avisoDasRotinas, acaoDaFerramenta, pareceFerramenta, excluirRotina, avisarExcluido } from '../clientes/claude.js';
 
 const COR = { feito: 'sucesso', erro: 'perigo', aguardando: 'feito', rodando: 'atencao', fila: 'neutro', cancelado: 'neutro', interrompida: 'neutro' };
 const NOME_ESTADO = { feito: 'concluída', erro: 'falhou', aguardando: 'aguardando você', rodando: 'rodando', fila: 'na fila', cancelado: 'cancelada', interrompida: 'interrompida' };
@@ -41,7 +41,7 @@ const chave = (r, g = '', extra = '') => `<button class="rot-chave ${g} ${r.liga
 const cronDe = (r) => (LIGADA && r.cron !== undefined ? r.cron : cron(r.ag));
 const fraseDe = (r) => (LIGADA && r.quando ? r.quando : frase(r.ag));
 const proximaDe = (r) => (r.ag?.freq === 'manual' ? 'só quando você pedir' : LIGADA ? r.proxima || '—' : proxima(r.ag));
-const teto = (app, r) => (LIGADA ? `${usdTxt(r.teto)} por execução` : `${app.usd(r.teto)}`);
+const teto = (app, r) => (LIGADA ? `${custo(app, r.teto)} da semana por execução` : `${app.usd(r.teto)}`);
 
 function alternar(app, r) {
   if (r.erro) { app.toast(`<b>${app.esc(r.nome)}</b> tem um erro no arquivo: ${app.esc(r.erro)}`, 6000, { erro: true }); return; }
@@ -142,8 +142,8 @@ function lista(el, app) {
           ${r.aprova.length ? `<span class="rotulo feito" title="Para e espera o seu ok antes de: ${esc(r.aprova.join('; '))}">pede aprovação</span>` : ''}</div>
         <p class="sk-desc">${esc(r.erro || r.desc)}</p>
         <div class="meta"><span>${svg('clock')} ${esc(fraseDe(r))}</span>${cronDe(r) ? `<code>${esc(cronDe(r))}</code>` : ''}<span>${r.ligada ? `próxima: <b>${esc(proximaDe(r))}</b>` : 'não vai rodar'}</span><span><i class="bolinha ${esc(r.modelo.toLowerCase())}"></i> ${esc(r.modelo)}</span></div></div>
-      <div class="fim rot-fim">${pontos(r)}<span class="rot-gasto"${LIGADA ? ` title="${TITULO_DO_CUSTO}"` : ''}>${LIGADA
-        ? `<span><b class="mono">${usdTxt(r.custoMes)}</b> no mês</span><span class="p suave">teto ${usdTxt(r.teto)}/execução</span>`
+      <div class="fim rot-fim">${pontos(r)}<span class="rot-gasto"${LIGADA ? ` title="${esc(`No mês: ${tituloDoCusto(r.custoMes)}. Teto por execução: ${tituloDoCusto(r.teto)}.`)}"` : ''}>${LIGADA
+        ? `<span><b class="mono">${custo(app, r.custoMes)}</b> no mês</span><span class="p suave">teto ${custo(app, r.teto)}/execução</span>`
         : `<span><b class="mono">${usd(r.custoMes)}</b> de ${usd(r.teto)}</span>`}<span class="barra"><i style="width:${Math.min(100, fracaoDoTeto(r) * 100).toFixed(0)}%" class="${perto(r) ? 'cheio' : ''}"></i></span></span></div></div>`).join('')
       || `<div class="vazio">${svg('clock')}<h3>Nenhuma rotina</h3><p>Ainda não há rotinas em <code>.lifeos/rotinas/</code>. Peça uma em "Nova rotina".</p></div>`}</div>`;
 
@@ -180,8 +180,8 @@ function lista(el, app) {
     const gasto = ligadas.reduce((n, r) => n + (r.custoMes || 0), 0);
     const maior = [...ligadas].sort((a, b) => b.custoMes - a.custoMes)[0], perto80 = ligadas.filter(perto);
     // a soma dos tetos não é um limite (no protótipo dava "160% de 272%"): mostra o uso do mês e quem pesa mais
-    el.querySelector('#rot-custo').innerHTML = `<p${LIGADA ? ` title="${TITULO_DO_CUSTO}"` : ''}><b class="mono" style="font-size:20px">${custo(app, gasto)}</b> <span class="suave">${LIGADA ? 'estimados' : 'do limite semanal'} pelas ${ligadas.length} ${ligadas.length === 1 ? 'rotina ligada' : 'rotinas ligadas'} neste mês</span></p>
-      ${LIGADA ? `<p class="p suave">Cada execução para no teto da rotina${ligadas.length ? ` (de ${usdTxt(Math.min(...ligadas.map((r) => r.teto)))} a ${usdTxt(Math.max(...ligadas.map((r) => r.teto)))})` : ''} e te avisa.</p>` : ''}
+    el.querySelector('#rot-custo').innerHTML = `<p${LIGADA ? ` title="${esc(tituloDoCusto(gasto))}"` : ''}><b class="mono" style="font-size:20px">${custo(app, gasto)}</b> <span class="suave">do limite semanal pelas ${ligadas.length} ${ligadas.length === 1 ? 'rotina ligada' : 'rotinas ligadas'} neste mês</span></p>
+      ${LIGADA ? `<p class="p suave">Cada execução para no teto da rotina${ligadas.length ? ` (de ${custo(app, Math.min(...ligadas.map((r) => r.teto)))} a ${custo(app, Math.max(...ligadas.map((r) => r.teto)))} da semana)` : ''} e te avisa.</p>` : ''}
       ${maior && gasto > 0 ? `<p class="p suave"><a href="#/rotinas/${esc(maior.id)}">${esc(maior.nome)}</a> responde por ${Math.round(maior.custoMes / gasto * 100)}% do uso.</p>` : ''}
       ${perto80.map((r) => `<div class="aviso atencao rot-aviso">${svg('info', 'st atencao')}<span class="p"><a href="#/rotinas/${esc(r.id)}">${esc(r.nome)}</a> ${LIGADA ? `chegou a ${Math.round(fracaoDoTeto(r) * 100)}% do teto na última execução. Se bater, a execução para e te avisa.` : `está a ${Math.round(fracaoDoTeto(r) * 100)}% do teto. Se bater, ela pausa sozinha.`}</span></div>`).join('')}`;
   };
@@ -303,7 +303,7 @@ function detalhe(el, app) {
         const motivo = h.motivo === 'agora' ? 'fora do horário' : h.motivo === 'perdida' ? 'hora perdida, rodou ao ligar' : '';
         return `<div class="item compacto">${st(estado)}<div class="corpo">${h.id ? `<a class="tit" href="#/atividade/${esc(h.id)}">${esc(x?.titulo || h.titulo || r.nome)} <span class="suave" style="font-weight:400">#${esc(h.id)}</span></a>` : `<span class="tit">${esc(r.nome)}</span>`}
           <div class="meta"><span>${quando(x?.inicio || h.quando)}</span>${motivo ? `<span>${motivo}</span>` : ''}${estado === 'aguardando' ? `<span class="rotulo feito">aguarda você: ${esc(e?.aprova || '')}</span>` : estado === 'erro' ? `<span class="rotulo perigo">${h.id ? `falhou${e ? ` em ${esc(e.nome)}` : ''}` : `não rodou: ${esc(h.erro || '')}`}</span>` : ''}</div></div>
-          <div class="fim"><span class="mono" title="${TITULO_DO_CUSTO}">${usdTxt(x?.custo ?? h.custo)}</span><span class="some-p">${x ? (estado === 'fila' ? '—' : dur(x)) : h.dur != null ? `${h.dur} s` : '—'}</span></div></div>`;
+          <div class="fim"><span class="mono" title="${esc(tituloDoUso(x ?? h))}">${usoTxt(app, x ?? h)}</span><span class="some-p">${x ? (estado === 'fila' ? '—' : dur(x)) : h.dur != null ? `${h.dur} s` : '—'}</span></div></div>`;
       }).join('') || `<div class="vazio">${svg('play')}<h3>Ainda não rodou</h3><p>${r.ligada ? `A primeira vez é ${esc(proximaDe(r))}.` : 'Ligue a rotina ou use "Rodar agora".'}</p></div>`;
       return;
     }
@@ -321,9 +321,9 @@ function detalhe(el, app) {
     const pc = fracaoDoTeto(r) * 100;
     const mes = new Date().toLocaleDateString('pt-BR', { month: 'long' }); // o mês de hoje (no protótipo era "novembro" fixo)
     el.querySelector('#rot-teto').innerHTML = LIGADA
-      ? `<p title="${TITULO_DO_CUSTO}"><b class="mono" style="font-size:20px">${usdTxt(r.teto)}</b> <span class="suave">por execução</span></p>
+      ? `<p title="${esc(tituloDoCusto(r.teto))}"><b class="mono" style="font-size:20px">${custo(app, r.teto)}</b> <span class="suave">da semana por execução · ${usdTxt(r.teto)} de custo estimado (o limite que o Claude Code aceita)</span></p>
       <div class="barra" style="margin:8px 0" title="A última execução contra o teto"><i class="${pc >= 80 ? 'cheio' : ''}" style="width:${Math.min(100, pc).toFixed(0)}%"></i></div>
-      <p class="p suave" title="${TITULO_DO_CUSTO}">${r.ultima ? `A última custou ${usdTxt(r.ultima.custo)} (${Math.round(pc)}% do teto). ` : ''}${usdTxt(r.custoMes)} estimados em ${esc(mes)}.</p>
+      <p class="p suave" title="${esc(tituloDoCusto(r.custoMes))}">${r.ultima ? `A última usou ${usoTxt(app, r.ultima)} da semana (${Math.round(pc)}% do teto). ` : ''}${custo(app, r.custoMes)} do limite semanal em ${esc(mes)}.</p>
       <div class="linha-flex"><span class="p suave" style="flex:1">Se uma execução bater no teto, ela para e te avisa.</span>
         <button class="btn p" data-teto="-1" title="Baixar o teto">${svg('minus')}</button><button class="btn p" data-teto="1" title="Subir o teto">${svg('plus')}</button></div>`
       : `<p><b class="mono" style="font-size:20px">${usd(r.custoMes)}</b> <span class="suave">de ${usd(r.teto)} em ${esc(mes)}</span></p>
@@ -379,7 +379,7 @@ function detalhe(el, app) {
     const t = e.target.closest('[data-teto]');
     if (t) {
       const passo = passoDoTeto(r.teto), novo = Math.max(passo, +(r.teto + passo * +t.dataset.teto).toFixed(2));
-      if (LIGADA) salvarRotina(r, { teto: novo }, (x) => { x.teto = novo; }).then((x) => { if (x) app.toast(`Teto de <b>${esc(r.nome)}</b>: ${usdTxt(r.teto)} por execução`); });
+      if (LIGADA) salvarRotina(r, { teto: novo }, (x) => { x.teto = novo; }).then((x) => { if (x) app.toast(`Teto de <b>${esc(r.nome)}</b>: ${custo(app, r.teto)} da semana por execução (${usdTxt(r.teto)})`); });
       else { r.teto = novo; loja.avisar(); }
       desenharTeto(); desenharYml(); return;
     }
@@ -442,7 +442,7 @@ export const paginas = [
         { sel: '[data-tour="rotinas.linha"]', titulo: 'O que cada linha mostra', tipo: ['A'], voce: 'O nome abre a página da rotina. Ao lado: o tipo (ativa ou passiva), "pausada", "arquivo com erro" (a definição não vale e a rotina não roda), "teto a N%" (a última execução passou de 80% do teto) e "pede aprovação" (passe o mouse para ver antes de quê). Embaixo: a descrição, o horário em português e em cron, a próxima vez e o modelo. À direita: as bolinhas das últimas 7 execuções (a mais recente à direita), o custo estimado no mês e o teto por execução.', claude: 'Atualiza as bolinhas e o uso a cada execução.', experimente: 'Clique no nome de uma rotina.' },
         { sel: '[data-tour="rotinas.chave"]', titulo: 'Ligar e pausar', tipo: ['A'], voce: 'Clique na chave para pausar a rotina (ela deixa de disparar; nada é apagado) ou para retomar. Um aviso confirma e, ao retomar, diz a próxima vez.', claude: 'Só roda as rotinas ligadas.', como: '`POST /api/rotinas/:id/ligar` ou `/pausar`: muda `ligada` no arquivo da rotina e o agendador relê', experimente: 'Desligue e religue uma rotina na chave.' },
         { sel: '[data-tour="rotinas.hoje"]', titulo: 'Hoje', tipo: ['C'], voce: 'Vê, na ordem, o que já rodou hoje (com o ícone do resultado) e o que ainda vai rodar; a próxima vem marcada. Só entram as rotinas ligadas. O nome abre a rotina.', claude: 'Segue essa fila ao longo do dia.' },
-        { sel: '[data-tour="rotinas.custo"]', titulo: 'Uso do plano no mês', tipo: ['A'], voce: 'Confere quanto as rotinas ligadas custaram no mês (custo estimado; rotina pausada fica fora da conta), a faixa dos tetos por execução, qual delas pesa mais e os avisos das que chegaram a 80% do teto na última execução. A soma dos tetos não é um limite, por isso não aparece.', claude: 'Para a execução que bater no teto da rotina e te avisa.', como: 'cada rotina tem o seu `teto_usd` (por execução) no arquivo; o custo é o `total_cost_usd` de cada execução' },
+        { sel: '[data-tour="rotinas.custo"]', titulo: 'Uso do plano no mês', tipo: ['A'], voce: 'Confere quanto as rotinas ligadas usaram do limite semanal do plano no mês (≈; rotina pausada fica fora da conta), a faixa dos tetos por execução, qual delas pesa mais e os avisos das que chegaram a 80% do teto na última execução. A soma dos tetos não é um limite, por isso não aparece.', claude: 'Para a execução que bater no teto da rotina e te avisa.', como: 'cada rotina tem o seu `teto_usd` (por execução) no arquivo; a % vem do custo de cada execução convertido pela média do histórico (o US$ fica no título)' },
         { sel: '[data-tour="rotinas.como"]', titulo: 'Como funcionam', tipo: ['C'], voce: 'Lembra o mecanismo: o agendador do LifeOS chama o Claude na hora marcada, e cada disparo vira uma execução em Atividade (o link leva para lá). Se o LifeOS estava desligado, a rotina roda ao ligar (ou pula, conforme a definição).', claude: 'É chamado pelo agendador, sem você pedir.', como: 'a ponte abre a execução com `origem: rotina`, o modelo e o teto da rotina' },
       ],
     } },
@@ -460,8 +460,8 @@ export const paginas = [
         { sel: '[data-tour="rotina.modelo"]', titulo: 'O modelo é da rotina', tipo: ['A'], voce: 'Escolhe aqui com qual modelo esta rotina roda: Haiku, Sonnet, Opus ou Fable. Vale a partir da próxima vez.', claude: 'Roda a skill desta rotina com o modelo escolhido aqui. A skill continua a mesma: ela não tem modelo próprio.', como: 'vai para a chave `modelo` do arquivo da rotina (`PUT /api/rotinas/:id`)', experimente: 'Troque o modelo e veja a linha `modelo` da definição mudar na hora.' },
         { sel: '[data-tour="rotina.horario"]', titulo: 'Horário', tipo: ['A'], voce: 'Escolhe a frequência (todo dia, dias úteis, uma vez por semana, uma vez por mês, a cada N horas ou só quando você pedir) e depois o dia, a hora (de meia em meia hora) ou o intervalo. O cron é escrito para você, com a frase em português e a próxima vez. Também dá para pedir ao Claude, no chat.', claude: 'Passa a rodar no novo horário a partir da próxima vez.', como: 'a mudança vai para `quando` no arquivo da rotina (`PUT /api/rotinas/:id`); a ponte deriva o `cron` e o agendador relê', experimente: 'Mude a hora e veja o cron e o arquivo abaixo mudarem.' },
         { sel: '[data-tour="rotina.definicao"]', titulo: 'A definição', tipo: ['A'], voce: 'Lê o arquivo que define a rotina: quando, o que roda (skill e modelo), o teto e as permissões. "Copiar" leva o texto para a área de transferência. Ele acompanha o que você muda no horário, no teto, no modelo e nas colunas.', claude: 'O agendador lê este arquivo a cada mudança.', como: 'é o `.lifeos/rotinas/<id>.yaml` do cofre, versionado no git' },
-        { sel: '[data-tour="rotina.historico"]', titulo: 'Histórico', tipo: ['C'], voce: 'Vê cada vez que ela rodou: a data, se foi no horário, fora dele ou ao ligar, o resultado, o custo estimado e a duração. Cada uma abre em Atividade, com o pipeline e os registros. As bolinhas do cabeçalho são as últimas 7.', claude: 'Cada linha é uma vez que ele trabalhou sozinho por causa desta rotina.' },
-        { sel: '[data-tour="rotina.teto"]', titulo: 'Teto de uso', tipo: ['A'], voce: 'Vê o teto por execução (em custo estimado), quanto a última execução usou dele e o total do mês, e ajusta o teto com − e +. A barra fica âmbar a partir de 80%.', claude: 'Se uma execução chegar ao teto, ele para e te avisa em vez de continuar consumindo o plano.', como: 'o teto fica em `teto_usd`, no arquivo da rotina, e vira o `--max-budget-usd` da execução' },
+        { sel: '[data-tour="rotina.historico"]', titulo: 'Histórico', tipo: ['C'], voce: 'Vê cada vez que ela rodou: a data, se foi no horário, fora dele ou ao ligar, o resultado, quanto usou do plano (≈ % da semana) e a duração. Cada uma abre em Atividade, com o pipeline e os registros. As bolinhas do cabeçalho são as últimas 7.', claude: 'Cada linha é uma vez que ele trabalhou sozinho por causa desta rotina.' },
+        { sel: '[data-tour="rotina.teto"]', titulo: 'Teto de uso', tipo: ['A'], voce: 'Vê o teto por execução (em ≈% da semana do plano, com o US$ que o Claude Code aceita ao lado), quanto a última execução usou dele e o total do mês, e ajusta o teto com − e +. A barra fica âmbar a partir de 80%.', claude: 'Se uma execução chegar ao teto, ele para e te avisa em vez de continuar consumindo o plano.', como: 'o teto fica em `teto_usd`, no arquivo da rotina, e vira o `--max-budget-usd` da execução' },
         { sel: '[data-tour="rotina.permissoes"]', titulo: 'O que ela pode fazer', tipo: ['A', 'C'], voce: 'Confere e muda as três listas: o que a rotina faz sem perguntar, o que só faz com o seu ok e o que nunca faz. O seletor ao lado de cada ferramenta a move de coluna (ou a tira); o campo embaixo põe uma ferramenta nova.', claude: 'Segue as três. No que pede ok, ele para, nada sai do LifeOS, e a execução aparece em Aprovações para você decidir.', como: 'são as chaves `livre`, `aprovacao` e `nunca` do arquivo da rotina; a ponte recusa o que nunca pode ficar livre' },
         { sel: '[data-tour="rotina.avisa"]', titulo: 'Avisa por', tipo: ['C'], voce: 'Vê por onde ela te avisa quando termina ou acha algo.', claude: 'Publica o resultado em Entregas e avisa pelo canal indicado aqui.', como: 'é a chave `avisar` da definição' },
       ],

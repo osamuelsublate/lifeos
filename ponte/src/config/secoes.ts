@@ -79,20 +79,48 @@ export const Modelos = z.object({
 });
 
 const dolar = (max: number) => z.number().min(0, "o teto não pode ser negativo").max(max);
+const pctDaSemana = z.number().min(0, "o teto não pode ser negativo").max(100, "o teto vai até 100% da semana");
+/**
+ * Os tetos, em % do limite semanal do plano (o mesmo número do `/usage`): é assim que o plano mede. A configuração
+ * antiga, em US$, é migrada na leitura (`migrarTetos`).
+ */
 export const Tetos = z.object({
-  /** O máximo de uma execução (US$, estimativa): vira o `maxBudgetUsd`. */
-  porExecucao: dolar(50).default(1), // o mesmo TETO_PADRAO_USD do MotorClaude
-  /** A soma da semana (US$, estimativa). */
-  porSemana: dolar(1000).default(10),
-  /** O teto de cada rotina no mês (US$), quando a rotina não tem o seu. */
-  porRotinaMes: dolar(500).default(5),
-  /** O teto do mês de uma rotina (`id` → US$), por cima do padrão e do `teto_mes_usd` do YAML. */
-  rotinas: z.record(z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/), dolar(500)).default({}),
-  /** Avisar ao passar desta % de um teto (50 a 100). */
-  aviso: z.number().int().min(50).max(100).default(80),
+  /** O máximo de uma execução, em % da semana. Vira o `maxBudgetUsd` pela razão US$/% do histórico (uso/servico.ts). */
+  porExecucaoPct: pctDaSemana.default(3),
+  /** Ao chegar a esta % da semana do plano: pausar (não começa execução nova) ou só avisar. */
+  semanaPct: pctDaSemana.default(80),
+  /** O teto de cada rotina na semana do plano (% da semana), quando a rotina não tem o seu. */
+  porRotinaPct: pctDaSemana.default(10),
+  /** O teto próprio de uma rotina (`id` → % da semana), por cima do padrão. */
+  rotinasPct: z.record(z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/), pctDaSemana).default({}),
   /** Ao bater: não abre a execução (pausar) ou só avisa. */
-  aoBater: z.enum(["pausar", "avisar"]).default("pausar"),
+  aoBater: z.enum(["pausar", "avisar"]).default("avisar"),
+  /**
+   * O teto por execução em US$ (estimativa) enquanto não há histórico para converter % em US$: o `maxBudgetUsd` do SDK
+   * é em dólares. Herda o teto por execução da configuração antiga.
+   */
+  porExecucaoUsdSemHistorico: dolar(50).default(1), // o mesmo TETO_PADRAO_USD do MotorClaude
 });
+
+/**
+ * A configuração antiga (US$: `porExecucao`, `porSemana`, `porRotinaMes`, `rotinas`, `aviso`) vira a nova em %: os
+ * valores em dólar não têm conversão fiel para % da semana, então os tetos em % vão para os padrões (execução 3%,
+ * semana 80%, rotina 10%), o teto por execução em US$ fica como o de quando não há histórico, e a escolha de
+ * "pausar/avisar" é mantida (o padrão antigo era pausar).
+ */
+export function migrarTetos(v: unknown): unknown {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return v;
+  const o = v as Record<string, unknown>;
+  const antigos = ["porExecucao", "porSemana", "porRotinaMes", "rotinas", "aviso"].some((k) => k in o);
+  const novos = ["porExecucaoPct", "semanaPct", "porRotinaPct", "rotinasPct"].some((k) => k in o);
+  if (!antigos || novos) return v;
+  const usd = typeof o.porExecucao === "number" && o.porExecucao > 0 && o.porExecucao <= 50 ? o.porExecucao : undefined;
+  return {
+    aoBater: o.aoBater === "avisar" ? "avisar" : "pausar",
+    ...(usd !== undefined ? { porExecucaoUsdSemHistorico: usd } : {}),
+  };
+}
+const MIGRACOES: Partial<Record<string, (v: unknown) => unknown>> = { tetos: migrarTetos };
 
 export const SECOES_DO_ARQUIVO = { geral: Geral, aparencia: Aparencia, notificacoes: Notificacoes, modelos: Modelos, tetos: Tetos } as const;
 export type SecaoDoArquivo = keyof typeof SECOES_DO_ARQUIVO;
@@ -106,7 +134,7 @@ export function completar(bruto: unknown): ConfigDoCofre {
   const o = bruto && typeof bruto === "object" && !Array.isArray(bruto) ? (bruto as Record<string, unknown>) : {};
   const r = padrao() as Record<string, unknown>;
   for (const [k, s] of Object.entries(SECOES_DO_ARQUIVO)) {
-    const v = s.safeParse(o[k] ?? {});
+    const v = s.safeParse((MIGRACOES[k] ?? ((x: unknown) => x))(o[k] ?? {}));
     if (v.success) r[k] = v.data;
   }
   return r as ConfigDoCofre;

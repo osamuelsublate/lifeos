@@ -77,19 +77,24 @@ export function corposDaGalaxia() {
 // ------------------------------------------------------------------ o dado real (com a ponte) ou o de exemplo
 const gradeHab = () => (I.LIGADA ? I.gradeDeHabitos() || Array.from({ length: 52 }, () => Array(7).fill(0)) : loja.habitos);
 const nHab = () => (I.LIGADA ? I.habitosDiarios() || 1 : 6);
-// o Uso do plano com a ponte: os percentuais só quando o dado chega (nunca estimados do custo); o custo é estimativa
-const SEM_DADO = 'O Claude ainda não informou este limite (ele chega com o aviso de limite do Agent SDK). Sem o dado, o LifeOS não estima um percentual a partir do custo.';
+// o Uso do plano com a ponte, em %: as janelas do seu plano do Claude (o mesmo que o /usage, lido pela ponte sem chamar
+// o modelo); sem leitura, "sem leitura ainda" com o motivo. "O que mais usou" soma o % (≈) de cada execução
+const SEM_DADO = 'Sem leitura do plano ainda: a ponte lê o /usage do Claude Code ao subir, a cada 5 min enquanto o Claude trabalha e antes e depois de cada execução. O LifeOS não estima um percentual a partir do custo.';
 function usoReal(el, { app, t }) {
   const pl = I.medidoresDoPlano(), nivel = (p) => (p >= 85 ? 'perigo' : p >= 60 ? 'atencao' : 'ok');
+  const porque = atr(pl.motivo || SEM_DADO);
   const barra = (nome, m) => (m.pct === null
-    ? `<div class="wd-pl wd-pl-sem" title="${atr(SEM_DADO)}"><div class="wd-pl-t"><span>${nome}</span><b>—</b></div><div class="wd-pl-b" role="meter" aria-label="${nome}: sem dado"><i style="width:0"></i></div><small>${pl.lido ? 'sem dado ainda' : 'lendo…'}</small></div>`
+    ? `<div class="wd-pl wd-pl-sem" title="${porque}"><div class="wd-pl-t"><span>${nome}</span><b>—</b></div><div class="wd-pl-b" role="meter" aria-label="${nome}: sem leitura"><i style="width:0"></i></div><small>${pl.lido ? 'sem leitura ainda' : 'lendo…'}</small></div>`
     : `<div class="wd-pl"><div class="wd-pl-t"><span>${nome}</span><b>${m.pct}%</b></div>
       <div class="wd-pl-b ${nivel(m.pct)}" role="meter" aria-valuenow="${m.pct}" aria-valuemin="0" aria-valuemax="100" aria-label="${nome}: ${m.pct}% usado"><i style="width:${Math.min(100, m.pct)}%"></i></div>${m.reinicia ? `<small>reinicia ${app.esc(m.reinicia)}</small>` : ''}</div>`);
+  // as janelas por modelo que o plano informa (Opus, Sonnet e as do servidor, como a Fable); sem nenhuma, a do Opus vazia
+  const porModelo = [['Opus', pl.opus], ['Sonnet', pl.sonnet], ...pl.modelos.map((m) => [m.nome, m])].filter(([, m]) => m.pct !== null);
+  const modelos = (porModelo.length ? porModelo : [['Opus', pl.opus]]).slice(0, t === 'g' ? 3 : 1).map(([n, m]) => barra(`Semana · ${app.esc(n)}`, m)).join('');
   const top = I.maisUsadosNaSemana(3);
-  el.querySelector('#ini-uso').innerHTML = barra('Sessão atual', pl.sessao) + barra('Semana · todos os modelos', pl.semana)
-    + (t === 'p' ? '' : barra('Semana · Opus', pl.opus))
-    + (t === 'g' || t === 'm' ? `<div class="wd-pl-top"><span>O que mais usou nesta semana <small class="suave">(custo estimado)</small></span>${top.map(([f, v]) => `<div><code>${app.esc(f)}</code><b>${I.custoEstimado(v)}</b></div>`).join('') || '<div class="suave">nada nos últimos 7 dias</div>'}</div>` : '')
-    + `<p class="wd-pl-pe">${pl.nome ? `Plano ${app.esc(pl.nome)} · ` : ''}sem cobrança por uso: os limites reiniciam sozinhos; os custos são estimativas</p>`;
+  el.querySelector('#ini-uso').innerHTML = barra('Sessão de 5 h', pl.sessao) + barra('Semana · todos os modelos', pl.semana)
+    + (t === 'p' ? '' : modelos)
+    + (t === 'g' || t === 'm' ? `<div class="wd-pl-top"><span>O que mais usou nesta semana <small class="suave" title="A diferença do /usage antes e depois de cada execução: outras sessões do Claude no mesmo período contam junto.">(≈ % da semana)</small></span>${top.map(([f, v]) => `<div><code>${app.esc(f)}</code><b>${I.pctAproximado(v)}</b></div>`).join('') || `<div class="suave">${pl.semana.pct === null ? 'sem leitura ainda' : 'nada medido nesta semana'}</div>`}</div>` : '')
+    + `<p class="wd-pl-pe">${pl.nome ? `Plano ${app.esc(pl.nome)} · ` : ''}do seu plano do Claude, o mesmo que o /usage${pl.semana.pct === null && pl.motivo ? ` · <span title="${porque}">${app.esc(pl.motivo)}</span>` : ''}</p>`;
 }
 
 // ------------------------------------------------------------------ o catálogo

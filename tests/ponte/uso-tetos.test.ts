@@ -138,7 +138,7 @@ describe("o plano e os tetos (fase 8)", () => {
     let { corpo: estado } = await p.api("GET", "/api/estado");
     expect(estado.uso.limites).toMatchObject({ origem: null, sessao: { pct: null, reinicia: null }, semana: { pct: null }, opus: { pct: null } });
     expect(estado.uso.gastoSemana).toBeCloseTo(0.05);
-    expect(estado.uso).toMatchObject({ estimativa: true, moeda: "USD", teto: 10 });
+    expect(estado.uso).toMatchObject({ estimativa: true, moeda: "USD", teto: 80, unidade: "pct_semana", semanaPct: null });
     const { corpo: uso } = await p.api("GET", "/api/uso?periodo=7");
     expect(uso.limites.sessao.pct).toBeNull();
     expect(uso.rotulo).toBe("estimativa");
@@ -151,87 +151,16 @@ describe("o plano e os tetos (fase 8)", () => {
     expect(estado.uso.limites.semana.pct).toBeNull(); // a janela que não veio continua vazia
   });
 
-  it("o maxBudgetUsd é o menor teto que sobra", async () => {
-    const m = { custo: 0.3, chamadas: 0, tetos: [] as Array<number | undefined> };
+  it("sem leitura do plano (o motor simulado), os tetos em % não seguram nada e o maxBudgetUsd é o teto em US$", async () => {
+    const m = { custo: 0.6, chamadas: 0, tetos: [] as Array<number | undefined> };
     p = await ponteDeTeste({ porta: 7941, dubleDoMotor: motorDeCusto(m) });
-    tetos(p, { porExecucao: 0.5, porSemana: 1 });
-    await p.execucoes.esperar((await p.pedir("primeira")).id);
-    await p.execucoes.esperar((await p.pedir("segunda")).id);
-    await p.execucoes.esperar((await p.pedir("terceira")).id);
-    expect(m.tetos).toEqual([0.5, 0.5, 0.4]); // a terceira só tem 1 − 0,6 = 0,4 da semana
-    expect(p.execucoes.listar({ limite: 1 })[0]!.teto).toBe(0.4);
-  });
-
-  it("um teto a 80% avisa uma vez só", async () => {
-    const m = { custo: 0.45, chamadas: 0, tetos: [] as Array<number | undefined> };
-    p = await ponteDeTeste({ porta: 7942, dubleDoMotor: motorDeCusto(m) });
-    tetos(p, { porSemana: 1, aviso: 80, porExecucao: 1 });
-    await p.execucoes.esperar((await p.pedir("primeira")).id); // 45%
-    expect(avisosDeTeto(p)).toHaveLength(0);
-    await p.execucoes.esperar((await p.pedir("segunda")).id); // 90%
-    expect(avisosDeTeto(p)).toHaveLength(1);
-    expect(avisosDeTeto(p)[0]!.txt).toContain("Teto da semana a 90%");
-    m.custo = 0.05;
-    await p.execucoes.esperar((await p.pedir("terceira")).id); // 95%: o mesmo teto, o mesmo período
-    expect(avisosDeTeto(p)).toHaveLength(1);
-  });
-
-  it("um teto estourado não abre a execução: vira entrega problema com o motivo, sem chamar o motor", async () => {
-    const m = { custo: 0.6, chamadas: 0, tetos: [] as Array<number | undefined> };
-    p = await ponteDeTeste({ porta: 7943, dubleDoMotor: motorDeCusto(m) });
-    tetos(p, { porSemana: 0.5, porExecucao: 1 });
-    await p.execucoes.esperar((await p.pedir("gasta tudo")).id);
-    expect(m.chamadas).toBe(1);
-    const ex = await p.pedir("/diario");
-    const fim = await p.execucoes.esperar(ex.id);
-    expect(m.chamadas).toBe(1);
-    expect(fim.estado).toBe("erro");
-    expect(fim.erro).toContain("O teto da semana");
-    const { corpo: en } = await p.api("GET", `/api/entregas/${ex.id}`);
-    expect(en).toMatchObject({ tipo: "problema", titulo: "Não comecei: o teto de uso já foi usado" });
-    expect(en.resumo).toContain("estimativa");
-    expect(en.onde[0]).toEqual(["Ajustar os tetos", "config/tetos"]);
-    expect(avisosDeTeto(p).some((n) => n.txt.includes("estourado"))).toBe(true);
-  });
-
-  it("no 'só avisar', o teto estourado não segura a execução", async () => {
-    const m = { custo: 0.6, chamadas: 0, tetos: [] as Array<number | undefined> };
-    p = await ponteDeTeste({ porta: 7944, dubleDoMotor: motorDeCusto(m) });
-    tetos(p, { porSemana: 0.5, porExecucao: 1, aoBater: "avisar" });
+    tetos(p, { porExecucaoPct: 3, semanaPct: 1, aoBater: "pausar", porExecucaoUsdSemHistorico: 0.5 });
     await p.execucoes.esperar((await p.pedir("primeira")).id);
     const fim = await p.execucoes.esperar((await p.pedir("segunda")).id);
     expect(fim.estado).toBe("feito");
-    expect(m.chamadas).toBe(2);
-  });
-
-  it("a execução que estoura com error_max_budget_usd vira problema, com o teto no motivo", async () => {
-    const m = { custo: 0.5, chamadas: 0, tetos: [] as Array<number | undefined>, estourar: true };
-    p = await ponteDeTeste({ porta: 7945, dubleDoMotor: motorDeCusto(m) });
-    tetos(p, { porExecucao: 0.5, porSemana: 10 });
-    const ex = await p.pedir("/planejar-semana");
-    const fim = await p.execucoes.esperar(ex.id);
-    expect(fim.estado).toBe("erro");
-    expect(fim.erro).toContain("parou no teto de US$ 0,50");
-    const { corpo: en } = await p.api("GET", `/api/entregas/${ex.id}`);
-    expect(en.tipo).toBe("problema");
-    expect(en.resumo).toContain("maxBudgetUsd");
-  });
-
-  it("o teto da rotina no mês segura só aquela rotina", async () => {
-    const m = { custo: 0.3, chamadas: 0, tetos: [] as Array<number | undefined> };
-    p = await ponteDeTeste({ porta: 7946, dubleDoMotor: motorDeCusto(m) });
-    tetos(p, { porExecucao: 1, porSemana: 10, rotinas: { vigia: 0.5 } });
-    const abrir = () => p.execucoes.abrir({ pedido: "/vigia", modelo: "haiku", origem: "rotina", contexto: [], anexos: [] }, { rotina: "vigia", teto: 1 });
-    await p.execucoes.esperar(abrir().id);
-    expect(m.tetos.at(-1)).toBe(0.5);
-    await p.execucoes.esperar(abrir().id); // sobra 0,2
-    expect(m.tetos.at(-1)).toBeCloseTo(0.2);
-    const terceira = await p.execucoes.esperar(abrir().id);
-    expect(terceira.estado).toBe("erro");
-    expect(terceira.erro).toContain("teto desta rotina no mês");
-    const avulsa = await p.execucoes.esperar((await p.pedir("um pedido seu")).id);
-    expect(avulsa.estado).toBe("feito");
+    expect(m.tetos).toEqual([0.5, 0.5]);
+    expect(avisosDeTeto(p)).toHaveLength(0);
     const uso = p.ctx.servicos.get("uso") as ServicoUso;
-    expect(uso.tetos().find((t) => t.id === "semana")!.usado).toBeCloseTo(0.9);
+    expect(uso.tetos().find((t) => t.id === "semana")).toMatchObject({ usado: null, teto: 1 });
   });
 });

@@ -985,13 +985,13 @@ Claude Code informa. O cliente é `front/assets/clientes/claude.js` (skills, rot
 `front/assets/clientes/uso.js` (o uso); as escritas tipo A são otimistas e voltam, com o aviso de erro, se a ponte
 recusar.
 
-### 9.1 O uso: custo estimado, nunca % inventado
+### 9.1 O uso: em % do plano (o mesmo do /usage)
 
 | O quê | Como |
 |---|---|
-| O custo | O `total_cost_usd` que o Claude Code informa ao fim de cada execução, somado por dia, semana e mês: uma **estimativa a preço de lista, não uma cobrança**. As telas mostram "US$ 0,03" (com "<US$ 0,01" abaixo de um centavo) e o `title` explica. |
-| Os % do plano | A sessão de 5 h, a semana e a semana do Opus só aparecem quando o Claude Code manda o aviso de limite (`rate_limit_event`) numa execução; a ponte guarda o último. Sem ele, o campo fica com "—" e a explicação. O LifeOS nunca calcula um percentual a partir do custo. |
-| Os tetos | Em `.lifeos/config.json` (Configurações → Tetos): por execução (padrão US$ 1), por semana (US$ 10), por rotina no mês (US$ 5), o ponto de aviso (80%) e o que fazer ao bater (`pausar` ou só `avisar`). Antes de cada execução, a ponte confere: com `pausar`, a que não cabe não abre e vira uma entrega **Problema**; a que abre leva o menor teto que sobra como `maxBudgetUsd`, e a que estoura vira Problema com o motivo. O aviso a 80% e o de estouro saem uma vez só por período, pelo sino. |
+| O uso de cada execução | Em ≈% da semana do plano: a diferença do `/usage` antes e depois dela (aproximado: outras sessões do Claude no mesmo período contam junto). Uma execução sem medida (o motor simulado, as antigas) mostra o custo convertido pela média do histórico, também com "≈", ou "—". O custo (`total_cost_usd`, estimativa a preço de lista, não cobrança) fica só no `title`, nunca como número principal. |
+| As janelas do plano | A sessão de 5 h, a semana e as semanas por modelo (Opus, Sonnet e as que o servidor manda, como a Fable), com quando reiniciam: a leitura do `/usage` que a ponte faz no Claude Code sem chamar o modelo (arquitetura §22.3). Sem leitura, "sem leitura ainda" com o motivo; um SDK sem o método volta ao `rate_limit_event`. |
+| Os tetos | Em `.lifeos/config.json` (Configurações → Tetos), em % da semana do plano: por execução (padrão 3%), a semana (80%, pausar ou só avisar) e por rotina (10%). Com `pausar`, a execução que começaria com a semana (ou a rotina) no teto não abre e vira uma entrega **Problema**; a que abre leva o teto por execução convertido em US$ (`maxBudgetUsd`) pela média do histórico, e a que estoura vira Problema com o motivo. O aviso sai uma vez por semana do plano, pelo sino. |
 | O roteador de modelos | As regras de Configurações → Modelos (por rotina ou por skill) trocam o modelo na hora de rodar; o modelo vai para a execução, nunca para a skill. |
 | A fatia e a rota | A fatia `uso` de `GET /api/estado` (e o SSE `muda` com `recurso: "uso"`) vai para `loja.uso` e `loja.plano`; `GET /api/uso?periodo=7\|30\|mes` traz os agregados de Insights. |
 
@@ -1024,7 +1024,7 @@ recusar.
 | Ler | A fatia `rotinas` e `GET /api/rotinas` (com o aviso "O LifeOS precisa estar ligado para a rotina rodar."); `GET /api/rotinas/:id` traz o histórico (as 20 últimas passagens). |
 | O agendador | Da própria ponte: agenda cada rotina ligada no fuso do usuário e, na hora, abre a execução com `origem: "rotina"`, o modelo e o teto da rotina, 40 turnos no máximo e as colunas dela. Relê sozinho quando um arquivo de rotina muda. Com a ponte desligada, nada roda: na volta, o horário perdido roda uma vez se a rotina diz `perdida: rodar` e ele foi há menos de 12 h. Se a execução não abre, o sino avisa "<rotina> não rodou: …". |
 | Mudar (tipo A) | `PUT /api/rotinas/:id` com os campos da tela (`ag` vira `quando`, `teto`, `modelo`, `livre`, `aprovacao`, `nunca`) e `POST /api/rotinas/:id/ligar` ou `/pausar`. O arquivo muda, e a próxima vez é recalculada. |
-| Teto de uso | Por execução, em custo estimado ("US$ 0,50 por execução"); a rotina fica em destaque quando a última execução passou de 80% dele. O teto do mês da rotina é o de Configurações → Tetos. |
+| Teto de uso | O `teto_usd` por execução do arquivo da rotina, mostrado em ≈% da semana pela média do histórico (o US$ ao lado, que é o que o Claude Code aceita); a rotina fica em destaque quando a última execução passou de 80% dele. O teto da rotina na semana do plano (em %) é o de Configurações → Tetos. |
 | Rodar agora | `POST /api/rotinas/:id/rodar`: uma execução com `origem: rotina` (tipo C, e não B): o que ela quiser fazer fora do LifeOS **para em Aprovações**, como no horário. |
 | Nova rotina (tipo B) | `/criar-rotina <frase>` (Sonnet). O Claude cria por `mcp__lifeos__rotina_criar`, que grava a rotina **sempre pausada** (`ligada: false`), recusa `Bash` em qualquer coluna, aceita em `livre` só a lista branca e um `teto_usd` até US$ 2. Você liga quando quiser. |
 
@@ -1032,15 +1032,15 @@ recusar.
 
 | O quê | Como |
 |---|---|
-| A lista | As execuções da loja (as 100 mais recentes), com quem disparou e o custo estimado; os filtros também perguntam à ponte (`GET /api/execucoes?skill=&rotina=&estado=&q=`) pelas mais antigas. As de manutenção (`/aplicar-acoes`, `/espelhar-*`) ficam recolhidas num filtro à parte. |
+| A lista | As execuções da loja (as 100 mais recentes), com quem disparou e o ≈% da semana que cada uma usou; os filtros também perguntam à ponte (`GET /api/execucoes?skill=&rotina=&estado=&q=`) pelas mais antigas. As de manutenção (`/aplicar-acoes`, `/espelhar-*`) ficam recolhidas num filtro à parte. |
 | Uma execução | As etapas andam ao vivo pelo SSE; a parada de aprovação, o cancelar e o rodar de novo são os da Parte 7 do documento 06. |
 | Comando equivalente | `GET /api/execucoes/:id/comando`: o `claude -p "…" --model … --max-budget-usd … --max-turns …` com o teto e o limite de turnos que valeram para esta execução. A ponte roda isto pelo Agent SDK, não pelo terminal. |
-| Uso | Os tokens, o custo estimado e o teto (o que a execução levou como `--max-budget-usd`). |
+| Uso | Os tokens, o ≈% da semana e da sessão de 5 h que ela usou, o custo estimado (secundário) e o teto (o que a execução levou como `--max-budget-usd`, em ≈%). |
 
 ### 9.6 Insights (`#/insights`)
 
 | O quê | Como |
 |---|---|
 | Os dados | `GET /api/uso?periodo=7\|30\|mes`, somado por dia no fuso do usuário, das tabelas `execucoes` e `aprovacoes` do SQLite. |
-| O que muda do protótipo | O custo estimado por dia empilhado por modelo (Haiku, Sonnet, Opus e Fable, pelo `modelUsage`, que inclui os subagentes); a comparação com o período anterior; os tetos reais (a semana, a maior execução da semana e o mês de cada rotina); os **Limites do plano** (sessão, semana, semana do Opus) só com o aviso de limite; o cache pelo `cache_read_input_tokens` e `cache_creation_input_tokens`. |
+| O que muda do protótipo | Tudo em % do plano (≈ % da semana, com o custo estimado só no `title`). O uso do plano por dia empilhado por modelo (Haiku, Sonnet, Opus e Fable, pelo `modelUsage`, que inclui os subagentes); a comparação com o período anterior; os tetos reais (a semana, a maior execução da semana e o mês de cada rotina); os **Limites do plano** (sessão, semana, semana do Opus) só com o aviso de limite; o cache pelo `cache_read_input_tokens` e `cache_creation_input_tokens`. |
 | Recomendações (tipo B) | "Pedir recomendações" é um pedido avulso no Haiku com os agregados do período no texto; o resultado chega em Entregas e nada muda sozinho. |

@@ -2,8 +2,10 @@ import { diaDaSemana, partes, somarDias } from "../dominio/tempo.ts";
 
 /**
  * Os agregados de uso (prompt §8.10 e §8.12), como funções puras: recebem as linhas das execuções (do SQLite) e
- * devolvem o que Insights e o widget mostram. O custo é **estimativa** (`total_cost_usd` do SDK, a preço de lista): não
- * é cobrança. Nenhum percentual do plano sai daqui: esses só vêm de um `SDKRateLimitEvent` (servico.ts).
+ * devolvem o que Insights e o widget mostram. A medida principal é a % da semana do plano que cada execução usou
+ * (`pctSemana`: a diferença entre a leitura do plano antes e a depois dela, aproximada; ver plano.ts). O custo
+ * (`total_cost_usd` do SDK, a preço de lista) fica como campo secundário: é **estimativa**, não cobrança. Nenhum
+ * percentual sai do custo.
  */
 
 export const MODELOS = ["haiku", "sonnet", "opus", "fable"] as const;
@@ -40,6 +42,10 @@ export interface LinhaDeUso {
   entrada?: number;
   cacheLeitura?: number;
   cacheCriacao?: number;
+  /** Pontos percentuais da semana do plano que a execução usou (≈); `null` = não medido. */
+  pctSemana?: number | null;
+  /** O mesmo, da sessão de 5 h. */
+  pctSessao?: number | null;
 }
 
 export interface Aprovacao {
@@ -79,6 +85,8 @@ export function periodo(id: IdDoPeriodo, hoje: string): Periodo {
 }
 
 const r2 = (v: number) => Math.round(v * 1e4) / 1e4;
+const r1 = (v: number) => Math.round(v * 10) / 10;
+const medida = (l: LinhaDeUso) => (typeof l.pctSemana === "number" && Number.isFinite(l.pctSemana) ? l.pctSemana : null);
 const TERMINOU_MAL = new Set(["erro", "interrompida"]);
 
 /** As partes por modelo de uma execução (o detalhe, ou tudo no modelo dela). */
@@ -93,11 +101,26 @@ export function tipoDoFluxo(l: Pick<LinhaDeUso, "fluxo" | "rotina">): "rotina" |
   return l.fluxo.startsWith("/") ? "skill" : "pedido";
 }
 
+/** Por onde se agrupa "quem mais usa": a rotina, a skill, ou "pedidos avulsos". */
+export function fluxoDe(l: Pick<LinhaDeUso, "fluxo" | "rotina">): { chave: string; nome: string; tipo: "rotina" | "skill" | "pedido"; rotina: string | null } {
+  const tipo = tipoDoFluxo(l);
+  return {
+    chave: tipo === "pedido" ? "pedidos avulsos" : l.rotina ? `rotina:${l.rotina}` : l.fluxo,
+    nome: tipo === "pedido" ? "pedidos avulsos" : l.fluxo,
+    tipo,
+    rotina: l.rotina,
+  };
+}
+
 function numeros(linhas: LinhaDeUso[]) {
   const custo = linhas.reduce((s, l) => s + l.custo, 0);
   const terminadas = linhas.filter((l) => l.estado === "feito" || TERMINOU_MAL.has(l.estado));
   const falhas = linhas.filter((l) => TERMINOU_MAL.has(l.estado)).length;
+  const medidas = linhas.filter((l) => medida(l) !== null);
   return {
+    /** A soma dos % da semana das execuções medidas (≈). */
+    pct: medidas.length ? r1(medidas.reduce((s, l) => s + medida(l)!, 0)) : null,
+    medidas: medidas.length,
     custo: r2(custo),
     execucoes: linhas.length,
     falhas,
@@ -114,10 +137,11 @@ export interface Agregado {
   resumo: { execucoes: number; fluxos: number; falhas: number; aprovacoes: number; aprovadas: number; recusadas: number; arquivos: number };
   numeros: ReturnType<typeof numeros> & { anterior: ReturnType<typeof numeros>; mediaPorDia: number };
   cache: { pct: number | null; leitura: number; criacao: number; entrada: number };
-  porDia: Array<{ data: string; custo: number; execucoes: number; falhas: number; porModelo: Record<string, number> }>;
-  porModelo: Array<{ modelo: string; nome: string; custo: number; execucoes: number; tokens: number }>;
-  porFluxo: Array<{ nome: string; tipo: "rotina" | "skill" | "pedido"; rotina: string | null; execucoes: number; custo: number }>;
-  maisCaras: Array<{ id: string; titulo: string; estado: string; inicio: number; tokens: number; modelo: string; custo: number }>;
+  porDia: Array<{ data: string; pct: number | null; custo: number; execucoes: number; falhas: number; porModelo: Record<string, number>; pctPorModelo: Record<string, number> }>;
+  porModelo: Array<{ modelo: string; nome: string; pct: number | null; custo: number; execucoes: number; tokens: number }>;
+  porFluxo: Array<{ nome: string; tipo: "rotina" | "skill" | "pedido"; rotina: string | null; execucoes: number; pct: number | null; custo: number }>;
+  /** As execuções que mais usaram a semana do plano (as sem medida, pelo custo, depois). */
+  maisCaras: Array<{ id: string; titulo: string; estado: string; inicio: number; tokens: number; modelo: string; pct: number | null; custo: number }>;
   /** [dia da semana 0=domingo][hora] → execuções nas últimas 4 semanas. */
   horas: number[][];
 }
@@ -133,10 +157,11 @@ export function agregar(linhas: LinhaDeUso[], aprovacoes: Aprovacao[], p: Period
   const antes = comData.filter((x) => x.data >= p.antes.de && x.data <= p.antes.ate).map((x) => x.l);
 
   const n = numeros(atual);
-  const porDia = p.dias.map((data) => ({ data, custo: 0, execucoes: 0, falhas: 0, porModelo: {} as Record<string, number> }));
+  const porDia = p.dias.map((data) => ({ data, pct: null as number | null, custo: 0, execucoes: 0, falhas: 0, porModelo: {} as Record<string, number>, pctPorModelo: {} as Record<string, number> }));
   const indiceDoDia = new Map(porDia.map((d, i) => [d.data, i]));
-  const porModelo = new Map<string, { custo: number; execucoes: number; tokens: number }>();
-  const porFluxo = new Map<string, { nome: string; tipo: "rotina" | "skill" | "pedido"; rotina: string | null; execucoes: number; custo: number }>();
+  const porModelo = new Map<string, { pct: number | null; custo: number; execucoes: number; tokens: number }>();
+  const porFluxo = new Map<string, { nome: string; tipo: "rotina" | "skill" | "pedido"; rotina: string | null; execucoes: number; pct: number | null; custo: number }>();
+  const somar = (a: number | null, b: number | null) => (b === null ? a : r1((a ?? 0) + b));
   let leitura = 0;
   let criacao = 0;
   let entrada = 0;
@@ -146,24 +171,34 @@ export function agregar(linhas: LinhaDeUso[], aprovacoes: Aprovacao[], p: Period
     d.execucoes++;
     d.custo = r2(d.custo + l.custo);
     if (TERMINOU_MAL.has(l.estado)) d.falhas++;
+    const pct = medida(l);
+    d.pct = somar(d.pct, pct);
     const partesDaExecucao = partesDe(l);
+    // o % da execução vai para os modelos na proporção do custo de cada um (a mesma régua do plano)
+    const custoDasPartes = Object.values(partesDaExecucao).reduce((s, x) => s + x.custo, 0);
+    const nPartes = Object.keys(partesDaExecucao).length || 1;
     for (const [m, parte] of Object.entries(partesDaExecucao)) {
       d.porModelo[m] = r2((d.porModelo[m] ?? 0) + parte.custo);
-      const pm = porModelo.get(m) ?? { custo: 0, execucoes: 0, tokens: 0 };
+      const pm = porModelo.get(m) ?? { pct: null, custo: 0, execucoes: 0, tokens: 0 };
       pm.custo = r2(pm.custo + parte.custo);
       pm.tokens += parte.tokens;
+      if (pct !== null) {
+        const fatia = pct * (custoDasPartes > 0 ? parte.custo / custoDasPartes : 1 / nPartes);
+        pm.pct = somar(pm.pct, fatia);
+        d.pctPorModelo[m] = r1((d.pctPorModelo[m] ?? 0) + fatia);
+      }
       porModelo.set(m, pm);
     }
     // a mistura por número de execuções conta o modelo de quem disparou
     const principal = aliasDe(l.modelo);
-    const pm = porModelo.get(principal) ?? { custo: 0, execucoes: 0, tokens: 0 };
+    const pm = porModelo.get(principal) ?? { pct: null, custo: 0, execucoes: 0, tokens: 0 };
     pm.execucoes++;
     porModelo.set(principal, pm);
 
-    const tipo = tipoDoFluxo(l);
-    const chave = tipo === "pedido" ? "pedidos avulsos" : l.rotina ? `rotina:${l.rotina}` : l.fluxo;
-    const f = porFluxo.get(chave) ?? { nome: tipo === "pedido" ? "pedidos avulsos" : l.fluxo, tipo, rotina: l.rotina, execucoes: 0, custo: 0 };
+    const { chave, nome, tipo } = fluxoDe(l);
+    const f = porFluxo.get(chave) ?? { nome, tipo, rotina: l.rotina, execucoes: 0, pct: null, custo: 0 };
     f.execucoes++;
+    f.pct = somar(f.pct, pct);
     f.custo = r2(f.custo + l.custo);
     porFluxo.set(chave, f);
 
@@ -202,13 +237,13 @@ export function agregar(linhas: LinhaDeUso[], aprovacoes: Aprovacao[], p: Period
     porDia,
     porModelo: [...porModelo.entries()]
       .map(([modelo, v]) => ({ modelo, nome: NOME[modelo as AliasDoModelo] ?? modelo, ...v }))
-      .sort((a, b) => b.custo - a.custo || b.execucoes - a.execucoes),
-    porFluxo: [...porFluxo.values()].sort((a, b) => b.execucoes - a.execucoes || b.custo - a.custo),
+      .sort((a, b) => (b.pct ?? -1) - (a.pct ?? -1) || b.custo - a.custo || b.execucoes - a.execucoes),
+    porFluxo: [...porFluxo.values()].sort((a, b) => b.execucoes - a.execucoes || (b.pct ?? -1) - (a.pct ?? -1) || b.custo - a.custo),
     maisCaras: [...atual]
-      .filter((l) => l.custo > 0)
-      .sort((a, b) => b.custo - a.custo)
+      .filter((l) => (medida(l) ?? 0) > 0 || l.custo > 0)
+      .sort((a, b) => (medida(b) ?? -1) - (medida(a) ?? -1) || b.custo - a.custo)
       .slice(0, 5)
-      .map((l) => ({ id: l.id, titulo: l.titulo, estado: l.estado, inicio: l.inicio, tokens: l.tokens, modelo: l.modelo, custo: l.custo })),
+      .map((l) => ({ id: l.id, titulo: l.titulo, estado: l.estado, inicio: l.inicio, tokens: l.tokens, modelo: l.modelo, pct: medida(l), custo: l.custo })),
     horas,
   };
 }
