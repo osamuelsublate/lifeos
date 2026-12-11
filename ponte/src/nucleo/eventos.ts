@@ -3,10 +3,11 @@ import { EventEmitter } from "node:events";
 /**
  * O barramento global de mudanças. Tudo o que muda emite aqui, e o SSE de `/api/eventos` repassa ao front.
  *
- * `canal` é o nome do evento SSE: `muda` (um recurso mudou), `entrega`, `notif`, `execucao`, `aprovacao`.
+ * `canal` é o nome do evento SSE: `muda` (um recurso mudou), `entrega`, `notif`, `execucao`, `aprovacao` e
+ * `app-projeto` (`{ slug, projeto }`: um processo ou o túnel de um app de projeto mudou de estado).
  * Em `muda`, o dado segue o envelope `{ recurso, id, op, dado }`; a loja do front aplica no cache e dispara `muda`.
  */
-export type Canal = "muda" | "entrega" | "notif" | "execucao" | "aprovacao";
+export type Canal = "muda" | "entrega" | "notif" | "execucao" | "aprovacao" | "app-projeto";
 export type Operacao = "criou" | "mudou" | "removeu" | "recarregar";
 
 export interface Mudanca<T = unknown> {

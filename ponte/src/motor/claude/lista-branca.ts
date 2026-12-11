@@ -55,7 +55,7 @@ export function motivoForaDaListaBranca(regra: string): string | null {
   }
   if (arg !== undefined) return `${r}: só Read, Grep, Glob, Edit e Write levam argumento`;
   if (LIFEOS_LIVRES.has(nome)) return null;
-  if (nome === "Bash" || nome === "BashOutput" || nome === "KillShell") return `${r}: o LifeOS não dá shell ao Claude`;
+  if (nome === "Bash" || nome === "BashOutput" || nome === "KillShell") return `${r}: o terminal não fica livre por skill nem por rotina (num pedido seu ele já roda; numa rotina, para em Aprovações)`;
   if (nome.startsWith("mcp__lifeos__")) return `${r}: pede aprovação numa rotina; não fica livre`;
   if (nome.startsWith("mcp__")) return `${r}: ferramenta de conector não fica livre (vai para aprovação)`;
   return `${r}: fora da lista do que fica livre (Read, Grep, Glob, Edit(/pasta/**), Write(/pasta/**) e as do LifeOS)`;

@@ -25,6 +25,7 @@ import { escreverCsv, lerCsv } from "./csv.ts";
 import { COLUNAS, ErroDeExtrato, juntarNoMes, lerExtrato } from "./importar.ts";
 import { criarLeitor, resolverTela, type BlocoResolvido } from "./resolver.ts";
 import { caminhoDaTela, claudeMdDoAjuste, motivoDoHtmlDaTela, telasDoApp } from "./vista.ts";
+import { motivosDoProjeto, type ServicoProjetos } from "./projetos.ts";
 
 /**
  * Os apps do cofre (prompt §8.9): os manifestos de `.lifeos/apps/<slug>/app.yaml`, a tela resolvida, fixar no menu,
@@ -85,8 +86,9 @@ export function criarServicoApps(ctx: Contexto) {
     }
   }
 
-  async function contarNotas(pasta: string): Promise<number> {
-    const base = pasta.replace(/\/+$/, "");
+  async function contarNotas(pasta: string | undefined): Promise<number> {
+    const base = (pasta ?? "").replace(/\/+$/, "");
+    if (!base) return 0; // um app de projeto sem pasta de notas
     try {
       if (!(await cofre().existe(base))) return 0;
       return (await cofre().listar(base, { recursivo: true })).filter((c) => /\.(md|csv)$/.test(c) && !c.endsWith("CLAUDE.md")).length;
@@ -128,9 +130,10 @@ export function criarServicoApps(ctx: Contexto) {
 
   async function obter(slug: string): Promise<{ manifesto: Manifesto; blocos: BlocoResolvido[]; hoje: string; notas: number; vista: boolean; widget_vista: boolean }> {
     const m = await manifesto(slug);
-    const leitor = criarLeitor(cofre(), m.pasta, hoje());
-    const blocos = await resolverTela(m.tela as Bloco[], leitor);
-    return { manifesto: m, blocos, hoje: leitor.hoje, notas: await contarNotas(m.pasta), ...telasDoApp(ctx.config.pastaDoCofre, slug) };
+    // um app de projeto sem pasta de notas não tem blocos para resolver (a tela é o app web)
+    const leitor = m.pasta ? criarLeitor(cofre(), m.pasta, hoje()) : null;
+    const blocos = leitor ? await resolverTela(m.tela as Bloco[], leitor) : [];
+    return { manifesto: m, blocos, hoje: leitor?.hoje ?? hoje(), notas: await contarNotas(m.pasta), ...telasDoApp(ctx.config.pastaDoCofre, slug) };
   }
 
   /**
@@ -149,21 +152,31 @@ export function criarServicoApps(ctx: Contexto) {
     const comVista = telas.vista_html !== undefined || (/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slugBruto) && (await c.existe(caminhoDaTela(slugBruto, "vista"))));
     const v = validarManifesto(bruto && typeof bruto === "object" && comVista ? { ...(bruto as object), vista: true } : bruto);
     if (!v.ok) throw invalido(`Manifesto recusado: ${v.motivos.join("; ")}.`);
+    if (v.manifesto.projeto) {
+      const motivos = motivosDoProjeto(v.manifesto.slug, v.manifesto.projeto, {
+        pastaDosApps: ctx.config.pastaDosApps,
+        raizDoCofre: ctx.config.pastaDoCofre,
+        portasDaPonte: [ctx.config.porta, ctx.config.portaArtefatos],
+      });
+      if (motivos.length) throw invalido(`Manifesto recusado: ${motivos.join("; ")}.`);
+    }
     const caminho = caminhoDoManifesto(v.manifesto.slug);
     const existia = await c.existe(caminho);
     // `pasta_criada` é a ponte quem marca: só a pasta que o app criou sai com ele (manifesto.ts)
     const { pasta_criada: _ignorado, ...semMarca } = v.manifesto;
-    const m: Manifesto = { ...semMarca, ...((await pastaCriadaAoRegistrar(c.raiz, v.manifesto.slug, v.manifesto.pasta)) ? { pasta_criada: true } : {}) };
+    const m: Manifesto = { ...semMarca, ...(v.manifesto.pasta && (await pastaCriadaAoRegistrar(c.raiz, v.manifesto.slug, v.manifesto.pasta)) ? { pasta_criada: true } : {}) };
     await c.gravarTexto(caminho, escreverYaml(m), autor);
     if (telas.vista_html !== undefined) await c.gravarTexto(caminhoDaTela(v.manifesto.slug, "vista"), telas.vista_html, autor);
     if (telas.widget_html !== undefined) await c.gravarTexto(caminhoDaTela(v.manifesto.slug, "widget"), telas.widget_html, autor);
     const doApp = `${v.manifesto.pasta}CLAUDE.md`;
-    if (claudeMd?.trim()) {
+    if (claudeMd?.trim() && v.manifesto.pasta) {
       const atual = await lerTextoSeExiste(c, doApp);
       if (atual === null) await c.gravarTexto(doApp, claudeMd.endsWith("\n") ? claudeMd : claudeMd + "\n", autor);
       else if (existia) await c.gravarTexto(doApp, claudeMdDoAjuste(atual, claudeMd), autor);
     }
     emitir(ctx, "apps", existia ? "mudou" : "criou", m.slug, m);
+    // um app de projeto: liga (ligar_sozinho) e reinicia o que mudou
+    await (ctx.servicos.get("projetos") as ServicoProjetos | undefined)?.aoRegistrar(m.slug);
     return m;
   }
 
@@ -198,7 +211,7 @@ export function criarServicoApps(ctx: Contexto) {
   ): Promise<{ ok: true; caminho: string; completo?: boolean; regra?: string | null }> {
     const m = await manifesto(slug);
     const b = (m.tela as Bloco[])[p.bloco];
-    if (!b) throw invalido("Esse bloco não existe na tela do app.");
+    if (!b || !m.pasta) throw invalido("Esse bloco não existe na tela do app.");
     const campo = campoEditavel(b);
     if (!campo) throw new ErroDaPonte(403, "proibido", "Esse bloco só mostra: nada nele é editável.");
     const caminho = String(p.caminho ?? "").replace(/\\/g, "/");
@@ -251,7 +264,7 @@ export function criarServicoApps(ctx: Contexto) {
 
   /** A regra ensinada vai no fim do `CLAUDE.md` da pasta, como o `regra_ensinar` faz: uma linha, com a data. */
   async function ensinarRegra(m: Manifesto, descricao: string, valor: string): Promise<string | null> {
-    if (!descricao) return null;
+    if (!descricao || !m.pasta) return null;
     const c = cofre();
     const caminho = `${m.pasta}CLAUDE.md`;
     const atual = (await lerTextoSeExiste(c, caminho)) ?? "";
@@ -266,7 +279,7 @@ export function criarServicoApps(ctx: Contexto) {
   async function importarExtrato(slug: string, arquivo: { nome: string; texto: string }, conta = "") {
     const m = await manifesto(slug);
     const b = (m.tela as Bloco[]).find((x) => x.bloco === "importar");
-    if (!b) throw new ErroDaPonte(403, "proibido", "Este app não importa extrato: a tela dele não tem o bloco importar.");
+    if (!b || !m.pasta) throw new ErroDaPonte(403, "proibido", "Este app não importa extrato: a tela dele não tem o bloco importar.");
     let lidos;
     try {
       lidos = lerExtrato(arquivo.nome, arquivo.texto, conta);
@@ -397,6 +410,8 @@ export function criarServicoApps(ctx: Contexto) {
         await prefs.gravar({ [PREF]: (atual[PREF] as unknown[]).filter((x) => x !== slug) });
       }
       (ctx.servicos.get("agendador") as { recarregar?: (forcar?: boolean) => unknown } | undefined)?.recarregar?.(true);
+      // os processos e o túnel de um app de projeto param junto (a pasta de código, fora do cofre, fica)
+      await (ctx.servicos.get("projetos") as ServicoProjetos | undefined)?.remover(slug);
       emitir(ctx, "apps", "removeu", slug, { slug, removido: true });
       return { slug, lixeira, notas, ficaram };
     });

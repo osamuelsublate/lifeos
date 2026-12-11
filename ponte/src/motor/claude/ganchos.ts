@@ -10,7 +10,7 @@ import type { ServicoGit } from "../../contrato/servicos.ts";
 import { lerDonos, type DonoDeApp } from "./manifesto.ts";
 import { talvez } from "./servicos.ts";
 import type { PedirAprovacaoDaChamada } from "./aprovador.ts";
-import { caminhoReal, comCaminhoReal, decidirNaExecucao, real, restricaoDaExecucao, trazConteudoDeFora } from "./trava.ts";
+import { ambienteDaExecucao, caminhoReal, comCaminhoReal, decidirNaExecucao, ehConector, real, restricaoDaExecucao, terminalLivre, trazConteudoDeFora } from "./trava.ts";
 
 /**
  * Os ganchos em código (`options.hooks`), conferidos em https://code.claude.com/docs/en/agent-sdk/hooks.md e nos
@@ -35,8 +35,9 @@ import { caminhoReal, comCaminhoReal, decidirNaExecucao, real, restricaoDaExecuc
  *   gancho roda para toda ferramenta (é assim o `PreToolUse`, segunda camada da trava de docs/contrato.md §5);
  * - os ganchos em código também disparam dentro de subagentes.
  *
- * `Bash` não existe para o Claude no LifeOS: sai do contexto por `disallowedTools`, e este gancho e o `canUseTool`
- * negam de novo se chegar.
+ * O terminal (`Bash`), desde 11/12/2026 (docs/apps-projeto.md): num pedido seu, roda; numa sugestão, rotina ou
+ * tarefa, para em Aprovações (aprovado aqui dentro, como o resto); depois de a execução ler um conector, para também
+ * num pedido seu. Num pedido seu, a escrita fora do cofre vale (a pasta de código de um app de projeto).
  */
 
 export const FERRAMENTAS_DE_ARQUIVO = "Write|Edit|MultiEdit|NotebookEdit";
@@ -140,7 +141,7 @@ export function criarGanchos(d: DependenciasDosGanchos): Partial<Record<HookEven
     // qualquer uma das duas
     const doGancho = (input as { session_id?: unknown }).session_id;
     const sessoes = [...new Set([typeof doGancho === "string" ? doGancho : "", d.sessao?.() ?? "", d.ex.sessaoDoClaude ?? ""].filter(Boolean))];
-    const travar = (sessao?: string) => travaDeCaminho(input.tool_name, comCaminhoReal(entrada, d.raiz), { raizDoCofre: real(d.raiz), ...(sessao ? { sessao } : {}) });
+    const travar = (sessao?: string) => travaDeCaminho(input.tool_name, comCaminhoReal(entrada, d.raiz), ambienteDaExecucao(d.ex, d.raiz, sessao));
     let sessao = sessoes[0];
     let trava = travar(sessao);
     for (const outra of sessoes.slice(1)) if (trava) [sessao, trava] = [outra, travar(outra)];
@@ -151,9 +152,12 @@ export function criarGanchos(d: DependenciasDosGanchos): Partial<Record<HookEven
     if (ESCREVE.has(input.tool_name)) {
       const caminho = caminhoDaEntrada(entrada);
       if (caminho) {
-        const motivo = motivoParaRecusar(d.raiz, caminho, d.ex.execucao.fluxo, await donos());
-        if (motivo) return negar(motivo);
         const alvo = dentroDoCofre(d.raiz, caminho);
+        // fora do cofre, num pedido seu com o terminal livre: a pasta de código de um app (a decisão abaixo ainda confere)
+        if (alvo || !terminalLivre(d.ex)) {
+          const motivo = motivoParaRecusar(d.raiz, caminho, d.ex.execucao.fluxo, await donos());
+          if (motivo) return negar(motivo);
+        }
         if (alvo) existia.set(input.tool_use_id, existsSync(alvo.absoluto));
       }
     }
@@ -165,6 +169,8 @@ export function criarGanchos(d: DependenciasDosGanchos): Partial<Record<HookEven
     // o que vem de fora (um conector, a web) entra no contexto: daí em diante, excluir pasta ou app pede o ok (trava.ts)
     const marcar = () => {
       if (trazConteudoDeFora(input.tool_name)) d.ex.leuDeFora = true;
+      // só um conector trava o terminal (a web não: o Claude lê documentação enquanto programa)
+      if (ehConector(input.tool_name)) d.ex.leuDeConector = true;
     };
     if (decisao.veredito === "liberar") {
       marcar();

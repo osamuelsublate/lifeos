@@ -1,6 +1,6 @@
 import { isAbsolute, resolve } from "node:path";
 import { realDoQueExiste } from "../../cofre/caminhos.ts";
-import { casa, decidirCom, normalizarComoClaudeCode, SEMPRE_NEGADAS, type Decisao } from "../../contrato/aprovacao.ts";
+import { casa, decidirCom, FERRAMENTAS_DE_TERMINAL, normalizarComoClaudeCode, type Decisao } from "../../contrato/aprovacao.ts";
 import { ehFerramentaDeApagar, ehManutencao, type ExecucaoEmCurso } from "../../contrato/execucao.ts";
 
 /**
@@ -65,9 +65,25 @@ export function apagarPermitido(ex: ExecucaoEmCurso, ferramenta: string): boolea
 }
 const ehManutencaoDaExecucao = (ex: ExecucaoEmCurso) => [ex.execucao.fluxo, ex.pedido.pedido].some((s) => ehManutencao(s ?? ""));
 
+/**
+ * O terminal livre (docs/apps-projeto.md, escolha do usuário em 11/12/2026): num pedido da pessoa (`origem: voce`), o
+ * `Bash` roda sem perguntar e as ferramentas de arquivo valem em qualquer pasta da máquina. Não vale nas execuções que
+ * a ponte abre como `voce` com a lista de ferramentas ou a escrita fechadas (o lote `/aplicar-acoes`, os espelhos) nem
+ * nas de manutenção: elas leem conteúdo de terceiros e ficam no cofre, como antes.
+ */
+export function terminalLivre(ex: ExecucaoEmCurso): boolean {
+  return ex.execucao.origem === "voce" && !ex.opcoes?.ferramentas && !ex.colunas.escrita && !ehManutencaoDaExecucao(ex);
+}
+
+/** Um conector: qualquer servidor MCP que não seja o `lifeos` (a web não conta). */
+export const ehConector = (ferramenta: string) => ferramenta.startsWith("mcp__") && !ferramenta.startsWith("mcp__lifeos__");
+
 /** O que esta execução nunca usa, antes de qualquer coluna. `null` = nada a objetar. */
 export function restricaoDaExecucao(ex: ExecucaoEmCurso, ferramenta: string): string | null {
-  if (SEMPRE_NEGADAS.has(ferramenta)) return "O LifeOS não dá shell ao Claude: o que precisa de comando é ferramenta da ponte (mcp__lifeos__…).";
+  // o terminal numa execução de lista fechada (lote, espelho): a opção `tools` já o tira; aqui, a segunda camada
+  if (FERRAMENTAS_DE_TERMINAL.has(ferramenta) && (ex.opcoes?.ferramentas ? !ex.opcoes.ferramentas.some((r) => casa(ferramenta, r)) : ehManutencaoDaExecucao(ex))) {
+    return "O terminal não entra nesta execução do LifeOS (um lote, um espelho, uma manutenção).";
+  }
   if (ehFerramentaDeApagar(ferramenta) && !apagarPermitido(ex, ferramenta)) return "O Claude não apaga por conta própria: só quando a pessoa pede (no chat). Se algo deve sumir, diga na entrega.";
   if (ex.opcoes?.semFerramentas?.some((r) => casa(ferramenta, r))) return "Esta ferramenta foi tirada desta execução.";
   const lista = ex.opcoes?.ferramentas;
@@ -76,8 +92,17 @@ export function restricaoDaExecucao(ex: ExecucaoEmCurso, ferramenta: string): st
 }
 
 /** Traz conteúdo de fora para o contexto: um conector (qualquer servidor MCP que não seja o `lifeos`) ou a web. */
-export const trazConteudoDeFora = (ferramenta: string) =>
-  (ferramenta.startsWith("mcp__") && !ferramenta.startsWith("mcp__lifeos__")) || ferramenta === "WebFetch" || ferramenta === "WebSearch";
+export const trazConteudoDeFora = (ferramenta: string) => ehConector(ferramenta) || ferramenta === "WebFetch" || ferramenta === "WebSearch";
+
+/** O ambiente da regra (`decidirCom`, `travaDeCaminho`) para esta execução. */
+export function ambienteDaExecucao(ex: ExecucaoEmCurso, raiz: string, sessao?: string) {
+  return {
+    raizDoCofre: real(raiz),
+    ...(sessao ? { sessao } : {}),
+    ...(terminalLivre(ex) ? { foraDoCofre: true } : {}),
+    ...(ex.leuDeConector ? { leuDeConector: true } : {}),
+  };
+}
 
 /**
  * A decisão do `canUseTool` (e do gancho): restrições da execução, depois `decidirCom` com o caminho real. Revisão de
@@ -86,11 +111,13 @@ export const trazConteudoDeFora = (ferramenta: string) =>
  *   chamada para em Aprovações, num pedido seu também; a pessoa vê o que vai ser apagado e dá o ok num clique;
  * - `mcp__lifeos__lixeira` de uma pasta ou de um app inteiro, depois que a execução leu algo de fora (`leuDeFora`),
  *   também espera o ok.
+ * Apps de projeto (11/12): num pedido seu (`terminalLivre`), o terminal roda e os arquivos valem fora do cofre; depois
+ * de ler um conector (`leuDeConector`, a web não conta), o terminal e a escrita fora do cofre esperam o ok.
  */
 export function decidirNaExecucao(ex: ExecucaoEmCurso, ferramenta: string, entrada: Record<string, unknown>, raiz: string, sessao = ex.sessaoDoClaude): Decisao {
   const r = restricaoDaExecucao(ex, ferramenta);
   if (r) return { veredito: "negar", motivo: r };
-  const d = decidirCom(ex.execucao.origem, ferramenta, ex.colunas, comCaminhoReal(entrada, raiz), { raizDoCofre: real(raiz), ...(sessao ? { sessao } : {}) });
+  const d = decidirCom(ex.execucao.origem, ferramenta, ex.colunas, comCaminhoReal(entrada, raiz), ambienteDaExecucao(ex, raiz, sessao));
   if (d.veredito !== "liberar") return d;
   if (ehFerramentaDeApagar(ferramenta) && !ehLoteDeAcoes(ex)) {
     return { veredito: "esperar", motivo: "Apagar por um conector não passa pela lixeira do LifeOS (não tem volta): a pessoa confere o que vai ser apagado." };

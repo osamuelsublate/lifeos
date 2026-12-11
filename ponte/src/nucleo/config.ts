@@ -24,6 +24,11 @@ export interface Config {
   pastaDeConfig: string;
   /** A pasta do front servida pela ponte. */
   pastaDoFront: string;
+  /**
+   * Onde moram as pastas de código dos apps de projeto (docs/apps-projeto.md): `<pastaDosApps>/<slug>/` é o padrão de
+   * `projeto.pasta`. Fora do cofre. `LIFEOS_APPS_PASTA`, padrão `~/lifeos-apps`.
+   */
+  pastaDosApps: string;
   motor: Motor;
   fuso: string;
 }
@@ -77,6 +82,7 @@ export function lerConfig(env: NodeJS.ProcessEnv = process.env): Config {
     pastaDeDados: expandir(env.LIFEOS_DADOS ?? "~/.local/share/lifeos"),
     pastaDeConfig,
     pastaDoFront: expandir(env.LIFEOS_FRONT ?? join(raizDoRepo, "front")),
+    pastaDosApps: expandir(env.LIFEOS_APPS_PASTA ?? "~/lifeos-apps"),
     motor,
     fuso: env.LIFEOS_FUSO ?? doArquivoOuNada("fuso") ?? "America/Sao_Paulo",
   };

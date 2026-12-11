@@ -138,7 +138,9 @@ async function servirFront(app: FastifyInstance, ctx: Contexto) {
 /**
  * O front só fala com a própria ponte; scripts de fora só da CDN do three.js (o 3D do protótipo). Os artefatos só
  * entram em iframe vindos da origem isolada exata (`127.0.0.1:<portaArtefatos>`, ver `artefatos/origem.ts`): o
- * `frame-src` também vale para a navegação de dentro do iframe, então um artefato não sai dela.
+ * `frame-src` também vale para a navegação de dentro do iframe, então um artefato não sai dela. Os apps de projeto
+ * (docs/apps-projeto.md) entram em iframe pela porta deles em `127.0.0.1` (`http://127.0.0.1:*`): outra origem, sem
+ * o token nem os cookies do LifeOS.
  */
 export function cspDoApp(c: Pick<Config, "portaArtefatos">): string {
   return [
@@ -153,7 +155,7 @@ export function cspDoApp(c: Pick<Config, "portaArtefatos">): string {
     "media-src 'self' blob:",
     "connect-src 'self'",
     "form-action 'self'",
-    `frame-src ${origemDosArtefatos(c)}`,
+    `frame-src ${origemDosArtefatos(c)} http://${HOST}:*`,
     "worker-src 'self' blob:",
     "object-src 'none'",
     "base-uri 'self'",

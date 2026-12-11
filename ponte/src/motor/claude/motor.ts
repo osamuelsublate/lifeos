@@ -6,7 +6,7 @@ import { dirname, join } from "node:path";
 import type { EventoDoMotor, ExecucaoEmCurso, Motor, ServicosDoMotor } from "../../contrato/execucao.ts";
 import type { Contexto } from "../../nucleo/contexto.ts";
 import { origemDosArtefatos } from "../../nucleo/config.ts";
-import { casa, FERRAMENTAS_DE_PUBLICAR, SEMPRE_NEGADAS } from "../../contrato/aprovacao.ts";
+import { casa, FERRAMENTAS_DE_PUBLICAR, FERRAMENTAS_DE_TERMINAL } from "../../contrato/aprovacao.ts";
 import { ehFerramentaDeApagar } from "../../contrato/execucao.ts";
 import { criarAprovador, criarPedidoDeAprovacao, DecisoesDaChamada, Licencas, type AvisosDoAprovador } from "./aprovador.ts";
 import { conectoresDescobertos, TradutorDoStream } from "./etapas.ts";
@@ -16,7 +16,7 @@ import { criarGanchos } from "./ganchos.ts";
 import { comandoEquivalente, montarAppend, montarPrompt } from "./prompt.ts";
 import { executorPadrao, type Executor } from "./publicar.ts";
 import { armazemEmArquivo, armazemNaMeta, ehDoClaudeAi, mesclarInicio, RegistroDoMotor } from "./registro.ts";
-import { apagarPermitido } from "./trava.ts";
+import { apagarPermitido, terminalLivre } from "./trava.ts";
 import { METODO_DE_USO, PRAZO_DA_LEITURA_MS, SemMetodoDeUso } from "../../uso/plano.ts";
 
 /**
@@ -26,14 +26,17 @@ import { METODO_DE_USO, PRAZO_DA_LEITURA_MS, SemMetodoDeUso } from "../../uso/pl
  * - `permissionMode: "default"` (nunca `bypassPermissions`): o que pede aprovação e não casa com `allow` cai no
  *   `canUseTool`;
  * - `allowedTools` **aprova sem perguntar e não restringe**: entra só o que é livre (ou o lote de `/aplicar-acoes`);
- * - `disallowedTools`: Bash, a coluna Nunca, as de apagar dos conectores e as negações de segurança (§13);
+ * - `disallowedTools`: a coluna Nunca, as de apagar dos conectores e as negações de segurança (§13). O terminal
+ *   (`Bash`) fica no contexto desde 11/12 (docs/apps-projeto.md): o gancho libera num pedido seu e para em Aprovações
+ *   no resto; nos lotes e espelhos, a opção `tools` já o tira;
  * - `tools` só com `opcoes.ferramentas` (o lote `/aplicar-acoes`): restringe as embutidas;
  * - `systemPrompt`: sem ele o SDK usa um prompt mínimo, então vai o preset `claude_code` com `append`;
  * - `settingSources` fica de fora: o padrão carrega user, project e local (CLAUDE.md, settings, skills);
  * - `env` **substitui** o ambiente do subprocesso: espalhamos `process.env`;
  * - `maxBudgetUsd` e `maxTurns` sempre; `resume` continua a conversa do chat;
  * - `settings` (o mesmo que `--settings`): `permissions.blockReadsOutsideWorkingDirectories` e
- *   `blockWritesOutsideWorkingDirectories`, para as ferramentas de arquivo não saírem do cofre (segunda barreira);
+ *   `blockWritesOutsideWorkingDirectories`, para as ferramentas de arquivo não saírem do cofre (segunda barreira),
+ *   `true` em toda execução que não tem o terminal livre (`terminalLivre`: um pedido seu fora dos lotes e espelhos);
  * - o gancho `PreToolUse` aplica as colunas e pede a aprovação ele mesmo (ver ganchos.ts): uma regra `allow` de um
  *   settings ou o `allowed-tools` de uma skill aprovaria antes do `canUseTool`.
  */
@@ -139,11 +142,11 @@ export class MotorClaude implements Motor {
   /** As negações que valem para toda execução (prompt §13 e docs/contrato.md §5), em cima da coluna Nunca. */
   negadasSempre(): string[] {
     const config = this.o.ctx.config.pastaDeConfig.replace(/\/+$/, "");
-    return [...SEMPRE_NEGADAS, "Read(./.env*)", `Read(/${config}/**)`, "Edit(/.git/**)", "Edit(/.lixeira/**)"];
+    return ["Read(./.env*)", `Read(/${config}/**)`, "Edit(/.git/**)", "Edit(/.lixeira/**)"];
   }
 
   /**
-   * O que sai do contexto desta execução (`disallowedTools`): Bash, a coluna Nunca, `opcoes.semFerramentas`, as
+   * O que sai do contexto desta execução (`disallowedTools`): as negações de segurança, a coluna Nunca, `opcoes.semFerramentas`, as
    * ferramentas de apagar dos conectores já descobertos (menos no lote `/aplicar-acoes` que apaga a pedido da pessoa)
    * e, num lote com `opcoes.ferramentas`, as ferramentas MCP conhecidas que não estão na lista (a opção `tools` só
    * restringe as embutidas; conferido em custom-tools.md, 28/11/2026).
@@ -165,11 +168,12 @@ export class MotorClaude implements Motor {
     ex: ExecucaoEmCurso,
     partes: Pick<Options, "canUseTool" | "hooks" | "mcpServers"> & { abortController: AbortController },
   ): Options {
-    // allowedTools aprova sem perguntar: só o que é livre, e nunca shell, apagar ou publicar
+    // allowedTools aprova sem perguntar: só o que é livre, e nunca o terminal, apagar ou publicar
     const livres = ex.colunas.livre.filter((r) => {
       const nome = r.replace(/\(.*\)$/, "");
-      return !SEMPRE_NEGADAS.has(nome) && !FERRAMENTAS_DE_PUBLICAR.has(nome) && !ehFerramentaDeApagar(nome);
+      return !FERRAMENTAS_DE_TERMINAL.has(nome) && !FERRAMENTAS_DE_PUBLICAR.has(nome) && !ehFerramentaDeApagar(nome);
     });
+    const livre = terminalLivre(ex);
     const opcoes: Options = {
       cwd: this.o.ctx.config.pastaDoCofre,
       systemPrompt: { type: "preset", preset: "claude_code", append: montarAppend(ex) },
@@ -183,8 +187,9 @@ export class MotorClaude implements Motor {
       abortController: partes.abortController,
       env: { ...process.env, LIFEOS_EXECUCAO: ex.execucao.id },
       // reforço da trava de caminho, no próprio Claude Code (settings-reference.md, conferido em 28/11/2026): as
-      // ferramentas de arquivo recusam ler e escrever fora do cwd (o cofre) em qualquer modo, e nenhuma regra allow libera
-      settings: { permissions: { blockReadsOutsideWorkingDirectories: true, blockWritesOutsideWorkingDirectories: true } },
+      // ferramentas de arquivo recusam ler e escrever fora do cwd (o cofre) em qualquer modo, e nenhuma regra allow libera.
+      // Num pedido seu com o terminal livre (apps de projeto), desligado: o código do app mora fora do cofre
+      settings: { permissions: { blockReadsOutsideWorkingDirectories: !livre, blockWritesOutsideWorkingDirectories: !livre } },
       ...(partes.mcpServers ? { mcpServers: partes.mcpServers } : {}),
       ...(partes.canUseTool ? { canUseTool: partes.canUseTool } : {}),
       ...(partes.hooks ? { hooks: partes.hooks } : {}),
@@ -241,7 +246,22 @@ export class MotorClaude implements Motor {
         canUseTool,
         hooks: criarGanchos({ raiz, ex, ctx: this.o.ctx, emitir, aprovar, sessao: () => tradutor.sessao }),
         mcpServers: {
-          lifeos: criarServidorLifeos({ ctx: ctxFerramentas, ex, raiz, emitir, licencas, exec: this.exec, fuso: this.o.ctx.config.fuso, origemDosArtefatos: origemDosArtefatos(this.o.ctx.config), sessao: () => tradutor.sessao }, this.o.ctx.versao),
+          lifeos: criarServidorLifeos(
+            {
+              ctx: ctxFerramentas,
+              ex,
+              raiz,
+              emitir,
+              licencas,
+              exec: this.exec,
+              fuso: this.o.ctx.config.fuso,
+              origemDosArtefatos: origemDosArtefatos(this.o.ctx.config),
+              sessao: () => tradutor.sessao,
+              ...(this.o.ctx.config.pastaDosApps ? { pastaDosApps: this.o.ctx.config.pastaDosApps } : {}),
+              portasDaPonte: [this.o.ctx.config.porta, this.o.ctx.config.portaArtefatos],
+            },
+            this.o.ctx.versao,
+          ),
         },
       });
       // a entrada em stream: o pedido só vai ao modelo depois que os conectores do claude.ai ficam prontos. Eles carregam
@@ -346,7 +366,7 @@ export class MotorClaude implements Motor {
         cwd: this.o.ctx.config.pastaDoCofre,
         abortController: controle,
         permissionMode: "default",
-        disallowedTools: [...SEMPRE_NEGADAS],
+        disallowedTools: [...FERRAMENTAS_DE_TERMINAL],
         env: { ...process.env, LIFEOS_EXECUCAO: "conectores" },
       },
     }) as AsyncIterable<SDKMessage> & { mcpServerStatus?: () => Promise<McpServerStatus[]> };
@@ -411,7 +431,7 @@ export class MotorClaude implements Motor {
         cwd: this.o.ctx.config.pastaDoCofre,
         abortController: controle,
         permissionMode: "default",
-        disallowedTools: [...SEMPRE_NEGADAS],
+        disallowedTools: [...FERRAMENTAS_DE_TERMINAL],
         env: { ...process.env, LIFEOS_EXECUCAO: "uso" },
       },
     }) as AsyncIterable<SDKMessage> & Record<string, unknown>;

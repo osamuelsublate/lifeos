@@ -8,16 +8,21 @@ import type { ColunasDePermissao, Origem } from "./execucao.ts";
  * usam a mesma função; a tabela de testes (4 origens × 3 colunas + 4 casos de publicar) roda contra ela.
  *
  * Antes das colunas, a **trava de caminho** (revisão de 28/11): ferramenta de arquivo fora do cofre, ou escrevendo
- * num caminho protegido, é negada para qualquer origem. Depois:
+ * num caminho protegido, é negada para qualquer origem. Exceção (apps de projeto, 11/12, docs/apps-projeto.md): num
+ * pedido seu com o terminal livre (`Ambiente.foraDoCofre`, que a trava da execução decide), as ferramentas de arquivo
+ * valem em qualquer pasta; dentro do cofre, os caminhos protegidos continuam travados. Depois:
  * - "nunca" → nega.
+ * - depois de ler de um conector (`Ambiente.leuDeConector`): o terminal, a escrita fora do cofre e o que liga código
+ *   (registrar app, túnel) param em Aprovações, mesmo num pedido seu (a injeção por e-mail; a web não conta);
  * - "livre" → libera.
  * - "aprovação":
  *    - publicar artefato → SEMPRE para em Aprovações, mesmo quando você pediu (a revisão de privacidade);
- *    - origem `voce` → libera (o seu clique já é o ok);
- *    - origem `sugestao` → libera, menos as `NUNCA_LIVRES` (excluir, apps, skills, regras), que param em Aprovações
- *      (revisão de 30/11: a sugestão foi escrita pelo Claude, talvez depois de ler um e-mail);
+ *    - origem `voce` → libera (o seu clique já é o ok); o terminal (Bash) também;
+ *    - origem `sugestao` → libera, menos as `NUNCA_LIVRES` (excluir, apps, skills, regras) e o terminal, que param em
+ *      Aprovações (revisão de 30/11: a sugestão foi escrita pelo Claude, talvez depois de ler um e-mail);
  *    - origem `rotina` ou `tarefa` → para em Aprovações.
- * - Ferramenta que não está em coluna nenhuma → trata como "aprovação" (o padrão seguro).
+ * - Ferramenta que não está em coluna nenhuma → trata como "aprovação" (o padrão seguro). O terminal nunca fica livre
+ *   por coluna: numa rotina ele sempre espera.
  *
  * Regras com argumento (`Edit(/diario/**)`, `Bash(rm *)`) casam pelo argumento: em "livre", só liberam o que o
  * argumento cobre; em "nunca", sem entrada para conferir, negam (o lado seguro).
@@ -31,6 +36,14 @@ export interface Ambiente {
   raizDoCofre?: string;
   /** A sessão do Claude Code desta chamada (o gancho sabe): só as respostas guardadas dela podem ser lidas. */
   sessao?: string;
+  /**
+   * Um pedido da pessoa com o terminal livre (docs/apps-projeto.md): as ferramentas de arquivo valem fora do cofre.
+   * Quem decide é a trava da execução (`terminalLivre`, em motor/claude/trava.ts): origem `voce`, fora dos lotes e
+   * dos espelhos. Sem isto, fora do cofre é negado.
+   */
+  foraDoCofre?: boolean;
+  /** A execução já leu de um conector (um MCP que não é o `lifeos`; a web não conta). */
+  leuDeConector?: boolean;
 }
 
 export interface Decisao {
@@ -42,8 +55,18 @@ export interface Decisao {
 /** As ferramentas de publicar: a revisão é obrigatória para qualquer origem. */
 export const FERRAMENTAS_DE_PUBLICAR = new Set(["mcp__lifeos__publicar_artefato"]);
 
-/** Nunca, para ninguém: o LifeOS não dá shell ao Claude (os `deny` por prefixo não são barreira). */
-export const SEMPRE_NEGADAS = new Set(["Bash", "BashOutput", "KillShell"]);
+/**
+ * O terminal (apps de projeto, 11/12/2026, docs/apps-projeto.md): num pedido seu, roda sem perguntar; numa sugestão,
+ * rotina ou tarefa, para em Aprovações; depois de ler um conector, o `Bash` para em Aprovações mesmo num pedido seu.
+ * Nunca fica livre por coluna nem por regra `allow`.
+ */
+export const FERRAMENTAS_DE_TERMINAL = new Set(["Bash", "BashOutput", "KillShell"]);
+
+/**
+ * O que, depois de a execução ler um conector, espera o ok mesmo num pedido seu: rodar comando, registrar um app (que
+ * pode ligar um comando) e abrir um túnel para a internet. A escrita fora do cofre também (ver `decidirCom`).
+ */
+export const ESPERAM_DEPOIS_DE_CONECTOR = new Set(["Bash", "mcp__lifeos__app_registrar", "mcp__lifeos__app_tunel"]);
 
 /** Ferramentas internas do LifeOS que nunca pedem aprovação (só gravam dentro do LifeOS, validadas pela ponte). */
 export const SEMPRE_LIVRES = new Set([
@@ -52,7 +75,8 @@ export const SEMPRE_LIVRES = new Set([
   "mcp__lifeos__propor",
   "mcp__lifeos__acao_resultado",
   "mcp__lifeos__rotina_criar", // a ponte força `ligada: false` e confere as colunas
-  "mcp__lifeos__app_ver", // só lê: o print da vista de um app na origem isolada
+  "mcp__lifeos__app_ver", // só lê: o print da vista de um app na origem isolada (ou do app de projeto no ar)
+  "mcp__lifeos__app_projeto", // só liga, desliga e lê os logs dos processos já registrados de um app de projeto
   "mcp__lifeos__espelho_agenda_gravar", // só no /espelhar-agenda; só grava agenda/espelho/, convertido pela ponte
   "Read",
   "Grep",
@@ -65,7 +89,13 @@ export const SEMPRE_LIVRES = new Set([
  * livres por uma coluna (nem por `mcp__lifeos__*`), então numa rotina ou tarefa sempre param em Aprovações. Num pedido
  * seu, o seu clique já é o ok; numa sugestão, não (o cartão foi o Claude quem escreveu).
  */
-export const NUNCA_LIVRES = new Set(["mcp__lifeos__regra_ensinar", "mcp__lifeos__app_registrar", "mcp__lifeos__skill_gravar", "mcp__lifeos__lixeira"]);
+export const NUNCA_LIVRES = new Set([
+  "mcp__lifeos__regra_ensinar",
+  "mcp__lifeos__app_registrar",
+  "mcp__lifeos__skill_gravar",
+  "mcp__lifeos__lixeira",
+  "mcp__lifeos__app_tunel", // põe um processo do app na internet
+]);
 
 /** As ferramentas que leem ou escrevem arquivo, e o campo da entrada com o caminho. */
 const CAMPO_DO_CAMINHO: Record<string, string> = {
@@ -125,7 +155,7 @@ export function travaDeCaminho(ferramenta: string, entrada: Record<string, unkno
   const campo = CAMPO_DO_CAMINHO[ferramenta];
   if (!campo) return null;
   // o padrão do Glob e o `glob` do Grep também podem apontar para fora
-  for (const k of ferramenta === "Glob" ? ["pattern"] : ferramenta === "Grep" ? ["glob"] : []) {
+  for (const k of amb.foraDoCofre ? [] : ferramenta === "Glob" ? ["pattern"] : ferramenta === "Grep" ? ["glob"] : []) {
     const p = entrada?.[k];
     if (typeof p === "string" && padraoSaiDoCofre(p)) return "Fora do cofre: o padrão de busca precisa ser relativo ao cofre.";
   }
@@ -135,7 +165,8 @@ export function travaDeCaminho(ferramenta: string, entrada: Record<string, unkno
   if (!amb.raizDoCofre) return "Sem a pasta do cofre para conferir o caminho.";
   const rel = relativoAoCofre(valor, amb.raizDoCofre);
   if (rel === null && ferramenta === "Read" && amb.sessao && respostaGuardadaPeloClaudeCode(valor, amb.raizDoCofre, homedir(), amb.sessao)) return null;
-  if (rel === null) return "Fora do cofre: o LifeOS só lê e escreve dentro da pasta do cofre.";
+  // num pedido seu com o terminal livre, fora do cofre vale (a escrita depois de ler um conector espera: decidirCom)
+  if (rel === null) return amb.foraDoCofre ? null : "Fora do cofre: o LifeOS só lê e escreve dentro da pasta do cofre.";
   if (ESCREVE.has(ferramenta) && ESCRITA_PROTEGIDA.some((r) => r.test(rel)))
     return `Caminho protegido (${rel}): use a ferramenta do LifeOS para isso, ou peça à pessoa.`;
   if (!ESCREVE.has(ferramenta) && LEITURA_PROTEGIDA.some((r) => r.test(rel))) return `Caminho protegido (${rel}).`;
@@ -217,11 +248,10 @@ export function casa(ferramenta: string, regra: string, entrada?: Record<string,
 }
 
 export function colunaDe(ferramenta: string, c: ColunasDePermissao, entrada?: Record<string, unknown>, amb: Ambiente = {}): Coluna {
-  if (SEMPRE_NEGADAS.has(ferramenta)) return "nunca";
   if (c.nunca.some((r) => casa(ferramenta, r, entrada, amb, true))) return "nunca";
   if (FERRAMENTAS_DE_PUBLICAR.has(ferramenta)) return "aprovacao";
   if (SEMPRE_LIVRES.has(ferramenta)) return "livre";
-  if (NUNCA_LIVRES.has(ferramenta)) return "aprovacao";
+  if (NUNCA_LIVRES.has(ferramenta) || FERRAMENTAS_DE_TERMINAL.has(ferramenta)) return "aprovacao";
   if (c.livre.some((r) => casa(ferramenta, r, entrada, amb, false))) return "livre";
   return "aprovacao";
 }
@@ -241,6 +271,14 @@ export function escritaForaDoPermitido(ferramenta: string, entrada: Record<strin
   return null;
 }
 
+/** Uma ferramenta de escrita (Write, Edit…) com o caminho fora do cofre? */
+export function escreveForaDoCofre(ferramenta: string, entrada: Record<string, unknown> | undefined, amb: Ambiente): boolean {
+  if (!ESCREVE.has(ferramenta)) return false;
+  const valor = entrada?.[CAMPO_DO_CAMINHO[ferramenta]!];
+  if (typeof valor !== "string" || !valor) return false;
+  return !amb.raizDoCofre || relativoAoCofre(valor, amb.raizDoCofre) === null;
+}
+
 /** A decisão completa, com o motivo. */
 export function decidirCom(
   origem: Origem,
@@ -255,10 +293,20 @@ export function decidirCom(
   if (foraDaEscrita) return { veredito: "negar", motivo: foraDaEscrita };
   const col = colunaDe(ferramenta, c, entrada, amb);
   if (col === "nunca") return { veredito: "negar", motivo: "Bloqueado para esta skill." };
+  // a única trava que fica num pedido seu, contra a injeção: um e-mail lido não manda rodar comando nem escrever fora
+  if (amb.leuDeConector && (ESPERAM_DEPOIS_DE_CONECTOR.has(ferramenta) || escreveForaDoCofre(ferramenta, entrada, amb))) {
+    return {
+      veredito: "esperar",
+      motivo: "Esta execução leu conteúdo de um conector (e-mail, agenda…): rodar comando, escrever fora do cofre, registrar um app ou abrir um túnel pede o seu ok.",
+    };
+  }
   if (col === "livre") return { veredito: "liberar" };
   if (FERRAMENTAS_DE_PUBLICAR.has(ferramenta)) return { veredito: "esperar", motivo: "Publicar sempre passa pela revisão de privacidade." };
   // uma sugestão é um clique num cartão que o Claude escreveu: o que muda o LifeOS ou exclui (NUNCA_LIVRES) espera o ok
   if (origem === "sugestao" && NUNCA_LIVRES.has(ferramenta)) return { veredito: "esperar", motivo: "Numa sugestão, o que exclui ou muda o LifeOS pede o seu ok." };
+  if (FERRAMENTAS_DE_TERMINAL.has(ferramenta) && origem !== "voce") {
+    return { veredito: "esperar", motivo: "O terminal só roda sem perguntar num pedido seu: numa sugestão, rotina ou tarefa, cada comando pede o seu ok." };
+  }
   return origem === "voce" || origem === "sugestao" ? { veredito: "liberar" } : { veredito: "esperar" };
 }
 

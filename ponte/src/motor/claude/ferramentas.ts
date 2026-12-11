@@ -6,7 +6,7 @@ import { z } from "zod";
 import { escapar } from "../../execucoes/forma.ts";
 import type { Banco } from "../../db/index.ts";
 import { RepositorioDeRotinas, regraDaAcao } from "../../agendador/rotinas.ts";
-import { SEMPRE_NEGADAS } from "../../contrato/aprovacao.ts";
+import { FERRAMENTAS_DE_TERMINAL } from "../../contrato/aprovacao.ts";
 import { TIPOS_ENTREGA } from "../../contrato/notas.ts";
 import type { EventoDoMotor, ExecucaoEmCurso } from "../../contrato/execucao.ts";
 import { SKILLS_DE_MANUTENCAO } from "../../contrato/execucao.ts";
@@ -31,7 +31,10 @@ import { analisarNota } from "../../cofre/formato.ts";
 import { conferirMexer, ehClaudeMd } from "../../cofre/cofre.ts";
 import { talvez, type ServicoTarefas } from "./servicos.ts";
 import { caminhoDaTela, claudeMdDoAjuste, gravarNoCofre, motivoDoHtmlDaTela } from "../../apps/vista.ts";
-import { verApp } from "../../apps/ver.ts";
+import { verApp, verProjeto } from "../../apps/ver.ts";
+import { motivosDoProjeto, type ServicoProjetos } from "../../apps/projetos.ts";
+import type { LinhaDeLog } from "../../apps/processos.ts";
+import { homedir } from "node:os";
 import { mesesDasConsultas, montarEspelho, paginasQueFaltam, respostasDaTranscricao, transcricaoDaSessao, type ArquivoDoMes } from "../../integracoes/espelho-agenda.ts";
 import { real as realDoCofre } from "./trava.ts";
 
@@ -63,6 +66,10 @@ export interface DependenciasDasFerramentas {
   /** Para testes: onde está a configuração do Claude Code (o padrão é `~`, com `CLAUDE_CONFIG_DIR`). */
   home?: string;
   env?: NodeJS.ProcessEnv;
+  /** Onde moram as pastas de código dos apps de projeto (`LIFEOS_APPS_PASTA`); padrão `~/lifeos-apps`. */
+  pastaDosApps?: string;
+  /** As portas do próprio LifeOS (um processo de app não fica com elas). */
+  portasDaPonte?: number[];
 }
 
 type Resultado = { content: Array<{ type: "text"; text: string }>; isError?: boolean };
@@ -209,7 +216,7 @@ export function criarFerramentas(d: DependenciasDasFerramentas): SdkMcpToolDefin
 
   const appRegistrar = tool(
     "app_registrar",
-    "Valida e registra o manifesto de um app (.lifeos/apps/<slug>/app.yaml), com a tela e o widget desenhados (vista_html, widget_html). Passe o manifesto, ou só o slug se o arquivo já foi escrito. Registrar de novo um app que existe atualiza o manifesto, o CLAUDE.md da pasta, a vista e o widget.",
+    "Valida e registra o manifesto de um app (.lifeos/apps/<slug>/app.yaml), com a tela e o widget desenhados (vista_html, widget_html). Passe o manifesto, ou só o slug se o arquivo já foi escrito. Registrar de novo um app que existe atualiza o manifesto, o CLAUDE.md da pasta, a vista e o widget. Um app de projeto (docs/apps-projeto.md) traz o bloco projeto: { pasta (absoluta, fora do cofre, já criada), processos: [{ nome, comando (usa $PORT), porta: auto, principal, caminho, saude }], ligar_sozinho, widget, tunel }; pasta, skill e tela podem faltar. Registrar liga os processos (ligar_sozinho) e reinicia os que mudaram.",
     {
       slug: z.string().min(1),
       manifesto: z.record(z.string(), z.unknown()).optional().describe("O manifesto inteiro; sem ele, a ponte lê o app.yaml do slug"),
@@ -241,24 +248,34 @@ export function criarFerramentas(d: DependenciasDasFerramentas): SdkMcpToolDefin
         const v = validarManifesto(bruto);
         if (!v.ok) return falha(`Manifesto recusado: ${v.motivos.join("; ")}.`);
         if (v.manifesto.slug !== a.slug) return falha(`O slug do manifesto (${v.manifesto.slug}) não é o da pasta (${a.slug}).`);
+        if (v.manifesto.projeto) {
+          const motivos = motivosDoProjeto(a.slug, v.manifesto.projeto, {
+            pastaDosApps: d.pastaDosApps ?? join(homedir(), "lifeos-apps"),
+            raizDoCofre: d.raiz,
+            ...(d.portasDaPonte ? { portasDaPonte: d.portasDaPonte } : {}),
+          });
+          if (motivos.length) return falha(`Manifesto recusado: ${motivos.join("; ")}.`);
+        }
         // a pasta do app: não toma uma pasta de notas da pessoa, e o CLAUDE.md numa pasta que já existe é só num pedido seu
-        const pasta = v.manifesto.pasta;
+        // (um app de projeto pode não ter pasta de notas: o código mora fora do cofre)
+        const pasta = v.manifesto.pasta ?? "";
         const donos = await lerDonos(d.raiz);
-        const jaDoApp = donos.some((x) => x.slug === a.slug && x.pasta.toLowerCase() === pasta.toLowerCase());
-        const pastaNoDisco = semCaixa(d.raiz, pasta);
-        if (!jaDoApp && pastaNoDisco && daGavetaNotas(pasta, donos) && (await temNotas(join(d.raiz, pastaNoDisco)))) {
+        const jaDoApp = !!pasta && donos.some((x) => x.slug === a.slug && x.pasta.toLowerCase() === pasta.toLowerCase());
+        const pastaNoDisco = pasta ? semCaixa(d.raiz, pasta) : null;
+        if (pasta && !jaDoApp && pastaNoDisco && daGavetaNotas(pasta, donos) && (await temNotas(join(d.raiz, pastaNoDisco)))) {
           return falha(
             `A pasta ${pastaNoDisco}/ é da gaveta Notas e já tem notas da pessoa: um app não toma uma pasta de notas. Use uma pasta nova (ex.: ${pasta.replace(/\/$/, "")}-app/).`,
           );
         }
         const claudeNoDisco = semCaixa(d.raiz, `${pasta}CLAUDE.md`);
+        if (!pasta && a.claude_md?.trim()) return falha("claude_md é o CLAUDE.md da pasta de notas do app, e este app não tem pasta (o do código vai na pasta do projeto, com o terminal).");
         if (a.claude_md?.trim() && !claudeNoDisco && pastaNoDisco && !jaDoApp && ex.execucao.origem !== "voce") {
           return falha(`A pasta ${pastaNoDisco}/ já existe: o CLAUDE.md dela só entra num pedido da pessoa. Use uma pasta nova, ou registre sem claude_md.`);
         }
         const existia = existsSync(abs);
         // `pasta_criada` é a ponte quem marca (o que vem no manifesto não vale): só a pasta que o app criou sai com ele
         const { pasta_criada: _ignorado, ...semMarca } = v.manifesto;
-        const manifesto = { ...semMarca, ...((await pastaCriadaAoRegistrar(d.raiz, a.slug, pasta)) ? { pasta_criada: true } : {}) } as typeof v.manifesto;
+        const manifesto = { ...semMarca, ...(pasta && (await pastaCriadaAoRegistrar(d.raiz, a.slug, pasta)) ? { pasta_criada: true } : {}) } as typeof v.manifesto;
         const texto = escreverYaml(manifesto);
         const cofre = talvez<ServicoCofre>(ctx, "cofre");
         await gravarNoCofre(d.raiz, cofre, caminho, texto, autor);
@@ -297,26 +314,103 @@ export function criarFerramentas(d: DependenciasDasFerramentas): SdkMcpToolDefin
         ctx.eventos?.mudou({ recurso: "apps", id: a.slug, op: existia ? "mudou" : "criou", dado: manifesto });
         const telas = [a.vista_html !== undefined ? "a vista" : "", a.widget_html !== undefined ? "o widget" : ""].filter(Boolean).join(" e ");
         const ver = telas ? ` Confira ${telas} com mcp__lifeos__app_ver.` : "";
-        return ok(`App ${existia ? "atualizado" : "registrado"}: ${v.manifesto.nome} (${caminho}${telas ? `, com ${telas}` : ""}).${nota}${ver}`);
+        // um app de projeto: a ponte liga (ligar_sozinho) e reinicia o que mudou; conta como ficou
+        let doProjeto = "";
+        const projetos = talvez<ServicoProjetos>(ctx, "projetos");
+        if (projetos) {
+          const r = await projetos.aoRegistrar(a.slug);
+          if (r) {
+            if (r.ligados || r.reiniciados.length) await projetos.supervisor.esperarDecidir(a.slug, PRAZO_DA_FERRAMENTA_MS);
+            const e = await projetos.estado(a.slug);
+            doProjeto = e ? `\n${resumoDoProjeto(e)}${r.reiniciados.length ? `\nReiniciados (mudaram): ${r.reiniciados.join(", ")}.` : ""}\nConfira com mcp__lifeos__app_ver (tela: projeto) e os logs com mcp__lifeos__app_projeto (acao: logs).` : "";
+          }
+        } else if (v.manifesto.projeto) doProjeto = " Os processos do app não foram ligados: o serviço de projetos não está nesta ponte.";
+        return ok(`App ${existia ? "atualizado" : "registrado"}: ${v.manifesto.nome} (${caminho}${telas ? `, com ${telas}` : ""}).${nota}${ver}${doProjeto}`);
       }),
   );
 
   // a revisão por print: só lê (abre a origem isolada num Chromium sem janela), então é livre
   const appVer = tool(
     "app_ver",
-    "Tira um print da vista (1280 px de largura, até 2400 de altura) ou do widget (o tamanho da grade do Início) de um app, como a pessoa vai ver, e lista os erros do console. Só lê. Sem navegador na máquina, devolve um texto dizendo isso.",
+    "Tira um print da vista (1280 px de largura, até 2400 de altura) ou do widget (o tamanho da grade do Início) de um app, como a pessoa vai ver, e lista os erros do console. Com tela: projeto, o print do app de projeto no ar (o processo principal; caminho escolhe a rota, ex.: /widget). Só lê. Sem navegador na máquina, devolve um texto dizendo isso.",
     {
       slug: z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, "slug: só minúsculas, números e hífens"),
-      tela: z.enum(["vista", "widget"]),
+      tela: z.enum(["vista", "widget", "projeto"]),
+      caminho: z.string().max(400).regex(/^\/[^\s]*$/, "caminho começa com / (ex.: /, /widget)").optional().describe("Só com tela: projeto. A rota do app (padrão: a do processo principal)"),
       tema: z.enum(["claro", "escuro"]).optional(),
     },
     async (a) => {
       try {
-        return await verApp({ origem: d.origemDosArtefatos, raiz: d.raiz, slug: a.slug, tela: a.tela, ...(a.tema ? { tema: a.tema } : {}), ...(d.navegador ? { carregar: d.navegador } : {}) });
+        if (a.tela === "projeto") {
+          const projetos = talvez<ServicoProjetos>(ctx, "projetos");
+          if (!projetos) return semServico("projetos");
+          const p = await projetos.estado(a.slug).catch(() => null);
+          if (!p) return falha(`O app ${a.slug} não é um app de projeto (ou não existe): registre com mcp__lifeos__app_registrar e o bloco projeto.`);
+          const principal = p.processos.find((x) => x.principal) ?? p.processos[0];
+          if (!principal || principal.estado !== "ligado" || !principal.porta) {
+            return falha(
+              `O processo principal (${principal?.nome ?? "?"}) não está ligado (${principal?.estado ?? "?"}${principal?.erro ? `: ${principal.erro}` : ""}). Ligue com mcp__lifeos__app_projeto (acao: ligar) e veja os logs (acao: logs).`,
+            );
+          }
+          const url = `http://127.0.0.1:${principal.porta}${a.caminho ?? principal.caminho}`;
+          return await verProjeto({ url, nome: a.slug, ...(d.navegador ? { carregar: d.navegador } : {}) });
+        }
+        return await verApp({ origem: d.origemDosArtefatos, raiz: d.raiz, slug: a.slug, tela: a.tela as "vista" | "widget", ...(a.tema ? { tema: a.tema } : {}), ...(d.navegador ? { carregar: d.navegador } : {}) });
       } catch (e) {
         return falha(`Não deu para tirar o print: ${e instanceof Error ? e.message : String(e)}`);
       }
     },
+  );
+
+  // os processos de um app de projeto: só liga, desliga e lê o que já foi registrado (o comando vem do manifesto), livre
+  const appProjeto = tool(
+    "app_projeto",
+    "Os processos de um app de projeto (docs/apps-projeto.md): estado, ligar, desligar, reiniciar (um processo ou todos) e logs (as últimas linhas; padrão 120). Ligar e reiniciar esperam o processo ficar pronto (até 45 s) e contam como ficou.",
+    {
+      slug: z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, "slug: só minúsculas, números e hífens"),
+      acao: z.enum(["estado", "ligar", "desligar", "reiniciar", "logs"]),
+      processo: z.string().regex(/^[a-z][a-z0-9-]{0,19}$/, "processo: o nome de um processo do app").optional(),
+      linhas: z.number().int().min(1).max(2000).optional(),
+    },
+    async (a) =>
+      protegido(async () => {
+        const projetos = talvez<ServicoProjetos>(ctx, "projetos");
+        if (!projetos) return semServico("projetos");
+        if (a.acao === "logs") {
+          const { linhas } = await projetos.logs(a.slug, a.processo, a.linhas ?? 120);
+          return ok(linhas.length ? linhas.map(linhaDoLog).join("\n") : "Sem linhas de log ainda (o processo não rodou desde que a ponte subiu).");
+        }
+        if (a.acao === "estado") {
+          await projetos.sincronizar(a.slug);
+          return ok(resumoDoProjeto((await projetos.estado(a.slug))!));
+        }
+        await projetos[a.acao](a.slug, a.processo);
+        if (a.acao !== "desligar") await projetos.supervisor.esperarDecidir(a.slug, PRAZO_DA_FERRAMENTA_MS, a.processo);
+        const e = (await projetos.estado(a.slug))!;
+        const comErro = e.processos.filter((x) => x.estado === "erro").map((x) => x.nome);
+        const logs = comErro.length ? `\nÚltimas linhas de ${comErro.join(", ")}:\n${comErro.flatMap((n) => projetos.supervisor.logs(a.slug, n, 15)).map(linhaDoLog).join("\n")}` : "";
+        return ok(`${resumoDoProjeto(e)}${logs}`);
+      }),
+  );
+
+  // o túnel: põe um processo do app na internet (NUNCA_LIVRES: numa rotina, para em Aprovações)
+  const appTunel = tool(
+    "app_tunel",
+    "Liga ou desliga o túnel do ngrok de um app de projeto (o processo de tunel.processo no manifesto) e devolve a URL pública. O endpoint exposto precisa da proteção do próprio app (uma chave no cabeçalho, guardada no .env do projeto). Sem o ngrok instalado e autenticado, diz como a pessoa faz.",
+    {
+      slug: z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, "slug: só minúsculas, números e hífens"),
+      ligar: z.boolean(),
+    },
+    async (a) =>
+      protegido(async () => {
+        const projetos = talvez<ServicoProjetos>(ctx, "projetos");
+        if (!projetos) return semServico("projetos");
+        const e = await projetos.tunel(a.slug, a.ligar);
+        const t = e.tunel!;
+        if (!a.ligar) return ok(`Túnel de ${a.slug} desligado.`);
+        if (t.estado === "ligado") return ok(`Túnel ligado: ${t.url} → processo ${t.processo}. Proteja o endpoint com a chave do app (cabeçalho), e diga a URL na entrega.`);
+        return falha(`O túnel não ligou (${t.estado}): ${t.erro ?? "sem motivo"}`);
+      }),
   );
 
   const skillGravar = tool(
@@ -345,7 +439,7 @@ export function criarFerramentas(d: DependenciasDasFerramentas): SdkMcpToolDefin
   const acaoDaRotina = z.union([z.string().min(1), z.object({ txt: z.string().optional(), ferramenta: z.string().optional() })]);
   const rotinaCriar = tool(
     "rotina_criar",
-    "Cria uma rotina em .lifeos/rotinas/<id>.yaml, sempre pausada (a pessoa liga quando quiser). Bash não entra em coluna nenhuma.",
+    "Cria uma rotina em .lifeos/rotinas/<id>.yaml, sempre pausada (a pessoa liga quando quiser). O terminal (Bash) não entra em coluna nenhuma: numa rotina, ele sempre para em Aprovações.",
     {
       id: z.string().optional().describe("Sem ele, sai do nome"),
       nome: z.string().min(1),
@@ -365,8 +459,8 @@ export function criarFerramentas(d: DependenciasDasFerramentas): SdkMcpToolDefin
         for (const col of ["livre", "aprovacao", "nunca"] as const) {
           for (const acao of a[col] ?? []) {
             const regra = regraDaAcao(acao);
-            if (regra && SEMPRE_NEGADAS.has(regra.replace(/\(.*\)$/, "").trim())) {
-              return falha(`Rotina recusada: ${regra} não entra em coluna nenhuma (o LifeOS não dá shell ao Claude).`);
+            if (regra && FERRAMENTAS_DE_TERMINAL.has(regra.replace(/\(.*\)$/, "").trim())) {
+              return falha(`Rotina recusada: ${regra} não entra em coluna nenhuma (numa rotina, o terminal sempre para em Aprovações).`);
             }
           }
         }
@@ -601,7 +695,7 @@ export function criarFerramentas(d: DependenciasDasFerramentas): SdkMcpToolDefin
       }),
   );
 
-  return [entregar, notificar, propor, tarefasCriar, tarefasAtualizar, appRegistrar, appVer, skillGravar, rotinaCriar, regraEnsinar, acaoResultado, publicar, lixeira, espelhoAgenda];
+  return [entregar, notificar, propor, tarefasCriar, tarefasAtualizar, appRegistrar, appVer, appProjeto, appTunel, skillGravar, rotinaCriar, regraEnsinar, acaoResultado, publicar, lixeira, espelhoAgenda];
 }
 
 /** Os nomes das ferramentas do servidor `lifeos` (sem o prefixo `mcp__lifeos__`). */
@@ -613,6 +707,8 @@ export const FERRAMENTAS_DO_LIFEOS = [
   "tarefas_atualizar",
   "app_registrar",
   "app_ver",
+  "app_projeto",
+  "app_tunel",
   "skill_gravar",
   "rotina_criar",
   "regra_ensinar",
@@ -621,6 +717,21 @@ export const FERRAMENTAS_DO_LIFEOS = [
   "lixeira",
   "espelho_agenda_gravar",
 ];
+
+/** Quanto as ferramentas dos apps de projeto esperam um processo ficar pronto antes de contar como ficou. */
+export const PRAZO_DA_FERRAMENTA_MS = 45_000;
+
+/** O estado de um app de projeto em poucas linhas, para o Claude. */
+export function resumoDoProjeto(e: NonNullable<Awaited<ReturnType<ServicoProjetos["estado"]>>>): string {
+  const linhas = [`Pasta: ${e.pasta}`];
+  for (const p of e.processos) {
+    linhas.push(`- ${p.nome}${p.principal ? " (principal)" : ""}: ${p.estado}${p.porta ? `, porta ${p.porta}` : ""}${p.url ? `, ${p.url}` : ""}${p.erro ? ` — ${p.erro}` : ""}`);
+  }
+  if (e.tunel) linhas.push(`Túnel (${e.tunel.processo}): ${e.tunel.estado}${e.tunel.url ? `, ${e.tunel.url}` : ""}${e.tunel.erro ? ` — ${e.tunel.erro}` : ""}`);
+  return linhas.join("\n");
+}
+
+const linhaDoLog = (l: LinhaDeLog) => `${l.t.slice(11, 19)} ${l.processo} ${l.fluxo === "err" ? "!" : " "} ${l.texto}`;
 
 /** O caminho como está no disco, achando cada parte sem diferenciar maiúsculas (`Leituras/` = `leituras/`), ou `null`. */
 export function semCaixa(raiz: string, rel: string): string | null {

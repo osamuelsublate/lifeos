@@ -198,6 +198,11 @@ export interface ExecucaoEmCurso {
    */
   leuDeFora?: boolean;
   /**
+   * Esta execução já usou um conector (um MCP que não é o `lifeos`; a web não conta). Daí em diante, o terminal e a
+   * escrita fora do cofre param em Aprovações, mesmo num pedido seu (docs/apps-projeto.md).
+   */
+  leuDeConector?: boolean;
+  /**
    * A sessão do Claude Code desta execução (do `system/init`). A trava usa para deixar ler a resposta grande de um
    * conector que o Claude Code guardou em `tool-results/` desta sessão (o `canUseTool` não recebe a sessão).
    */

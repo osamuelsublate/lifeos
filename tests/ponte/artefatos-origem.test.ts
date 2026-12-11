@@ -75,11 +75,12 @@ describe("artefatos: a CSP da origem isolada e a do app", () => {
     expect(r.cab["x-content-type-options"]).toBe("nosniff");
   });
 
-  it("o app só aceita iframes da origem isolada exata", async () => {
+  it("o app só aceita iframes da origem isolada e dos apps de projeto (127.0.0.1, qualquer porta)", async () => {
     const r = await p.app.inject({ method: "GET", url: "/", headers: { host: `127.0.0.1:${PORTA}` } });
     const csp = String(r.headers["content-security-policy"]);
-    expect(csp).toContain(`frame-src http://${ORIGEM}`);
-    expect(csp).not.toContain("frame-src http://127.0.0.1:*");
+    // docs/apps-projeto.md: o app de projeto roda na porta dele, outra origem
+    expect(/(?:^|; )frame-src ([^;]*)/.exec(csp)?.[1]).toBe(`http://${ORIGEM} http://127.0.0.1:*`);
+    expect(csp).not.toContain("localhost");
     expect(csp).not.toContain("'unsafe-inline'; style"); // o app continua sem script em linha
     expect(csp).toMatch(/script-src 'self' [^;]*$|script-src 'self' [^;]*;/);
     expect(/script-src[^;]*'unsafe-inline'/.test(csp)).toBe(false);

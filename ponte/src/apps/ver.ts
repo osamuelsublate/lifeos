@@ -118,3 +118,66 @@ export async function verApp(o: OpcoesDoVer): Promise<ResultadoDoVer> {
 }
 
 const curto = (e: unknown) => (e instanceof Error ? e.message : String(e)).split("\n")[0]!.slice(0, 200);
+
+/**
+ * O print de um app de projeto no ar (`mcp__lifeos__app_ver` com `tela: "projeto"`, docs/apps-projeto.md): a URL do
+ * processo principal em `127.0.0.1`, 1280 px de largura (até 2400 de altura), e os erros do console. Um servidor de
+ * desenvolvimento mantém conexões abertas (o recarregar ao vivo), então espera o `load` e um instante, não a rede parar.
+ */
+export async function verProjeto(o: { url: string; nome: string; carregar?: () => Promise<unknown>; tempo?: number }): Promise<ResultadoDoVer> {
+  let pw: any;
+  try {
+    pw = await (o.carregar ?? carregarPlaywright)();
+  } catch (e) {
+    return semNavegador(`o playwright não carregou: ${curto(e)}`);
+  }
+  const chromium = pw?.chromium ?? pw?.default?.chromium;
+  if (!chromium?.launch) return semNavegador("o playwright veio sem o chromium");
+  const tempo = o.tempo ?? 30000;
+  let navegador: any = null;
+  let acabou = false;
+  let relogio: ReturnType<typeof setTimeout> | undefined;
+  const erros: string[] = [];
+  const trabalho = (async (): Promise<ResultadoDoVer> => {
+    try {
+      navegador = await chromium.launch({ headless: true });
+    } catch (e) {
+      return semNavegador(`o Chromium não abriu: ${curto(e)}`);
+    }
+    if (acabou) return texto("tempo esgotado");
+    const pagina = await navegador.newPage({ viewport: { width: LARGURA_DA_VISTA, height: 800 }, deviceScaleFactor: 1 });
+    pagina.on("console", (msg: any) => {
+      if (msg.type() === "error") erros.push(`console: ${String(msg.text()).slice(0, 300)}`);
+    });
+    pagina.on("pageerror", (e: any) => erros.push(`erro na página: ${String(e?.message ?? e).slice(0, 300)}`));
+    pagina.on("requestfailed", (r: any) => erros.push(`pedido falhou: ${String(r.url()).slice(0, 200)} (${String(r.failure?.()?.errorText ?? "?")})`));
+    const resp = await pagina.goto(o.url, { waitUntil: "load", timeout: Math.max(1000, tempo - 5000) });
+    await pagina.waitForTimeout(800);
+    const status = resp ? resp.status() : 0;
+    const total = Number(await pagina.evaluate("Math.ceil(Math.max(document.documentElement.getBoundingClientRect().height, document.body ? document.body.scrollHeight : 0))")) || 800;
+    const altura = Math.max(120, Math.min(ALTURA_MAXIMA_DA_VISTA, total));
+    if (altura !== 800) {
+      await pagina.setViewportSize({ width: LARGURA_DA_VISTA, height: altura });
+      await pagina.waitForTimeout(100);
+    }
+    const png: Buffer = await pagina.screenshot({ type: "png" });
+    const linhas = [
+      `${o.nome} no ar: ${o.url} (HTTP ${status || "sem resposta"}), ${LARGURA_DA_VISTA}×${altura} px.`,
+      ...(total > ALTURA_MAXIMA_DA_VISTA ? [`A página tem ${total} px de altura: o print mostra só os primeiros ${ALTURA_MAXIMA_DA_VISTA}.`] : []),
+      erros.length ? `Erros (${erros.length}):\n${erros.slice(0, 20).map((x) => `- ${x}`).join("\n")}` : "Console: sem erros.",
+    ];
+    return { content: [{ type: "image", data: png.toString("base64"), mimeType: "image/png" }, { type: "text", text: linhas.join("\n") }], ...(status >= 400 ? { isError: true } : {}) };
+  })();
+  const esgotado = new Promise<ResultadoDoVer>((ok) => {
+    relogio = setTimeout(() => ok(texto(`O print passou de ${Math.round(tempo / 1000)} s e foi cancelado. ${erros.length ? `Erros até ali: ${erros.slice(0, 5).join("; ")}` : ""}`.trim(), true)), tempo);
+  });
+  try {
+    return await Promise.race([trabalho.catch((e) => texto(`Não deu para tirar o print de ${o.url}: ${curto(e)}`, true)), esgotado]);
+  } finally {
+    acabou = true;
+    clearTimeout(relogio);
+    const fechar = () => (navegador ? Promise.race([navegador.close().catch(() => {}), new Promise((r) => setTimeout(r, 5000))]) : Promise.resolve());
+    await fechar();
+    void trabalho.then(fechar, fechar);
+  }
+}

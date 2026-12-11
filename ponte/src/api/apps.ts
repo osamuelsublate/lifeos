@@ -1,5 +1,6 @@
 import type { FastifyError } from "fastify";
 import { z } from "zod";
+import { criarServicoProjetos } from "../apps/projetos.ts";
 import { criarServicoApps } from "../apps/servico.ts";
 import { fatia } from "../dominio/rotas.ts";
 import type { ModuloDeRotas } from "../nucleo/contexto.ts";
@@ -16,6 +17,13 @@ import { lerMultipart } from "./anexos.ts";
  * - `PATCH /api/apps/:slug/registros` `{ bloco, caminho, linha? | id? | indice?, valor }` → tipo A da tela (marcar um
  *   exercício, escolher a categoria de um lançamento), só no campo que o bloco declara
  * - `POST /api/apps/:slug/importar` (multipart: `arquivo`, `conta?`) → o extrato CSV/OFX vira `lancamentos/AAAA-MM.csv`
+ *
+ * Apps de projeto (docs/apps-projeto.md): `GET /api/apps` e `GET /api/apps/:slug` levam `projeto` (o estado dos
+ * processos e do túnel, ou `null`), e:
+ * - `POST /api/apps/:slug/projeto/ligar` · `/desligar` · `/reiniciar` `{ processo? }` → o `projeto`
+ * - `GET /api/apps/:slug/projeto/logs?processo=<nome>&linhas=200` → `{ linhas: [{ t, processo, fluxo, texto }] }`
+ * - `POST /api/apps/:slug/projeto/tunel` `{ ligar }` → o `projeto`
+ * - o SSE `app-projeto` `{ slug, projeto }` a cada mudança de estado
  */
 
 const Slug = z.object({ slug: z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, "slug: só minúsculas, números e hífens") });
@@ -34,6 +42,11 @@ const Registro = z
   })
   .strict();
 
+const NomeDoProcesso = z.string().regex(/^[a-z][a-z0-9-]{0,19}$/, "processo: o nome de um processo do app");
+const DoProcesso = z.object({ processo: NomeDoProcesso.optional() }).strict();
+const Logs = z.object({ processo: NomeDoProcesso.optional(), linhas: z.coerce.number().int().min(1).max(2000).default(200) });
+const DoTunel = z.object({ ligar: z.boolean() }).strict();
+
 export const MAX_EXTRATO = 5 * 1024 * 1024;
 
 const motivo = (e: z.ZodError) => e.issues.map((i) => `${i.path.join(".") || "corpo"}: ${i.message}`).join("; ");
@@ -46,10 +59,39 @@ function ler<T>(s: z.ZodType<T>, v: unknown): T {
 const rotas: ModuloDeRotas = async (app, ctx) => {
   const apps = criarServicoApps(ctx);
   ctx.servicos.set("apps", apps);
-  fatia(app, ctx, "apps", () => apps.listar(), { apps: [], invalidos: [] });
+  const projetos = criarServicoProjetos(ctx);
+  ctx.servicos.set("projetos", projetos);
+  // a ponte de verdade (a que escuta) liga os apps com `ligar_sozinho`; os testes por `inject` não ligam nada
+  app.addHook("onListen", async () => {
+    projetos.subir().catch((e) => app.log.error(e, "apps de projeto: ligar na subida"));
+  });
+  ctx.aoFechar.push(() => projetos.fechar());
 
-  app.get("/api/apps", async () => apps.listar());
-  app.get("/api/apps/:slug", async (req) => apps.obter(ler(Slug, req.params).slug));
+  /** A lista, com o estado de cada app de projeto no lugar do bloco `projeto` do manifesto. */
+  const listar = async () => {
+    const r = await apps.listar();
+    return { ...r, apps: await Promise.all(r.apps.map(async (a) => ({ ...a, projeto: a.projeto ? await projetos.estado(a.slug, a.projeto) : null }))) };
+  };
+  fatia(app, ctx, "apps", listar, { apps: [], invalidos: [] });
+
+  app.get("/api/apps", listar);
+  app.get("/api/apps/:slug", async (req) => {
+    const r = await apps.obter(ler(Slug, req.params).slug);
+    return { ...r, projeto: r.manifesto.projeto ? await projetos.estado(r.manifesto.slug, r.manifesto.projeto) : null };
+  });
+  for (const acao of ["ligar", "desligar", "reiniciar"] as const) {
+    app.post(`/api/apps/:slug/projeto/${acao}`, async (req) => {
+      const { slug } = ler(Slug, req.params);
+      const { processo } = ler(DoProcesso, req.body);
+      return projetos[acao](slug, processo);
+    });
+  }
+  app.get("/api/apps/:slug/projeto/logs", async (req) => {
+    const { slug } = ler(Slug, req.params);
+    const q = ler(Logs, req.query);
+    return projetos.logs(slug, q.processo, q.linhas);
+  });
+  app.post("/api/apps/:slug/projeto/tunel", async (req) => projetos.tunel(ler(Slug, req.params).slug, ler(DoTunel, req.body).ligar));
   app.patch("/api/apps/:slug", async (req) => apps.fixar(ler(Slug, req.params).slug, ler(Fixar, req.body)));
   // excluir o app inteiro (manifesto, pasta, skill dona, rotinas): tudo para a lixeira, restaurável
   app.delete("/api/apps/:slug", async (req) => apps.excluir(ler(Slug, req.params).slug));

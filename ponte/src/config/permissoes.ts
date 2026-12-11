@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
-import { caminhoProtegidoParaEscrita, FERRAMENTAS_DE_PUBLICAR, NUNCA_LIVRES, SEMPRE_NEGADAS } from "../contrato/aprovacao.ts";
+import { caminhoProtegidoParaEscrita, FERRAMENTAS_DE_PUBLICAR, FERRAMENTAS_DE_TERMINAL, NUNCA_LIVRES } from "../contrato/aprovacao.ts";
 import { ehFerramentaDeApagar } from "../contrato/execucao.ts";
 import { VOCE, cofreDe, emFila } from "../dominio/comum.ts";
 import type { Contexto } from "../nucleo/contexto.ts";
@@ -11,8 +11,10 @@ import { ErroDaPonte } from "../nucleo/erros.ts";
  * Configurações → Permissões: a tabela que edita `permissions` do `.claude/settings.json` do cofre (as regras
  * allow / ask / deny do Claude Code). Três travas:
  *
- * - os `deny` de segurança do LifeOS (o shell, o git, a lixeira, `.lifeos/`, `.claude/`, `.mcp.json`, os `CLAUDE.md`,
- *   os segredos) não saem do `deny` nem vão para outra lista;
+ * - os `deny` de segurança do LifeOS (o git, a lixeira, `.lifeos/`, `.claude/`, `.mcp.json`, os `CLAUDE.md`, os
+ *   segredos) não saem do `deny` nem vão para outra lista. O `Bash` saiu daqui em 11/12/2026 (docs/apps-projeto.md):
+ *   o terminal é livre num pedido seu, e quem o para numa rotina é o gancho da ponte (um `deny` no settings ganharia
+ *   do gancho e tiraria o terminal de tudo);
  * - nada que peça aprovação sempre (publicar, pagar, as ferramentas do LifeOS que mudam o próprio LifeOS, apagar de
  *   um conector, um curinga que as cobriria, escrever num caminho protegido) entra em `allow`: uma regra `allow` do
  *   settings passa por cima do `canUseTool`, e a parada em Aprovações deixaria de acontecer;
@@ -23,7 +25,6 @@ export const SETTINGS = ".claude/settings.json";
 
 /** Os `deny` do `cofre-modelo/.claude/settings.json` que protegem o LifeOS. */
 export const DENY_DE_SEGURANCA = [
-  "Bash",
   "Read(./.env*)",
   "Read(~/.config/lifeos/**)",
   "Edit(/.git/**)",
@@ -47,7 +48,8 @@ export function motivoParaNaoLiberar(regra: string): string | null {
   const nome = m[1]!.trim();
   const arg = m[2];
   if (PROTEGIDAS.has(r)) return `${r} é uma proteção do LifeOS: fica sempre em deny`;
-  if (SEMPRE_NEGADAS.has(nome) || nome.startsWith("Bash")) return `${r}: o LifeOS não dá shell ao Claude`;
+  if (FERRAMENTAS_DE_TERMINAL.has(nome) || nome.startsWith("Bash"))
+    return `${r}: o terminal não fica livre por regra (num pedido seu ele já roda; numa rotina, cada comando para em Aprovações)`;
   if (nome === "*" || nome.endsWith("__*") || nome === "mcp__*" || (nome.includes("*") && nome.startsWith("mcp__")))
     return `${r}: um curinga liberaria também o que pede aprovação (publicar, pagar, mudar o LifeOS). Liste cada ferramenta`;
   if (FERRAMENTAS_DE_PUBLICAR.has(nome)) return `${r}: publicar sempre passa pela revisão de privacidade em Aprovações`;

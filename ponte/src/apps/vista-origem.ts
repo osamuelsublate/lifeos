@@ -190,7 +190,7 @@ export function htmlDaTelaDoApp(
   const agora = Date.now(); // o relógio da ponte (no modo de teste, o de `nucleo/relogio.ts`)
   const dados = scriptDaVista({
     app: appDaVista(m),
-    dados: notasDaPastaDoApp(c.pastaDoCofre, m.pasta),
+    dados: notasDaPastaDoApp(c.pastaDoCofre, m.pasta ?? ""),
     agora,
     hoje: hojeNoFuso(c.fuso, agora),
     fuso: c.fuso,
