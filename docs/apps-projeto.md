@@ -169,9 +169,14 @@ O que a ponte implementou e os pontos em que precisou fixar ou ajustar o contrat
   Erros no formato da ponte (`{ erro: { codigo, mensagem } }`): processo que não existe → 400 `invalido`; app que não
   é de projeto → 409 `sem_projeto`; túnel num app sem `tunel` → 409 `sem_tunel`; app que não existe → 404.
   Ligar o túnel liga antes o processo do túnel, se ele está desligado. Desligar o processo do túnel desliga o túnel.
+  A detecção do ngrok (instalado, autenticado) fica guardada por 30 s; `GET /api/apps/<slug>?conferir=1` detecta de
+  novo na hora (é o que o **Conferir de novo** do painel Internet pede, depois que a pessoa instala ou autentica).
 - **SSE** `app-projeto` `{ slug, projeto }`: várias mudanças no mesmo instante saem num evento só.
 - **Logs**: as linhas vêm sem os códigos de cor (ANSI). O supervisor escreve linhas próprias no log, começando por
   `[lifeos]` (ligando, pronto, saiu, caiu).
+- **Religar depois de uma queda** volta para a **mesma porta** (o `PORTA_<NOME>` que os outros processos receberam ao
+  ligar continua valendo). O erro de quem saiu antes de ficar pronto traz a linha do stderr com cara de erro daquela
+  tentativa (`Error: …`, `ModuleNotFoundError: …`), não o rodapé `Node.js v…` do node.
 - **Ferramentas**: `app_projeto` com `ligar`/`reiniciar` espera até 45 s o processo sair de `ligando` e devolve o estado
   (com as últimas linhas de quem ficou em `erro`); `app_registrar` de um app de projeto faz o mesmo depois de ligar.
 - **O terminal**: o "pedido seu" livre (`terminalLivre`, `ponte/src/motor/claude/trava.ts`) é `origem: voce` **fora**

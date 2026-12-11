@@ -124,7 +124,8 @@ export function criarServicoProjetos(ctx: Contexto, o: OpcoesDosProjetos = {}) {
     return m.projeto;
   }
 
-  async function estado(slug: string, p0?: ProjetoDoManifesto): Promise<ProjetoNaApi | null> {
+  /** `conferir`: detecta o ngrok de novo agora, sem o guardado (o "Conferir de novo" depois de instalar). */
+  async function estado(slug: string, p0?: ProjetoDoManifesto, o: { conferir?: boolean } = {}): Promise<ProjetoNaApi | null> {
     const p = p0 ?? projetos.get(slug) ?? (await lerManifesto(slug))?.projeto;
     if (!p) return null;
     if (!supervisor.conhece(slug) || (p0 && JSON.stringify(projetos.get(slug)) !== JSON.stringify(p0))) await configurar(slug, p);
@@ -132,7 +133,7 @@ export function criarServicoProjetos(ctx: Contexto, o: OpcoesDosProjetos = {}) {
     const principal = processos.find((x) => x.principal) ?? processos[0];
     const url = principal?.url ?? null;
     const base = principal && url ? `http://${HOST}:${principal.porta}` : null;
-    const ngrok = p.tunel ? await tuneis.ngrok() : tuneis.ngrokGuardado();
+    const ngrok = p.tunel || o.conferir ? await tuneis.ngrok(!!o.conferir) : tuneis.ngrokGuardado();
     return {
       pasta: pastaDe(slug, p),
       ligar_sozinho: p.ligar_sozinho,
