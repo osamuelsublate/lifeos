@@ -83,11 +83,14 @@ Detalhe em `ponte/src/contrato/acoes.ts`. Em resumo:
 
 ## 5. Segurança do Claude (revisão de 28/11)
 
-- **Trava de caminho** em `contrato/aprovacao.ts` (`decidirCom`): ferramenta de arquivo fora do cofre é negada para
-  qualquer origem; escrita em `.git/`, `.lixeira/`, `.lifeos/`, `.claude/settings*.json`, `.mcp.json` e em qualquer
+- **Trava de caminho** em `contrato/aprovacao.ts` (`decidirCom`): ferramenta de arquivo fora do cofre é negada numa
+  sugestão, rotina ou tarefa (num pedido seu, vale em qualquer pasta desde 11/12/2026: [apps-projeto.md](apps-projeto.md)); escrita em `.git/`, `.lixeira/`, `.lifeos/`, `.claude/settings*.json`, `.mcp.json` e em qualquer
   `CLAUDE.md` é negada; leitura de `.env*` é negada. O motor passa `entrada` e `{ raizDoCofre }`, e resolve links
   simbólicos (`realpath`) antes de chamar.
-- **`Bash` nunca**: o LifeOS não dá shell ao Claude. O que precisa de comando (git, gist) é ferramenta da ponte.
+- **O terminal** (desde 11/12/2026, [apps-projeto.md](apps-projeto.md)): `Bash` roda sem perguntar num pedido seu e para
+  em Aprovações numa sugestão, rotina ou tarefa; depois de a execução ler um conector (a web não conta), o `Bash`, a
+  escrita fora do cofre, `app_registrar` e `app_tunel` param em Aprovações mesmo num pedido seu (`leuDeConector`). O
+  que o próprio LifeOS faz por comando (git do cofre, gist) continua ferramenta da ponte, por `execFile`.
 - Regras com argumento (`Edit(/diario/**)`) casam pelo argumento.
 - Rotinas novas só por `mcp__lifeos__rotina_criar` (a ponte força `ligada: false` e confere as colunas). Regras
   ensinadas (`email/CLAUDE.md` e afins) só por `mcp__lifeos__regra_ensinar` (pede aprovação numa rotina). O

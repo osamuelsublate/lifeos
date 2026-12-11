@@ -150,3 +150,39 @@ Escolha do usuário: **livre em tudo**. Mudanças na regra de aprovação (`pont
 backend, banco, processamento, endpoint, ou trazer um projeto que já existe). O app de projeto segue o ciclo do vibe
 coding: entender o pedido, planejar, criar a pasta e o código, instalar, registrar, ligar, ver o print e os logs,
 corrigir até funcionar, e entregar.
+
+## Como a ponte fez (11/12/2026)
+
+O que a ponte implementou e os pontos em que precisou fixar ou ajustar o contrato acima:
+
+- **Manifesto** (`ponte/src/motor/claude/manifesto.ts`, `ProjetoDoManifesto`): num app de projeto, `pasta` (de notas),
+  `skill` e `tela` podem faltar. O bloco `projeto` é estrito (chave desconhecida é recusada) e normalizado ao gravar:
+  `porta: auto`, `caminho: /`, `ligar_sozinho: true` e `principal` em todos os processos. `projeto.pasta` aceita `~/`;
+  sem ela, a pasta é `<LIFEOS_APPS_PASTA>/<slug>`, resolvida na hora (não é escrita no manifesto). O registro confere
+  que a pasta existe, é uma pasta e fica **fora do cofre**, e que uma porta fixa não é a da ponte nem a dos artefatos.
+- **Portas**: a faixa é configurável por `LIFEOS_APPS_PORTAS` (padrão `7740-7799`; os testes usam outra). A porta
+  guardada de um processo que não está rodando pode ir para outro quando a faixa acaba; excluir o app (ou tirar um
+  processo do manifesto) esquece as portas dele.
+- **API**: `projeto.url`, `projeto.widget_url` e `processos[].url` só vêm quando o processo (o principal, nas duas
+  primeiras) está `ligado`; `processos[].porta` vem sempre que é conhecida. Além do contrato, `projeto.ligar_sozinho` e
+  `processos[].caminho`. `projeto.ngrok` vem sempre. `desde` muda a cada troca de estado (também a cada religar).
+  Erros no formato da ponte (`{ erro: { codigo, mensagem } }`): processo que não existe → 400 `invalido`; app que não
+  é de projeto → 409 `sem_projeto`; túnel num app sem `tunel` → 409 `sem_tunel`; app que não existe → 404.
+  Ligar o túnel liga antes o processo do túnel, se ele está desligado. Desligar o processo do túnel desliga o túnel.
+- **SSE** `app-projeto` `{ slug, projeto }`: várias mudanças no mesmo instante saem num evento só.
+- **Logs**: as linhas vêm sem os códigos de cor (ANSI). O supervisor escreve linhas próprias no log, começando por
+  `[lifeos]` (ligando, pronto, saiu, caiu).
+- **Ferramentas**: `app_projeto` com `ligar`/`reiniciar` espera até 45 s o processo sair de `ligando` e devolve o estado
+  (com as últimas linhas de quem ficou em `erro`); `app_registrar` de um app de projeto faz o mesmo depois de ligar.
+- **O terminal**: o "pedido seu" livre (`terminalLivre`, `ponte/src/motor/claude/trava.ts`) é `origem: voce` **fora**
+  das execuções que a ponte abre como `voce` com a lista de ferramentas ou a escrita fechadas (o lote `/aplicar-acoes`,
+  os espelhos) e das skills de manutenção: essas continuam sem terminal e dentro do cofre.
+- **A trava contra a injeção** também segura, depois de ler um conector, `mcp__lifeos__app_registrar` e
+  `mcp__lifeos__app_tunel` (registrar um app liga um comando; o túnel põe um processo na internet), além do `Bash` e
+  da escrita fora do cofre.
+- **Migração do settings**: além de tirar `"Bash"` do `deny`, a ponte tira `blockReadsOutsideWorkingDirectories` e
+  `blockWritesOutsideWorkingDirectories` do `permissions` do `.claude/settings.json` do cofre (e o `cofre-modelo` não
+  as traz mais): `true` em qualquer fonte vence, e com elas no cofre um pedido seu não leria nem escreveria fora dele.
+  A ponte passa as duas por execução, no `settings` do `query()`: `true` em tudo que não é um pedido seu.
+- O `Bash` continua fora de `allow` (Configurações → Permissões), do `allowed-tools` que o Claude grava numa skill e
+  das colunas de uma rotina: quem decide é o gancho da ponte, que libera num pedido seu e para no resto.
