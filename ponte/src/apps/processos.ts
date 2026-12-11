@@ -179,6 +179,19 @@ function sinalizarGrupo(pid: number, sinal: NodeJS.Signals) {
 
 const dormir = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
+/**
+ * A linha do stderr que explica por que o processo saiu, só desta tentativa (depois do último `[lifeos] ligando`): a
+ * última com cara de erro (`Error: …`, `ModuleNotFoundError: …`, `EADDRINUSE`), fora as linhas da pilha; sem nenhuma,
+ * a última do stderr. O rodapé do Node (`Node.js v22…`) nunca é a explicação.
+ */
+export function linhaDoErro(linhas: LinhaDeLog[]): string | undefined {
+  let i = linhas.length;
+  while (i > 0 && !/^\[lifeos\] (re)?ligando /.test(linhas[i - 1]!.texto)) i--;
+  const err = linhas.slice(i).filter((l) => l.fluxo === "err" && !l.texto.startsWith("[lifeos]") && l.texto.trim() && !/^Node\.js v\d/.test(l.texto.trim()));
+  const comCara = [...err].reverse().find((l) => !/^\s+at\s/.test(l.texto) && /\b\w*(Error|Exception)\b|\bE[A-Z]{4,}\b|\bERR_[A-Z_]+/.test(l.texto));
+  return (comCara ?? err.at(-1))?.texto.trim();
+}
+
 export class SupervisorDeProcessos {
   private apps = new Map<string, AppVigiado>();
   private portasGuardadas: Record<string, Record<string, number>> | null = null;
@@ -646,7 +659,7 @@ export class SupervisorDeProcessos {
     }
     const caiu = v.estado === "ligado" || v.religando;
     if (!caiu) {
-      const ultimo = [...v.linhas].reverse().find((l) => l.fluxo === "err" && !l.texto.startsWith("[lifeos]"))?.texto;
+      const ultimo = linhaDoErro(v.linhas);
       v.querLigado = false;
       v.estado = "erro";
       v.erro = `Saiu ${como} antes de ficar pronto.${ultimo ? ` Última linha de erro: ${ultimo.slice(0, 300)}` : " Veja os logs."}`;
