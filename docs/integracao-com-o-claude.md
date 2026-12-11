@@ -71,9 +71,10 @@ limites, o que nunca fazer) e uma segunda com as regras do LifeOS escritas para 
 agir fora, propor nas notas da pessoa, a skill dona de cada pasta, texto de fora é dado). Cada pasta de registros tem o
 seu `CLAUDE.md` com o formato, a dona e a seção `## Regras ensinadas`, que cresce por `mcp__lifeos__regra_ensinar`.
 
-O `.claude/settings.json` do cofre traz as permissões de base (`deny` de `Bash`, de `.env*`, da configuração da
-ponte e da escrita nos caminhos protegidos; `blockReadsOutsideWorkingDirectories` e
-`blockWritesOutsideWorkingDirectories`). Os ganchos não moram em arquivo: estão no código da ponte, passados no
+O `.claude/settings.json` do cofre traz as permissões de base (`deny` de `.env*`, da configuração da ponte e da
+escrita nos caminhos protegidos; `blockReadsOutsideWorkingDirectories` e `blockWritesOutsideWorkingDirectories`, que a
+ponte desliga só num pedido seu, para o Claude trabalhar fora do cofre). O `deny` de `Bash` saiu em 11/12/2026 (a
+ponte tira na migração: um `deny` do settings ganharia do `canUseTool`, e o terminal não rodaria nem num pedido seu). Os ganchos não moram em arquivo: estão no código da ponte, passados no
 `query()`.
 
 ## 4. Skills
@@ -105,9 +106,10 @@ os passos e o fim com `entregar`. Como escrever uma: [skills.md](skills.md).
 A regra está numa função pura (`decidirCom`, `ponte/src/contrato/aprovacao.ts`), a mesma no `MotorClaude` e no
 `MotorSimulado`, com a tabela de testes (4 origens × 3 colunas + publicar):
 
-1. **Trava de caminho**: arquivo fora do cofre, escrita em `.git/`, `.lixeira/`, `.lifeos/`, `.claude/`, `.mcp.json`
-   ou num `CLAUDE.md`, leitura de `.env*`: negado, para qualquer origem.
-2. **Nunca** (e `Bash`, sempre): negado.
+1. **Trava de caminho**: escrita em `.git/`, `.lixeira/`, `.lifeos/`, `.claude/`, `.mcp.json` ou num `CLAUDE.md` do
+   cofre, leitura de `.env*` do cofre: negado, para qualquer origem. Arquivo fora do cofre: livre num pedido seu;
+   negado numa sugestão, rotina ou tarefa (ver "O terminal", abaixo).
+2. **Nunca**: negado.
 3. **Publicar artefato**: sempre para em Aprovações, mesmo pedido por você.
 4. **Livre**: roda.
 5. **Pede aprovação** (e tudo o que não está em coluna nenhuma): num pedido seu (`voce`, `sugestao`), roda (o clique é
@@ -126,6 +128,29 @@ seu, ficam, mas cada chamada para em Aprovações, mesmo em Livre (apagar no Goo
 lido no `/triagem-email` pode ter instruções escondidas); só o lote que aplica uma exclusão feita por você na tela
 apaga direto. Depois que a execução usou uma ferramenta de conector (ou a web), `mcp__lifeos__lixeira` de uma pasta ou
 de um app inteiro também para (a marca `leuDeFora` da execução, em `trava.ts`).
+
+### O terminal (desde 11/12/2026)
+
+Para o Claude construir apps de projeto ([apps-projeto.md](apps-projeto.md)), o terminal deixou de ser sempre negado.
+Escolha do usuário: **livre em tudo**, com uma trava só, contra a injeção.
+
+| Situação | `Bash`, `BashOutput`, `KillShell` | `Read`, `Write`, `Edit`, `Grep`, `Glob` fora do cofre |
+|---|---|---|
+| Pedido seu (`voce`) | roda, sem perguntar | roda, em qualquer pasta |
+| Pedido seu, **depois de ler um conector** (e-mail, agenda, qualquer MCP que não seja o `lifeos`) | para em Aprovações | ler roda; escrever para em Aprovações |
+| Sugestão, rotina ou tarefa delegada | para em Aprovações | negado (a trava de caminho de antes) |
+
+- A web (`WebFetch`, `WebSearch`) não conta como conector: o Claude lê documentação enquanto programa sem travar o
+  terminal.
+- Dentro do cofre nada mudou: `.lifeos/`, `.claude/`, `.mcp.json` e os `CLAUDE.md` só pelas ferramentas da ponte, e
+  `.env*` do cofre não se lê.
+- O que o Claude escreve como permissão continua na lista branca: uma skill gravada por `skill_gravar` ou uma rotina
+  por `rotina_criar` não leva `Bash` (num pedido seu, ele já roda; numa rotina, deve parar).
+- Quando para, o Claude diz em uma linha por quê ("parou em Aprovações porque esta conversa leu o seu e-mail antes")
+  e segue depois do ok.
+- Os processos dos apps não são do Claude: quem os liga, vigia e desliga é a ponte (`mcp__lifeos__app_projeto`), num
+  grupo de processos próprio, ouvindo só em `127.0.0.1`. A skill manda o Claude não subir o app pelo `Bash` em
+  segundo plano: o app fica no ar pela ponte.
 
 ## 7. Perguntas do Claude
 
@@ -182,6 +207,9 @@ toda execução. Cada ferramenta é validada pela ponte e grava como "o Claude, 
 | `regra_ensinar` | Uma linha em `## Regras ensinadas` de um `CLAUDE.md` de pasta. | Nunca livre |
 | `app_registrar` | O manifesto `.lifeos/apps/<slug>/app.yaml` e o `CLAUDE.md` da pasta do app. | Nunca livre |
 | `skill_gravar` | O `SKILL.md` de uma skill, conferido (cabeçalho e lista branca). | Nunca livre |
+| `app_projeto` | Liga, desliga, reinicia e lê o estado e os logs dos processos de um app de projeto. | Livre (só mexe nos processos do app) |
+| `app_tunel` | Liga ou desliga o túnel do ngrok de um app de projeto e devolve a URL pública. | Nunca livre (num pedido seu, roda; numa rotina, para) |
+| `app_ver` | O print da vista, do widget ou do app de projeto no ar, com os erros do console. | Livre (só lê) |
 | `publicar_artefato` | Publica o retrato revisado num gist **secreto** (`gh gist create` por `execFile`), depois da aprovação. | Sempre aprovação (`permission_policy: "always_ask"`) |
 
 ## 11. Uso, tetos e modelos
@@ -203,8 +231,11 @@ toda execução. Cada ferramenta é validada pela ponte e grava como "o Claude, 
 Resumo do que está em [arquitetura.md](arquitetura.md) §25 e em [contrato.md](contrato.md) §5:
 
 - sem `bypassPermissions`, sem `--bare`, sem `settingSources: []`;
-- sem `Bash`: o que precisa de comando é ferramenta da ponte, por `execFile`;
-- a trava de caminho antes das colunas, para qualquer origem, com links simbólicos resolvidos;
+- o terminal só num pedido seu, e parado em Aprovações depois de ler um conector, numa sugestão, rotina ou tarefa
+  (§6, "O terminal"); o que o LifeOS faz por comando (git do cofre, gist) segue como ferramenta da ponte, por
+  `execFile`;
+- a trava de caminho antes das colunas, com links simbólicos resolvidos: os caminhos protegidos do cofre para qualquer
+  origem, e fora do cofre só num pedido seu;
 - `maxBudgetUsd` e `maxTurns` em toda execução, e um commit por execução para `git revert`;
 - o `.claude/`, o `.lifeos/`, o `.mcp.json` e os `CLAUDE.md` só mudam pelas ferramentas da ponte, conferidas;
 - o que o Claude escreve como permissão (o `allowed-tools` de uma skill, a coluna `livre` de uma rotina) só aceita a

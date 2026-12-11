@@ -56,7 +56,8 @@ Transforma uma frase numa rotina, que nasce pausada.
      (`agenda/espelho/`, `email/espelho/`), e não o conector;
    - `aprovacao`: tudo o que age fora do LifeOS (enviar, pagar, criar evento). Na rotina, isso para em Aprovações;
    - `nunca`: o que não pode acontecer (apagar, transferir, publicar artefato; `mcp__claude_ai_*` numa rotina que não
-     sai do computador). `Bash` não entra em coluna nenhuma: o LifeOS nunca dá shell ao Claude.
+     sai do computador). `Bash` não entra em coluna nenhuma (a ponte recusa): numa rotina, o terminal sempre para em
+     Aprovações.
 7. Crie a rotina com `mcp__lifeos__rotina_criar`, com: `nome`, `skill` (o prompt, ex. `/resumo-do-dia`), `quando`,
    `modelo`, `teto_usd`, `livre`, `aprovacao`, `nunca`, `avisa` (lista com `entrega`, `aprovacao` e/ou `problema`),
    **`ligada: false`** e `perdida: rodar` (ou `pular`, se a pessoa disse que não vale rodar atrasado, ou se rodar

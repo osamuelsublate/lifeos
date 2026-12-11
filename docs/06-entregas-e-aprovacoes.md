@@ -1123,9 +1123,9 @@ pelo simulado. Para cada ferramenta que o Claude quer usar:
 
 | Ordem | Regra |
 |---|---|
-| 1. Trava de caminho | Ferramenta de arquivo fora do cofre é negada, para qualquer origem; escrever em `.git/`, `.lixeira/`, `.lifeos/`, `.claude/` (inteiro), `.mcp.json` ou em qualquer `CLAUDE.md` é negado; ler `.env*` é negado. |
+| 1. Trava de caminho | Escrever em `.git/`, `.lixeira/`, `.lifeos/`, `.claude/` (inteiro), `.mcp.json` ou em qualquer `CLAUDE.md` do cofre é negado, e ler `.env*` do cofre é negado, para qualquer origem. Ferramenta de arquivo fora do cofre: segue num pedido seu (a escrita para em Aprovações depois que a execução leu um conector); negada numa sugestão, rotina ou tarefa. |
 | 2. Escrita da execução | Se a execução diz onde pode escrever (`colunas.escrita`: os espelhos e o lote de ações), escrever fora disso é negado. |
-| 3. Nunca | `Bash` (o LifeOS não dá shell ao Claude) e o que está na coluna Nunca: negado, com o motivo para o Claude. |
+| 3. Nunca | O que está na coluna Nunca: negado, com o motivo para o Claude. O terminal (`Bash`) não é mais sempre negado: segue num pedido seu e para em Aprovações numa sugestão, rotina ou tarefa, ou depois que a execução leu um conector ([`apps-projeto.md`](apps-projeto.md)). |
 | 4. Publicar | `mcp__lifeos__publicar_artefato` **sempre para**, mesmo pedido por você (a revisão de privacidade). |
 | 5. Livres | As ferramentas internas `entregar`, `notificar`, `propor`, `acao_resultado` e `rotina_criar`, as de leitura (`Read`, `Grep`, `Glob`, `TodoWrite`) e o que está na coluna Livre: seguem. `regra_ensinar`, `app_registrar` e `skill_gravar` nunca ficam livres por coluna (`NUNCA_LIVRES`). |
 | 6. O resto | Pede aprovação: num pedido seu ou numa sugestão, **o seu clique já é o ok** e segue (numa sugestão, menos excluir e o que muda o LifeOS: regras, apps, skills); numa rotina ou tarefa, **para**. Ferramenta fora de qualquer coluna conta como "pede aprovação". |

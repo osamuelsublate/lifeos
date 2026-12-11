@@ -112,13 +112,19 @@ describe("correções do motor (2): as skills do cofre-modelo usam skill_gravar"
     const v = fm["allowed-tools"];
     return Array.isArray(v) ? (v as string[]) : String(v ?? "").split(/[\s,]+/).filter(Boolean);
   };
-  for (const nome of ["criar-skill", "criar-app"]) {
-    it(`${nome} grava a skill por mcp__lifeos__skill_gravar e não tem Write/Edit soltos`, () => {
-      const t = ler(nome);
-      expect(t).toContain("mcp__lifeos__skill_gravar");
-      expect(ferramentas(t)).not.toContain("Write");
-      expect(ferramentas(t)).not.toContain("Edit");
-      expect(ferramentas(t)).not.toContain("mcp__lifeos__skill_gravar"); // não é livre: fica fora do allowed-tools
-    });
-  }
+  it("criar-skill grava a skill por mcp__lifeos__skill_gravar e não tem Write/Edit soltos", () => {
+    const t = ler("criar-skill");
+    expect(t).toContain("mcp__lifeos__skill_gravar");
+    expect(ferramentas(t)).not.toContain("Write");
+    expect(ferramentas(t)).not.toContain("Edit");
+    expect(ferramentas(t)).not.toContain("mcp__lifeos__skill_gravar"); // não é livre: fica fora do allowed-tools
+  });
+
+  // A /criar-app constrói apps de projeto (docs/apps-projeto.md): o allowed-tools dela traz o terminal, a escrita e as
+  // ferramentas dos apps (conferido em cofre-modelo.test.ts). Só pré-aprova: o gancho PreToolUse roda antes.
+  it("criar-app grava a skill dona por mcp__lifeos__skill_gravar, e o .claude/ do cofre só pela ponte", () => {
+    const t = ler("criar-app");
+    expect(t).toMatch(/por `mcp__lifeos__skill_gravar`/);
+    expect(t).toMatch(/você não escreve\s+em `\.claude\/`/);
+  });
 });

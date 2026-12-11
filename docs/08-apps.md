@@ -29,6 +29,10 @@
   app, `abrir` uma nota da pasta, `ajustar`); o app confere e age (`assets/paginas/_apps-vista.js`), manda o tema e
   recarrega quando uma nota da pasta muda. Com `widget_vista`, o widget do Início é o `widget.html`, no mesmo esquema.
   O `icone` do manifesto pode ser um ícone do kit: o `svg()` do app cai neles (`assets/icons.js` importa o `kit.js`).
+- **Apps de projeto** (seção 14 e o contrato em [`apps-projeto.md`](apps-projeto.md)): um app com o bloco `projeto:` no
+  manifesto é um app web de verdade, com código numa pasta fora do cofre (`~/lifeos-apps/<slug>/`, ou um projeto seu
+  que já existe), processos que a ponte liga e vigia e, se você pedir, um túnel do ngrok. A tela é o próprio app, num
+  iframe. O Claude constrói e ajusta com terminal, pela mesma `/criar-app`.
 - **Excluir app** (o `…` do título): a confirmação lista o que vai para a lixeira (o manifesto, a pasta com N notas, a
   skill, as rotinas); confirmar chama `DELETE /api/apps/:slug`, e o app some da lista, do menu fixado e do Início.
 - Sem a ponte, o índice e as telas de Finanças e Treino vêm do cofre de demonstração já resolvido
@@ -711,3 +715,72 @@ Clicar no × da etiqueta tira a tela do contexto (o Claude passa a ver "o LifeOS
 | `apps/:id` | O app · Ver o widget no Início · As notas do app · Abrir na Memória · Do que ele é feito · O que ficou combinado · O que o Claude faz aqui · App que não existe (só nesse estado) |
 
 A entrevista, a ajuda "?", a janela "Ajustar o plano" e o menu "Categoria" só existem depois de um clique: o tour os explica na região do botão que os abre.
+
+## 14. Apps de projeto (vibe coding)
+
+Um app de notas guarda e mostra notas do cofre. Para tudo o que vai além disso, o Claude faz um **app de projeto**: um
+app web de verdade, com backend, banco, processamento (vídeo, áudio, PDF, IA), uma API para uma automação sua, ou um
+projeto que você já tem. Você descreve o que ele faz; o Claude escolhe a tecnologia, escreve o código, instala, liga,
+confere pelo print e pelos logs e entrega funcionando. O contrato técnico está em [`apps-projeto.md`](apps-projeto.md).
+
+### 14.1 Como pedir
+
+- Em **Novo app**, ou no chat: "quero um app que guarda links, baixa a página e resume", "um app para eu subir PDFs e
+  perguntar sobre eles". O Claude decide sozinho se é um app de notas ou de projeto.
+- **Um projeto que já existe**: "transforma o meu projeto em `~/projetos/<pasta>` num app do LifeOS", ou o link de um
+  repositório do GitHub. O Claude lê o projeto de verdade (o README, o `CLAUDE.md`, a spec, o código) antes de decidir
+  qualquer coisa. Por padrão, o app **roda no lugar**, com o banco e os arquivos que já estão lá; ele só copia se você
+  pedir. Se você disser "só analisar, não modificar", ele lê e explica, sem mexer em nada.
+- **Ajustar**: o botão **Ajustar com o Claude** na tela do app, ou "Ajustar o app <nome>: …" no chat. Ele edita o
+  código, reinicia e confere pelo print e pelos logs.
+
+### 14.2 O que o Claude pergunta e o que ele decide
+
+No máximo duas ou três perguntas, todas sobre a **função** (o que entra, o que sai, o que acontece sozinho, quem chama a
+API). Nunca sobre linguagem, banco, porta ou layout: isso é dele, e aparece no resumo antes de criar ("Tecnologia:
+Python (uv + FastAPI) e SQLite") e na entrega, em **As decisões que tomei**. O que você já descreveu, ele segue à
+risca.
+
+Os padrões: Node + Vite para um front simples; Python com `uv` e FastAPI quando há processamento, IA ou `ffmpeg`;
+SQLite dentro do projeto; tudo ouvindo só em `127.0.0.1`, na porta que a ponte escolhe (7740–7799). O projeto ganha
+`git`, um `CLAUDE.md` (para o próximo ajuste) e um `README.md` (para você).
+
+### 14.3 A tela do app
+
+**Apps › <app>** mostra uma barra com o estado de cada processo (um ponto), **Ligar / Desligar / Reiniciar**, **Abrir
+em nova aba**, **Logs** (as linhas ao vivo, por processo) e **Internet**; embaixo, o próprio app num iframe, na altura
+toda. O app roda em outra porta, então não vê o token nem os cookies do LifeOS. Desligado, a tela mostra **Ligar**. Na
+lista de Apps, o app de projeto tem o ponto de estado; no Início, o widget é uma rota do app (se o Claude fez uma) ou
+um cartão com o estado e o botão de abrir.
+
+A ponte liga os processos quando sobe (se o app pede), religa um processo que caiu (com espera crescente; depois de 5
+quedas em 10 minutos, para e mostra o erro) e desliga tudo quando sai.
+
+### 14.4 Endpoint para uma automação e o túnel
+
+Quando o app tem uma rota para uma automação sua (um atalho do celular, um fluxo do n8n, um webhook), o Claude protege
+com uma **chave no cabeçalho** (`X-API-Key`), guardada no `.env` do projeto, fora do git, e diz onde ela está. A chave
+nunca vai para o cofre, para o chat nem para a entrega.
+
+Para a automação chegar de fora da sua máquina, o botão **Internet** (ou o pedido "liga o túnel") abre um túnel do
+**ngrok** e mostra a URL pública, com "copiar". O túnel não liga sozinho quando a ponte sobe. Antes da primeira vez,
+você instala o ngrok e cola o seu authtoken, no seu terminal:
+
+```bash
+ngrok config add-authtoken <o seu token>
+```
+
+O LifeOS nunca pede nem guarda o token. Sem o ngrok, o botão Internet explica estes passos.
+
+### 14.5 O que fica protegido
+
+- Num pedido seu, o Claude usa o terminal e lê e escreve em qualquer pasta sem perguntar (o seu pedido é o ok).
+- Numa rotina, numa tarefa ou numa sugestão, o terminal e a escrita fora do cofre **param em Aprovações**.
+- Depois que a conversa leu algo de um conector (e-mail, agenda), o terminal e a escrita fora do cofre param em
+  Aprovações **mesmo num pedido seu**: um e-mail pode trazer instruções escondidas. Ler a web não conta. O Claude diz
+  em uma linha por que parou; você aprova em Aprovações e ele segue.
+- Dentro do cofre, nada muda: `.lifeos/`, `.claude/` e os `CLAUDE.md` só mudam pelas ferramentas da ponte.
+- O Claude não roda nada com `sudo`: quando falta um programa do sistema (como o `ffmpeg`), ele diz o comando para você
+  rodar.
+
+Detalhes da aprovação em [`integracao-com-o-claude.md`](integracao-com-o-claude.md) §6.

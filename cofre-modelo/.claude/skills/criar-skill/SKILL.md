@@ -39,7 +39,8 @@ Escreve o `SKILL.md` de uma skill nova (ou a versão nova de uma existente), tes
      dispara (o chat ou a rotina). Se ela pedir, diga isso na entrega e sugira criar uma rotina com aquele modelo;
    - **nunca** em `allowed-tools` o que age fora do LifeOS (enviar, pagar, comprar, criar ou mover evento, publicar),
      os conectores (`mcp__claude_ai_…`), curingas (`*`, `mcp__…__*`) nem `Bash`: essas ações ficam de fora para cair
-     na aprovação. A ponte recusa a skill que tiver qualquer um deles, e diz o motivo;
+     na aprovação. A ponte recusa a skill que tiver qualquer um deles, e diz o motivo. A skill pode usar o terminal
+     mesmo assim: num pedido da pessoa ele roda, e numa rotina para em Aprovações;
    - o corpo: uma linha do que faz, `## Lê` (lista de caminhos), `## Escreve` (lista de caminhos), `## Passos`
      numerados, `## Regras` se houver, e o último passo chamando `mcp__lifeos__entregar` com o tipo certo e um resumo
      de duas linhas que lidera pelo resultado.
