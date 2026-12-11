@@ -132,11 +132,14 @@ describe("apps de projeto: o supervisor", () => {
     await s.ligar("cai");
     await esperar(() => doProcesso(s, "web", "cai").estado === "ligado");
     const pid1 = doProcesso(s, "web", "cai").pid;
+    const porta1 = doProcesso(s, "web", "cai").porta;
     await pegar(`${doProcesso(s, "web", "cai").url}morrer`);
     await esperar(() => doProcesso(s, "web", "cai").estado === "ligando");
     expect(doProcesso(s, "web", "cai").erro).toMatch(/Caiu .*religando em/);
     await esperar(() => doProcesso(s, "web", "cai").estado === "ligado");
     expect(doProcesso(s, "web", "cai").pid).not.toBe(pid1);
+    // volta para a mesma porta (o PORTA_<NOME> que os outros processos receberam continua valendo)
+    expect(doProcesso(s, "web", "cai").porta).toBe(porta1);
     // mais duas quedas na janela: para de tentar
     for (let i = 0; i < 2; i++) {
       await esperar(() => doProcesso(s, "web", "cai").estado === "ligado");

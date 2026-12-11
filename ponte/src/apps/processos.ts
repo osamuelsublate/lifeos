@@ -451,6 +451,9 @@ export class SupervisorDeProcessos {
       const emUso = new Set<number>();
       for (const a of this.apps.values()) for (const x of a.procs.values()) if (x.porta && (x.filho || x.relogio || x.estado === "ligando")) emUso.add(x.porta);
       for (const v of app.procs.values()) {
+        // religando depois de uma queda, o processo está em `ligando` sem filho: a porta dele não está em uso por
+        // outro, e ele volta para ela (senão a porta mudaria a cada queda, e o PORTA_<NOME> dos outros ficaria velho)
+        if (!v.filho && !v.relogio && v.estado === "ligando" && v.porta && !this.portaDeOutro(v, v.porta)) emUso.delete(v.porta);
         if (typeof v.def.porta === "number") {
           v.porta = v.def.porta;
           emUso.add(v.porta);
@@ -483,6 +486,12 @@ export class SupervisorDeProcessos {
     });
     this.filaDasPortas = passo.catch(() => {});
     return passo;
+  }
+
+  /** Outro processo (deste ou de outro app) está com a porta, rodando, esperando religar ou ligando? */
+  private portaDeOutro(eu: Vivo, porta: number): boolean {
+    for (const a of this.apps.values()) for (const x of a.procs.values()) if (x !== eu && x.porta === porta && (x.filho || x.relogio || x.estado === "ligando")) return true;
+    return false;
   }
 
   // ------------------------------------------------------------------ ligar, desligar
