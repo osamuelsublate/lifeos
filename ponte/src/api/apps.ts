@@ -65,7 +65,13 @@ const rotas: ModuloDeRotas = async (app, ctx) => {
   app.addHook("onListen", async () => {
     projetos.subir().catch((e) => app.log.error(e, "apps de projeto: ligar na subida"));
   });
-  ctx.aoFechar.push(() => projetos.fechar());
+  // desligar os processos começa já no preClose, junto com o resto do fechar: o prazo de saída (10 s) é de todos, e o
+  // `aoFechar` roda em ordem inversa (os apps, registrados cedo, ficariam por último)
+  let fechando: Promise<void> | null = null;
+  app.addHook("preClose", async () => {
+    fechando ??= projetos.fechar();
+  });
+  ctx.aoFechar.push(() => (fechando ??= projetos.fechar()));
 
   /** A lista, com o estado de cada app de projeto no lugar do bloco `projeto` do manifesto. */
   const listar = async () => {

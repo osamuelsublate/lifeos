@@ -216,6 +216,17 @@ export class MotorClaude implements Motor {
   private async *rodar(ex: ExecucaoEmCurso, sinal: AbortSignal, servicos: ServicosDoMotor): AsyncGenerator<EventoDoMotor> {
     const fila = new Fila<EventoDoMotor>();
     const sessaoAnterior = ex.pedido.sessao ?? null;
+    // a conversa retomada herda o que a sessão já leu de fora: o e-mail de uma mensagem continua no contexto da seguinte
+    if (sessaoAnterior) {
+      const m = this.registro.marcas(sessaoAnterior);
+      if (m.conector) ex.leuDeConector = true;
+      if (m.fora || m.conector) ex.leuDeFora = true;
+    }
+    const guardarMarcas = () => {
+      const m = { ...(ex.leuDeConector ? { conector: true } : {}), ...(ex.leuDeFora ? { fora: true } : {}) };
+      // a sessão retomada e a desta execução (o SDK pode dar um id novo ao continuar)
+      for (const s of new Set([sessaoAnterior, ex.sessaoDoClaude].filter((x): x is string => !!x))) this.registro.marcar(s, m);
+    };
     const tradutor = new TradutorDoStream(sessaoAnterior ? this.registro.sessao(sessaoAnterior) : undefined);
     const emitir = (evs: EventoDoMotor[]) => fila.empurrar(...evs);
     const controle = new AbortController();
@@ -287,6 +298,7 @@ export class MotorClaude implements Motor {
           for await (const m of q) {
             emitir(tradutor.mensagem(m));
             if (tradutor.sessao) ex.sessaoDoClaude = tradutor.sessao;
+            guardarMarcas();
             await agenda.mensagem(m);
             if (m.type === "system" && m.subtype === "init") {
               // o init vem antes dos conectores do claude.ai: não apaga os que a descoberta achou
@@ -307,6 +319,7 @@ export class MotorClaude implements Motor {
           // o SDK lança depois de entregar um result de erro; aí o fim já saiu e encerrar() não faz nada
           emitir(tradutor.encerrar(controle.signal.aborted ? { cancelado: true } : { erro: mensagemDeErro(e) }));
         } finally {
+          guardarMarcas();
           if (tradutor.sessao && tradutor.acumulado) this.registro.gravarSessao(tradutor.sessao, tradutor.acumulado);
           fila.fechar();
         }

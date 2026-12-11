@@ -88,8 +88,9 @@ Detalhe em `ponte/src/contrato/acoes.ts`. Em resumo:
   `CLAUDE.md` é negada; leitura de `.env*` é negada. O motor passa `entrada` e `{ raizDoCofre }`, e resolve links
   simbólicos (`realpath`) antes de chamar.
 - **O terminal** (desde 11/12/2026, [apps-projeto.md](apps-projeto.md)): `Bash` roda sem perguntar num pedido seu e para
-  em Aprovações numa sugestão, rotina ou tarefa; depois de a execução ler um conector (a web não conta), o `Bash`, a
-  escrita fora do cofre, `app_registrar` e `app_tunel` param em Aprovações mesmo num pedido seu (`leuDeConector`). O
+  em Aprovações numa sugestão, rotina ou tarefa; depois de a conversa ler um conector (a web não conta; o espelho dele
+  no cofre conta), o `Bash`, a leitura e a escrita fora do cofre, `app_registrar` e `app_tunel` param em Aprovações
+  mesmo num pedido seu (`leuDeConector`, guardada por sessão). O
   que o próprio LifeOS faz por comando (git do cofre, gist) continua ferramenta da ponte, por `execFile`.
 - Regras com argumento (`Edit(/diario/**)`) casam pelo argumento.
 - Rotinas novas só por `mcp__lifeos__rotina_criar` (a ponte força `ligada: false` e confere as colunas). Regras

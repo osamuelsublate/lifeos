@@ -1,4 +1,4 @@
-import { isAbsolute, resolve } from "node:path";
+import { isAbsolute, relative, resolve, sep } from "node:path";
 import { realDoQueExiste } from "../../cofre/caminhos.ts";
 import { casa, decidirCom, FERRAMENTAS_DE_TERMINAL, normalizarComoClaudeCode, type Decisao } from "../../contrato/aprovacao.ts";
 import { ehFerramentaDeApagar, ehManutencao, type ExecucaoEmCurso } from "../../contrato/execucao.ts";
@@ -75,8 +75,54 @@ export function terminalLivre(ex: ExecucaoEmCurso): boolean {
   return ex.execucao.origem === "voce" && !ex.opcoes?.ferramentas && !ex.colunas.escrita && !ehManutencaoDaExecucao(ex);
 }
 
-/** Um conector: qualquer servidor MCP que não seja o `lifeos` (a web não conta). */
-export const ehConector = (ferramenta: string) => ferramenta.startsWith("mcp__") && !ferramenta.startsWith("mcp__lifeos__");
+/**
+ * Um conector: qualquer servidor MCP que não seja o `lifeos`, e as ferramentas que leem recursos de MCP
+ * (`ListMcpResourcesTool`, `ReadMcpResourceTool`). A web não conta.
+ */
+export const ehConector = (ferramenta: string) =>
+  (ferramenta.startsWith("mcp__") && !ferramenta.startsWith("mcp__lifeos__")) || ferramenta === "ListMcpResourcesTool" || ferramenta === "ReadMcpResourceTool";
+
+/**
+ * Os arquivos do cofre que copiam conteúdo de um conector (os espelhos e o que a triagem escreve a partir deles): ler
+ * um deles conta como ler o conector. Relativos ao cofre, sem diferenciar maiúsculas.
+ */
+export const CONTEUDO_DE_CONECTOR = [
+  /^email\/espelho(\/|$)/i,
+  /^email\/triagem-[^/]*$/i,
+  /^email\/rascunhos(\/|$)/i,
+  /^email\/demonstracao\.json$/i,
+  /^agenda\/espelho(\/|$)/i,
+];
+/** Num comando do terminal, a menção a um desses caminhos (o `cat email/espelho/caixa.json`). */
+const NO_COMANDO = /(?:^|[\s'"=/])(?:email\/(?:espelho|triagem-|rascunhos|demonstracao\.json)|agenda\/espelho)/i;
+
+/**
+ * Esta chamada traz para o contexto o conteúdo de um conector? O próprio conector, ou um espelho dele no cofre: `Read`
+ * de um arquivo de espelho; `Grep` no cofre inteiro, numa pasta que contém um espelho, ou dentro dele (a saída traz as
+ * linhas); um comando do terminal que cita um espelho.
+ */
+export function leConteudoDeConector(ferramenta: string, entrada: Record<string, unknown>, raiz: string): boolean {
+  if (ehConector(ferramenta)) return true;
+  if (ferramenta === "Bash") return typeof entrada.command === "string" && NO_COMANDO.test(entrada.command);
+  if (ferramenta !== "Read" && ferramenta !== "Grep") return false;
+  const valor = ferramenta === "Read" ? entrada.file_path : entrada.path;
+  let rel: string | null;
+  if (typeof valor !== "string" || !valor) rel = ferramenta === "Grep" ? "" : null;
+  else {
+    const abs = caminhoReal(valor, raiz);
+    const r = relative(real(raiz), abs);
+    rel = r.startsWith("..") || isAbsolute(r) ? null : r.split(sep).join("/");
+  }
+  if (rel === null) return false;
+  if (CONTEUDO_DE_CONECTOR.some((x) => x.test(rel))) return true;
+  // o Grep numa pasta acima de um espelho (ou no cofre inteiro) também lê o espelho
+  if (ferramenta === "Grep") {
+    const pasta = rel.replace(/\/+$/, "").toLowerCase();
+    // `email/` tem as triagens e o e-mail de demonstração soltos; `agenda/`, o espelho
+    return pasta === "" || pasta === "email" || pasta === "agenda" || ["email/espelho", "email/rascunhos", "agenda/espelho"].some((p) => p.startsWith(pasta + "/"));
+  }
+  return false;
+}
 
 /** O que esta execução nunca usa, antes de qualquer coluna. `null` = nada a objetar. */
 export function restricaoDaExecucao(ex: ExecucaoEmCurso, ferramenta: string): string | null {

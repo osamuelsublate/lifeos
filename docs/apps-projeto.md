@@ -113,7 +113,8 @@ existe se o app também guarda notas.
 - **Ajustar com o Claude** continua: abre o chat com "Ajustar o app <nome>: …".
 - **Início**: com `widget`, o widget é um iframe de `widget_url`; sem ele, um cartão com o estado e o botão de abrir.
 - **Apps (lista)**: o app de projeto mostra o ponto de estado.
-- A CSP do LifeOS passa a deixar `frame-src` também para `http://127.0.0.1:*` (os apps de projeto).
+- A CSP do LifeOS passa a deixar `frame-src` também para as portas dos apps de projeto em `127.0.0.1` (a faixa das
+  automáticas e as fixas dos manifestos; ver "Como a ponte fez").
 
 ## O Claude com terminal
 
@@ -127,8 +128,9 @@ Escolha do usuário: **livre em tudo**. Mudanças na regra de aprovação (`pont
   cofre, os caminhos protegidos (`.lifeos/`, `.claude/`, `CLAUDE.md`…) continuam entrando só pelas ferramentas da
   ponte. Numa sugestão, rotina ou tarefa, a trava de caminho continua como antes.
 - **A única trava que fica, contra a injeção**: depois que a execução leu algo de um **conector** (e-mail, agenda,
-  qualquer MCP que não seja o `lifeos`), o `Bash` e a escrita fora do cofre **param em Aprovações**, mesmo num pedido
-  seu. A web (`WebFetch`, `WebSearch`) não conta, para o Claude poder ler documentação enquanto programa.
+  qualquer MCP que não seja o `lifeos`), o `Bash`, a escrita **e a leitura** fora do cofre **param em Aprovações**,
+  mesmo num pedido seu, nesta mensagem e nas seguintes da mesma conversa. A web (`WebFetch`, `WebSearch`) não conta,
+  para o Claude poder ler documentação enquanto programa.
 - Na migração, a ponte tira `"Bash"` do `deny` do `.claude/settings.json` do cofre (o `deny` do settings ganha do
   `canUseTool`).
 - O texto que a ponte junta ao prompt do sistema deixa de dizer que não há terminal.
@@ -179,7 +181,20 @@ O que a ponte implementou e os pontos em que precisou fixar ou ajustar o contrat
   os espelhos) e das skills de manutenção: essas continuam sem terminal e dentro do cofre.
 - **A trava contra a injeção** também segura, depois de ler um conector, `mcp__lifeos__app_registrar` e
   `mcp__lifeos__app_tunel` (registrar um app liga um comando; o túnel põe um processo na internet), além do `Bash` e
-  da escrita fora do cofre.
+  da leitura e da escrita fora do cofre. Ler o espelho de um conector no cofre (`email/espelho/`, `email/triagem-*`,
+  `email/rascunhos/`, `agenda/espelho/`) conta como ler o conector, e os recursos de MCP também. A marca é da sessão
+  do Claude: a mensagem seguinte da mesma conversa (`resume`) herda (revisão de 11/12).
+- **CSP**: `frame-src` lista a origem dos artefatos e só as portas dos apps de projeto (a faixa `LIFEOS_APPS_PORTAS` e
+  as portas fixas dos manifestos), calculadas a cada pedido do `index.html`; nunca `127.0.0.1:*`. Um app novo com
+  porta fixa fora da faixa só entra no iframe depois de recarregar a página.
+- **Supervisor** (revisão de 11/12): uma operação por app de cada vez (ligar, desligar, reiniciar, configurar,
+  remover, religar), e desligar ou remover no meio de um ligar vale; religar fica na mesma porta; numa queda, o grupo
+  inteiro morre antes de religar; os grupos vivos ficam em `<dados>/apps-pgids.json` e a subida mata os que uma ponte
+  anterior deixou (só se o processo ainda é o mesmo); o fechar da ponte começa a desligar os processos já no
+  `preClose`. Uma porta fixa de um app nunca vai para um `auto`. O manifesto relido do disco passa pela mesma
+  conferência do registro (`projeto_invalido`, 409), e `GET /api/apps` não liga nem configura nada.
+- **Túnel**: um `ligar` por app de cada vez; `desligar` no meio de um `ligar` vence (o ngrok aberto morre); trocar a
+  porta ou o domínio mata o ngrok de antes.
 - **Migração do settings**: além de tirar `"Bash"` do `deny`, a ponte tira `blockReadsOutsideWorkingDirectories` e
   `blockWritesOutsideWorkingDirectories` do `permissions` do `.claude/settings.json` do cofre (e o `cofre-modelo` não
   as traz mais): `true` em qualquer fonte vence, e com elas no cofre um pedido seu não leria nem escreveria fora dele.

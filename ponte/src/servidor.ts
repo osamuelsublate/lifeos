@@ -117,7 +117,7 @@ async function servirFront(app: FastifyInstance, ctx: Contexto) {
     res
       .type("text/html; charset=utf-8")
       .header("Cache-Control", "no-store")
-      .header("Content-Security-Policy", cspDoApp(ctx.config))
+      .header("Content-Security-Policy", cspDoApp(ctx.config, (ctx.servicos.get("projetos") as { portasDosApps?: () => number[] } | undefined)?.portasDosApps?.() ?? []))
       .send(indice());
 
   app.get("/", mandarIndice);
@@ -139,10 +139,11 @@ async function servirFront(app: FastifyInstance, ctx: Contexto) {
  * O front só fala com a própria ponte; scripts de fora só da CDN do three.js (o 3D do protótipo). Os artefatos só
  * entram em iframe vindos da origem isolada exata (`127.0.0.1:<portaArtefatos>`, ver `artefatos/origem.ts`): o
  * `frame-src` também vale para a navegação de dentro do iframe, então um artefato não sai dela. Os apps de projeto
- * (docs/apps-projeto.md) entram em iframe pela porta deles em `127.0.0.1` (`http://127.0.0.1:*`): outra origem, sem
- * o token nem os cookies do LifeOS.
+ * (docs/apps-projeto.md) entram em iframe pela porta deles em `127.0.0.1`: outra origem, sem o token nem os cookies do
+ * LifeOS. Só as portas dos apps (a faixa das automáticas e as fixas dos manifestos, calculadas a cada pedido do
+ * `index.html`), nunca `127.0.0.1:*`: a ponte e outros serviços da máquina não entram num iframe.
  */
-export function cspDoApp(c: Pick<Config, "portaArtefatos">): string {
+export function cspDoApp(c: Pick<Config, "portaArtefatos">, portasDosApps: number[] = []): string {
   return [
     "default-src 'self'",
     // sem 'unsafe-inline': o tema antes de pintar é assets/tema.js; nenhum script em linha nem handler onclick="…"
@@ -155,7 +156,7 @@ export function cspDoApp(c: Pick<Config, "portaArtefatos">): string {
     "media-src 'self' blob:",
     "connect-src 'self'",
     "form-action 'self'",
-    `frame-src ${origemDosArtefatos(c)} http://${HOST}:*`,
+    `frame-src ${[origemDosArtefatos(c), ...portasDosApps.filter((p) => p !== c.portaArtefatos).map((p) => `http://${HOST}:${p}`)].join(" ")}`,
     "worker-src 'self' blob:",
     "object-src 'none'",
     "base-uri 'self'",

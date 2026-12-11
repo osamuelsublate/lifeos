@@ -83,6 +83,18 @@ export function mesclarInicio(
 interface Dados {
   inicio?: UltimoInicio;
   sessoes: Record<string, Acumulado & { em: string }>;
+  /**
+   * O que uma sessão do Claude já leu de fora (docs/apps-projeto.md): a conversa do chat retoma a sessão (`resume`), e
+   * o e-mail lido numa mensagem continua no contexto das seguintes. A marca vale para a sessão, não só para a execução.
+   */
+  marcas?: Record<string, MarcasDaSessao & { em: string }>;
+}
+
+export interface MarcasDaSessao {
+  /** Leu de um conector (ou de um espelho dele): o terminal e o que sai do cofre param em Aprovações. */
+  conector?: boolean;
+  /** Leu algo de fora (um conector ou a web): excluir pasta ou app inteiro para em Aprovações. */
+  fora?: boolean;
 }
 
 const MAX_SESSOES = 500;
@@ -126,7 +138,7 @@ export class RegistroDoMotor {
       const texto = this.armazem?.ler();
       if (texto) {
         const lido = JSON.parse(texto) as Partial<Dados>;
-        d = { ...(lido.inicio ? { inicio: lido.inicio } : {}), sessoes: lido.sessoes ?? {} };
+        d = { ...(lido.inicio ? { inicio: lido.inicio } : {}), sessoes: lido.sessoes ?? {}, ...(lido.marcas ? { marcas: lido.marcas } : {}) };
       }
     } catch {
       /* corrompido: recomeça (só se perde a diferença de custo da próxima retomada) */
@@ -151,6 +163,31 @@ export class RegistroDoMotor {
   sessao(id: string): Acumulado {
     const s = this.ler().sessoes[id];
     return s ? { custo: s.custo, tokens: s.tokens } : { custo: 0, tokens: 0 };
+  }
+
+  /** As marcas de uma sessão (o que ela já leu de fora). */
+  marcas(id: string): MarcasDaSessao {
+    const m = this.ler().marcas?.[id];
+    return { ...(m?.conector ? { conector: true } : {}), ...(m?.fora ? { fora: true } : {}) };
+  }
+
+  /** Acrescenta marcas à sessão (nunca tira). Só grava quando muda. */
+  marcar(id: string, m: MarcasDaSessao) {
+    if (!id || (!m.conector && !m.fora)) return;
+    const d = this.ler();
+    const antes = d.marcas?.[id];
+    const conector = !!(antes?.conector || m.conector);
+    const fora = !!(antes?.fora || m.fora || m.conector);
+    if (antes && !!antes.conector === conector && !!antes.fora === fora) return;
+    d.marcas = { ...(d.marcas ?? {}), [id]: { ...(conector ? { conector } : {}), ...(fora ? { fora } : {}), em: new Date().toISOString() } };
+    const chaves = Object.keys(d.marcas);
+    if (chaves.length > MAX_SESSOES) {
+      chaves
+        .sort((x, y) => (d.marcas![x]!.em < d.marcas![y]!.em ? -1 : 1))
+        .slice(0, chaves.length - MAX_SESSOES)
+        .forEach((k) => delete d.marcas![k]);
+    }
+    this.salvar();
   }
 
   /**

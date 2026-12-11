@@ -138,11 +138,17 @@ Escolha do usuário: **livre em tudo**, com uma trava só, contra a injeção.
 | Situação | `Bash`, `BashOutput`, `KillShell` | `Read`, `Write`, `Edit`, `Grep`, `Glob` fora do cofre |
 |---|---|---|
 | Pedido seu (`voce`) | roda, sem perguntar | roda, em qualquer pasta |
-| Pedido seu, **depois de ler um conector** (e-mail, agenda, qualquer MCP que não seja o `lifeos`) | para em Aprovações | ler roda; escrever para em Aprovações |
+| Pedido seu, **depois de ler um conector** (e-mail, agenda, qualquer MCP que não seja o `lifeos`, ou o espelho dele no cofre), nesta mensagem ou numa anterior da mesma conversa | para em Aprovações | ler e escrever param em Aprovações |
 | Sugestão, rotina ou tarefa delegada | para em Aprovações | negado (a trava de caminho de antes) |
 
 - A web (`WebFetch`, `WebSearch`) não conta como conector: o Claude lê documentação enquanto programa sem travar o
-  terminal.
+  terminal. Contam: qualquer MCP que não seja o `lifeos`, `ListMcpResourcesTool`/`ReadMcpResourceTool`, e ler o que o
+  cofre copia de um conector (`email/espelho/`, `email/triagem-*`, `email/rascunhos/`, `email/demonstracao.json`,
+  `agenda/espelho/`; um `Grep` no cofre inteiro ou em `email/`/`agenda/`; um comando que cita esses caminhos).
+- A marca é da **sessão** do Claude, não só da execução: o chat retoma a conversa (`resume`), e o e-mail lido numa
+  mensagem continua no contexto das seguintes (`RegistroDoMotor.marcas`, que sobrevive ao reinício da ponte).
+- Ler fora do cofre depois de um conector também para: um e-mail não manda ler `~/.ssh` e pôr no próximo envio (a
+  resposta grande do conector guardada em `tool-results/` desta sessão não conta).
 - Depois de ler um conector, `app_registrar` e `app_tunel` também param em Aprovações: registrar um app de projeto
   liga um comando, e o túnel abre o app para a internet.
 - As execuções de manutenção (o lote `/aplicar-acoes`, os espelhos) não ganham terminal nem saem do cofre, mesmo

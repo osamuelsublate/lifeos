@@ -162,7 +162,7 @@ describe("apps de projeto: o supervisor", () => {
     await s.ligar("doente");
     await esperar(() => doProcesso(s, "web", "doente").estado === "erro");
     expect(doProcesso(s, "web", "doente").erro).toMatch(/Não ficou pronto em 2 s .*\/saude/);
-    expect(doProcesso(s, "web", "doente").pid).toBeNull();
+    await esperar(() => doProcesso(s, "web", "doente").pid === null, 5000); // o prazo estourado mata o grupo
 
     const bom = novo({ env: { ...process.env, SAUDE: "204" } });
     await bom.configurar(app([web({ saude: "/saude" })], "sadio"));

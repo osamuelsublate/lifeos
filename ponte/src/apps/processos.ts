@@ -352,6 +352,21 @@ export class SupervisorDeProcessos {
     });
   }
 
+  /** O estado de um app que o supervisor ainda não conhece: tudo desligado, com a porta fixa ou a guardada. */
+  estadoSemConfigurar(slug: string, processos: DefinicaoDeProcesso[]): EstadoDoProcessoPublico[] {
+    return processos.map((d) => ({
+      nome: d.nome,
+      porta: typeof d.porta === "number" ? d.porta : (this.portasDoArquivo()[slug]?.[d.nome] ?? null),
+      principal: d.principal,
+      caminho: d.caminho,
+      estado: "desligado",
+      pid: null,
+      desde: null,
+      erro: null,
+      url: null,
+    }));
+  }
+
   /** A porta de um processo (a que está em uso, a fixa ou a guardada), ou `null`. */
   porta(slug: string, processo: string): number | null {
     return this.estado(slug).find((p) => p.nome === processo)?.porta ?? null;

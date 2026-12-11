@@ -10,7 +10,7 @@ import type { ServicoGit } from "../../contrato/servicos.ts";
 import { lerDonos, type DonoDeApp } from "./manifesto.ts";
 import { talvez } from "./servicos.ts";
 import type { PedirAprovacaoDaChamada } from "./aprovador.ts";
-import { ambienteDaExecucao, caminhoReal, comCaminhoReal, decidirNaExecucao, ehConector, real, restricaoDaExecucao, terminalLivre, trazConteudoDeFora } from "./trava.ts";
+import { ambienteDaExecucao, caminhoReal, comCaminhoReal, decidirNaExecucao, leConteudoDeConector, real, restricaoDaExecucao, terminalLivre, trazConteudoDeFora } from "./trava.ts";
 
 /**
  * Os ganchos em código (`options.hooks`), conferidos em https://code.claude.com/docs/en/agent-sdk/hooks.md e nos
@@ -169,8 +169,11 @@ export function criarGanchos(d: DependenciasDosGanchos): Partial<Record<HookEven
     // o que vem de fora (um conector, a web) entra no contexto: daí em diante, excluir pasta ou app pede o ok (trava.ts)
     const marcar = () => {
       if (trazConteudoDeFora(input.tool_name)) d.ex.leuDeFora = true;
-      // só um conector trava o terminal (a web não: o Claude lê documentação enquanto programa)
-      if (ehConector(input.tool_name)) d.ex.leuDeConector = true;
+      // só um conector (ou um espelho dele no cofre) trava o terminal (a web não: o Claude lê documentação enquanto programa)
+      if (leConteudoDeConector(input.tool_name, entrada, d.raiz)) {
+        d.ex.leuDeConector = true;
+        d.ex.leuDeFora = true;
+      }
     };
     if (decisao.veredito === "liberar") {
       marcar();

@@ -279,6 +279,26 @@ export function escreveForaDoCofre(ferramenta: string, entrada: Record<string, u
   return !amb.raizDoCofre || relativoAoCofre(valor, amb.raizDoCofre) === null;
 }
 
+/**
+ * Uma ferramenta de leitura (Read, Grep, Glob) que alcança fora do cofre? Depois de ler um conector, isso espera o ok:
+ * um e-mail não manda ler `~/.ssh` e pôr no próximo envio. A resposta grande de um conector que o Claude Code guardou
+ * (`tool-results/` desta sessão) não conta: é o próprio conector.
+ */
+export function leForaDoCofre(ferramenta: string, entrada: Record<string, unknown> | undefined, amb: Ambiente): boolean {
+  if (ESCREVE.has(ferramenta)) return false;
+  const campo = CAMPO_DO_CAMINHO[ferramenta];
+  if (!campo) return false;
+  for (const k of ferramenta === "Glob" ? ["pattern"] : ferramenta === "Grep" ? ["glob"] : []) {
+    const p = entrada?.[k];
+    if (typeof p === "string" && padraoSaiDoCofre(p)) return true;
+  }
+  const valor = entrada?.[campo];
+  if (typeof valor !== "string" || !valor) return false; // sem caminho = o cofre
+  if (!amb.raizDoCofre) return true;
+  if (relativoAoCofre(valor, amb.raizDoCofre) !== null) return false;
+  return !(ferramenta === "Read" && amb.sessao && respostaGuardadaPeloClaudeCode(valor, amb.raizDoCofre, homedir(), amb.sessao));
+}
+
 /** A decisão completa, com o motivo. */
 export function decidirCom(
   origem: Origem,
@@ -294,10 +314,11 @@ export function decidirCom(
   const col = colunaDe(ferramenta, c, entrada, amb);
   if (col === "nunca") return { veredito: "negar", motivo: "Bloqueado para esta skill." };
   // a única trava que fica num pedido seu, contra a injeção: um e-mail lido não manda rodar comando nem escrever fora
-  if (amb.leuDeConector && (ESPERAM_DEPOIS_DE_CONECTOR.has(ferramenta) || escreveForaDoCofre(ferramenta, entrada, amb))) {
+  if (amb.leuDeConector && (ESPERAM_DEPOIS_DE_CONECTOR.has(ferramenta) || escreveForaDoCofre(ferramenta, entrada, amb) || leForaDoCofre(ferramenta, entrada, amb))) {
     return {
       veredito: "esperar",
-      motivo: "Esta execução leu conteúdo de um conector (e-mail, agenda…): rodar comando, escrever fora do cofre, registrar um app ou abrir um túnel pede o seu ok.",
+      motivo:
+        "Esta conversa leu conteúdo de um conector (e-mail, agenda…): rodar comando, ler ou escrever fora do cofre, registrar um app ou abrir um túnel pede o seu ok.",
     };
   }
   if (col === "livre") return { veredito: "liberar" };

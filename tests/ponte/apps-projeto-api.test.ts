@@ -309,4 +309,30 @@ describe("apps de projeto pela ponte", () => {
     await projetos().fechar();
     expect((await projetos().estado("auto"))!.processos.every((x) => x.estado === "desligado")).toBe(true);
   });
+
+  it("GET não liga nem configura nada; um manifesto mexido por fora que não vale é recusado ao ligar e na subida (revisão)", async () => {
+    const { stringify } = await import("yaml");
+    projetoDeTeste(join(apps, "visto"));
+    mkdirSync(join(cofre, ".lifeos/apps/visto"), { recursive: true });
+    writeFileSync(join(cofre, ".lifeos/apps/visto/app.yaml"), stringify({ ...manifesto({ processos: [{ nome: "web", comando: comandoDoServidor(), porta: 9123 }], tunel: undefined }), slug: "visto", nome: "Visto" }));
+    const lista = await pedir("GET", "/api/apps");
+    const visto = lista.corpo.apps.find((a: any) => a.slug === "visto");
+    expect(visto.projeto.processos).toEqual([expect.objectContaining({ nome: "web", porta: 9123, estado: "desligado", pid: null })]);
+    expect((await pedir("GET", "/api/apps/visto")).corpo.projeto.url).toBeNull();
+    expect(projetos().supervisor.conhece("visto")).toBe(false);
+
+    // a CSP do LifeOS: a faixa das portas e a porta fixa do manifesto, nunca 127.0.0.1:* nem a da ponte
+    const r = await p.app.inject({ method: "GET", url: "/", headers: { host: `127.0.0.1:${PORTA}` } });
+    const fontes = /(?:^|; )frame-src ([^;]*)/.exec(String(r.headers["content-security-policy"]))![1]!.split(" ");
+    expect(fontes).toEqual([`http://127.0.0.1:${PORTA + 1}`, ...Array.from({ length: 9 }, (_, i) => `http://127.0.0.1:${8850 + i}`), "http://127.0.0.1:9123"]);
+
+    // mexido por fora: a pasta foi para dentro do cofre
+    mkdirSync(join(cofre, "codigo-dentro"), { recursive: true });
+    writeFileSync(join(cofre, ".lifeos/apps/visto/app.yaml"), stringify({ ...manifesto({ pasta: join(cofre, "codigo-dentro"), tunel: undefined }), slug: "visto", nome: "Visto" }));
+    const l = await pedir("POST", "/api/apps/visto/projeto/ligar", {});
+    expect(l.status).toBe(409);
+    expect(l.corpo.erro).toEqual({ codigo: "projeto_invalido", mensagem: expect.stringMatching(/dentro do cofre/) });
+    expect(await projetos().subir()).not.toContain("visto");
+    expect(projetos().supervisor.conhece("visto")).toBe(false);
+  });
 });

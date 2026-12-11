@@ -1,4 +1,4 @@
-import { realpathSync, statSync } from "node:fs";
+import { readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { join, relative, isAbsolute, resolve } from "node:path";
 import { caminhoDoManifesto, lerYaml, pastaDoProjeto, validarManifesto, type Manifesto, type ProjetoDoManifesto } from "../motor/claude/manifesto.ts";
 import { HOST } from "../nucleo/config.ts";
@@ -102,6 +102,13 @@ export function criarServicoProjetos(ctx: Contexto, o: OpcoesDosProjetos = {}) {
 
   const pastaDe = (slug: string, p: ProjetoDoManifesto) => pastaDoProjeto(slug, p, ctx.config.pastaDosApps);
 
+  /**
+   * O que impede ligar este projeto, conferido de novo a cada leitura do disco: o manifesto pode ter mudado por fora
+   * da ferramenta (a pasta foi para dentro do cofre, uma porta fixa virou a da ponte).
+   */
+  const motivosDe = (slug: string, p: ProjetoDoManifesto) =>
+    motivosDoProjeto(slug, p, { pastaDosApps: ctx.config.pastaDosApps, raizDoCofre: ctx.config.pastaDoCofre, portasDaPonte: [ctx.config.porta, ctx.config.portaArtefatos] });
+
   /** Passa a definição do manifesto ao supervisor. Devolve os processos que mudaram (e estão ligados). */
   async function configurar(slug: string, p: ProjetoDoManifesto) {
     projetos.set(slug, p);
@@ -119,16 +126,25 @@ export function criarServicoProjetos(ctx: Contexto, o: OpcoesDosProjetos = {}) {
       if (projetos.has(slug)) await remover(slug);
       throw new ErroDaPonte(409, "sem_projeto", `O app ${m.nome} não é um app de projeto (o manifesto não tem o bloco projeto).`);
     }
+    const motivos = motivosDe(slug, m.projeto);
+    if (motivos.length) {
+      // o que já estava rodando com o manifesto de antes para: este não vale
+      if (supervisor.conhece(slug)) await remover(slug);
+      throw new ErroDaPonte(409, "projeto_invalido", `O projeto de ${m.nome} não vale: ${motivos.join("; ")}. Registre de novo com mcp__lifeos__app_registrar.`);
+    }
     const antes = projetos.get(slug);
     if (!antes || JSON.stringify(antes) !== JSON.stringify(m.projeto) || !supervisor.conhece(slug)) await configurar(slug, m.projeto);
     return m.projeto;
   }
 
+  /**
+   * Como o app está, sem efeito nenhum: um app que o supervisor ainda não conhece aparece com tudo desligado (as portas
+   * fixas e as guardadas). Quem configura é ligar, registrar e a subida.
+   */
   async function estado(slug: string, p0?: ProjetoDoManifesto): Promise<ProjetoNaApi | null> {
-    const p = p0 ?? projetos.get(slug) ?? (await lerManifesto(slug))?.projeto;
+    const p = (supervisor.conhece(slug) ? projetos.get(slug) : undefined) ?? p0 ?? projetos.get(slug) ?? (await lerManifesto(slug))?.projeto;
     if (!p) return null;
-    if (!supervisor.conhece(slug) || (p0 && JSON.stringify(projetos.get(slug)) !== JSON.stringify(p0))) await configurar(slug, p);
-    const processos = supervisor.estado(slug);
+    const processos = supervisor.conhece(slug) ? supervisor.estado(slug) : supervisor.estadoSemConfigurar(slug, p.processos);
     const principal = processos.find((x) => x.principal) ?? processos[0];
     const url = principal?.url ?? null;
     const base = principal && url ? `http://${HOST}:${principal.porta}` : null;
@@ -201,7 +217,7 @@ export function criarServicoProjetos(ctx: Contexto, o: OpcoesDosProjetos = {}) {
    */
   async function aoRegistrar(slug: string): Promise<{ reiniciados: string[]; ligados: boolean } | null> {
     const m = await lerManifesto(slug);
-    if (!m?.projeto) {
+    if (!m?.projeto || motivosDe(slug, m.projeto).length) {
       if (projetos.has(slug) || supervisor.conhece(slug)) await remover(slug);
       return null;
     }
@@ -229,10 +245,12 @@ export function criarServicoProjetos(ctx: Contexto, o: OpcoesDosProjetos = {}) {
     } catch {
       return [];
     }
+    // o que uma ponte anterior deixou vivo (caiu, ou o fechar passou do prazo) morre antes de ligar de novo
+    await supervisor.limparOrfaos();
     const ligados: string[] = [];
     for (const slug of slugs.sort()) {
       const m = await lerManifesto(slug);
-      if (!m?.projeto) continue;
+      if (!m?.projeto || motivosDe(slug, m.projeto).length) continue;
       await configurar(slug, m.projeto);
       if (!m.projeto.ligar_sozinho) continue;
       try {
@@ -245,11 +263,38 @@ export function criarServicoProjetos(ctx: Contexto, o: OpcoesDosProjetos = {}) {
     return ligados;
   }
 
+  /**
+   * As portas em que um app de projeto pode aparecer num iframe (a CSP do LifeOS, `frame-src`): a faixa das automáticas
+   * e as fixas dos manifestos de projeto do cofre, lidas agora. Nunca as da própria ponte.
+   */
+  function portasDosApps(): number[] {
+    const [de, ate] = ctx.config.faixaDosApps ?? [7740, 7799];
+    const portas = new Set<number>();
+    for (let p = de; p <= ate; p++) portas.add(p);
+    let nomes: string[] = [];
+    try {
+      nomes = readdirSync(join(ctx.config.pastaDoCofre, ".lifeos", "apps"));
+    } catch {
+      /* sem apps */
+    }
+    for (const slug of nomes) {
+      try {
+        const v = validarManifesto(lerYaml(readFileSync(join(ctx.config.pastaDoCofre, caminhoDoManifesto(slug)), "utf8")));
+        if (v.ok) for (const x of v.manifesto.projeto?.processos ?? []) if (typeof x.porta === "number") portas.add(x.porta);
+      } catch {
+        /* manifesto ilegível: não entra */
+      }
+    }
+    portas.delete(ctx.config.porta);
+    portas.delete(ctx.config.portaArtefatos);
+    return [...portas].sort((a, b) => a - b);
+  }
+
   async function fechar() {
     await Promise.all([tuneis.desligarTudo(), supervisor.desligarTudo()]);
   }
 
-  return { estado, ligar, desligar, reiniciar, logs, tunel, aoRegistrar, remover, subir, fechar, sincronizar, supervisor, tuneis };
+  return { portasDosApps, estado, ligar, desligar, reiniciar, logs, tunel, aoRegistrar, remover, subir, fechar, sincronizar, supervisor, tuneis };
 }
 
 export type ServicoProjetos = ReturnType<typeof criarServicoProjetos>;
