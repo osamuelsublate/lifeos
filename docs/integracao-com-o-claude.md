@@ -72,9 +72,10 @@ agir fora, propor nas notas da pessoa, a skill dona de cada pasta, texto de fora
 seu `CLAUDE.md` com o formato, a dona e a seção `## Regras ensinadas`, que cresce por `mcp__lifeos__regra_ensinar`.
 
 O `.claude/settings.json` do cofre traz as permissões de base (`deny` de `.env*`, da configuração da ponte e da
-escrita nos caminhos protegidos; `blockReadsOutsideWorkingDirectories` e `blockWritesOutsideWorkingDirectories`, que a
-ponte desliga só num pedido seu, para o Claude trabalhar fora do cofre). O `deny` de `Bash` saiu em 11/12/2026 (a
-ponte tira na migração: um `deny` do settings ganharia do `canUseTool`, e o terminal não rodaria nem num pedido seu). Os ganchos não moram em arquivo: estão no código da ponte, passados no
+escrita nos caminhos protegidos). O `deny` de `Bash` e as chaves `blockReadsOutsideWorkingDirectories` e
+`blockWritesOutsideWorkingDirectories` saíram em 11/12/2026 (a ponte tira na migração: um `deny` do settings ganharia
+do `canUseTool`, e um `true` em qualquer fonte vence, então nem um pedido seu rodaria o terminal ou sairia do cofre).
+As duas chaves agora vão por execução, no `settings` do `query()`: `true` fora de um pedido seu. Os ganchos não moram em arquivo: estão no código da ponte, passados no
 `query()`.
 
 ## 4. Skills
@@ -142,6 +143,10 @@ Escolha do usuário: **livre em tudo**, com uma trava só, contra a injeção.
 
 - A web (`WebFetch`, `WebSearch`) não conta como conector: o Claude lê documentação enquanto programa sem travar o
   terminal.
+- Depois de ler um conector, `app_registrar` e `app_tunel` também param em Aprovações: registrar um app de projeto
+  liga um comando, e o túnel abre o app para a internet.
+- As execuções de manutenção (o lote `/aplicar-acoes`, os espelhos) não ganham terminal nem saem do cofre, mesmo
+  rodando como pedido seu.
 - Dentro do cofre nada mudou: `.lifeos/`, `.claude/`, `.mcp.json` e os `CLAUDE.md` só pelas ferramentas da ponte, e
   `.env*` do cofre não se lê.
 - O que o Claude escreve como permissão continua na lista branca: uma skill gravada por `skill_gravar` ou uma rotina
@@ -336,7 +341,8 @@ instalado (`@anthropic-ai/claude-agent-sdk` 0.3.332, que traz o Claude Code 2.1.
   pergunta de novo. O matcher tem `timeout` de 7 dias (a espera pela pessoa) e `onFailure: "block"` (tipos do SDK
   0.3.332: com o padrão `continue`, um gancho que falha ou estoura o prazo deixa a ação seguir).
 - `settings` (o mesmo que `--settings`, `string | Settings`) leva
-  `permissions.blockReadsOutsideWorkingDirectories` e `permissions.blockWritesOutsideWorkingDirectories` (ambos `true`):
+  `permissions.blockReadsOutsideWorkingDirectories` e `permissions.blockWritesOutsideWorkingDirectories` (`true` numa
+  sugestão, rotina ou tarefa e nas execuções de manutenção; `false` num pedido seu, desde 11/12/2026):
   as ferramentas de arquivo recusam ler e escrever fora das pastas de trabalho em qualquer modo, "No allow rule lifts
   it", e `true` em qualquer fonte vence (https://code.claude.com/docs/en/settings-reference.md e os tipos do SDK).
   O bloqueio de escrita também recusa escrever nos settings do Claude Code. A documentação não diz explicitamente que
