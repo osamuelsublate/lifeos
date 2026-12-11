@@ -90,7 +90,9 @@ describe("motor-claude: MotorClaude.executar com o query injetado", () => {
     expect(o.env).toMatchObject({ LIFEOS_EXECUCAO: "x7", PATH: process.env.PATH });
     expect(o.allowedTools).toEqual(["Read", "mcp__claude_ai_Google_Calendar__list_events"]);
     expect(o.allowedTools).not.toContain("mcp__claude_ai_Gmail__send_message");
-    expect(o.disallowedTools).toEqual(expect.arrayContaining(["mcp__claude_ai_Google_Calendar__delete_event", "Bash", "BashOutput", "KillShell", "Read(./.env*)", `Read(/${config.pastaDeConfig}/**)`]));
+    expect(o.disallowedTools).toEqual(expect.arrayContaining(["mcp__claude_ai_Google_Calendar__delete_event", "Read(./.env*)", `Read(/${config.pastaDeConfig}/**)`]));
+    // o terminal fica no contexto (apps de projeto): quem decide é o gancho
+    for (const t of ["Bash", "BashOutput", "KillShell"]) expect(o.disallowedTools).not.toContain(t);
     expect(o.systemPrompt).toEqual({ type: "preset", preset: "claude_code", append: expect.stringContaining(REGRAS_DO_LIFEOS) });
     const append = (o.systemPrompt as { append: string }).append;
     expect(append).toContain("A pessoa está vendo: Início › Hoje.");
@@ -111,7 +113,7 @@ describe("motor-claude: MotorClaude.executar com o query injetado", () => {
     });
   }
 
-  it("toda execução tira Bash e as ferramentas de apagar dos conectores conhecidos; allowedTools nunca leva Bash nem publicar", async () => {
+  it("toda execução tira as ferramentas de apagar dos conectores conhecidos; allowedTools nunca leva Bash nem publicar", async () => {
     const { query, chamadas } = falso(async function* () {
       yield* fixture("subagentes");
     });
@@ -121,7 +123,8 @@ describe("motor-claude: MotorClaude.executar com o query injetado", () => {
     ex.colunas.livre.push("Bash", "Bash(git log *)", "mcp__lifeos__publicar_artefato");
     await coletar(motor.executar(ex, new AbortController().signal, servicos()));
     const o = chamadas[0]!.options;
-    expect(o.disallowedTools).toEqual(expect.arrayContaining(["Bash", "mcp__claude_ai_Google_Calendar__delete_event", "WebSearch"]));
+    expect(o.disallowedTools).toEqual(expect.arrayContaining(["mcp__claude_ai_Google_Calendar__delete_event", "WebSearch"]));
+    expect(o.disallowedTools).not.toContain("Bash");
     expect(o.disallowedTools).not.toContain("mcp__claude_ai_Gmail__send_message");
     expect(o.allowedTools).toEqual(["Read", "mcp__claude_ai_Google_Calendar__list_events"]);
     expect(o.tools).toBeUndefined();

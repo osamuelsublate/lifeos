@@ -83,6 +83,7 @@ export function criarServicoProjetos(ctx: Contexto, o: OpcoesDosProjetos = {}) {
     pastaDeDados: ctx.config.pastaDeDados,
     raizDoCofre: () => ctx.config.pastaDoCofre,
     reservadas: () => [ctx.config.porta, ctx.config.portaArtefatos],
+    ...(ctx.config.faixaDosApps ? { faixa: ctx.config.faixaDosApps } : {}),
     aoMudar: emitir,
     ...(o.supervisor ?? {}),
   });

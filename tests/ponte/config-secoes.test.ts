@@ -30,7 +30,7 @@ describe("permissões (.claude/settings.json)", () => {
     const s = JSON.parse(readFileSync(join(m.cofre, ".claude/settings.json"), "utf8"));
     expect(s.permissions.ask).toEqual(["mcp__claude_ai_Gmail__send_email"]);
     expect(s.permissions.allow).toContain("Edit(/diario/**)");
-    expect(s.permissions.blockReadsOutsideWorkingDirectories).toBe(true); // o resto do settings fica
+    expect(s.permissions.deny).toEqual(MODELO.permissions.deny); // o resto do settings fica
     expect(s.$schema).toBeDefined();
   });
 

@@ -24,10 +24,10 @@ afterAll(() => {
   rmSync(fora, { recursive: true, force: true });
 });
 
-function ex(): ExecucaoEmCurso {
+function ex(origem: "voce" | "rotina" = "rotina"): ExecucaoEmCurso {
   return {
-    execucao: { id: "1", titulo: "t", fluxo: "pedido avulso", origem: "voce", gatilho: "você", modelo: "sonnet", estado: "rodando", inicio: 0, fim: null, custo: 0, tokens: 0, arquivos: [], etapas: [] },
-    pedido: { pedido: "oi", modelo: "sonnet", contexto: [], anexos: [], origem: "voce" },
+    execucao: { id: "1", titulo: "t", fluxo: "pedido avulso", origem, gatilho: origem, modelo: "sonnet", estado: "rodando", inicio: 0, fim: null, custo: 0, tokens: 0, arquivos: [], etapas: [] },
+    pedido: { pedido: "oi", modelo: "sonnet", contexto: [], anexos: [], origem },
     colunas: { livre: ["Write", "Edit"], aprovacao: [], nunca: [] },
   };
 }
@@ -37,6 +37,10 @@ describe("correções do motor (12): link simbólico pendurado", () => {
     expect(decidirNaExecucao(ex(), "Write", { file_path: "reg/x.jsonl" }, raiz).veredito).toBe("negar");
     expect(decidirNaExecucao(ex(), "Write", { file_path: join(raiz, "reg/x.jsonl") }, raiz).veredito).toBe("negar");
     expect(decidirNaExecucao(ex(), "Write", { file_path: "pendurada/novo.md" }, raiz).veredito).toBe("negar");
+    // num pedido seu, escrever fora do cofre vale (apps de projeto): o link é seguido até o alvo de fora
+    expect(decidirNaExecucao(ex("voce"), "Write", { file_path: "reg/x.jsonl" }, raiz).veredito).toBe("liberar");
+    // ...menos depois de ler um conector
+    expect(decidirNaExecucao({ ...ex("voce"), leuDeConector: true }, "Write", { file_path: "reg/x.jsonl" }, raiz).veredito).toBe("esperar");
   });
 
   it("o gancho motivoParaRecusar recusa também", () => {

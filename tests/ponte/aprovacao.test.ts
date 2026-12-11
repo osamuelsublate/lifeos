@@ -74,8 +74,12 @@ describe("trava de caminho e regras com argumento (revisão de 28/11)", () => {
     expect(decidir("rotina", "Edit", c, { file_path: "/home/x/lifeos/ideias/sono.md" }, amb)).toBe("esperar");
     expect(decidir("voce", "Edit", c, { file_path: "/home/x/lifeos/ideias/sono.md" }, amb)).toBe("liberar");
   });
-  it("Bash é negado sempre, para qualquer origem e qualquer coluna", () => {
-    for (const o of todas) expect(decidir(o, "Bash", { livre: ["Bash"], aprovacao: [], nunca: [] }, { command: "ls" }, amb)).toBe("negar");
+  it("o terminal (apps de projeto, 11/12): libera num pedido seu, espera no resto, e nunca fica livre por coluna", () => {
+    for (const f of ["Bash", "BashOutput", "KillShell"]) {
+      expect(decidir("voce", f, { livre: [], aprovacao: [], nunca: [] }, { command: "ls" }, amb)).toBe("liberar");
+      for (const o of ["sugestao", "rotina", "tarefa"] as const) expect(decidir(o, f, { livre: [f, "Bash(ls *)"], aprovacao: [], nunca: [] }, { command: "ls" }, amb), `${o} ${f}`).toBe("esperar");
+    }
+    for (const o of todas) expect(decidir(o, "Bash", { livre: [], aprovacao: [], nunca: ["Bash"] }, { command: "ls" }, amb)).toBe("negar");
   });
   it("regra de nunca com argumento casa pelo comando/caminho", () => {
     const c = { ...vazio, nunca: ["Edit(/financas/**)"] };

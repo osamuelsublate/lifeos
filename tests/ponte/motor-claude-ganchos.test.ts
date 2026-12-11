@@ -99,13 +99,24 @@ describe("motor-claude: os ganchos em options.hooks", () => {
     expect(g.Stop![0]!.matcher).toBeUndefined();
   });
 
-  it("PreToolUse é a segunda camada da trava: Bash, leitura fora do cofre, CLAUDE.md, .lifeos/, apagar", async () => {
+  it("PreToolUse é a segunda camada da trava: fora do cofre e Bash fora de um pedido seu, CLAUDE.md, .lifeos/, apagar", async () => {
     const { pre: h } = montar("/leituras");
     const negado = { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: expect.any(String) } };
-    expect(await chamar(h, pre("Bash", { command: "ls" }))).toEqual(negado);
-    expect(await chamar(h, pre("Read", { file_path: "/etc/hostname" }))).toEqual(negado);
-    expect(await chamar(h, pre("Read", { file_path: join(raiz, "atalho/segredo.md") }))).toEqual(negado);
-    expect(await chamar(h, pre("Grep", { pattern: "x", path: fora }))).toEqual(negado);
+    // num pedido seu, o terminal e os arquivos fora do cofre valem (apps de projeto, docs/apps-projeto.md)
+    expect(await chamar(h, pre("Bash", { command: "ls" }))).toEqual({});
+    expect(await chamar(h, pre("Read", { file_path: "/etc/hostname" }))).toEqual({});
+    expect(await chamar(h, pre("Read", { file_path: join(raiz, "atalho/segredo.md") }))).toEqual({});
+    expect(await chamar(h, pre("Grep", { pattern: "x", path: fora }))).toEqual({});
+    // numa rotina, não: fora do cofre é negado e o Bash para em Aprovações
+    const deRotina = execucao("/leituras");
+    deRotina.execucao.origem = "rotina";
+    deRotina.pedido.origem = "rotina";
+    const hRotina = criarGanchos({ raiz, ex: deRotina, ctx: { servicos: new Map() }, emitir: () => {} }).PreToolUse![0]!.hooks[0]!;
+    expect(await chamar(hRotina, pre("Bash", { command: "ls" }))).toEqual({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "ask", permissionDecisionReason: expect.stringMatching(/terminal/) } });
+    expect(await chamar(hRotina, pre("Read", { file_path: "/etc/hostname" }))).toEqual(negado);
+    expect(await chamar(hRotina, pre("Read", { file_path: join(raiz, "atalho/segredo.md") }))).toEqual(negado);
+    expect(await chamar(hRotina, pre("Grep", { pattern: "x", path: fora }))).toEqual(negado);
+    // dentro do cofre, os caminhos protegidos continuam travados para qualquer origem
     expect(await chamar(h, pre("Read", { file_path: join(raiz, ".env") }))).toEqual(negado);
     expect(await chamar(h, pre("Edit", { file_path: join(raiz, "leituras/CLAUDE.md") }))).toEqual(negado);
     expect(await chamar(h, pre("Write", { file_path: join(raiz, ".lifeos/apps/leituras/app.yaml") }))).toEqual(negado);

@@ -128,26 +128,42 @@ describe("motor-claude: canUseTool com a tabela de origens (usa decidir)", () =>
       return r;
     };
     for (const origem of ["voce", "sugestao", "rotina", "tarefa"] as const) {
-      it(`${origem}: Read fora do cofre é negado, com o motivo`, async () => {
-        const r = await negar(origem, "Read", { file_path: join(FORA, "segredo.md") });
-        expect(r).toEqual({ behavior: "deny", message: expect.stringContaining("Fora do cofre") });
-      });
-      it(`${origem}: link simbólico dentro do cofre que aponta para fora é negado`, async () => {
-        const r = await negar(origem, "Read", { file_path: join(RAIZ, "atalho/segredo.md") });
-        expect(r).toEqual({ behavior: "deny", message: expect.stringContaining("Fora do cofre") });
-        const w = await negar(origem, "Write", { file_path: "atalho/novo.md", content: "x" });
-        expect(w.behavior).toBe("deny");
-      });
+      // num pedido seu, o terminal é livre e os arquivos valem fora do cofre (apps de projeto, docs/apps-projeto.md)
+      if (origem === "voce")
+        it("voce: Read fora do cofre (e por um link que aponta para fora) é liberado", async () => {
+          const { servicos, avisos } = dubles();
+          const aprovador = criarAprovador(execucao(origem), RAIZ, servicos, avisos, new Licencas());
+          expect((await aprovador("Read", { file_path: join(FORA, "segredo.md") }, opcoes())).behavior).toBe("allow");
+          expect((await aprovador("Read", { file_path: join(RAIZ, "atalho/segredo.md") }, opcoes())).behavior).toBe("allow");
+          expect((await aprovador("Write", { file_path: "atalho/novo.md", content: "x" }, opcoes())).behavior).toBe("allow");
+          expect(servicos.pedirAprovacao).not.toHaveBeenCalled();
+        });
+      else {
+        it(`${origem}: Read fora do cofre é negado, com o motivo`, async () => {
+          const r = await negar(origem, "Read", { file_path: join(FORA, "segredo.md") });
+          expect(r).toEqual({ behavior: "deny", message: expect.stringContaining("Fora do cofre") });
+        });
+        it(`${origem}: link simbólico dentro do cofre que aponta para fora é negado`, async () => {
+          const r = await negar(origem, "Read", { file_path: join(RAIZ, "atalho/segredo.md") });
+          expect(r).toEqual({ behavior: "deny", message: expect.stringContaining("Fora do cofre") });
+          const w = await negar(origem, "Write", { file_path: "atalho/novo.md", content: "x" });
+          expect(w.behavior).toBe("deny");
+        });
+      }
       it(`${origem}: escrever num CLAUDE.md é negado mesmo com Edit livre`, async () => {
         const ex = execucao(origem);
         ex.colunas = { ...colunas, livre: ["Edit(/**)"] };
         const r = await negar(origem, "Edit", { file_path: join(RAIZ, "email/CLAUDE.md"), old_string: "a", new_string: "b" }, ex);
         expect(r).toEqual({ behavior: "deny", message: expect.stringContaining("email/CLAUDE.md") });
       });
-      it(`${origem}: Bash é negado sempre`, async () => {
+      it(`${origem}: Bash ${origem === "voce" ? "roda sem perguntar" : "para em Aprovações, mesmo em livre"}`, async () => {
         const ex = execucao(origem);
         ex.colunas = { ...colunas, livre: ["Bash"] };
-        expect((await negar(origem, "Bash", { command: "ls" }, ex)).behavior).toBe("deny");
+        const { servicos, avisos } = dubles();
+        const r = await criarAprovador(ex, RAIZ, servicos, avisos, new Licencas())("Bash", { command: "ls" }, opcoes());
+        expect(r.behavior).toBe("allow");
+        if (origem === "voce") expect(servicos.pedirAprovacao).not.toHaveBeenCalled();
+        else expect(servicos.pedirAprovacao).toHaveBeenCalledWith("Bash", { command: "ls" }, expect.anything());
       });
       // num pedido da pessoa (voce), apagar por conector para em Aprovações (não tem lixeira; revisão de 30/11); nos outros, nunca
       if (origem === "voce")

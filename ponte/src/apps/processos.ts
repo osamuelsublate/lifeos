@@ -218,6 +218,7 @@ export class SupervisorDeProcessos {
       if (nomes.has(nome)) continue;
       await this.parar(def.slug, v);
       app.procs.delete(nome);
+      this.esquecerPortas(def.slug, nome);
     }
     const mudaram: string[] = [];
     for (const p of def.processos) {
@@ -241,6 +242,7 @@ export class SupervisorDeProcessos {
     if (!app) return;
     await Promise.all([...app.procs.values()].map((v) => this.parar(slug, v)));
     this.apps.delete(slug);
+    this.esquecerPortas(slug);
     this.o.aoMudar?.(slug);
   }
 
@@ -408,7 +410,22 @@ export class SupervisorDeProcessos {
   private guardarPorta(slug: string, nome: string, porta: number) {
     const todas = this.portasDoArquivo();
     if (todas[slug]?.[nome] === porta) return;
+    // a porta passa a ser só deste processo
+    for (const [s, porNome] of Object.entries(todas)) for (const [n, p] of Object.entries(porNome ?? {})) if (p === porta && !(s === slug && n === nome)) delete porNome[n];
     todas[slug] = { ...(todas[slug] ?? {}), [nome]: porta };
+    this.gravarPortas(todas);
+  }
+
+  /** Esquece as portas guardadas do app (ou de um processo dele). */
+  private esquecerPortas(slug: string, nome?: string) {
+    const todas = this.portasDoArquivo();
+    if (!todas[slug]) return;
+    if (nome === undefined) delete todas[slug];
+    else delete todas[slug][nome];
+    this.gravarPortas(todas);
+  }
+
+  private gravarPortas(todas: Record<string, Record<string, number>>) {
     try {
       mkdirSync(this.o.pastaDeDados, { recursive: true });
       writeFileSync(this.arquivoDasPortas() + ".tmp", JSON.stringify(todas, null, 2) + "\n");
@@ -430,28 +447,37 @@ export class SupervisorDeProcessos {
       const tomadas = new Map<number, string>();
       for (const [s, porNome] of Object.entries(guardadas)) for (const [n, p] of Object.entries(porNome ?? {})) tomadas.set(p, `${s}/${n}`);
       for (const a of this.apps.values()) for (const v of a.procs.values()) if (v.porta) tomadas.set(v.porta, `${a.slug}/${v.def.nome}`);
+      // as que estão de fato em uso (rodando, ou dadas agora a um processo deste app): essas nunca se repetem
+      const emUso = new Set<number>();
+      for (const a of this.apps.values()) for (const x of a.procs.values()) if (x.porta && (x.filho || x.relogio || x.estado === "ligando")) emUso.add(x.porta);
       for (const v of app.procs.values()) {
         if (typeof v.def.porta === "number") {
           v.porta = v.def.porta;
+          emUso.add(v.porta);
           continue;
         }
-        if (v.filho && v.porta) continue; // rodando: fica com a que tem
+        if (v.filho && v.porta) continue; // rodando: fica com a que tem (já está em emUso)
         const eu = `${app.slug}/${v.def.nome}`;
         const guardada = guardadas[app.slug]?.[v.def.nome];
         const dentro = (p: number) => p >= this.faixa[0] && p <= this.faixa[1] && !reservadas.has(p);
-        if (guardada && dentro(guardada) && (tomadas.get(guardada) ?? eu) === eu && (await portaLivre(guardada))) {
+        if (guardada && dentro(guardada) && !emUso.has(guardada) && (tomadas.get(guardada) ?? eu) === eu && (await portaLivre(guardada))) {
           v.porta = guardada;
           tomadas.set(guardada, eu);
+          emUso.add(guardada);
           continue;
         }
         v.porta = null;
-        for (let p = this.faixa[0]; p <= this.faixa[1]; p++) {
-          if (!dentro(p) || tomadas.has(p)) continue;
-          if (!(await portaLivre(p))) continue;
-          v.porta = p;
-          tomadas.set(p, eu);
-          this.guardarPorta(app.slug, v.def.nome, p);
-          break;
+        // primeiro as que ninguém guardou; acabando, as guardadas por processos que não estão rodando
+        for (const livreDeGuarda of [true, false]) {
+          for (let p = this.faixa[0]; p <= this.faixa[1] && !v.porta; p++) {
+            if (!dentro(p) || emUso.has(p) || (livreDeGuarda && tomadas.has(p)) || tomadas.get(p) === eu) continue;
+            if (!(await portaLivre(p))) continue;
+            v.porta = p;
+            tomadas.set(p, eu);
+            emUso.add(p);
+            this.guardarPorta(app.slug, v.def.nome, p);
+          }
+          if (v.porta) break;
         }
       }
     });

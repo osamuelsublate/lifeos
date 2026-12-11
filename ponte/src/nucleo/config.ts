@@ -29,6 +29,8 @@ export interface Config {
    * `projeto.pasta`. Fora do cofre. `LIFEOS_APPS_PASTA`, padrão `~/lifeos-apps`.
    */
   pastaDosApps: string;
+  /** A faixa das portas automáticas dos processos dos apps de projeto (`LIFEOS_APPS_PORTAS`, padrão `7740-7799`). */
+  faixaDosApps: [number, number];
   motor: Motor;
   fuso: string;
 }
@@ -44,6 +46,16 @@ function inteiro(valor: string | undefined, padrao: number): number {
   const n = Number(valor);
   if (!Number.isInteger(n) || n < 1 || n > 65535) throw new Error(`Porta inválida: ${valor}`);
   return n;
+}
+
+/** `7740-7799` → `[7740, 7799]`. */
+function faixa(valor: string | undefined, padrao: [number, number]): [number, number] {
+  if (valor === undefined || valor.trim() === "") return padrao;
+  const m = /^\s*(\d+)\s*-\s*(\d+)\s*$/.exec(valor);
+  const de = m ? inteiro(m[1], 0) : 0;
+  const ate = m ? inteiro(m[2], 0) : 0;
+  if (!m || de > ate) throw new Error(`LIFEOS_APPS_PORTAS inválido: ${valor} (use, por exemplo, 7740-7799)`);
+  return [de, ate];
 }
 
 /** O `<pastaDeConfig>/config.json` (instalação e Configurações → Servidor local), ou `{}`. */
@@ -83,6 +95,7 @@ export function lerConfig(env: NodeJS.ProcessEnv = process.env): Config {
     pastaDeConfig,
     pastaDoFront: expandir(env.LIFEOS_FRONT ?? join(raizDoRepo, "front")),
     pastaDosApps: expandir(env.LIFEOS_APPS_PASTA ?? "~/lifeos-apps"),
+    faixaDosApps: faixa(env.LIFEOS_APPS_PORTAS, [7740, 7799]),
     motor,
     fuso: env.LIFEOS_FUSO ?? doArquivoOuNada("fuso") ?? "America/Sao_Paulo",
   };

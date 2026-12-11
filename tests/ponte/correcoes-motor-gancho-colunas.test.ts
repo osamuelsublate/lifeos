@@ -138,7 +138,7 @@ describe("correções do motor (1): com o MotorClaude e um query que obedece a u
     }
   });
 
-  it("o settings do query() liga blockReadsOutsideWorkingDirectories e blockWritesOutsideWorkingDirectories", async () => {
+  it("o settings do query() liga blockReadsOutsideWorkingDirectories e blockWritesOutsideWorkingDirectories fora de um pedido seu", async () => {
     const chamadas: Options[] = [];
     const query: FuncaoQuery = ({ options }) => {
       chamadas.push(options!);
@@ -147,7 +147,13 @@ describe("correções do motor (1): com o MotorClaude e um query que obedece a u
       })();
     };
     const motor = new MotorClaude({ ctx: { config, servicos: new Map() }, query, arquivoDeEstado: null });
+    for (const origem of ["rotina", "sugestao", "tarefa"] as const) {
+      for await (const _ of motor.executar(execucao(origem), new AbortController().signal, { pedirAprovacao: vi.fn(async () => ({ aprovado: true })), perguntar: vi.fn() })) void _;
+    }
+    for (const c of chamadas) expect(c.settings).toMatchObject({ permissions: { blockReadsOutsideWorkingDirectories: true, blockWritesOutsideWorkingDirectories: true } });
+    // num pedido seu, o código de um app de projeto mora fora do cofre (docs/apps-projeto.md)
+    chamadas.length = 0;
     for await (const _ of motor.executar(execucao("voce"), new AbortController().signal, { pedirAprovacao: vi.fn(), perguntar: vi.fn() })) void _;
-    expect(chamadas[0]!.settings).toMatchObject({ permissions: { blockReadsOutsideWorkingDirectories: true, blockWritesOutsideWorkingDirectories: true } });
+    expect(chamadas[0]!.settings).toMatchObject({ permissions: { blockReadsOutsideWorkingDirectories: false, blockWritesOutsideWorkingDirectories: false } });
   });
 });

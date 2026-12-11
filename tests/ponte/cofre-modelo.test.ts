@@ -376,9 +376,9 @@ describe("permissões do cofre-modelo", () => {
   const settings = JSON.parse(ler(COFRE, ".claude", "settings.json"));
   const { allow = [], deny = [] } = settings.permissions;
 
-  it("nega o Bash inteiro e os caminhos protegidos", () => {
+  it("nega os caminhos protegidos, e não o Bash (o terminal é do gancho da ponte: docs/apps-projeto.md)", () => {
+    expect(deny).not.toContain("Bash");
     for (const regra of [
-      "Bash",
       "Read(./.env*)",
       "Read(~/.config/lifeos/**)",
       "Edit(/.git/**)",
@@ -393,9 +393,9 @@ describe("permissões do cofre-modelo", () => {
       expect(deny).toContain(regra);
   });
 
-  it("bloqueia ler e escrever fora do cofre (chaves de permissions, conferidas na doc)", () => {
-    expect(settings.permissions.blockReadsOutsideWorkingDirectories).toBe(true);
-    expect(settings.permissions.blockWritesOutsideWorkingDirectories).toBe(true);
+  it("não bloqueia ler e escrever fora do cofre no settings: a ponte passa as duas chaves por execução (true em qualquer fonte vence)", () => {
+    expect(settings.permissions.blockReadsOutsideWorkingDirectories).toBeUndefined();
+    expect(settings.permissions.blockWritesOutsideWorkingDirectories).toBeUndefined();
   });
 
   it("só cita ferramentas do LifeOS que existem (o apagar do conector sai por disallowedTools)", () => {
