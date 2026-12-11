@@ -116,6 +116,8 @@ export function lerLinhaDoNgrok(linha: string): { url?: string; erro?: string } 
 
 export class GerenteDeTuneis {
   private tuneis = new Map<string, Tunel>();
+  /** Um `ligar` por app de cada vez: dois cliques juntos não sobem dois ngrok. */
+  private filas = new Map<string, Promise<unknown>>();
   private cache: { em: number; valor: SituacaoDoNgrok } | null = null;
   private detectando: Promise<SituacaoDoNgrok> | null = null;
   private readonly env: NodeJS.ProcessEnv;
@@ -161,32 +163,65 @@ export class GerenteDeTuneis {
     this.o.aoMudar?.(slug);
   }
 
+  /** O registro do túnel do app (um só por app, a vida toda: a `geracao` só cresce). */
+  private registro(slug: string): Tunel {
+    let t = this.tuneis.get(slug);
+    if (!t) {
+      t = { estado: "desligado", url: null, erro: null, filho: null, saida: null, porta: 0, geracao: 0 };
+      this.tuneis.set(slug, t);
+    }
+    return t;
+  }
+
+  private naFila<T>(slug: string, f: () => Promise<T>): Promise<T> {
+    const agora = (this.filas.get(slug) ?? Promise.resolve()).then(f, f);
+    const fim = agora.catch(() => {});
+    this.filas.set(slug, fim);
+    void fim.then(() => {
+      if (this.filas.get(slug) === fim) this.filas.delete(slug);
+    });
+    return agora;
+  }
+
   /**
    * Liga o túnel do app para a porta e espera a URL pública (ou o erro, ou o prazo). Já ligado na mesma porta e domínio:
-   * devolve o que está.
+   * devolve o que está. Um `desligar` no meio vence: o ngrok que este `ligar` abriu morre.
    */
-  async ligar(slug: string, porta: number, dominio?: string): Promise<SituacaoDoTunel> {
-    const atual = this.tuneis.get(slug);
-    if (atual?.filho && atual.porta === porta && atual.dominio === dominio && (atual.estado === "ligado" || atual.estado === "ligando")) {
-      if (atual.estado === "ligando") await this.esperar(atual);
-      return this.estado(slug);
-    }
-    if (atual?.filho) await this.desligar(slug);
-    const t: Tunel = { estado: "ligando", url: null, erro: null, filho: null, saida: null, porta, ...(dominio ? { dominio } : {}), geracao: (atual?.geracao ?? 0) + 1 };
-    this.tuneis.set(slug, t);
+  ligar(slug: string, porta: number, dominio?: string): Promise<SituacaoDoTunel> {
+    return this.naFila(slug, () => this.ligarJa(slug, porta, dominio));
+  }
+
+  private async ligarJa(slug: string, porta: number, dominio?: string): Promise<SituacaoDoTunel> {
+    const t = this.registro(slug);
+    if (t.filho && t.porta === porta && t.dominio === dominio && t.estado === "ligado") return this.estado(slug);
+    // a geração deste ligar, lida no começo: se mudar depois de uma espera (desligar, outro ligar), este desiste
+    const geracao = ++t.geracao;
+    const anterior = t.filho;
+    if (anterior) await this.matar(anterior, t.saida); // trocar de porta ou domínio: o ngrok de antes morre
+    t.filho = null;
+    t.saida = null;
+    if (t.geracao !== geracao) return this.estado(slug);
+    t.estado = "ligando";
+    t.url = null;
+    t.erro = null;
+    t.porta = porta;
+    if (dominio) t.dominio = dominio;
+    else delete t.dominio;
     const falhar = (erro: string) => {
+      if (t.geracao !== geracao) return this.estado(slug);
       t.estado = "erro";
       t.erro = erro;
       t.url = null;
       this.mudou(slug);
       return this.estado(slug);
     };
+    this.mudou(slug);
     const situacao = await this.ngrok(true);
+    if (t.geracao !== geracao) return this.estado(slug);
     if (!situacao.instalado) return falhar(COMO_INSTALAR);
     if (!situacao.autenticado) return falhar(COMO_AUTENTICAR);
     const bin = binarioDoNgrok(this.env)!;
     const args = ["http", `${HOST}:${porta}`, "--log", "stdout", "--log-format", "json", ...(dominio ? ["--url", `https://${dominio}`] : [])];
-    this.mudou(slug);
     let filho: ChildProcess;
     try {
       filho = spawn(bin, args, { env: this.env, detached: true, stdio: ["ignore", "pipe", "pipe"] });
@@ -194,11 +229,11 @@ export class GerenteDeTuneis {
       return falhar(`O ngrok não abriu: ${e instanceof Error ? e.message : String(e)}.`);
     }
     t.filho = filho;
-    const geracao = t.geracao;
     let ultimoErro: string | null = null;
     let resto = "";
     let saiu: () => void = () => {};
-    t.saida = new Promise<void>((r) => (saiu = r));
+    const saida = new Promise<void>((r) => (saiu = r));
+    t.saida = saida;
     const ler = (pedaco: Buffer) => {
       const partes = (resto + pedaco.toString()).split("\n");
       resto = partes.pop() ?? "";
@@ -221,71 +256,79 @@ export class GerenteDeTuneis {
     filho.once("exit", (codigo) => {
       saiu();
       if (resto) ler(Buffer.from("\n"));
-      if (t.geracao !== geracao || this.tuneis.get(slug) !== t) return;
-      t.filho = null;
-      if (t.estado === "desligado") return;
+      if (t.filho === filho) {
+        t.filho = null;
+        t.saida = null;
+      }
+      if (t.geracao !== geracao || t.estado === "desligado") return;
       const antes = t.estado;
       t.estado = "erro";
       t.url = null;
       t.erro = antes === "ligado" ? `O túnel caiu${ultimoErro ? `: ${ultimoErro}` : ` (o ngrok saiu com o código ${codigo ?? "?"})`}.` : (ultimoErro ?? `O ngrok saiu com o código ${codigo ?? "?"} sem abrir o túnel.`);
       this.mudou(slug);
     });
-    await this.esperar(t);
+    const fim = Date.now() + (this.o.prazoMs ?? 30_000);
+    while (t.estado === "ligando" && t.geracao === geracao && Date.now() < fim) await new Promise((r) => setTimeout(r, 50));
+    if (t.geracao !== geracao) {
+      // desligaram (ou trocaram) no meio: este ngrok não fica vivo
+      await this.matar(filho, saida);
+      return this.estado(slug);
+    }
     if (t.estado === "ligando") {
-      await this.matar(t);
-      t.estado = "erro";
-      t.erro = `O ngrok não abriu o túnel em ${Math.round((this.o.prazoMs ?? 30_000) / 1000)} s${ultimoErro ? `: ${ultimoErro}` : "."}`;
-      this.mudou(slug);
+      await this.matar(filho, saida);
+      return falhar(`O ngrok não abriu o túnel em ${Math.round((this.o.prazoMs ?? 30_000) / 1000)} s${ultimoErro ? `: ${ultimoErro}` : "."}`);
     }
     return this.estado(slug);
   }
 
-  private async esperar(t: Tunel) {
-    const fim = Date.now() + (this.o.prazoMs ?? 30_000);
-    while (t.estado === "ligando" && Date.now() < fim) await new Promise((r) => setTimeout(r, 50));
-  }
-
+  /** Desliga já (sem esperar um `ligar` na fila: ele confere a geração e desiste, matando o que abriu). */
   async desligar(slug: string): Promise<SituacaoDoTunel> {
     const t = this.tuneis.get(slug);
     if (!t) return this.estado(slug);
     const mudar = t.estado !== "desligado";
+    t.geracao++;
     t.estado = "desligado";
     t.url = null;
     t.erro = null;
-    t.geracao++;
-    await this.matar(t);
+    const filho = t.filho;
+    const saida = t.saida;
     t.filho = null;
+    t.saida = null;
     if (mudar) this.mudou(slug);
+    if (filho) await this.matar(filho, saida);
     return this.estado(slug);
   }
 
   async desligarTudo(): Promise<void> {
     await Promise.all([...this.tuneis.keys()].map((s) => this.desligar(s)));
+    // um ligar que ainda estava na fila acaba (e mata o que abriu) antes de a ponte sair
+    await Promise.all([...this.filas.values()]);
   }
 
   /** Esquece o túnel do app (desligando antes). */
   async remover(slug: string): Promise<void> {
     await this.desligar(slug);
+    await (this.filas.get(slug) ?? Promise.resolve());
     this.tuneis.delete(slug);
   }
 
-  private async matar(t: Tunel) {
-    const pid = t.filho?.pid;
-    if (!pid || !t.filho) return;
-    const saida = t.saida ?? Promise.resolve();
+  private async matar(filho: ChildProcess, saida: Promise<void> | null) {
+    const pid = filho.pid;
+    if (!pid || filho.exitCode !== null || filho.signalCode !== null) return;
+    const fim = saida ?? new Promise<void>((r) => filho.once("exit", () => r()));
     try {
       process.kill(-pid, "SIGTERM");
     } catch {
       /* já saiu */
     }
     const prazo = new Promise<"prazo">((r) => setTimeout(() => r("prazo"), 3000).unref?.());
-    if ((await Promise.race([saida, prazo])) === "prazo") {
+    if ((await Promise.race([fim, prazo])) === "prazo") {
       try {
         process.kill(-pid, "SIGKILL");
       } catch {
         /* já saiu */
       }
-      await Promise.race([saida, new Promise((r) => setTimeout(r, 2000).unref?.())]);
+      await Promise.race([fim, new Promise((r) => setTimeout(r, 2000).unref?.())]);
     }
   }
 }

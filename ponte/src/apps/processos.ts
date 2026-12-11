@@ -117,7 +117,8 @@ interface AppVigiado {
 }
 
 const REGRA_DO_ANSI = /\u001b\[[0-9;?]*[ -/]*[@-~]|\u001b\][^\u0007]*\u0007/g;
-const MAX_TEXTO_DA_LINHA = 4000;
+/** Uma linha guardada tem no máximo isto (em memória: 2000 linhas × 2000 caracteres por processo, poucos MB). */
+const MAX_TEXTO_DA_LINHA = 2000;
 
 /** `web` → `PORTA_WEB`; `meu-worker` → `PORTA_MEU_WORKER`. */
 export const variavelDaPorta = (nome: string) => `PORTA_${nome.toUpperCase().replace(/-/g, "_")}`;
@@ -169,6 +170,27 @@ function grupoVivo(pid: number): boolean {
   }
 }
 
+/**
+ * O começo do processo, para conferir que um pgid guardado ainda é o mesmo processo (Linux: o campo 22 de
+ * `/proc/<pid>/stat`). `null` = não dá para saber (o processo não existe, ou não há `/proc`).
+ */
+export function inicioDoProcesso(pid: number): string | null {
+  try {
+    const t = readFileSync(`/proc/${pid}/stat`, "utf8");
+    return t.slice(t.lastIndexOf(")") + 2).split(" ")[19] ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** Um grupo de processos que a ponte ligou, guardado em `<dados>/apps-pgids.json` enquanto vive. */
+interface GrupoGuardado {
+  pgid: number;
+  slug: string;
+  nome: string;
+  inicio: string | null;
+}
+
 function sinalizarGrupo(pid: number, sinal: NodeJS.Signals) {
   try {
     process.kill(-pid, sinal);
@@ -191,6 +213,12 @@ export class SupervisorDeProcessos {
   private readonly maxBytesDoLog: number;
   /** Uma atribuição de portas por vez (dois apps ligando juntos não pegam a mesma). */
   private filaDasPortas: Promise<unknown> = Promise.resolve();
+  /** Uma operação por app de cada vez (ligar, desligar, reiniciar, configurar, remover, religar). */
+  private filas = new Map<string, Promise<unknown>>();
+  /** A ponte está saindo: nada mais liga. */
+  private fechando = false;
+  /** Os grupos vivos (pgid → quem), espelhados em `<dados>/apps-pgids.json`. */
+  private grupos = new Map<number, GrupoGuardado>();
 
   constructor(private readonly o: OpcoesDoSupervisor) {
     this.faixa = o.faixa ?? [7740, 7799];
@@ -202,13 +230,29 @@ export class SupervisorDeProcessos {
     this.maxBytesDoLog = o.maxBytesDoLog ?? 5 * 1024 * 1024;
   }
 
+  /** Roda `f` na fila do app: uma operação por vez, na ordem em que chegaram. */
+  private naFila<T>(slug: string, f: () => Promise<T>): Promise<T> {
+    const antes = this.filas.get(slug) ?? Promise.resolve();
+    const agora = antes.then(f, f);
+    const fim = agora.catch(() => {});
+    this.filas.set(slug, fim);
+    void fim.then(() => {
+      if (this.filas.get(slug) === fim) this.filas.delete(slug);
+    });
+    return agora;
+  }
+
   // ------------------------------------------------------------------ definições
 
   /**
    * Põe (ou troca) a definição de um app. Devolve os processos que mudaram de um jeito que pede reiniciar (comando,
    * porta, saúde, pasta) e que estão ligados ou ligando. Os que saíram do manifesto são desligados e esquecidos.
    */
-  async configurar(def: DefinicaoDoApp): Promise<{ mudaram: string[] }> {
+  configurar(def: DefinicaoDoApp): Promise<{ mudaram: string[] }> {
+    return this.naFila(def.slug, () => this.configurarJa(def));
+  }
+
+  private async configurarJa(def: DefinicaoDoApp): Promise<{ mudaram: string[] }> {
     const app = this.apps.get(def.slug) ?? { slug: def.slug, pasta: def.pasta, procs: new Map<string, Vivo>() };
     this.apps.set(def.slug, app);
     const pastaMudou = app.pasta !== def.pasta;
@@ -237,13 +281,16 @@ export class SupervisorDeProcessos {
   }
 
   /** Desliga e esquece o app (excluído, ou deixou de ser de projeto). */
-  async remover(slug: string): Promise<void> {
-    const app = this.apps.get(slug);
-    if (!app) return;
-    await Promise.all([...app.procs.values()].map((v) => this.parar(slug, v)));
-    this.apps.delete(slug);
-    this.esquecerPortas(slug);
-    this.o.aoMudar?.(slug);
+  remover(slug: string): Promise<void> {
+    return this.naFila(slug, async () => {
+      const app = this.apps.get(slug);
+      if (!app) return;
+      // sai do mapa antes de parar: um religar agendado ou um ligar no meio confere e desiste
+      this.apps.delete(slug);
+      await Promise.all([...app.procs.values()].map((v) => this.parar(slug, v)));
+      this.esquecerPortas(slug);
+      this.o.aoMudar?.(slug);
+    });
   }
 
   conhece(slug: string): boolean {
@@ -360,7 +407,7 @@ export class SupervisorDeProcessos {
         mkdirSync(dirname(arq), { recursive: true });
         v.bytesDoLog = existsSync(arq) ? statSync(arq).size : 0;
       }
-      if (v.bytesDoLog + texto.length > this.maxBytesDoLog && v.bytesDoLog > 0) {
+      if (v.bytesDoLog + Buffer.byteLength(texto) > this.maxBytesDoLog && v.bytesDoLog > 0) {
         renameSync(arq, `${arq}.1`);
         v.bytesDoLog = 0;
       }
@@ -436,48 +483,54 @@ export class SupervisorDeProcessos {
   }
 
   /**
-   * Dá uma porta a cada processo `auto` do app que ainda não está rodando: a guardada, se está livre; senão, a primeira
-   * livre da faixa que nenhum outro processo guardou. Sem nenhuma livre, o processo fica sem porta (e vai a `erro`).
+   * Dá uma porta a cada processo `auto` do app que ainda não está rodando: a que ele já tinha (religar) ou a guardada,
+   * se está livre; senão, a primeira livre da faixa que nenhum outro processo guardou (acabando, uma guardada por quem
+   * não está rodando). Nunca a porta fixa de um app, nem a de quem está rodando ou ligando. Sem nenhuma, o processo
+   * fica sem porta (e vai a `erro`).
    */
   private atribuirPortas(app: AppVigiado): Promise<void> {
     const passo = this.filaDasPortas.then(async () => {
       const guardadas = this.portasDoArquivo();
       const reservadas = new Set(this.o.reservadas?.() ?? []);
-      // as portas que outros processos (deste e dos outros apps) usam ou guardaram
+      // as portas fixas de todos os apps conhecidos: nunca vão para um auto
+      const fixas = new Set<number>();
+      for (const a of this.apps.values()) for (const x of a.procs.values()) if (typeof x.def.porta === "number") fixas.add(x.def.porta);
+      // quem guardou cada porta (no arquivo e em memória)
       const tomadas = new Map<number, string>();
       for (const [s, porNome] of Object.entries(guardadas)) for (const [n, p] of Object.entries(porNome ?? {})) tomadas.set(p, `${s}/${n}`);
-      for (const a of this.apps.values()) for (const v of a.procs.values()) if (v.porta) tomadas.set(v.porta, `${a.slug}/${v.def.nome}`);
-      // as que estão de fato em uso (rodando, ou dadas agora a um processo deste app): essas nunca se repetem
-      const emUso = new Set<number>();
-      for (const a of this.apps.values()) for (const x of a.procs.values()) if (x.porta && (x.filho || x.relogio || x.estado === "ligando")) emUso.add(x.porta);
+      for (const a of this.apps.values()) for (const x of a.procs.values()) if (x.porta) tomadas.set(x.porta, `${a.slug}/${x.def.nome}`);
+      const ativo = (x: Vivo) => !!x.filho || !!x.relogio || x.estado === "ligando" || x.estado === "ligado";
+      const dentro = (p: number) => p >= this.faixa[0] && p <= this.faixa[1] && !reservadas.has(p) && !fixas.has(p);
       for (const v of app.procs.values()) {
         if (typeof v.def.porta === "number") {
           v.porta = v.def.porta;
-          emUso.add(v.porta);
           continue;
         }
-        if (v.filho && v.porta) continue; // rodando: fica com a que tem (já está em emUso)
+        if (v.filho && v.porta) continue; // rodando: fica com a que tem
         const eu = `${app.slug}/${v.def.nome}`;
-        const guardada = guardadas[app.slug]?.[v.def.nome];
-        const dentro = (p: number) => p >= this.faixa[0] && p <= this.faixa[1] && !reservadas.has(p);
-        if (guardada && dentro(guardada) && !emUso.has(guardada) && (tomadas.get(guardada) ?? eu) === eu && (await portaLivre(guardada))) {
-          v.porta = guardada;
-          tomadas.set(guardada, eu);
-          emUso.add(guardada);
-          continue;
+        // as portas em uso por OUTROS processos (rodando, ligando, esperando religar, ou dadas agora neste app)
+        const emUso = new Set<number>();
+        for (const a of this.apps.values()) for (const x of a.procs.values()) if (x !== v && x.porta && (ativo(x) || a === app)) emUso.add(x.porta);
+        const candidatas = [v.porta, guardadas[app.slug]?.[v.def.nome]].filter((p): p is number => typeof p === "number");
+        let escolhida: number | null = null;
+        for (const c of candidatas) {
+          if (dentro(c) && !emUso.has(c) && (tomadas.get(c) ?? eu) === eu && (await portaLivre(c))) {
+            escolhida = c;
+            break;
+          }
         }
-        v.porta = null;
         // primeiro as que ninguém guardou; acabando, as guardadas por processos que não estão rodando
         for (const livreDeGuarda of [true, false]) {
-          for (let p = this.faixa[0]; p <= this.faixa[1] && !v.porta; p++) {
-            if (!dentro(p) || emUso.has(p) || (livreDeGuarda && tomadas.has(p)) || tomadas.get(p) === eu) continue;
-            if (!(await portaLivre(p))) continue;
-            v.porta = p;
-            tomadas.set(p, eu);
-            emUso.add(p);
-            this.guardarPorta(app.slug, v.def.nome, p);
+          for (let p = this.faixa[0]; p <= this.faixa[1] && !escolhida; p++) {
+            if (!dentro(p) || emUso.has(p) || (livreDeGuarda && tomadas.has(p))) continue;
+            if (await portaLivre(p)) escolhida = p;
           }
-          if (v.porta) break;
+          if (escolhida) break;
+        }
+        v.porta = escolhida;
+        if (escolhida) {
+          tomadas.set(escolhida, eu);
+          this.guardarPorta(app.slug, v.def.nome, escolhida);
         }
       }
     });
@@ -485,14 +538,83 @@ export class SupervisorDeProcessos {
     return passo;
   }
 
+  // ------------------------------------------------------------------ os grupos vivos (contra os órfãos)
+
+  private arquivoDosGrupos() {
+    return join(this.o.pastaDeDados, "apps-pgids.json");
+  }
+
+  private gravarGrupos() {
+    try {
+      mkdirSync(this.o.pastaDeDados, { recursive: true });
+      writeFileSync(this.arquivoDosGrupos() + ".tmp", JSON.stringify([...this.grupos.values()], null, 2) + "\n");
+      renameSync(this.arquivoDosGrupos() + ".tmp", this.arquivoDosGrupos());
+    } catch {
+      /* sem disco: a limpeza da próxima subida não acha estes */
+    }
+  }
+
+  private guardarGrupo(pgid: number, slug: string, nome: string) {
+    this.grupos.set(pgid, { pgid, slug, nome, inicio: inicioDoProcesso(pgid) });
+    this.gravarGrupos();
+  }
+
+  private soltarGrupo(pgid: number) {
+    if (this.grupos.delete(pgid)) this.gravarGrupos();
+  }
+
+  /**
+   * Na subida da ponte, antes de ligar qualquer coisa: os grupos que uma ponte anterior deixou vivos (ela caiu, ou o
+   * fechar passou do prazo) são mortos. Só o grupo que ainda é o mesmo: com o líder vivo, o começo do processo tem de
+   * bater com o guardado; com o líder morto e o grupo vivo, o pgid não pode ter sido reusado (o sistema não reusa o
+   * número enquanto o grupo existe). Devolve os pgids mortos.
+   */
+  async limparOrfaos(): Promise<number[]> {
+    let lidos: GrupoGuardado[] = [];
+    try {
+      const v = JSON.parse(readFileSync(this.arquivoDosGrupos(), "utf8")) as unknown;
+      if (Array.isArray(v)) lidos = v.filter((x): x is GrupoGuardado => !!x && typeof x === "object" && Number.isInteger((x as GrupoGuardado).pgid) && (x as GrupoGuardado).pgid > 1);
+    } catch {
+      return [];
+    }
+    const mortos: number[] = [];
+    await Promise.all(
+      lidos.map(async (g) => {
+        if (this.grupos.has(g.pgid) || !grupoVivo(g.pgid)) return;
+        const agora = inicioDoProcesso(g.pgid);
+        const liderVivo = (() => {
+          try {
+            process.kill(g.pgid, 0);
+            return true;
+          } catch {
+            return false;
+          }
+        })();
+        if (liderVivo && (agora === null || agora !== g.inicio)) return; // outro processo com o mesmo número
+        await this.matarGrupo(g.pgid);
+        mortos.push(g.pgid);
+      }),
+    );
+    // o arquivo passa a ter só os desta ponte
+    this.gravarGrupos();
+    return mortos.sort((a, b) => a - b);
+  }
+
   // ------------------------------------------------------------------ ligar, desligar
 
   /** Liga um processo (ou todos) do app. Não espera ficar pronto: o estado chega por `aoMudar`. */
   async ligar(slug: string, processo?: string): Promise<void> {
-    const app = this.app(slug);
+    this.alvos(this.app(slug), processo); // o erro (app ou processo que não existe) sai aqui, antes da fila
+    return this.naFila(slug, () => this.ligarJa(slug, processo));
+  }
+
+  private async ligarJa(slug: string, processo?: string): Promise<void> {
+    const app = this.apps.get(slug);
+    if (!app || this.fechando) return;
     const alvos = this.alvos(app, processo);
     await this.atribuirPortas(app);
     for (const v of alvos) {
+      if (this.apps.get(slug) !== app || this.fechando) return;
       if (v.filho || v.relogio || v.estado === "ligando") continue; // já ligado, ligando ou esperando para religar
       v.quedas = [];
       v.religando = false;
@@ -501,22 +623,44 @@ export class SupervisorDeProcessos {
   }
 
   async desligar(slug: string, processo?: string): Promise<void> {
-    const app = this.app(slug);
-    await Promise.all(this.alvos(app, processo).map((v) => this.parar(slug, v)));
+    this.alvos(this.app(slug), processo);
+    return this.naFila(slug, async () => {
+      const app = this.apps.get(slug);
+      if (app) await Promise.all(this.alvos(app, processo).map((v) => this.parar(slug, v)));
+    });
   }
 
   async reiniciar(slug: string, processo?: string): Promise<void> {
-    await this.desligar(slug, processo);
-    await this.ligar(slug, processo);
+    this.alvos(this.app(slug), processo);
+    return this.naFila(slug, async () => {
+      const app = this.apps.get(slug);
+      if (!app) return;
+      await Promise.all(this.alvos(app, processo).map((v) => this.parar(slug, v)));
+      await this.ligarJa(slug, processo);
+    });
   }
 
-  /** Desliga todos os processos de todos os apps (a ponte saindo). */
+  /**
+   * Desliga todos os processos de todos os apps (a ponte saindo). Marca `fechando` antes: nada mais liga (nem um
+   * religar agendado), e para já, sem esperar a fila (um ligar no meio confere a marca e desiste).
+   */
   async desligarTudo(): Promise<void> {
-    await Promise.all([...this.apps.values()].flatMap((a) => [...a.procs.values()].map((v) => this.parar(a.slug, v))));
+    this.fechando = true;
+    const todos = () => [...this.apps.values()].flatMap((a) => [...a.procs.values()].map((v) => this.parar(a.slug, v)));
+    await Promise.all(todos());
+    // o que uma operação da fila ainda ligou no meio do caminho
+    await Promise.all([...this.filas.values()]);
+    await Promise.all(todos());
+    this.fechando = false;
   }
 
   private mudou(slug: string) {
     this.o.aoMudar?.(slug);
+  }
+
+  /** Esta tentativa de ligar ainda vale? (ninguém desligou, removeu o app nem fechou a ponte no meio) */
+  private vale(app: AppVigiado, v: Vivo, geracao: number): boolean {
+    return v.querLigado && !this.fechando && this.apps.get(app.slug) === app && v.geracao === geracao;
   }
 
   private async iniciar(app: AppVigiado, v: Vivo): Promise<void> {
@@ -527,6 +671,7 @@ export class SupervisorDeProcessos {
     v.erro = null;
     // já em `ligando` antes de qualquer espera: um segundo "ligar" no mesmo instante não abre outro processo
     v.estado = "ligando";
+    const geracao = ++v.geracao;
     const falhar = (motivo: string) => {
       v.estado = "erro";
       v.erro = motivo;
@@ -536,13 +681,26 @@ export class SupervisorDeProcessos {
       this.aviso(slug, v, motivo, "err");
       this.mudou(slug);
     };
+    const desistir = () => {
+      if (v.filho) return;
+      if (v.estado === "ligando") {
+        v.estado = "desligado";
+        v.erro = null;
+        v.desde = new Date().toISOString();
+        this.mudou(slug);
+      }
+    };
+    // a porta numa variável: nada que aconteça durante as esperas troca a deste início
+    const porta = v.porta;
     if (!existsSync(app.pasta)) return falhar(`A pasta do projeto não existe: ${app.pasta}.`);
-    if (!v.porta) return falhar(`Nenhuma porta livre na faixa ${this.faixa[0]}–${this.faixa[1]}.`);
-    if (!(await portaLivre(v.porta))) {
+    if (!porta) return falhar(`Nenhuma porta livre na faixa ${this.faixa[0]}–${this.faixa[1]}.`);
+    const livre = await portaLivre(porta);
+    if (!this.vale(app, v, geracao)) return desistir();
+    if (!livre) {
       return falhar(
         typeof v.def.porta === "number"
-          ? `A porta ${v.porta} já está em uso por outro programa. Libere a porta ou use porta: auto.`
-          : `A porta ${v.porta} ficou ocupada por outro programa. Tente de novo.`,
+          ? `A porta ${porta} já está em uso por outro programa. Libere a porta ou use porta: auto.`
+          : `A porta ${porta} ficou ocupada por outro programa. Tente de novo.`,
       );
     }
     const portas: Record<string, string> = {};
@@ -550,16 +708,14 @@ export class SupervisorDeProcessos {
     const env: NodeJS.ProcessEnv = {
       ...(this.o.env ?? process.env),
       ...portas,
-      PORT: String(v.porta),
+      PORT: String(porta),
       HOST,
       LIFEOS_APP: slug,
       LIFEOS_COFRE: this.o.raizDoCofre(),
     };
-    const geracao = ++v.geracao;
-    v.estado = "ligando";
     v.desde = new Date().toISOString();
     v.resto = { out: "", err: "" };
-    this.aviso(slug, v, `${v.religando ? "religando" : "ligando"} na porta ${v.porta}: ${v.def.comando}`);
+    this.aviso(slug, v, `${v.religando ? "religando" : "ligando"} na porta ${porta}: ${v.def.comando}`);
     let filho: ChildProcess;
     try {
       filho = spawn("bash", ["-lc", v.def.comando], { cwd: app.pasta, env, detached: true, stdio: ["ignore", "pipe", "pipe"] });
@@ -568,12 +724,14 @@ export class SupervisorDeProcessos {
     }
     v.filho = filho;
     v.pid = filho.pid ?? null;
+    if (v.pid) this.guardarGrupo(v.pid, slug, v.def.nome);
     let saiu: () => void = () => {};
     v.saida = new Promise<void>((r) => (saiu = r));
     filho.stdout?.on("data", (d: Buffer) => this.receber(slug, v, "out", d));
     filho.stderr?.on("data", (d: Buffer) => this.receber(slug, v, "err", d));
     filho.once("error", (e) => {
       if (geracao !== v.geracao) return;
+      if (v.pid) this.soltarGrupo(v.pid);
       v.filho = null;
       v.pid = null;
       saiu();
@@ -584,14 +742,19 @@ export class SupervisorDeProcessos {
       this.aoSair(app, v, geracao, codigo, sinal);
     });
     this.mudou(slug);
-    void this.sondar(app, v, geracao);
+    this.sondar(app, v, geracao, porta).catch((e) => {
+      // uma falha na sonda nunca derruba a ponte: vira o erro do processo
+      if (geracao !== v.geracao) return;
+      v.erro = `A ponte não conseguiu conferir se o processo ficou pronto: ${e instanceof Error ? e.message : String(e)}.`;
+      this.aviso(slug, v, v.erro, "err");
+      this.mudou(slug);
+    });
   }
 
   /** Sonda a prontidão até ficar pronto, sair, ou estourar o prazo. */
-  private async sondar(app: AppVigiado, v: Vivo, geracao: number) {
+  private async sondar(app: AppVigiado, v: Vivo, geracao: number, porta: number) {
     const fim = Date.now() + this.prazoDePronto;
     while (geracao === v.geracao && v.filho && v.estado === "ligando") {
-      const porta = v.porta!;
       const pronto = v.def.saude ? await saudeResponde(porta, v.def.saude) : await aceitaConexao(porta);
       if (geracao !== v.geracao || !v.filho || v.estado !== "ligando") return;
       if (pronto) {
@@ -620,9 +783,12 @@ export class SupervisorDeProcessos {
   private aoSair(app: AppVigiado, v: Vivo, geracao: number, codigo: number | null, sinal: NodeJS.Signals | null) {
     if (geracao !== v.geracao) return;
     const slug = app.slug;
+    const pid = v.pid;
     v.filho = null;
     v.pid = null;
     this.esvaziar(slug, v);
+    // o líder saiu: o que sobrou do grupo (um filho em segundo plano) morre antes de qualquer religar
+    const restos = pid ? (grupoVivo(pid) ? this.matarGrupo(pid) : (this.soltarGrupo(pid), Promise.resolve())) : Promise.resolve();
     const como = sinal ? `pelo sinal ${sinal}` : `com o código ${codigo ?? "?"}`;
     if (!v.querLigado) {
       // desligar pedido (ou o prazo de prontidão, que já pôs o erro)
@@ -665,12 +831,20 @@ export class SupervisorDeProcessos {
     v.desde = new Date().toISOString();
     this.aviso(slug, v, v.erro, "err");
     this.mudou(slug);
-    v.relogio = setTimeout(() => {
-      v.relogio = null;
-      if (!v.querLigado || this.apps.get(slug) !== app) return;
-      void this.atribuirPortas(app).then(() => this.iniciar(app, v));
+    const relogio = setTimeout(() => {
+      // na fila do app: um desligar, remover ou fechar que chegou antes vence
+      void this.naFila(slug, async () => {
+        if (v.relogio !== relogio) return;
+        v.relogio = null;
+        await restos;
+        if (!v.querLigado || this.fechando || this.apps.get(slug) !== app) return;
+        await this.atribuirPortas(app);
+        if (!v.querLigado || this.fechando || this.apps.get(slug) !== app) return;
+        await this.iniciar(app, v);
+      }).catch(() => {});
     }, espera);
-    v.relogio.unref?.();
+    relogio.unref?.();
+    v.relogio = relogio;
   }
 
   /** Desliga um processo: cancela o religar e mata o grupo. */
@@ -696,17 +870,22 @@ export class SupervisorDeProcessos {
   /** SIGTERM no grupo; depois de `esperaDoKill`, SIGKILL. Espera o processo e o grupo acabarem. */
   private async matar(v: Vivo): Promise<void> {
     const pid = v.pid ?? v.filho?.pid;
-    const saida = v.saida ?? Promise.resolve();
     if (!pid) return;
+    await this.matarGrupo(pid, v.saida ?? undefined);
+  }
+
+  /** Mata um grupo (TERM, depois KILL) e espera acabar; com `saida`, espera também o líder sair. */
+  private async matarGrupo(pid: number, saida?: Promise<void>): Promise<void> {
+    let acabou = !saida;
+    void saida?.then(() => (acabou = true));
     sinalizarGrupo(pid, "SIGTERM");
     const fim = Date.now() + this.esperaDoKill;
-    let acabou = false;
-    void saida.then(() => (acabou = true));
     while (Date.now() < fim && (!acabou || grupoVivo(pid))) await dormir(50);
     if (!acabou || grupoVivo(pid)) {
       sinalizarGrupo(pid, "SIGKILL");
       const fim2 = Date.now() + 2000;
       while (Date.now() < fim2 && (!acabou || grupoVivo(pid))) await dormir(50);
     }
+    if (!grupoVivo(pid)) this.soltarGrupo(pid);
   }
 }

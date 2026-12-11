@@ -3,7 +3,8 @@ import { join } from "node:path";
 
 /**
  * Ajuda dos testes dos apps de projeto (docs/apps-projeto.md): um servidor node minúsculo de verdade e um ngrok de
- * mentira. Portas: o supervisor usa 8840–8849, a API 8850–8859 (nunca 7730, 8730, 8765, 8791 nem 5173).
+ * mentira. Portas: o supervisor usa 8840–8849, a API 8850–8859, as correções da revisão 8860–8869 (nunca 7730, 8730,
+ * 8765, 8791 nem 5173).
  */
 
 /** O servidor do app: responde o ambiente em JSON; `/morrer` sai com 1; `/saude` responde `SAUDE` (padrão 200). */
@@ -53,18 +54,20 @@ const args = process.argv.slice(2);
 if (args[0] === "config" && args[1] === "check") { console.log("Valid configuration file at ${config}"); process.exit(0); }
 if (args[0] === "http") {
   require("node:fs").writeFileSync(${JSON.stringify(join(pasta, "args.json"))}, JSON.stringify(args));
+  require("node:fs").appendFileSync(${JSON.stringify(join(pasta, "pids"))}, process.pid + "\\n");
+  const espera = Number(process.env.NGROK_FALSO_ESPERA || 100);
   console.log(JSON.stringify({ lvl: "info", msg: "starting web service", obj: "web" }));
   ${
     modo === "falha"
       ? `console.log(JSON.stringify({ lvl: "eror", msg: "session closed", err: "ERR_NGROK_108: Your account is limited to 1 simultaneous ngrok agent sessions." })); process.exit(1);`
       : `const i = args.indexOf("--url"); const url = i >= 0 ? args[i + 1] : "https://abc123.ngrok-free.app";
-  setTimeout(() => console.log(JSON.stringify({ lvl: "info", msg: "started tunnel", obj: "tunnels", name: "command_line", addr: "http://" + args[1], url })), 100);
+  setTimeout(() => console.log(JSON.stringify({ lvl: "info", msg: "started tunnel", obj: "tunnels", name: "command_line", addr: "http://" + args[1], url })), espera);
   setInterval(() => {}, 1000);`
   }
 }
 `;
   writeFileSync(bin, script, { mode: 0o755 });
-  return { bin, config, args: join(pasta, "args.json") };
+  return { bin, config, args: join(pasta, "args.json"), pids: join(pasta, "pids") };
 }
 
 export async function esperar(cond: () => boolean | Promise<boolean>, ms = 15000, passo = 50): Promise<void> {
@@ -83,5 +86,15 @@ export async function pegar(url: string): Promise<{ status: number; corpo: any }
     return { status: r.status, corpo: JSON.parse(t) };
   } catch {
     return { status: r.status, corpo: t };
+  }
+}
+
+/** O processo está vivo? */
+export function vivo(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
   }
 }
