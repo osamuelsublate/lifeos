@@ -45,6 +45,8 @@ interface Tunel extends SituacaoDoTunel {
   porta: number;
   dominio?: string;
   geracao: number;
+  /** Quantos `desligar` já houve: um `ligar` que entrou na fila antes de um deles desiste. */
+  desligados: number;
 }
 
 export const COMO_INSTALAR =
@@ -167,7 +169,7 @@ export class GerenteDeTuneis {
   private registro(slug: string): Tunel {
     let t = this.tuneis.get(slug);
     if (!t) {
-      t = { estado: "desligado", url: null, erro: null, filho: null, saida: null, porta: 0, geracao: 0 };
+      t = { estado: "desligado", url: null, erro: null, filho: null, saida: null, porta: 0, geracao: 0, desligados: 0 };
       this.tuneis.set(slug, t);
     }
     return t;
@@ -188,11 +190,15 @@ export class GerenteDeTuneis {
    * devolve o que está. Um `desligar` no meio vence: o ngrok que este `ligar` abriu morre.
    */
   ligar(slug: string, porta: number, dominio?: string): Promise<SituacaoDoTunel> {
-    return this.naFila(slug, () => this.ligarJa(slug, porta, dominio));
+    // quantos desligar já houve quando este ligar entrou na fila: um desligar depois dele vence, mesmo esperando
+    const desligados = this.registro(slug).desligados;
+    return this.naFila(slug, () => this.ligarJa(slug, porta, dominio, desligados));
   }
 
-  private async ligarJa(slug: string, porta: number, dominio?: string): Promise<SituacaoDoTunel> {
-    const t = this.registro(slug);
+  private async ligarJa(slug: string, porta: number, dominio: string | undefined, desligados: number): Promise<SituacaoDoTunel> {
+    // o app foi removido enquanto este ligar esperava a fila: não recria nada
+    const t = this.tuneis.get(slug);
+    if (!t || t.desligados !== desligados) return this.estado(slug);
     if (t.filho && t.porta === porta && t.dominio === dominio && t.estado === "ligado") return this.estado(slug);
     // a geração deste ligar, lida no começo: se mudar depois de uma espera (desligar, outro ligar), este desiste
     const geracao = ++t.geracao;
@@ -287,6 +293,7 @@ export class GerenteDeTuneis {
     if (!t) return this.estado(slug);
     const mudar = t.estado !== "desligado";
     t.geracao++;
+    t.desligados++;
     t.estado = "desligado";
     t.url = null;
     t.erro = null;
@@ -309,6 +316,8 @@ export class GerenteDeTuneis {
   async remover(slug: string): Promise<void> {
     await this.desligar(slug);
     await (this.filas.get(slug) ?? Promise.resolve());
+    // o que entrou na fila enquanto esperava também cai
+    await this.desligar(slug);
     this.tuneis.delete(slug);
   }
 

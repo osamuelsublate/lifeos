@@ -246,6 +246,7 @@ export function criarServicoProjetos(ctx: Contexto, o: OpcoesDosProjetos = {}) {
     } catch {
       return [];
     }
+    if (supervisor.fechado) return [];
     // o que uma ponte anterior deixou vivo (caiu, ou o fechar passou do prazo) morre antes de ligar de novo
     await supervisor.limparOrfaos();
     const ligados: string[] = [];

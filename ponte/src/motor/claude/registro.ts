@@ -180,11 +180,15 @@ export class RegistroDoMotor {
     const fora = !!(antes?.fora || m.fora || m.conector);
     if (antes && !!antes.conector === conector && !!antes.fora === fora) return;
     d.marcas = { ...(d.marcas ?? {}), [id]: { ...(conector ? { conector } : {}), ...(fora ? { fora } : {}), em: new Date().toISOString() } };
-    const chaves = Object.keys(d.marcas);
-    if (chaves.length > MAX_SESSOES) {
+    // o limite corta primeiro as marcas só de web; uma de conector só sai com o limite bem maior (uma conversa antiga
+    // retomada continua com o e-mail no contexto)
+    for (const [so, max] of [[(k: string) => !d.marcas![k]!.conector, MAX_SESSOES], [() => true, MAX_SESSOES * 10]] as const) {
+      const chaves = Object.keys(d.marcas).filter(so);
+      const sobra = Object.keys(d.marcas).length - max;
+      if (sobra <= 0) continue;
       chaves
         .sort((x, y) => (d.marcas![x]!.em < d.marcas![y]!.em ? -1 : 1))
-        .slice(0, chaves.length - MAX_SESSOES)
+        .slice(0, sobra)
         .forEach((k) => delete d.marcas![k]);
     }
     this.salvar();

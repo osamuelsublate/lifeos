@@ -117,8 +117,11 @@ export function leConteudoDeConector(ferramenta: string, entrada: Record<string,
   }
   if (rel === null) return false;
   if (CONTEUDO_DE_CONECTOR.some((x) => x.test(rel))) return true;
+  if (ferramenta !== "Grep") return false;
+  // a pasta logo acima dos espelhos (`email/`, `agenda/`); o cofre inteiro não marca
+  if (/^(email|agenda)\/?$/i.test(rel)) return true;
   // o `glob` do Grep que nomeia um espelho (`email/espelho/**`, `**/triagem-*.md`)
-  return ferramenta === "Grep" && typeof entrada.glob === "string" && NO_GLOB.test(entrada.glob);
+  return typeof entrada.glob === "string" && NO_GLOB.test(entrada.glob);
 }
 
 /** O que esta execução nunca usa, antes de qualquer coluna. `null` = nada a objetar. */

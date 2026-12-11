@@ -187,8 +187,9 @@ O que a ponte implementou e os pontos em que precisou fixar ou ajustar o contrat
 - **A trava contra a injeção** também segura, depois de ler um conector, `mcp__lifeos__app_registrar` e
   `mcp__lifeos__app_tunel` (registrar um app liga um comando; o túnel põe um processo na internet), além do `Bash` e
   da leitura e da escrita fora do cofre. Ler o espelho de um conector no cofre (`email/espelho/`, `email/triagem-*`,
-  `email/rascunhos/`, `agenda/espelho/`; um `Read` ou `Grep` que aponta para eles, pelo caminho ou pelo `glob`) conta
-  como ler o conector, e os recursos de MCP também; um `Grep` no cofre inteiro, não. A marca é da sessão
+  `email/rascunhos/`, `agenda/espelho/`; um `Read` ou `Grep` que aponta para eles, pelo caminho ou pelo `glob`, ou um
+  `Grep` em `email/` ou `agenda/`) conta como ler o conector, e os recursos de MCP também; um `Grep` no cofre inteiro,
+  não. A marca é da sessão
   do Claude: a mensagem seguinte da mesma conversa (`resume`) herda (revisão de 11/12).
 - **CSP**: `frame-src` lista a origem dos artefatos e só as portas dos apps de projeto (a faixa `LIFEOS_APPS_PORTAS` e
   as portas fixas dos manifestos), calculadas a cada pedido do `index.html`; nunca `127.0.0.1:*`. Um app novo com

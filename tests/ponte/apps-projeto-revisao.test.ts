@@ -212,6 +212,75 @@ describe("revisão: achados do teste de ponta a ponta", () => {
   });
 });
 
+describe("segunda revisão", () => {
+  it("ligar o app inteiro com a porta de um processo trocada: o irmão que já rodava reinicia (1)", async () => {
+    const { createServer } = await import("node:net");
+    const s = novo();
+    await s.configurar(app("inteiro", [web(), { nome: "api", comando: comandoDoServidor(), porta: "auto", principal: false, caminho: "/" }]));
+    await s.ligar("inteiro");
+    await esperar(() => s.estado("inteiro").every((p) => p.estado === "ligado"));
+    const portaDaApi = proc(s, "inteiro", "api").porta!;
+    const pidDoWeb = proc(s, "inteiro").pid;
+    await s.desligar("inteiro", "api");
+    const intruso = createServer();
+    await new Promise<void>((r) => intruso.listen(portaDaApi, "127.0.0.1", () => r()));
+    try {
+      await s.ligar("inteiro"); // o app inteiro: o web já rodava
+      await esperar(() => s.estado("inteiro").every((p) => p.estado === "ligado") && proc(s, "inteiro").pid !== pidDoWeb, 8000);
+      expect((await pegar(proc(s, "inteiro").url!)).corpo.env.PORTA_API).toBe(String(proc(s, "inteiro", "api").porta));
+    } finally {
+      await new Promise((r) => intruso.close(r));
+    }
+  });
+
+  it("mudar a porta fixa no manifesto reinicia os irmãos com o PORTA_<NOME> novo (2)", async () => {
+    const s = novo();
+    const api = (porta: number) => ({ nome: "api", comando: comandoDoServidor(), porta, principal: false, caminho: "/" });
+    await s.configurar(app("fixa2", [web(), api(8867)]));
+    await s.ligar("fixa2");
+    await esperar(() => s.estado("fixa2").every((p) => p.estado === "ligado"));
+    const pidDoWeb = proc(s, "fixa2").pid;
+    expect((await s.configurar(app("fixa2", [web(), api(8868)]))).mudaram).toEqual(["api"]);
+    await s.reiniciar("fixa2", "api");
+    await esperar(() => s.estado("fixa2").every((p) => p.estado === "ligado") && proc(s, "fixa2").pid !== pidDoWeb, 8000);
+    expect((await pegar(proc(s, "fixa2").url!)).corpo.env.PORTA_API).toBe("8868");
+  });
+
+  it("depois de desligarTudo (a ponte saindo), nada liga mais (3)", async () => {
+    const s = novo();
+    await s.configurar(app("fechado", [web()]));
+    await s.desligarTudo();
+    await s.ligar("fechado");
+    await new Promise((r) => setTimeout(r, 300));
+    expect(proc(s, "fechado").estado).toBe("desligado");
+    expect(s.fechado).toBe(true);
+  });
+
+  it("túnel: ligar, ligar, desligar → nenhum ngrok fica (4); remover no meio do ligar não deixa ngrok (5)", async () => {
+    const f = ngrokFalso(join(raiz, "ngrok-segunda"));
+    const g = new GerenteDeTuneis({ env: { PATH: "", HOME: raiz, LIFEOS_NGROK: f.bin, NGROK_FALSO_ESPERA: "400" }, prazoMs: 5000 });
+    const pids = () => (existsSync(f.pids) ? readFileSync(f.pids, "utf8").trim().split("\n").filter(Boolean).map(Number) : []);
+    const l1 = g.ligar("app", 8869);
+    const l2 = g.ligar("app", 8869);
+    await esperar(() => pids().length === 1);
+    await g.desligar("app");
+    const [r1, r2] = await Promise.all([l1, l2]);
+    expect(r1.estado).toBe("desligado");
+    expect(r2.estado).toBe("desligado");
+    expect(g.estado("app").estado).toBe("desligado");
+    await new Promise((r) => setTimeout(r, 300));
+    expect(pids()).toHaveLength(1);
+    await esperar(() => pids().every((p) => !vivo(p)), 4000);
+
+    const l3 = g.ligar("outro", 8868);
+    await esperar(() => pids().length === 2);
+    await g.remover("outro");
+    await l3;
+    await esperar(() => pids().every((p) => !vivo(p)), 4000);
+    expect(g.estado("outro").estado).toBe("desligado");
+  });
+});
+
 describe("revisão: o túnel (ALTA 3)", () => {
   it("dois ligar juntos sobem um ngrok só; desligar no meio do ligar não deixa ngrok vivo", async () => {
     const f = ngrokFalso(join(raiz, "ngrok-corrida"));

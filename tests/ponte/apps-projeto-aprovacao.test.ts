@@ -107,7 +107,10 @@ describe("o que conta como ler um conector (revisão)", () => {
     for (const c of ["email/CLAUDE.md", "email/tom-pessoal.md", "ideias/a.md", "agenda/CLAUDE.md"]) expect(leConteudoDeConector("Read", { file_path: join(raiz, c) }, raiz), c).toBe(false);
     // o Grep só marca quando aponta para um espelho (o caminho ou o glob); no cofre inteiro, não (zero barreira)
     expect(leConteudoDeConector("Grep", { pattern: "x" }, raiz)).toBe(false);
-    expect(leConteudoDeConector("Grep", { pattern: "x", path: join(raiz, "email") }, raiz)).toBe(false);
+    // a pasta logo acima dos espelhos (email/, agenda/) marca; o cofre inteiro, não
+    expect(leConteudoDeConector("Grep", { pattern: "x", path: join(raiz, "email") }, raiz)).toBe(true);
+    expect(leConteudoDeConector("Grep", { pattern: "x", path: join(raiz, "agenda/") }, raiz)).toBe(true);
+    expect(leConteudoDeConector("Grep", { pattern: "x", path: raiz }, raiz)).toBe(false);
     expect(leConteudoDeConector("Grep", { pattern: "x", path: join(raiz, "email/espelho") }, raiz)).toBe(true);
     expect(leConteudoDeConector("Grep", { pattern: "x", path: join(raiz, "agenda/espelho/2026-12.json") }, raiz)).toBe(true);
     expect(leConteudoDeConector("Grep", { pattern: "x", glob: "email/espelho/**" }, raiz)).toBe(true);
@@ -224,5 +227,15 @@ describe("a marca de ler um conector vale para a conversa (revisão: o chat reto
     decisoes.length = 0;
     expect((await rodar(m2, "sessao-b")).leuDeConector).toBeFalsy();
     rmSync(dados, { recursive: true, force: true });
+  });
+});
+
+describe("as marcas de sessão (segunda revisão, 7)", () => {
+  it("a marca de conector não sai pelo limite de sessões", async () => {
+    const { RegistroDoMotor } = await import("../../ponte/src/motor/claude/registro.ts");
+    const r = new RegistroDoMotor(null);
+    r.marcar("velha", { conector: true });
+    for (let i = 0; i < 700; i++) r.marcar(`s${i}`, { fora: true });
+    expect(r.marcas("velha")).toEqual({ conector: true, fora: true });
   });
 });

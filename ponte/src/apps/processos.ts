@@ -228,8 +228,13 @@ export class SupervisorDeProcessos {
   private filaDasPortas: Promise<unknown> = Promise.resolve();
   /** Uma operação por app de cada vez (ligar, desligar, reiniciar, configurar, remover, religar). */
   private filas = new Map<string, Promise<unknown>>();
-  /** A ponte está saindo: nada mais liga. */
+  /** A ponte está saindo: nada mais liga (nem depois: a marca não volta). */
   private fechando = false;
+
+  /** O supervisor já desligou tudo (a ponte saiu): ligar não faz nada. */
+  get fechado(): boolean {
+    return this.fechando;
+  }
   /** Os grupos vivos (pgid → quem), espelhados em `<dados>/apps-pgids.json`. */
   private grupos = new Map<number, GrupoGuardado>();
 
@@ -533,6 +538,9 @@ export class SupervisorDeProcessos {
       const dentro = (p: number) => p >= this.faixa[0] && p <= this.faixa[1] && !reservadas.has(p) && !fixas.has(p);
       for (const v of app.procs.values()) {
         if (typeof v.def.porta === "number") {
+          // a porta fixa mudou no manifesto (ou era auto): os irmãos têm o PORTA_<NOME> velho
+          const antes = v.porta ?? guardadas[app.slug]?.[v.def.nome] ?? null;
+          if (antes !== null && antes !== v.def.porta) mudaram.push(v);
           v.porta = v.def.porta;
           continue;
         }
@@ -648,14 +656,17 @@ export class SupervisorDeProcessos {
     if (!app || this.fechando) return;
     const alvos = this.alvos(app, processo);
     const mudaram = await this.atribuirPortas(app);
+    // os que este laço ligou já nascem com o ambiente novo; um alvo que já rodava pode precisar reiniciar
+    const ligados = new Set<Vivo>();
     for (const v of alvos) {
       if (this.apps.get(slug) !== app || this.fechando) return;
       if (v.filho || v.relogio || v.estado === "ligando") continue; // já ligado, ligando ou esperando para religar
       v.quedas = [];
       v.religando = false;
       await this.iniciar(app, v);
+      ligados.add(v);
     }
-    await this.reiniciarIrmaos(app, mudaram, new Set(alvos));
+    await this.reiniciarIrmaos(app, mudaram, ligados);
   }
 
   /**
@@ -705,7 +716,7 @@ export class SupervisorDeProcessos {
     // o que uma operação da fila ainda ligou no meio do caminho
     await Promise.all([...this.filas.values()]);
     await Promise.all(todos());
-    this.fechando = false;
+    // `fechando` fica: a ponte saiu, e um ligar (ou a subida) que chegue depois não liga nada
   }
 
   private mudou(slug: string) {
