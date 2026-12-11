@@ -15,6 +15,8 @@ export const appDoManifesto = (m) => ({
   skills: m.skills?.length ? m.skills : [m.skill], notas: m.notas ?? null, manifesto: m,
   // a tela e o widget desenhados pelo Claude (docs/apps-vista.md): `vista.html` e `widget.html` do app
   vista: !!m.vista, widgetVista: !!(m.widget_vista ?? m.widgetVista),
+  // o app de projeto (docs/apps-projeto.md): o estado dos processos e do túnel; `null` num app de notas
+  projeto: m.projeto && typeof m.projeto === 'object' ? m.projeto : null,
 });
 
 // apps fixados no menu principal (entram antes da aba Apps). Com a ponte, a lista mora nas preferências

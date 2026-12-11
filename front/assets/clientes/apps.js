@@ -4,12 +4,17 @@
 // da pasta de um app (`muda` nota), a tela é buscada de novo.
 //
 // Sem a ponte, os apps são os de exemplo (Finanças e Treino, `dados/apps-exemplo.js`), como no protótipo.
+//
+// Um app de projeto (docs/apps-projeto.md) traz `projeto` (o estado dos processos e do túnel; `null` nos apps de
+// notas). O estado mais novo de cada um fica em `PROJETOS`: chega na lista, na tela, na resposta de cada botão e no SSE
+// `app-projeto` `{ slug, projeto }`; quem desenha ouve `muda` de `apps` com `op: 'projeto'`.
 import { loja } from '../loja.js';
 import { ponte } from '../ponte.js';
 import { APPS, appDoManifesto } from '../paginas/_apps.js';
 import { INSTALADOS, EXEMPLO } from '../dados/apps.js';
 
 const TELAS = new Map(); // slug → { estado: 'carregando' | 'pronto' | 'erro', dado, erro, promessa }
+const PROJETOS = new Map(); // slug → o `projeto` mais novo (processos, túnel, ngrok)
 export const INVALIDOS = [];
 /** Os slugs criados nesta visita (a etiqueta "novo"). */
 const NOVOS = new Set();
@@ -17,7 +22,8 @@ const NOVOS = new Set();
 /** Troca a lista dos apps (no lugar: quem importou `APPS` continua vendo a mesma lista). */
 function porLista(manifestos) {
   const antes = new Set(APPS.map((a) => a.id));
-  APPS.splice(0, APPS.length, ...manifestos.map((m) => ({ ...appDoManifesto(m), novo: NOVOS.has(m.slug) })));
+  for (const m of manifestos) if (m?.slug && m.projeto && typeof m.projeto === 'object') PROJETOS.set(m.slug, m.projeto);
+  APPS.splice(0, APPS.length, ...manifestos.map((m) => ({ ...appDoManifesto(m), novo: NOVOS.has(m.slug), projeto: PROJETOS.get(m.slug) || null })));
   for (const k of Object.keys(INSTALADOS)) if (!APPS.some((a) => a.id === k)) delete INSTALADOS[k];
   for (const m of manifestos) INSTALADOS[m.slug] = { ...(INSTALADOS[m.slug] || {}), pasta: m.pasta, skills: m.skills?.length ? m.skills : [m.skill], dominio: dominioDe(m.categoria), notas: m.notas ?? 0, entrevista: m.combinado || null };
   return APPS.filter((a) => !antes.has(a.id));
@@ -48,6 +54,8 @@ if (ponte.ligada) {
     if (m?.recurso !== 'nota' || typeof m.id !== 'string') return;
     for (const a of APPS) if (a.pasta && m.id.startsWith(a.pasta)) esquecer(a.id);
   });
+  // um processo (ou o túnel) de um app de projeto mudou de estado
+  ponte.em('app-projeto', (d) => { if (d && typeof d.slug === 'string') aplicarProjeto(d.slug, d.projeto); });
 } else {
   porLista(EXEMPLO.map((x) => x.manifesto));
 }
@@ -85,7 +93,7 @@ export function telaDoApp(slug) {
 function carregarTela(slug) {
   const velho = TELAS.get(slug);
   const t = { estado: velho?.dado ? 'pronto' : 'carregando', dado: velho?.dado || null, erro: null };
-  t.promessa = ponte.get(`/api/apps/${encodeURIComponent(slug)}`).then((d) => { t.estado = 'pronto'; t.dado = d; t.erro = null; }, (e) => { t.estado = 'erro'; t.erro = e.message; t.status = e.status; })
+  t.promessa = ponte.get(`/api/apps/${encodeURIComponent(slug)}`).then((d) => { t.estado = 'pronto'; t.dado = d; t.erro = null; if (d?.projeto && typeof d.projeto === 'object') guardarProjeto(slug, d.projeto); }, (e) => { t.estado = 'erro'; t.erro = e.message; t.status = e.status; })
     .finally(() => { if (t.velha && TELAS.get(slug) === t) { t.velha = false; carregarTela(slug); } else loja.avisar('muda', { recurso: 'apps', id: slug, op: 'tela' }); });
   TELAS.set(slug, t);
   return t;
@@ -110,3 +118,54 @@ export async function fixarNaPonte(slug, fixado) {
 }
 
 export const ligada = () => ponte.ligada;
+
+// ------------------------------------------------------------------ apps de projeto (docs/apps-projeto.md)
+/** O estado mais novo do projeto de um app (ou `null`: um app de notas). */
+export const projetoDe = (slug) => PROJETOS.get(slug) || null;
+
+/** Guarda sem avisar (a lista e a tela trazem o estado junto). */
+function guardarProjeto(slug, p) {
+  if (!p || typeof p !== 'object') return;
+  PROJETOS.set(slug, p);
+  const a = APPS.find((x) => x.id === slug); if (a) a.projeto = p;
+}
+
+/** Um estado novo (SSE ou resposta de um botão): guarda e avisa quem desenha (a tela, a lista, o widget). */
+export function aplicarProjeto(slug, p) {
+  if (!p || typeof p !== 'object') return;
+  guardarProjeto(slug, p);
+  const t = TELAS.get(slug); if (t?.dado) t.dado = { ...t.dado, projeto: p };
+  loja.avisar('muda', { recurso: 'apps', id: slug, op: 'projeto' });
+}
+
+const rotaDoProjeto = (slug, resto) => `/api/apps/${encodeURIComponent(slug)}/projeto/${resto}`;
+
+/** Ligar, desligar ou reiniciar (o app inteiro, ou só `processo`). Devolve o `projeto` novo, já aplicado. */
+export async function acaoNoProjeto(slug, acao, processo = null) {
+  if (!['ligar', 'desligar', 'reiniciar'].includes(acao)) throw new Error('Ação desconhecida.');
+  const p = await ponte.post(rotaDoProjeto(slug, acao), processo ? { processo } : {});
+  aplicarProjeto(slug, p);
+  return p;
+}
+
+/** Liga ou desliga o túnel (ngrok). Devolve o `projeto` novo, já aplicado. */
+export async function tunelDoProjeto(slug, ligar) {
+  const p = await ponte.post(rotaDoProjeto(slug, 'tunel'), { ligar: !!ligar });
+  aplicarProjeto(slug, p);
+  return p;
+}
+
+/** As últimas linhas do log (de um processo, ou de todos): `[{ t, processo, fluxo: 'out' | 'err', texto }]`. */
+export async function logsDoProjeto(slug, { processo = null, linhas = 200 } = {}) {
+  const q = new URLSearchParams({ linhas: String(linhas) });
+  if (processo) q.set('processo', processo);
+  const r = await ponte.get(`${rotaDoProjeto(slug, 'logs')}?${q}`);
+  return Array.isArray(r?.linhas) ? r.linhas : [];
+}
+
+/** Pede o estado de novo à ponte (o "Conferir de novo" depois de instalar o ngrok). */
+export async function conferirProjeto(slug) {
+  const d = await ponte.get(`/api/apps/${encodeURIComponent(slug)}`);
+  if (d?.projeto) aplicarProjeto(slug, d.projeto);
+  return d?.projeto || null;
+}
