@@ -18,7 +18,7 @@ describe.skipIf(process.env.LIFEOS_TESTE_REAL !== "1")("motor-claude: fumaça co
     const dados = mkdtempSync(join(tmpdir(), "lifeos-real-dados-"));
     writeFileSync(join(cofre, "CLAUDE.md"), "# Cofre de teste\n\nResponda curto, em português.\n");
     try {
-      const config = lerConfig({ LIFEOS_COFRE: cofre, LIFEOS_DADOS: dados, LIFEOS_CONFIG: dados, LIFEOS_PORTA: "7782" });
+      const config = lerConfig({ LIFEOS_COFRE: cofre, LIFEOS_DADOS: dados, LIFEOS_CONFIG: dados, LIFEOS_PORTA: "9382" });
       const motor = new MotorClaude({ ctx: { config, servicos: new Map() }, arquivoDeEstado: null });
       const ex: ExecucaoEmCurso = {
         execucao: { id: "real-1", titulo: "Fumaça", fluxo: "pedido avulso", origem: "voce", gatilho: "você", modelo: "haiku", estado: "rodando", inicio: Date.now(), fim: null, custo: 0, tokens: 0, arquivos: [], etapas: [], teto: 0.05 },

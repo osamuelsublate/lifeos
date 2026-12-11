@@ -4,7 +4,7 @@ import { esperarQue, etapa, ponteDeTeste, type Ponte } from "./execucoes-ajuda.t
 // Perguntas do Claude ao usuário (prompt §6.7): no chat num pedido seu; em Aprovações numa rotina.
 let p: Ponte;
 beforeAll(async () => {
-  p = await ponteDeTeste({ porta: 7779 });
+  p = await ponteDeTeste({ porta: 9379 });
 });
 afterAll(() => p.fechar());
 

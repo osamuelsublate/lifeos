@@ -37,7 +37,7 @@ function umaChamada(nome: string, entrada: Record<string, unknown>): FuncaoQuery
 
 let p: Ponte;
 beforeEach(async () => {
-  p = await ponteDeTeste({ porta: 7780 });
+  p = await ponteDeTeste({ porta: 9380 });
 });
 afterEach(() => p.fechar());
 

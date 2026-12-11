@@ -7,9 +7,9 @@ import { lerConfig } from "../../ponte/src/nucleo/config.ts";
 import type { EventoGlobal, Mudanca } from "../../ponte/src/nucleo/eventos.ts";
 import { criarServidor } from "../../ponte/src/servidor.ts";
 
-/** Ajuda dos testes da frente cofre: uma ponte com um cofre temporário, na faixa de portas 7750–7759. */
+/** Ajuda dos testes da frente cofre: uma ponte com um cofre temporário, na faixa de portas 9350–9359. */
 
-export const PORTA = 7750;
+export const PORTA = 9350;
 export const TOKEN = "t".repeat(64);
 
 export const pastaTemporaria = (nome = "cofre") => mkdtempSync(join(tmpdir(), `lifeos-${nome}-`));

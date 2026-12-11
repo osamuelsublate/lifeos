@@ -23,7 +23,7 @@ beforeEach(() => {
     pastas.push(d);
     return d;
   };
-  config = lerConfig({ LIFEOS_PORTA: "7781", LIFEOS_COFRE: tmp("lifeos-cofre-"), LIFEOS_DADOS: tmp("lifeos-dados-"), LIFEOS_CONFIG: tmp("lifeos-config-"), LIFEOS_MOTOR: "simulado" });
+  config = lerConfig({ LIFEOS_PORTA: "9381", LIFEOS_COFRE: tmp("lifeos-cofre-"), LIFEOS_DADOS: tmp("lifeos-dados-"), LIFEOS_CONFIG: tmp("lifeos-config-"), LIFEOS_MOTOR: "simulado" });
 });
 afterEach(() => {
   for (const p of pastas) rmSync(p, { recursive: true, force: true });

@@ -8,7 +8,7 @@ import { urlSemToken } from "../../ponte/src/nucleo/seguranca.ts";
 import { criarServidor } from "../../ponte/src/servidor.ts";
 
 // Achados da revisão de 28/11: caminho codificado sem token, token do SSE no registro.
-const PORTA = 7741;
+const PORTA = 9341;
 const TOKEN = "s".repeat(64);
 async function subir() {
   const d = mkdtempSync(join(tmpdir(), "lifeos-seg-"));

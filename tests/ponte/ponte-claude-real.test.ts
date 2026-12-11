@@ -17,7 +17,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
  */
 const REAL = process.env.LIFEOS_TESTE_REAL === "1";
 const RAIZ = resolve(import.meta.dirname, "../..");
-const PORTA = 7794;
+const PORTA = 9394;
 const BASE = `http://127.0.0.1:${PORTA}`;
 
 let ponte: ChildProcess | undefined;

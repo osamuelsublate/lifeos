@@ -16,7 +16,7 @@ import { ponteDeTeste, type Ponte } from "./execucoes-ajuda.ts";
 let p: Ponte;
 let exec: ReturnType<typeof vi.fn<Executor>>;
 beforeEach(async () => {
-  p = await ponteDeTeste({ porta: 7789 });
+  p = await ponteDeTeste({ porta: 9389 });
   exec = vi.fn<Executor>(async (_cmd, args) => ({ stdout: args[1] === "create" ? "https://gist.github.com/fulano/abc123\n" : "", stderr: "" }));
   p.ctx.servicos.set("exec:gh", exec);
   const raiz = p.config.pastaDoCofre;

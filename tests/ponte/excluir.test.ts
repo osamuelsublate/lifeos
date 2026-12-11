@@ -28,11 +28,11 @@ let m: Awaited<ReturnType<typeof montar>>;
 
 async function montar() {
   const cofre = join(tmp("lifeos-excluir-"), "cofre");
-  const config = lerConfig({ LIFEOS_PORTA: "7792", LIFEOS_COFRE: cofre, LIFEOS_DADOS: tmp("lifeos-excluir-dados-"), LIFEOS_CONFIG: tmp("lifeos-excluir-config-"), LIFEOS_MOTOR: "simulado" });
+  const config = lerConfig({ LIFEOS_PORTA: "9392", LIFEOS_COFRE: cofre, LIFEOS_DADOS: tmp("lifeos-excluir-dados-"), LIFEOS_CONFIG: tmp("lifeos-excluir-config-"), LIFEOS_MOTOR: "simulado" });
   const { app, ctx } = await criarServidor({ config, db: abrirBanco(":memory:"), token: TOKEN, registrar: false });
   await app.ready();
   const pedir = async (method: string, url: string, payload?: unknown) => {
-    const r = await app.inject({ method: method as "GET", url, headers: { host: "127.0.0.1:7792", "x-lifeos-token": TOKEN }, ...(payload === undefined ? {} : { payload: payload as object }) });
+    const r = await app.inject({ method: method as "GET", url, headers: { host: "127.0.0.1:9392", "x-lifeos-token": TOKEN }, ...(payload === undefined ? {} : { payload: payload as object }) });
     return { status: r.statusCode, corpo: r.body ? JSON.parse(r.body) : null };
   };
   expect((await pedir("POST", "/api/instalacao", { pasta: cofre, comeco: "vazio" })).status).toBe(200);

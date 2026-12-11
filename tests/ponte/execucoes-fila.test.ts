@@ -32,7 +32,7 @@ function motorControlado() {
 describe("a fila: no máximo 2 rodando", () => {
   it("a terceira espera na fila e começa quando uma vaga abre", async () => {
     const m = motorControlado();
-    p = await ponteDeTeste({ porta: 7771, dubleDoMotor: m.motor });
+    p = await ponteDeTeste({ porta: 9371, dubleDoMotor: m.motor });
     const [a, b, c] = [await p.pedir("pedido um"), await p.pedir("pedido dois"), await p.pedir("pedido três")];
     expect([a.id, b.id, c.id]).toEqual(["1037", "1038", "1039"]); // id numérico crescente, como o protótipo
     await esperarQue(() => m.sinais.size === 2);
@@ -52,7 +52,7 @@ describe("a fila: no máximo 2 rodando", () => {
   });
 
   it("uma execução parada em Aprovações libera a vaga (como passo(), que só conta 'rodando')", async () => {
-    p = await ponteDeTeste({ porta: 7771, tiqueMs: 20 });
+    p = await ponteDeTeste({ porta: 9371, tiqueMs: 20 });
     const r1 = p.execucoes.abrir({ pedido: "/agendar dentista", modelo: "haiku", origem: "rotina", contexto: [], anexos: [] });
     const r2 = p.execucoes.abrir({ pedido: "/agendar oculista", modelo: "haiku", origem: "rotina", contexto: [], anexos: [] });
     const r3 = await p.pedir("/diario");
@@ -69,7 +69,7 @@ describe("a fila: no máximo 2 rodando", () => {
 describe("cancelar", () => {
   it("aborta o AbortSignal do motor e encerra como cancelado, sem entrega", async () => {
     const m = motorControlado();
-    p = await ponteDeTeste({ porta: 7771, dubleDoMotor: m.motor });
+    p = await ponteDeTeste({ porta: 9371, dubleDoMotor: m.motor });
     const ex = await p.pedir("/rascunho post da semana");
     await esperarQue(() => m.sinais.has(ex.id));
     const r = await p.api("POST", `/api/execucoes/${ex.id}/cancelar`);
@@ -87,7 +87,7 @@ describe("cancelar", () => {
 
   it("na fila: sai da fila sem rodar", async () => {
     const m = motorControlado();
-    p = await ponteDeTeste({ porta: 7771, dubleDoMotor: m.motor });
+    p = await ponteDeTeste({ porta: 9371, dubleDoMotor: m.motor });
     const a = await p.pedir("um");
     const b = await p.pedir("dois");
     const c = await p.pedir("três");
@@ -101,7 +101,7 @@ describe("cancelar", () => {
   });
 
   it("aguardando: a aprovação vira cancelada", async () => {
-    p = await ponteDeTeste({ porta: 7771 });
+    p = await ponteDeTeste({ porta: 9371 });
     const ex = p.execucoes.abrir({ pedido: "/compras", modelo: "haiku", origem: "rotina", contexto: [], anexos: [] });
     await p.ate(ex.id, "aguardando");
     await p.api("POST", `/api/execucoes/${ex.id}/cancelar`);
@@ -111,7 +111,7 @@ describe("cancelar", () => {
   });
 
   it("execução que não existe → 404 com a mensagem pronta", async () => {
-    p = await ponteDeTeste({ porta: 7771 });
+    p = await ponteDeTeste({ porta: 9371 });
     const r = await p.api("POST", "/api/execucoes/9999/cancelar");
     expect(r.status).toBe(404);
     expect(r.corpo.erro.mensagem).toBe("Esta execução não existe.");

@@ -70,7 +70,7 @@ describe("execução cancelada commita o que escreveu", () => {
 
   it("assunto com (cancelada) e o trailer da execução", async () => {
     let raiz = "";
-    p = await ponteDeTeste({ porta: 7751, dubleDoMotor: motorQueEscreve(() => raiz) });
+    p = await ponteDeTeste({ porta: 9351, dubleDoMotor: motorQueEscreve(() => raiz) });
     raiz = p.config.pastaDoCofre;
     const ex = await p.pedir("escreve um rascunho");
     await p.ate(ex.id, "rodando");

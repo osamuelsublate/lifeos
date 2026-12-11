@@ -107,7 +107,7 @@ describe("correções do motor (7): a prévia de Aprovações mostra o HTML que 
         yield { tipo: "fim", ok: true };
       },
     };
-    const p = await ponteDeTeste({ porta: 7788, dubleDoMotor: motor });
+    const p = await ponteDeTeste({ porta: 9388, dubleDoMotor: motor });
     try {
       const e = await p.pedir("/publicar-artefato gastos");
       await p.ate(e.id, "aguardando");

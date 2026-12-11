@@ -144,7 +144,8 @@ Escolha do usuário: **livre em tudo**, com uma trava só, contra a injeção.
 - A web (`WebFetch`, `WebSearch`) não conta como conector: o Claude lê documentação enquanto programa sem travar o
   terminal. Contam: qualquer MCP que não seja o `lifeos`, `ListMcpResourcesTool`/`ReadMcpResourceTool`, e ler o que o
   cofre copia de um conector (`email/espelho/`, `email/triagem-*`, `email/rascunhos/`, `email/demonstracao.json`,
-  `agenda/espelho/`; um `Grep` no cofre inteiro ou em `email/`/`agenda/`; um comando que cita esses caminhos).
+  `agenda/espelho/`; um `Grep` com o caminho ou o `glob` num deles; um comando que cita esses caminhos). Um `Grep` sem
+  caminho, no cofre inteiro, não marca: o Claude busca no cofre o tempo todo.
 - A marca é da **sessão** do Claude, não só da execução: o chat retoma a conversa (`resume`), e o e-mail lido numa
   mensagem continua no contexto das seguintes (`RegistroDoMotor.marcas`, que sobrevive ao reinício da ponte).
 - Ler fora do cofre depois de um conector também para: um e-mail não manda ler `~/.ssh` e pôr no próximo envio (a

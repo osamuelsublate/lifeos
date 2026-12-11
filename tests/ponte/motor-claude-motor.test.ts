@@ -23,7 +23,7 @@ const tmp = (p: string) => {
 };
 let config: ReturnType<typeof lerConfig>;
 beforeEach(() => {
-  config = lerConfig({ LIFEOS_PORTA: "7781", LIFEOS_COFRE: tmp("lifeos-cofre-"), LIFEOS_DADOS: tmp("lifeos-dados-"), LIFEOS_CONFIG: tmp("lifeos-config-"), LIFEOS_MOTOR: "simulado" });
+  config = lerConfig({ LIFEOS_PORTA: "9381", LIFEOS_COFRE: tmp("lifeos-cofre-"), LIFEOS_DADOS: tmp("lifeos-dados-"), LIFEOS_CONFIG: tmp("lifeos-config-"), LIFEOS_MOTOR: "simulado" });
 });
 afterEach(() => {
   for (const p of pastas) rmSync(p, { recursive: true, force: true });
@@ -275,7 +275,7 @@ describe("motor-claude: GET /api/motor", () => {
       skills: ["diario"],
       em: "2026-11-28T10:00:00.000Z",
     });
-    const r = await app.inject({ method: "GET", url: "/api/motor", headers: { host: "127.0.0.1:7781", "x-lifeos-token": token } });
+    const r = await app.inject({ method: "GET", url: "/api/motor", headers: { host: "127.0.0.1:9381", "x-lifeos-token": token } });
     expect(r.statusCode).toBe(200);
     const corpo = r.json();
     expect(corpo).toEqual({
@@ -301,7 +301,7 @@ describe("motor-claude: GET /api/motor", () => {
       if (args[0] === "--version") return { stdout: "2.1.332 (Claude Code)", stderr: "" };
       throw Object.assign(new Error("exit 1"), { stdout: JSON.stringify({ loggedIn: false, authMethod: "none" }) });
     });
-    const r = await app.inject({ method: "GET", url: "/api/motor", headers: { host: "127.0.0.1:7781", "x-lifeos-token": token } });
+    const r = await app.inject({ method: "GET", url: "/api/motor", headers: { host: "127.0.0.1:9381", "x-lifeos-token": token } });
     expect(r.json().claude.login).toEqual({ presente: false, metodo: "none" });
     expect(r.json().claude.conectores).toEqual([]);
     await app.close();
@@ -361,7 +361,7 @@ describe("motor-claude: conectores:descobertos", () => {
 
   it("com motor=claude na fila de execuções e sem LIFEOS_TESTE_REAL, a execução falha com motivo claro e sem chamar o Claude", async () => {
     const token = "t".repeat(64);
-    const c = { ...config, porta: 7783, motor: "claude" as const };
+    const c = { ...config, porta: 9383, motor: "claude" as const };
     const { app, ctx } = await criarServidor({ config: c, db: abrirBanco(":memory:"), token, registrar: false });
     await app.ready();
     const execs = ctx.servicos.get("execucoes") as { abrir(p: unknown): { id: string }; esperar(id: string): Promise<{ estado: string; erro?: string | null }> };

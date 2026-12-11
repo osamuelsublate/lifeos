@@ -5,7 +5,7 @@ import { esperarQue, ponteDeTeste, type Ponte } from "./execucoes-ajuda.ts";
 
 let p: Ponte;
 beforeAll(async () => {
-  p = await ponteDeTeste({ porta: 7787 });
+  p = await ponteDeTeste({ porta: 9387 });
 });
 afterAll(() => p.fechar());
 

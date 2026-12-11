@@ -11,7 +11,7 @@ import type { Contexto } from "../../ponte/src/nucleo/contexto.ts";
 import { criarServidor } from "../../ponte/src/servidor.ts";
 import { criarCofre, escrever } from "./indice-ajuda.ts";
 
-const PORTA = 7760;
+const PORTA = 9360;
 const TOKEN = "t".repeat(64);
 let app: FastifyInstance;
 let ctx: Contexto;

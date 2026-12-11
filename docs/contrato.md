@@ -24,15 +24,17 @@ do protótipo (lido pelo `gh api`, nunca clonado), com as decisões abaixo valen
 ## 2. Peças e portas
 
 - Ponte: `ponte/src/`. Fastify em `127.0.0.1:7730` (`LIFEOS_PORTA`); artefatos isolados em `127.0.0.1:7731`.
-- **Portas de teste por frente** (nunca 7730, que é a do usuário; 8730, 8765 e 8791 são de outros serviços):
+- **Portas de teste por frente** (nunca 7730, que é a do usuário; 8730, 8765 e 8791 são de outros serviços; nunca a
+  faixa 7740–7799, que é a dos processos dos apps de projeto da ponte de verdade: as frentes que usavam 7740–7799 foram
+  para 9340–9399 em 11/12/2026; os testes dos apps de projeto usam 8840–8869):
 
 | Frente | Portas |
 |---|---|
 | testes (e2e) | 8200–8209 (a ponte, os artefatos e os processos dos apps; 7740–7799 é a faixa dos apps de projeto da ponte de verdade) |
-| cofre | 7750–7759 |
-| índice | 7760–7769 |
-| execuções | 7770–7779 |
-| motor-claude | 7780–7789 |
+| cofre | 9350–9359 |
+| índice | 9360–9369 |
+| execuções | 9370–9379 |
+| motor-claude | 9380–9389 |
 | agendador | 7800–7809 |
 | domínio | 7810–7819 |
 | semente | 7820–7829 |

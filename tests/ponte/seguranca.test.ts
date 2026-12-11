@@ -2,7 +2,7 @@
  * As travas da ponte: Host, Origin, token, SSE, estático e o arquivo do token.
  *
  * Quase tudo por `app.inject` (sem abrir porta). As duas exceções abrem a ponte em 127.0.0.1 numa porta da faixa
- * desta frente (7748), porque o `inject` não deixa mandar um pedido sem `Host` nem um caminho com `..` cru.
+ * desta frente (9348), porque o `inject` não deixa mandar um pedido sem `Host` nem um caminho com `..` cru.
  *
  * O caminho da API codificado (`/%61pi/...`) e o token fora do registro ficam em `seguranca-extra.test.ts`; aqui não se
  * repetem. Os `%2e%2e` daqui são do estático (sair de `front/`), não da API.
@@ -19,7 +19,7 @@ import { lerConfig, type Config } from "../../ponte/src/nucleo/config.ts";
 import { criarServidor } from "../../ponte/src/servidor.ts";
 
 const RAIZ_DO_REPO = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
-const PORTA = 7748;
+const PORTA = 9348;
 const HOST = `127.0.0.1:${PORTA}`;
 const ORIGEM = `http://${HOST}`;
 

@@ -248,11 +248,11 @@ describe("mcp__lifeos__espelho_agenda_gravar", () => {
   it("grava os meses a partir da transcrição da sessão, e só no /espelhar-agenda", async () => {
     const cofre = join(tmp("lifeos-esp-"), "cofre");
     const home = tmp("lifeos-esp-home-");
-    const config = lerConfig({ LIFEOS_PORTA: "7794", LIFEOS_COFRE: cofre, LIFEOS_DADOS: tmp("lifeos-esp-dados-"), LIFEOS_CONFIG: tmp("lifeos-esp-config-"), LIFEOS_MOTOR: "simulado" });
+    const config = lerConfig({ LIFEOS_PORTA: "9394", LIFEOS_COFRE: cofre, LIFEOS_DADOS: tmp("lifeos-esp-dados-"), LIFEOS_CONFIG: tmp("lifeos-esp-config-"), LIFEOS_MOTOR: "simulado" });
     const { app, ctx } = await criarServidor({ config, db: abrirBanco(":memory:"), token: TOKEN, registrar: false });
     try {
       await app.ready();
-      const r = await app.inject({ method: "POST", url: "/api/instalacao", headers: { host: "127.0.0.1:7794", "x-lifeos-token": TOKEN }, payload: { pasta: cofre, comeco: "vazio" } });
+      const r = await app.inject({ method: "POST", url: "/api/instalacao", headers: { host: "127.0.0.1:9394", "x-lifeos-token": TOKEN }, payload: { pasta: cofre, comeco: "vazio" } });
       expect(r.statusCode).toBe(200);
       const projeto = join(home, ".claude", "projects", cofre.replace(/[^a-zA-Z0-9]/g, "-"));
       mkdirSync(projeto, { recursive: true });
@@ -275,7 +275,7 @@ describe("mcp__lifeos__espelho_agenda_gravar", () => {
       const nov = JSON.parse(readFileSync(join(cofre, "agenda/espelho/2026-11.json"), "utf8"));
       expect(nov.eventos).toEqual([expect.objectContaining({ id: "g-abre", link: "https://meet.google.com/abc-defg-hij" })]);
       // a API da Agenda mostra o link
-      const l = await app.inject({ method: "GET", url: "/api/agenda/eventos?de=2026-11-30&ate=2026-11-30", headers: { host: "127.0.0.1:7794", "x-lifeos-token": TOKEN } });
+      const l = await app.inject({ method: "GET", url: "/api/agenda/eventos?de=2026-11-30&ate=2026-11-30", headers: { host: "127.0.0.1:9394", "x-lifeos-token": TOKEN } });
       expect(l.json()[0]).toMatchObject({ id: "g-abre", link: "https://meet.google.com/abc-defg-hij" });
     } finally {
       await app.close();

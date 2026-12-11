@@ -13,7 +13,7 @@ import { entregaDe as entregaDoPrototipo } from "../../semente/fonte/dados/entre
 
 let p: Ponte;
 beforeAll(async () => {
-  p = await ponteDeTeste({ porta: 7776 });
+  p = await ponteDeTeste({ porta: 9376 });
 });
 afterAll(() => p.fechar());
 
@@ -41,7 +41,7 @@ describe("falha → entrega problema", () => {
 
   it("um motor que lança: problema com o motivo e o 'Tentar de novo'", async () => {
     const q = await ponteDeTeste({
-      porta: 7777,
+      porta: 9377,
       dubleDoMotor: {
         nome: "simulado",
         async *executar(): AsyncIterable<EventoDoMotor> {
@@ -65,7 +65,7 @@ describe("falha → entrega problema", () => {
   });
 
   it("motor=claude sem o MotorClaude registrado: erro com mensagem clara", async () => {
-    const q = await ponteDeTeste({ porta: 7778, motor: "claude" });
+    const q = await ponteDeTeste({ porta: 9378, motor: "claude" });
     // a frente motor-claude registra o motor sozinha (api/motor-claude.ts): aqui o caso é ele faltar
     q.ctx.servicos.delete("motor:claude");
     try {
@@ -95,7 +95,7 @@ describe("a entrega sem `entregar` (§6.5)", () => {
 
   it("skill que terminou sem entregar vira entrega `resposta` com o texto do result", async () => {
     const texto = "## Seus hábitos\nÁgua 7 de 7, Meditar 6 de 7.";
-    const q = await ponteDeTeste({ porta: 7779, dubleDoMotor: motorQueSoResponde(texto) });
+    const q = await ponteDeTeste({ porta: 9379, dubleDoMotor: motorQueSoResponde(texto) });
     try {
       const ex = await q.pedir("/revisar-habitos");
       const fim = await q.execucoes.esperar(ex.id);
@@ -230,7 +230,7 @@ describe("skills de manutenção e o que abrir() repassa ao motor", () => {
     expect(p.notificacoes.listar({ limite: 1000 }).length).toBe(avisos);
 
     const q = await ponteDeTeste({
-      porta: 7776,
+      porta: 9376,
       dubleDoMotor: {
         nome: "simulado",
         async *executar(): AsyncIterable<EventoDoMotor> {
@@ -253,7 +253,7 @@ describe("skills de manutenção e o que abrir() repassa ao motor", () => {
   it("colunas, ferramentas, semFerramentas, dataDoDisparo e maxTurnos chegam ao motor; listar({ fluxo }) acha", async () => {
     const vistos: ExecucaoEmCurso[] = [];
     const q = await ponteDeTeste({
-      porta: 7776,
+      porta: 9376,
       dubleDoMotor: {
         nome: "simulado",
         async *executar(em: ExecucaoEmCurso): AsyncIterable<EventoDoMotor> {

@@ -19,12 +19,12 @@ it("as pastas vazias do cofre entram na gaveta certa, com zero notas; as ocultas
   const raiz = mkdtempSync(join(tmpdir(), "lifeos-arvore-"));
   pastas.push(raiz);
   const cofre = join(raiz, "cofre");
-  const config = lerConfig({ LIFEOS_PORTA: "7793", LIFEOS_COFRE: cofre, LIFEOS_DADOS: join(raiz, "d"), LIFEOS_CONFIG: join(raiz, "c"), LIFEOS_MOTOR: "simulado" });
+  const config = lerConfig({ LIFEOS_PORTA: "9393", LIFEOS_COFRE: cofre, LIFEOS_DADOS: join(raiz, "d"), LIFEOS_CONFIG: join(raiz, "c"), LIFEOS_MOTOR: "simulado" });
   const { app } = await criarServidor({ config, db: abrirBanco(":memory:"), token: "t".repeat(64), registrar: false });
   await app.ready();
   try {
     const pedir = async (method: string, url: string, payload?: unknown) =>
-      JSON.parse((await app.inject({ method: method as "GET", url, headers: { host: "127.0.0.1:7793", "x-lifeos-token": "t".repeat(64) }, ...(payload ? { payload: payload as object } : {}) })).body);
+      JSON.parse((await app.inject({ method: method as "GET", url, headers: { host: "127.0.0.1:9393", "x-lifeos-token": "t".repeat(64) }, ...(payload ? { payload: payload as object } : {}) })).body);
     await pedir("POST", "/api/instalacao", { pasta: cofre, comeco: "vazio" });
     const a = await pedir("GET", "/api/arvore");
     const notas = a.gavetas.find((g: { id: string }) => g.id === "notas").pastas as Array<{ nome: string; n: number }>;

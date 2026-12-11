@@ -28,7 +28,7 @@ const tmp = (p: string) => {
 };
 let config: ReturnType<typeof lerConfig>;
 beforeEach(() => {
-  config = lerConfig({ LIFEOS_PORTA: "7787", LIFEOS_COFRE: tmp("lifeos-cofre-"), LIFEOS_DADOS: tmp("lifeos-dados-"), LIFEOS_CONFIG: tmp("lifeos-config-"), LIFEOS_MOTOR: "simulado" });
+  config = lerConfig({ LIFEOS_PORTA: "9387", LIFEOS_COFRE: tmp("lifeos-cofre-"), LIFEOS_DADOS: tmp("lifeos-dados-"), LIFEOS_CONFIG: tmp("lifeos-config-"), LIFEOS_MOTOR: "simulado" });
 });
 afterEach(() => {
   for (const p of pastas) rmSync(p, { recursive: true, force: true });
@@ -324,14 +324,14 @@ describe("um conector do claude.ai que precisa de autorização aparece na lista
 describe("desligar com uma aba aberta (revisão de 29/11)", () => {
   it("o SSE aberto não prende o close(): o onClose (commit final, banco) roda logo", async () => {
     const token = "t".repeat(64);
-    const c = { ...config, porta: 7789 };
+    const c = { ...config, porta: 9389 };
     const { app, ctx } = await criarServidor({ config: c, db: abrirBanco(":memory:"), token, registrar: false });
     let fechou = false;
     ctx.aoFechar.push(() => {
       fechou = true;
     });
-    await app.listen({ port: 7789, host: "127.0.0.1" });
-    const sse = await fetch(`http://127.0.0.1:7789/api/eventos?t=${token}`);
+    await app.listen({ port: 9389, host: "127.0.0.1" });
+    const sse = await fetch(`http://127.0.0.1:9389/api/eventos?t=${token}`);
     expect(sse.status).toBe(200);
     const t0 = Date.now();
     await app.close();

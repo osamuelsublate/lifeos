@@ -24,7 +24,7 @@ const ESPERADO: Record<Origem, Record<keyof typeof COLUNAS, "feito" | "aguardand
 
 let p: Ponte;
 beforeAll(async () => {
-  p = await ponteDeTeste({ porta: 7770 });
+  p = await ponteDeTeste({ porta: 9370 });
 });
 afterAll(() => p.fechar());
 

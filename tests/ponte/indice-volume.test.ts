@@ -100,7 +100,7 @@ describe("lifeos reindexar", () => {
     const aqui = dirname(fileURLToPath(import.meta.url));
     const tsx = createRequire(import.meta.url).resolve("tsx");
     const saida = execFileSync(process.execPath, ["--disable-warning=ExperimentalWarning", "--import", tsx, join(aqui, "../../ponte/src/cli.ts"), "reindexar"], {
-      env: { ...process.env, LIFEOS_COFRE: raiz, LIFEOS_DADOS: dados, LIFEOS_CONFIG: config, LIFEOS_PORTA: "7761", LIFEOS_MOTOR: "simulado" },
+      env: { ...process.env, LIFEOS_COFRE: raiz, LIFEOS_DADOS: dados, LIFEOS_CONFIG: config, LIFEOS_PORTA: "9361", LIFEOS_MOTOR: "simulado" },
       encoding: "utf8",
       timeout: 60_000,
     });

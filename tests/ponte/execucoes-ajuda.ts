@@ -16,7 +16,7 @@ const AQUI = dirname(fileURLToPath(import.meta.url));
 export const TOKEN = "e".repeat(64);
 
 export interface OpcoesDaPonte {
-  /** Porta da frente execuções: 7770–7779. */
+  /** Porta da frente execuções: 9370–9379. */
   porta: number;
   /** Tique do simulado em ms (0 = instantâneo). */
   tiqueMs?: number;

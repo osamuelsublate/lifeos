@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { EventoGlobal } from "../../ponte/src/nucleo/eventos.ts";
 import { ponteDeTeste, TOKEN, type Ponte } from "./execucoes-ajuda.ts";
 
-const PORTA = 7775;
+const PORTA = 9375;
 let p: Ponte;
 beforeAll(async () => {
   p = await ponteDeTeste({ porta: PORTA, tiqueMs: 5 });

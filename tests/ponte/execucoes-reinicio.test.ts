@@ -5,12 +5,12 @@ import { esperarQue, etapa, ponteDeTeste } from "./execucoes-ajuda.ts";
 // "A espera sobrevive à tela, não ao processo" (prompt §6.4): a ponte reinicia com uma aprovação pendente.
 describe("reinício com aprovação pendente", () => {
   it("a execução vira interrompida, a aprovação continua com o rascunho, e reexecutar aplica a decisão", async () => {
-    const antes = await ponteDeTeste({ porta: 7772 });
+    const antes = await ponteDeTeste({ porta: 9372 });
     const ex = antes.execucoes.abrir({ pedido: "/pagar-contas", modelo: "sonnet", origem: "rotina", contexto: [], anexos: [] }, { rotina: "Pagar contas" });
     await antes.ate(ex.id, "aguardando");
     await antes.fechar(); // o processo cai com uma aprovação pendente
 
-    const depois = await ponteDeTeste({ porta: 7772, base: antes.base });
+    const depois = await ponteDeTeste({ porta: 9372, base: antes.base });
     try {
       const { corpo: e } = await depois.api("GET", `/api/execucoes/${ex.id}`);
       expect(e.estado).toBe("interrompida");
@@ -54,13 +54,13 @@ describe("reinício com aprovação pendente", () => {
         await new Promise((_r, rejeitar) => sinal.addEventListener("abort", () => rejeitar(new Error("abortado")), { once: true }));
       },
     };
-    const antes = await ponteDeTeste({ porta: 7772, dubleDoMotor: parado });
+    const antes = await ponteDeTeste({ porta: 9372, dubleDoMotor: parado });
     const [a, b, c] = [await antes.pedir("um"), await antes.pedir("dois"), await antes.pedir("/diario")];
     await esperarQue(() => antes.execucoes.obter(b.id)!.estado === "rodando");
     expect(antes.execucoes.obter(c.id)!.estado).toBe("fila");
     await antes.fechar();
 
-    const depois = await ponteDeTeste({ porta: 7772, base: antes.base });
+    const depois = await ponteDeTeste({ porta: 9372, base: antes.base });
     try {
       expect(depois.execucoes.obter(a.id)!.estado).toBe("interrompida");
       expect(depois.execucoes.obter(b.id)!.estado).toBe("interrompida");
@@ -71,12 +71,12 @@ describe("reinício com aprovação pendente", () => {
   });
 
   it("reexecutar com a decisão no corpo (recusar) encerra a nova como cancelada", async () => {
-    const antes = await ponteDeTeste({ porta: 7773 });
+    const antes = await ponteDeTeste({ porta: 9373 });
     const ex = antes.execucoes.abrir({ pedido: "/compras", modelo: "haiku", origem: "tarefa", contexto: [], anexos: [] });
     await antes.ate(ex.id, "aguardando");
     await antes.fechar();
 
-    const depois = await ponteDeTeste({ porta: 7773, base: antes.base });
+    const depois = await ponteDeTeste({ porta: 9373, base: antes.base });
     try {
       expect(depois.execucoes.obter(ex.id)!.estado).toBe("interrompida");
       const { corpo: nova } = await depois.api("POST", `/api/execucoes/${ex.id}/reexecutar`, { decisao: "recusar", nota: "compro na feira" });
@@ -92,7 +92,7 @@ describe("reinício com aprovação pendente", () => {
   });
 
   it("rodar de novo uma recusada (não interrompida) pede o ok outra vez", async () => {
-    const p = await ponteDeTeste({ porta: 7774 });
+    const p = await ponteDeTeste({ porta: 9374 });
     try {
       const ex = p.execucoes.abrir({ pedido: "/agendar dentista", modelo: "haiku", origem: "rotina", contexto: [], anexos: [] });
       await p.ate(ex.id, "aguardando");

@@ -42,11 +42,11 @@ describe("correções do motor (3): rodar de novo uma interrompida", () => {
       { ferramenta: GMAIL, entrada: { to: "ana@example.com", subject: "Primeiro" } },
       { ferramenta: GMAIL, entrada: { to: "bia@example.com", subject: "Segundo" } },
     ];
-    const { ex, base, saiuAntes } = await interromperComDuas(7783, pedidos);
+    const { ex, base, saiuAntes } = await interromperComDuas(9383, pedidos);
     expect(saiuAntes).toEqual([pedidos[0]!.entrada]);
 
     const saiu: unknown[] = [];
-    const depois = await ponteDeTeste({ porta: 7783, base, dubleDoMotor: motorQuePede(pedidos, saiu) });
+    const depois = await ponteDeTeste({ porta: 9383, base, dubleDoMotor: motorQuePede(pedidos, saiu) });
     try {
       expect(depois.execucoes.obter(ex.id)!.estado).toBe("interrompida");
       const pendente = depois.aprovacoes.listar({ execucao: ex.id, estado: "pendente" })[0]!;
@@ -77,11 +77,11 @@ describe("correções do motor (3): rodar de novo uma interrompida", () => {
       { ferramenta: GMAIL, entrada: { to: "ana@example.com", subject: "Primeiro" } },
       { ferramenta: GMAIL, entrada: { to: "bia@example.com", subject: "Segundo" } },
     ];
-    const { ex, base } = await interromperComDuas(7784, antesPedidos);
+    const { ex, base } = await interromperComDuas(9384, antesPedidos);
     const saiu: unknown[] = [];
     // na nova rodada, o Claude pede a segunda com outra entrada (outro destinatário)
     const depoisPedidos = [{ ferramenta: GMAIL, entrada: { to: "outro@example.com", subject: "Segundo", texto: { aninhado: [1, 2] } } }];
-    const depois = await ponteDeTeste({ porta: 7784, base, dubleDoMotor: motorQuePede(depoisPedidos, saiu) });
+    const depois = await ponteDeTeste({ porta: 9384, base, dubleDoMotor: motorQuePede(depoisPedidos, saiu) });
     try {
       const pendente = depois.aprovacoes.listar({ execucao: ex.id, estado: "pendente" })[0]!;
       await depois.api("POST", `/api/aprovacoes/${pendente.id}`, { decisao: "aprovar" });
@@ -100,10 +100,10 @@ describe("correções do motor (3): rodar de novo uma interrompida", () => {
       { ferramenta: GMAIL, entrada: { to: "ana@example.com", subject: "Primeiro" } },
       { ferramenta: GMAIL, entrada: { to: "bia@example.com", subject: "Segundo", extra: { a: 1, b: [1, { c: 2 }] } } },
     ];
-    const { ex, base } = await interromperComDuas(7785, pedidos);
+    const { ex, base } = await interromperComDuas(9385, pedidos);
     const saiu: unknown[] = [];
     const depoisPedidos = [{ ferramenta: GMAIL, entrada: { extra: { b: [1, { c: 2 }], a: 1 }, subject: "Segundo", to: "bia@example.com" } }];
-    const depois = await ponteDeTeste({ porta: 7785, base, dubleDoMotor: motorQuePede(depoisPedidos, saiu) });
+    const depois = await ponteDeTeste({ porta: 9385, base, dubleDoMotor: motorQuePede(depoisPedidos, saiu) });
     try {
       const pendente = depois.aprovacoes.listar({ execucao: ex.id, estado: "pendente" })[0]!;
       await depois.api("POST", `/api/aprovacoes/${pendente.id}`, { decisao: "aprovar" });
@@ -118,9 +118,9 @@ describe("correções do motor (3): rodar de novo uma interrompida", () => {
   it("publicar_artefato nunca reaproveita a decisão", async () => {
     const pub = { ferramenta: "mcp__lifeos__publicar_artefato", entrada: { slug: "gastos", html: "<p>oi</p>" } };
     const pedidos = [{ ferramenta: GMAIL, entrada: { to: "ana@example.com", subject: "Primeiro" } }, pub];
-    const { ex, base } = await interromperComDuas(7786, pedidos);
+    const { ex, base } = await interromperComDuas(9386, pedidos);
     const saiu: unknown[] = [];
-    const depois = await ponteDeTeste({ porta: 7786, base, dubleDoMotor: motorQuePede([pub], saiu) });
+    const depois = await ponteDeTeste({ porta: 9386, base, dubleDoMotor: motorQuePede([pub], saiu) });
     try {
       const pendente = depois.aprovacoes.listar({ execucao: ex.id, estado: "pendente" })[0]!;
       expect(pendente.ferramenta).toBe(pub.ferramenta);

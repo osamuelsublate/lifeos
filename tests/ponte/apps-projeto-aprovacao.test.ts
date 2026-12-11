@@ -105,9 +105,14 @@ describe("o que conta como ler um conector (revisão)", () => {
     for (const c of ["email/espelho/caixa.json", "email/triagem-2026-12-11.md", "email/rascunhos/2026-12-11-x.md", "agenda/espelho/2026-12.json", "Email/Espelho/caixa.json"])
       expect(leConteudoDeConector("Read", { file_path: join(raiz, c) }, raiz), c).toBe(true);
     for (const c of ["email/CLAUDE.md", "email/tom-pessoal.md", "ideias/a.md", "agenda/CLAUDE.md"]) expect(leConteudoDeConector("Read", { file_path: join(raiz, c) }, raiz), c).toBe(false);
-    // o Grep no cofre inteiro, ou numa pasta acima de um espelho, lê o espelho junto
-    expect(leConteudoDeConector("Grep", { pattern: "x" }, raiz)).toBe(true);
-    expect(leConteudoDeConector("Grep", { pattern: "x", path: join(raiz, "email") }, raiz)).toBe(true);
+    // o Grep só marca quando aponta para um espelho (o caminho ou o glob); no cofre inteiro, não (zero barreira)
+    expect(leConteudoDeConector("Grep", { pattern: "x" }, raiz)).toBe(false);
+    expect(leConteudoDeConector("Grep", { pattern: "x", path: join(raiz, "email") }, raiz)).toBe(false);
+    expect(leConteudoDeConector("Grep", { pattern: "x", path: join(raiz, "email/espelho") }, raiz)).toBe(true);
+    expect(leConteudoDeConector("Grep", { pattern: "x", path: join(raiz, "agenda/espelho/2026-12.json") }, raiz)).toBe(true);
+    expect(leConteudoDeConector("Grep", { pattern: "x", glob: "email/espelho/**" }, raiz)).toBe(true);
+    expect(leConteudoDeConector("Grep", { pattern: "x", glob: "**/triagem-*.md" }, raiz)).toBe(true);
+    expect(leConteudoDeConector("Grep", { pattern: "x", glob: "*.md" }, raiz)).toBe(false);
     expect(leConteudoDeConector("Grep", { pattern: "x", path: join(raiz, "ideias") }, raiz)).toBe(false);
     expect(leConteudoDeConector("Grep", { pattern: "x", path: fora }, raiz)).toBe(false);
     // um comando que lê o espelho
@@ -184,7 +189,7 @@ describe("a marca de ler um conector vale para a conversa (revisão: o chat reto
     const aqui = dirname(fileURLToPath(import.meta.url));
     const fixture = JSON.parse(readFileSync(join(aqui, "fixtures", "motor-claude", "planejar-semana.json"), "utf8"));
     const dados = mkdtempSync(join(tmpdir(), "lifeos-terminal-dados-"));
-    const config = lerConfig({ LIFEOS_PORTA: "7783", LIFEOS_COFRE: raiz, LIFEOS_DADOS: dados, LIFEOS_CONFIG: join(dados, "cfg"), LIFEOS_MOTOR: "simulado" });
+    const config = lerConfig({ LIFEOS_PORTA: "9383", LIFEOS_COFRE: raiz, LIFEOS_DADOS: dados, LIFEOS_CONFIG: join(dados, "cfg"), LIFEOS_MOTOR: "simulado" });
     const base = { session_id: "sessao-a", transcript_path: "/t", cwd: raiz };
     // o query de mentira chama o gancho PreToolUse como o Claude Code faria, e guarda a decisão
     let chamadas: Array<[string, Record<string, unknown>]> = [];

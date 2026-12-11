@@ -26,7 +26,7 @@ const tmp = (p: string) => {
 };
 let config: ReturnType<typeof lerConfig>;
 beforeEach(() => {
-  config = lerConfig({ LIFEOS_PORTA: "7782", LIFEOS_COFRE: tmp("lifeos-cofre-"), LIFEOS_DADOS: tmp("lifeos-dados-"), LIFEOS_CONFIG: tmp("lifeos-config-"), LIFEOS_MOTOR: "simulado" });
+  config = lerConfig({ LIFEOS_PORTA: "9382", LIFEOS_COFRE: tmp("lifeos-cofre-"), LIFEOS_DADOS: tmp("lifeos-dados-"), LIFEOS_CONFIG: tmp("lifeos-config-"), LIFEOS_MOTOR: "simulado" });
 });
 afterEach(() => {
   for (const p of pastas) rmSync(p, { recursive: true, force: true });

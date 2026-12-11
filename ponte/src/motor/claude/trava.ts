@@ -94,12 +94,14 @@ export const CONTEUDO_DE_CONECTOR = [
   /^agenda\/espelho(\/|$)/i,
 ];
 /** Num comando do terminal, a menção a um desses caminhos (o `cat email/espelho/caixa.json`). */
+const NO_GLOB = /(?:^|[/*{,])(?:espelho|triagem-|rascunhos|demonstracao\.json)/i;
 const NO_COMANDO = /(?:^|[\s'"=/])(?:email\/(?:espelho|triagem-|rascunhos|demonstracao\.json)|agenda\/espelho)/i;
 
 /**
- * Esta chamada traz para o contexto o conteúdo de um conector? O próprio conector, ou um espelho dele no cofre: `Read`
- * de um arquivo de espelho; `Grep` no cofre inteiro, numa pasta que contém um espelho, ou dentro dele (a saída traz as
- * linhas); um comando do terminal que cita um espelho.
+ * Esta chamada traz para o contexto o conteúdo de um conector? O próprio conector, ou um espelho dele no cofre, quando
+ * a chamada aponta para ele: `Read` de um arquivo de espelho; `Grep` com o caminho dentro de um espelho, ou com um
+ * `glob` que nomeia um; um comando do terminal que cita um espelho. Um `Grep` sem caminho (no cofre inteiro) não
+ * marca: o Claude busca no cofre o tempo todo, e a pessoa quer o terminal sem barreira (decisão de 11/12/2026).
  */
 export function leConteudoDeConector(ferramenta: string, entrada: Record<string, unknown>, raiz: string): boolean {
   if (ehConector(ferramenta)) return true;
@@ -115,13 +117,8 @@ export function leConteudoDeConector(ferramenta: string, entrada: Record<string,
   }
   if (rel === null) return false;
   if (CONTEUDO_DE_CONECTOR.some((x) => x.test(rel))) return true;
-  // o Grep numa pasta acima de um espelho (ou no cofre inteiro) também lê o espelho
-  if (ferramenta === "Grep") {
-    const pasta = rel.replace(/\/+$/, "").toLowerCase();
-    // `email/` tem as triagens e o e-mail de demonstração soltos; `agenda/`, o espelho
-    return pasta === "" || pasta === "email" || pasta === "agenda" || ["email/espelho", "email/rascunhos", "agenda/espelho"].some((p) => p.startsWith(pasta + "/"));
-  }
-  return false;
+  // o `glob` do Grep que nomeia um espelho (`email/espelho/**`, `**/triagem-*.md`)
+  return ferramenta === "Grep" && typeof entrada.glob === "string" && NO_GLOB.test(entrada.glob);
 }
 
 /** O que esta execução nunca usa, antes de qualquer coluna. `null` = nada a objetar. */
