@@ -172,6 +172,21 @@ describe("apps de projeto pela ponte", () => {
     expect((await pegar(c.projeto.url)).corpo.env.PORTA_API).toBe(String(c.projeto.processos.find((x: any) => x.nome === "api").porta));
   });
 
+  it("GET /api/apps/:slug?conferir=1 detecta o ngrok de novo na hora (o \"Conferir de novo\" depois de instalar)", async () => {
+    try {
+      // sem o ngrok: a detecção forçada guarda "não instalado"
+      process.env.LIFEOS_NGROK = join(raiz, "ngrok", "nao-existe");
+      expect((await pedir("GET", "/api/apps/criativos?conferir=1")).corpo.projeto.ngrok).toEqual({ instalado: false, autenticado: false });
+      // a pessoa instala: sem conferir, vale o guardado (30 s); com conferir, a ponte vê na hora
+      process.env.LIFEOS_NGROK = ngrok.bin;
+      expect((await pedir("GET", "/api/apps/criativos")).corpo.projeto.ngrok).toEqual({ instalado: false, autenticado: false });
+      expect((await pedir("GET", "/api/apps/criativos?conferir=1")).corpo.projeto.ngrok).toEqual({ instalado: true, autenticado: true });
+      expect((await pedir("GET", "/api/apps/criativos")).corpo.projeto.ngrok).toEqual({ instalado: true, autenticado: true });
+    } finally {
+      process.env.LIFEOS_NGROK = ngrok.bin;
+    }
+  });
+
   it("desligar, ligar e reiniciar (um processo ou todos) devolvem o projeto; o SSE app-projeto avisa", async () => {
     const antes = eventos.length;
     const d = await pedir("POST", "/api/apps/criativos/projeto/desligar", { processo: "api" });

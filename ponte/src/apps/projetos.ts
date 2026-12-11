@@ -139,16 +139,17 @@ export function criarServicoProjetos(ctx: Contexto, o: OpcoesDosProjetos = {}) {
 
   /**
    * Como o app está, sem efeito nenhum: um app que o supervisor ainda não conhece aparece com tudo desligado (as portas
-   * fixas e as guardadas). Quem configura é ligar, registrar e a subida.
+   * fixas e as guardadas). Quem configura é ligar, registrar e a subida. `conferir`: detecta o ngrok de novo agora,
+   * sem o guardado (o "Conferir de novo" depois de instalar).
    */
-  async function estado(slug: string, p0?: ProjetoDoManifesto): Promise<ProjetoNaApi | null> {
+  async function estado(slug: string, p0?: ProjetoDoManifesto, o: { conferir?: boolean } = {}): Promise<ProjetoNaApi | null> {
     const p = (supervisor.conhece(slug) ? projetos.get(slug) : undefined) ?? p0 ?? projetos.get(slug) ?? (await lerManifesto(slug))?.projeto;
     if (!p) return null;
     const processos = supervisor.conhece(slug) ? supervisor.estado(slug) : supervisor.estadoSemConfigurar(slug, p.processos);
     const principal = processos.find((x) => x.principal) ?? processos[0];
     const url = principal?.url ?? null;
     const base = principal && url ? `http://${HOST}:${principal.porta}` : null;
-    const ngrok = p.tunel ? await tuneis.ngrok() : tuneis.ngrokGuardado();
+    const ngrok = p.tunel || o.conferir ? await tuneis.ngrok(!!o.conferir) : tuneis.ngrokGuardado();
     return {
       pasta: pastaDe(slug, p),
       ligar_sozinho: p.ligar_sozinho,

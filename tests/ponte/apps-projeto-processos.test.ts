@@ -3,7 +3,7 @@ import { createServer, type Server } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { SupervisorDeProcessos, variavelDaPorta, type DefinicaoDoApp } from "../../ponte/src/apps/processos.ts";
+import { linhaDoErro, SupervisorDeProcessos, variavelDaPorta, type DefinicaoDoApp } from "../../ponte/src/apps/processos.ts";
 import { comandoDoServidor, esperar, NODE, pegar, projetoDeTeste } from "./apps-projeto-ajuda.ts";
 
 /**
@@ -132,11 +132,14 @@ describe("apps de projeto: o supervisor", () => {
     await s.ligar("cai");
     await esperar(() => doProcesso(s, "web", "cai").estado === "ligado");
     const pid1 = doProcesso(s, "web", "cai").pid;
+    const porta1 = doProcesso(s, "web", "cai").porta;
     await pegar(`${doProcesso(s, "web", "cai").url}morrer`);
     await esperar(() => doProcesso(s, "web", "cai").estado === "ligando");
     expect(doProcesso(s, "web", "cai").erro).toMatch(/Caiu .*religando em/);
     await esperar(() => doProcesso(s, "web", "cai").estado === "ligado");
     expect(doProcesso(s, "web", "cai").pid).not.toBe(pid1);
+    // volta para a mesma porta (o PORTA_<NOME> que os outros processos receberam continua valendo)
+    expect(doProcesso(s, "web", "cai").porta).toBe(porta1);
     // mais duas quedas na janela: para de tentar
     for (let i = 0; i < 2; i++) {
       await esperar(() => doProcesso(s, "web", "cai").estado === "ligado");
@@ -154,6 +157,28 @@ describe("apps de projeto: o supervisor", () => {
     await s.ligar("quebra");
     await esperar(() => doProcesso(s, "web", "quebra").estado === "erro");
     expect(doProcesso(s, "web", "quebra").erro).toMatch(/Saiu com o código 3 antes de ficar pronto.*faltou a dependência/);
+  });
+
+  it("o node que não acha o módulo: o erro traz o `Error: Cannot find module`, não o rodapé `Node.js v…`", async () => {
+    const s = novo();
+    await s.configurar(app([web({ comando: `${NODE} nao-existe.js` })], "sem-modulo"));
+    await s.ligar("sem-modulo");
+    await esperar(() => doProcesso(s, "web", "sem-modulo").estado === "erro");
+    const erro = doProcesso(s, "web", "sem-modulo").erro!;
+    expect(erro).toMatch(/Saiu com o código 1 antes de ficar pronto\. Última linha de erro: Error: Cannot find module '.*nao-existe\.js'/);
+    expect(erro).not.toMatch(/Node\.js v\d/);
+  });
+
+  it("linhaDoErro: só a última tentativa; prefere a linha com cara de erro; sem ela, a última do stderr", () => {
+    const l = (texto: string, fluxo: "out" | "err" = "err") => ({ t: "2026-12-11T00:00:00.000Z", processo: "web", fluxo, texto });
+    expect(
+      linhaDoErro([l("Error: de antes"), l("[lifeos] ligando na porta 1: x", "out"), l("Traceback (most recent call last):"), l('  File "app.py", line 1'), l("ModuleNotFoundError: No module named 'fastapi'")]),
+    ).toBe("ModuleNotFoundError: No module named 'fastapi'");
+    expect(linhaDoErro([l("[lifeos] ligando na porta 1: x", "out"), l("Error: listen EADDRINUSE: address already in use 127.0.0.1:1"), l("    at Server.listen (node:net:1)"), l("}"), l(""), l("Node.js v22.1.0")])).toBe(
+      "Error: listen EADDRINUSE: address already in use 127.0.0.1:1",
+    );
+    expect(linhaDoErro([l("Error: de antes"), l("[lifeos] religando na porta 1: x", "out"), l("faltou a dependência")])).toBe("faltou a dependência");
+    expect(linhaDoErro([l("[lifeos] ligando na porta 1: x", "out"), l("só no stdout", "out")])).toBeUndefined();
   });
 
   it("a rota de saúde decide a prontidão: < 500 fica ligado; sempre 500 estoura o prazo e o processo é desligado", async () => {

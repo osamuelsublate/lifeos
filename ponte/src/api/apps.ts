@@ -21,6 +21,7 @@ import { lerMultipart } from "./anexos.ts";
  * Apps de projeto (docs/apps-projeto.md): `GET /api/apps` e `GET /api/apps/:slug` levam `projeto` (o estado dos
  * processos e do túnel, ou `null`), e:
  * - `POST /api/apps/:slug/projeto/ligar` · `/desligar` · `/reiniciar` `{ processo? }` → o `projeto`
+ * - `GET /api/apps/:slug?conferir=1` → o mesmo, detectando o ngrok de novo agora (sem o guardado de 30 s)
  * - `GET /api/apps/:slug/projeto/logs?processo=<nome>&linhas=200` → `{ linhas: [{ t, processo, fluxo, texto }] }`
  * - `POST /api/apps/:slug/projeto/tunel` `{ ligar }` → o `projeto`
  * - o SSE `app-projeto` `{ slug, projeto }` a cada mudança de estado
@@ -83,7 +84,9 @@ const rotas: ModuloDeRotas = async (app, ctx) => {
   app.get("/api/apps", listar);
   app.get("/api/apps/:slug", async (req) => {
     const r = await apps.obter(ler(Slug, req.params).slug);
-    return { ...r, projeto: r.manifesto.projeto ? await projetos.estado(r.manifesto.slug, r.manifesto.projeto) : null };
+    // `?conferir=1`: o ngrok é detectado de novo agora (a pessoa acabou de instalar ou autenticar)
+    const conferir = (req.query as Record<string, unknown> | undefined)?.conferir === "1";
+    return { ...r, projeto: r.manifesto.projeto ? await projetos.estado(r.manifesto.slug, r.manifesto.projeto, { conferir }) : null };
   });
   for (const acao of ["ligar", "desligar", "reiniciar"] as const) {
     app.post(`/api/apps/:slug/projeto/${acao}`, async (req) => {

@@ -12,7 +12,7 @@ import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
 
 /** A porta da ponte de teste (a mesma que o `playwright.config.ts` sobe). Nunca `localhost`: a ponte recusa com 421. */
-export const PORTA = Number(process.env.LIFEOS_PORTA_TESTE ?? 7740);
+export const PORTA = Number(process.env.LIFEOS_PORTA_TESTE ?? 8200);
 export const ORIGEM = `http://127.0.0.1:${PORTA}`;
 /** O `index.html` servido pela ponte (no protótipo era `http://localhost:8765/index.html`). */
 export const BASE = `${ORIGEM}/index.html`;

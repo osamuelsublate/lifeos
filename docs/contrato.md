@@ -28,7 +28,7 @@ do protótipo (lido pelo `gh api`, nunca clonado), com as decisões abaixo valen
 
 | Frente | Portas |
 |---|---|
-| testes (e2e) | 7740–7749 |
+| testes (e2e) | 8200–8209 (a ponte, os artefatos e os processos dos apps; 7740–7799 é a faixa dos apps de projeto da ponte de verdade) |
 | cofre | 7750–7759 |
 | índice | 7760–7769 |
 | execuções | 7770–7779 |

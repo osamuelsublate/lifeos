@@ -201,6 +201,19 @@ function sinalizarGrupo(pid: number, sinal: NodeJS.Signals) {
 
 const dormir = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
+/**
+ * A linha do stderr que explica por que o processo saiu, só desta tentativa (depois do último `[lifeos] ligando`): a
+ * última com cara de erro (`Error: …`, `ModuleNotFoundError: …`, `EADDRINUSE`), fora as linhas da pilha; sem nenhuma,
+ * a última do stderr. O rodapé do Node (`Node.js v22…`) nunca é a explicação.
+ */
+export function linhaDoErro(linhas: LinhaDeLog[]): string | undefined {
+  let i = linhas.length;
+  while (i > 0 && !/^\[lifeos\] (re)?ligando /.test(linhas[i - 1]!.texto)) i--;
+  const err = linhas.slice(i).filter((l) => l.fluxo === "err" && !l.texto.startsWith("[lifeos]") && l.texto.trim() && !/^Node\.js v\d/.test(l.texto.trim()));
+  const comCara = [...err].reverse().find((l) => !/^\s+at\s/.test(l.texto) && /\b\w*(Error|Exception)\b|\bE[A-Z]{4,}\b|\bERR_[A-Z_]+/.test(l.texto));
+  return (comCara ?? err.at(-1))?.texto.trim();
+}
+
 export class SupervisorDeProcessos {
   private apps = new Map<string, AppVigiado>();
   private portasGuardadas: Record<string, Record<string, number>> | null = null;
@@ -501,10 +514,12 @@ export class SupervisorDeProcessos {
    * Dá uma porta a cada processo `auto` do app que ainda não está rodando: a que ele já tinha (religar) ou a guardada,
    * se está livre; senão, a primeira livre da faixa que nenhum outro processo guardou (acabando, uma guardada por quem
    * não está rodando). Nunca a porta fixa de um app, nem a de quem está rodando ou ligando. Sem nenhuma, o processo
-   * fica sem porta (e vai a `erro`).
+   * fica sem porta (e vai a `erro`). Devolve os processos cuja porta mudou de verdade (os irmãos têm o `PORTA_<NOME>`
+   * velho).
    */
-  private atribuirPortas(app: AppVigiado): Promise<void> {
+  private atribuirPortas(app: AppVigiado): Promise<Vivo[]> {
     const passo = this.filaDasPortas.then(async () => {
+      const mudaram: Vivo[] = [];
       const guardadas = this.portasDoArquivo();
       const reservadas = new Set(this.o.reservadas?.() ?? []);
       // as portas fixas de todos os apps conhecidos: nunca vão para um auto
@@ -523,7 +538,9 @@ export class SupervisorDeProcessos {
         }
         if (v.filho && v.porta) continue; // rodando: fica com a que tem
         const eu = `${app.slug}/${v.def.nome}`;
-        // as portas em uso por OUTROS processos (rodando, ligando, esperando religar, ou dadas agora neste app)
+        // as portas em uso por OUTROS processos (rodando, ligando, esperando religar, ou dadas agora neste app): a do
+        // próprio processo não conta, e religando depois de uma queda ele volta para ela (senão o PORTA_<NOME> dos
+        // outros ficaria velho)
         const emUso = new Set<number>();
         for (const a of this.apps.values()) for (const x of a.procs.values()) if (x !== v && x.porta && (ativo(x) || a === app)) emUso.add(x.porta);
         const candidatas = [v.porta, guardadas[app.slug]?.[v.def.nome]].filter((p): p is number => typeof p === "number");
@@ -542,12 +559,15 @@ export class SupervisorDeProcessos {
           }
           if (escolhida) break;
         }
+        const antes = v.porta ?? guardadas[app.slug]?.[v.def.nome] ?? null;
         v.porta = escolhida;
         if (escolhida) {
           tomadas.set(escolhida, eu);
           this.guardarPorta(app.slug, v.def.nome, escolhida);
         }
+        if (antes !== null && escolhida !== null && escolhida !== antes) mudaram.push(v);
       }
+      return mudaram;
     });
     this.filaDasPortas = passo.catch(() => {});
     return passo;
@@ -627,13 +647,32 @@ export class SupervisorDeProcessos {
     const app = this.apps.get(slug);
     if (!app || this.fechando) return;
     const alvos = this.alvos(app, processo);
-    await this.atribuirPortas(app);
+    const mudaram = await this.atribuirPortas(app);
     for (const v of alvos) {
       if (this.apps.get(slug) !== app || this.fechando) return;
       if (v.filho || v.relogio || v.estado === "ligando") continue; // já ligado, ligando ou esperando para religar
       v.quedas = [];
       v.religando = false;
       await this.iniciar(app, v);
+    }
+    await this.reiniciarIrmaos(app, mudaram, new Set(alvos));
+  }
+
+  /**
+   * A porta de um processo mudou de verdade: os irmãos que estão rodando receberam o `PORTA_<NOME>` velho e são
+   * reiniciados (o front do app acha a API pelo ambiente).
+   */
+  private async reiniciarIrmaos(app: AppVigiado, mudaram: Vivo[], fora: Set<Vivo>) {
+    if (!mudaram.length) return;
+    const nomes = mudaram.map((v) => v.def.nome).join(", ");
+    for (const irmao of app.procs.values()) {
+      if (fora.has(irmao) || mudaram.includes(irmao) || !irmao.filho) continue;
+      if (this.apps.get(app.slug) !== app || this.fechando) return;
+      this.aviso(app.slug, irmao, `reiniciando: a porta de ${nomes} mudou`);
+      await this.parar(app.slug, irmao);
+      irmao.quedas = [];
+      irmao.religando = false;
+      await this.iniciar(app, irmao);
     }
   }
 
@@ -818,7 +857,7 @@ export class SupervisorDeProcessos {
     }
     const caiu = v.estado === "ligado" || v.religando;
     if (!caiu) {
-      const ultimo = [...v.linhas].reverse().find((l) => l.fluxo === "err" && !l.texto.startsWith("[lifeos]"))?.texto;
+      const ultimo = linhaDoErro(v.linhas);
       v.querLigado = false;
       v.estado = "erro";
       v.erro = `Saiu ${como} antes de ficar pronto.${ultimo ? ` Última linha de erro: ${ultimo.slice(0, 300)}` : " Veja os logs."}`;
@@ -853,9 +892,10 @@ export class SupervisorDeProcessos {
         v.relogio = null;
         await restos;
         if (!v.querLigado || this.fechando || this.apps.get(slug) !== app) return;
-        await this.atribuirPortas(app);
+        const mudaram = await this.atribuirPortas(app);
         if (!v.querLigado || this.fechando || this.apps.get(slug) !== app) return;
         await this.iniciar(app, v);
+        await this.reiniciarIrmaos(app, mudaram, new Set([v]));
       }).catch(() => {});
     }, espera);
     relogio.unref?.();

@@ -176,6 +176,42 @@ describe("revisão: o supervisor", () => {
   });
 });
 
+describe("revisão: achados do teste de ponta a ponta", () => {
+  it("a porta de um processo mudou de verdade: os irmãos ligados reiniciam com o PORTA_<NOME> novo", async () => {
+    const { createServer } = await import("node:net");
+    const s = novo();
+    await s.configurar(app("irmaos", [web(), { nome: "api", comando: comandoDoServidor(), porta: "auto", principal: false, caminho: "/" }]));
+    await s.ligar("irmaos");
+    await esperar(() => s.estado("irmaos").every((p) => p.estado === "ligado"));
+    const portaDaApi = proc(s, "irmaos", "api").porta!;
+    const pidDoWeb = proc(s, "irmaos").pid;
+    await s.desligar("irmaos", "api");
+    // outro programa pega a porta da api
+    const intruso = createServer();
+    await new Promise<void>((r) => intruso.listen(portaDaApi, "127.0.0.1", () => r()));
+    try {
+      await s.ligar("irmaos", "api");
+      await esperar(() => s.estado("irmaos").every((p) => p.estado === "ligado") && proc(s, "irmaos").pid !== pidDoWeb);
+      const nova = proc(s, "irmaos", "api").porta!;
+      expect(nova).not.toBe(portaDaApi);
+      expect((await pegar(proc(s, "irmaos").url!)).corpo.env.PORTA_API).toBe(String(nova));
+    } finally {
+      await new Promise((r) => intruso.close(r));
+    }
+  });
+
+  it("matar só o bash por fora: o filho que segurava a porta morre junto, e o religar volta para a mesma porta", async () => {
+    const s = novo();
+    await s.configurar(app("bash", [web({ comando: `${comandoDoServidor()}; echo fim` })]));
+    await s.ligar("bash");
+    await esperar(() => proc(s, "bash").estado === "ligado");
+    const { porta, pid } = proc(s, "bash");
+    process.kill(pid!, "SIGKILL"); // o bash -lc; o node do servidor fica com a porta
+    await esperar(() => proc(s, "bash").pid !== pid && proc(s, "bash").estado === "ligado", 10000);
+    expect(proc(s, "bash").porta).toBe(porta);
+  });
+});
+
 describe("revisão: o túnel (ALTA 3)", () => {
   it("dois ligar juntos sobem um ngrok só; desligar no meio do ligar não deixa ngrok vivo", async () => {
     const f = ngrokFalso(join(raiz, "ngrok-corrida"));

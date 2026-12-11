@@ -163,9 +163,9 @@ export async function logsDoProjeto(slug, { processo = null, linhas = 200 } = {}
   return Array.isArray(r?.linhas) ? r.linhas : [];
 }
 
-/** Pede o estado de novo à ponte (o "Conferir de novo" depois de instalar o ngrok). */
+/** Pede o estado de novo à ponte (o "Conferir de novo" depois de instalar o ngrok: a ponte detecta o ngrok agora). */
 export async function conferirProjeto(slug) {
-  const d = await ponte.get(`/api/apps/${encodeURIComponent(slug)}`);
+  const d = await ponte.get(`/api/apps/${encodeURIComponent(slug)}?conferir=1`);
   if (d?.projeto) aplicarProjeto(slug, d.projeto);
   return d?.projeto || null;
 }
