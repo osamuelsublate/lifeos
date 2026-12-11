@@ -99,9 +99,14 @@ partida); trocar a coluna de uma ação na aba Configuração da skill reescreve
 A ponte decide antes do Claude Code (o gancho `PreToolUse` e o `canUseTool`, em
 [`ponte/src/contrato/aprovacao.ts`](../ponte/src/contrato/aprovacao.ts)), nesta ordem:
 
-1. **A trava de caminho:** ferramenta de arquivo fora do cofre é negada; escrever em `.git/`, `.lixeira/`,
-   `.lifeos/`, `.claude/`, `.mcp.json` ou num `CLAUDE.md` é negado; ler `.env*` é negado. Para qualquer origem.
-2. `Bash` é sempre nunca: o LifeOS não dá shell ao Claude.
+1. **A trava de caminho:** escrever em `.git/`, `.lixeira/`, `.lifeos/`, `.claude/`, `.mcp.json` ou num `CLAUDE.md`
+   do cofre é negado, e ler `.env*` do cofre é negado, para qualquer origem. Fora do cofre: num pedido seu, as
+   ferramentas de arquivo valem em qualquer pasta (é como o Claude constrói os apps de projeto); numa sugestão, rotina
+   ou tarefa, são negadas como antes.
+2. **O terminal** (`Bash`, `BashOutput`, `KillShell`): num pedido seu, roda sem perguntar; numa sugestão, rotina ou
+   tarefa, para em Aprovações. Depois que a execução leu algo de um conector (e-mail, agenda), o terminal e a escrita
+   fora do cofre param em Aprovações mesmo num pedido seu (a web não conta). Ver
+   [apps-projeto.md](apps-projeto.md).
 3. A coluna **nunca**.
 4. **Publicar um artefato** sempre para em Aprovações, mesmo pedido por você (a revisão de privacidade).
 5. As ferramentas do LifeOS que só gravam dentro do LifeOS (`entregar`, `notificar`, `propor`, `acao_resultado`,
@@ -133,13 +138,20 @@ existe, entra por `mcp__lifeos__skill_gravar({ nome, conteudo })`. É o que a sk
   `Edit(/pasta/**)` e `Write(/pasta/**)` **com o caminho**, numa pasta do cofre fora das ocultas, sem `..`, sem
   curinga no primeiro nível e sem `CLAUDE.md`; e as ferramentas do LifeOS que só gravam dentro dele
   (`entregar`, `notificar`, `propor`, `tarefas_criar`, `tarefas_atualizar`, `rotina_criar`). Curinga, conector,
-  publicar, `Bash` e a web ficam de fora.
+  publicar, `Bash` e a web ficam de fora. Uma skill que o Claude escreve não precisa de `Bash` em `allowed-tools`
+  para usar o terminal: num pedido seu ele já roda, e numa rotina deve parar em Aprovações.
 
 Recusada, o Claude recebe os motivos em português e corrige. Gravada, a skill entra no commit da execução, e a tela de
 Skills a mostra. Numa rotina ou tarefa, `skill_gravar` sempre para em Aprovações; num pedido seu, vale na hora.
 
 Você pode editar o arquivo à mão (no editor, ou na tela de Skills, tipo A), e aí a lista branca não se aplica: ela
 existe para que uma execução que leu um e-mail não consiga escrever uma skill que libere enviar sem aprovação.
+
+A `/criar-app` do `cofre-modelo` é a exceção que vem pronta: o `allowed-tools` dela traz o terminal (`Bash`,
+`BashOutput`, `KillShell`), a escrita sem caminho (`Write`, `Edit`, `MultiEdit`), a web e as ferramentas dos apps de
+projeto (`app_registrar`, `app_projeto`, `app_tunel`, `skill_gravar`), porque ela constrói código fora do cofre. Isso
+só pré-aprova: o gancho `PreToolUse` da ponte roda antes e continua parando em Aprovações o que deve parar (numa
+rotina, ou depois de ler um conector). Pela `skill_gravar` ela não seria aceita; ajuste-a à mão, se precisar.
 
 ## 6. As skills de manutenção
 

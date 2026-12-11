@@ -152,10 +152,12 @@ processo do Claude Code de cada execução; `LIFEOS_URL` é do gerador do tutori
   com `sandbox="allow-scripts"` e sem `allow-same-origin`: o artefato roda numa origem opaca, sem token, sem cookie e
   sem a API.
 - **Trava de caminho.** Toda rota que recebe um caminho confere que ele fica dentro do cofre (nada de `..`, links
-  simbólicos para fora, `.git/`). Para o Claude, ferramenta de arquivo fora do cofre é negada; escrever em `.git/`,
-  `.lixeira/`, `.lifeos/`, `.claude/`, `.mcp.json` ou num `CLAUDE.md` é negado; ler `.env*` é negado.
-- **Nada de `Bash`.** O LifeOS não dá shell ao Claude. O que precisa de comando (git, gist) é ferramenta da ponte,
-  por `execFile`, sem shell.
+  simbólicos para fora, `.git/`). Para o Claude, escrever em `.git/`, `.lixeira/`, `.lifeos/`, `.claude/`,
+  `.mcp.json` ou num `CLAUDE.md` do cofre é negado, e ler `.env*` do cofre é negado, sempre.
+- **Terminal só no seu pedido.** Para construir os apps de projeto ([`docs/apps-projeto.md`](docs/apps-projeto.md)),
+  o Claude tem `Bash` e arquivos fora do cofre num pedido seu. Numa sugestão, rotina ou tarefa, e depois que a
+  execução leu um conector (e-mail, agenda), o terminal e a escrita fora do cofre param em Aprovações. O que o LifeOS
+  faz por comando (git do cofre, gist) segue como ferramenta da ponte, por `execFile`, sem shell.
 - **Sem `bypassPermissions`**, com `maxBudgetUsd` e `maxTurns` em toda execução, e um commit por execução no cofre,
   para `git revert`.
 - **Segredos** fora do cofre e do repositório. O pre-commit (`.githooks/pre-commit`) recusa diff com cara de segredo.

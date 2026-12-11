@@ -127,6 +127,17 @@ function primeiraColuna(texto: string, cabecalho: RegExp): string[] {
 
 const casa = (regra: string, ferramenta: string) => regra === ferramenta || regra.startsWith(`${ferramenta}(`);
 
+/**
+ * A exceção que vem pronta (docs/apps-projeto.md): a `/criar-app` constrói apps de projeto, com terminal e código fora
+ * do cofre. O `allowed-tools` dela só pré-aprova; o gancho `PreToolUse` da ponte roda antes e para em Aprovações o
+ * que deve parar (rotina, sugestão, depois de ler um conector).
+ */
+const DO_CRIAR_APP = new Set([
+  "Bash", "BashOutput", "KillShell", "Read", "Write", "Edit", "MultiEdit", "Grep", "Glob", "WebFetch", "WebSearch", "TodoWrite",
+  "mcp__lifeos__app_registrar", "mcp__lifeos__app_projeto", "mcp__lifeos__app_tunel", "mcp__lifeos__app_ver",
+  "mcp__lifeos__skill_gravar", "mcp__lifeos__rotina_criar", "mcp__lifeos__entregar",
+]);
+
 describe("skills do cofre-modelo", () => {
   const nomes = readdirSync(SKILLS).filter((n) => statSync(join(SKILLS, n)).isDirectory()).sort();
 
@@ -181,7 +192,13 @@ describe("skills do cofre-modelo", () => {
       expect(ultimo).not.toMatch(/tipo: artefato/);
     });
 
-    it("allowed-tools só tem o que é livre", () => {
+    it(nome === "criar-app" ? "allowed-tools: o terminal e as ferramentas dos apps de projeto" : "allowed-tools só tem o que é livre", () => {
+      if (nome === "criar-app") {
+        expect([...ferramentas].sort()).toEqual([...DO_CRIAR_APP].sort());
+        expect(ferramentas).not.toContain("mcp__lifeos__publicar_artefato");
+        expect(ferramentas).not.toContain("mcp__lifeos__regra_ensinar");
+        return;
+      }
       for (const f of ferramentas) {
         for (const proibida of PEDE_APROVACAO_OU_NUNCA) expect(casa(f, proibida), `${f} em allowed-tools`).toBe(false);
         expect(f.startsWith("mcp__claude_ai_"), `${f}: conector não entra em allowed-tools`).toBe(false);
