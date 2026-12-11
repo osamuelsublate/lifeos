@@ -35,12 +35,15 @@ async function esperar(url: string, ms = 60000) {
   }
 }
 
-/** `comeco`: o cofre de demonstração (padrão) ou o vazio (o `cofre-modelo/`, mais rápido de subir). */
-export async function subirPonteDeApps(porta: number, op: { relogio?: string; comeco?: "demonstracao" | "vazio" } = {}): Promise<PonteDeApps> {
+/**
+ * `comeco`: o cofre de demonstração (padrão) ou o vazio (o `cofre-modelo/`, mais rápido de subir). `servidor`: outro
+ * arquivo de ponte de teste (padrão `apps-servidor.ts`), com `env` a mais.
+ */
+export async function subirPonteDeApps(porta: number, op: { relogio?: string; comeco?: "demonstracao" | "vazio"; servidor?: string; env?: Record<string, string> } = {}): Promise<PonteDeApps> {
   const raiz = mkdtempSync(join(tmpdir(), "lifeos-apps-e2e-"));
   const config = join(raiz, "config"), dados = join(raiz, "dados"), cofre = join(raiz, "cofre");
   const url = `http://127.0.0.1:${porta}`;
-  const proc: ChildProcess = spawn(process.execPath, ["--import", "tsx", "--disable-warning=ExperimentalWarning", join(AQUI, "apps-servidor.ts")], {
+  const proc: ChildProcess = spawn(process.execPath, ["--import", "tsx", "--disable-warning=ExperimentalWarning", join(AQUI, op.servidor ?? "apps-servidor.ts")], {
     cwd: AQUI,
     env: {
       ...process.env,
@@ -54,6 +57,7 @@ export async function subirPonteDeApps(porta: number, op: { relogio?: string; co
       LIFEOS_TIQUE_MS: "150",
       LIFEOS_LOG: "warn",
       ...(op.relogio ? { LIFEOS_RELOGIO: op.relogio } : {}),
+      ...(op.env ?? {}),
     },
     stdio: ["ignore", "ignore", "inherit"],
   });

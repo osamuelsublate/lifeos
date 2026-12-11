@@ -4,6 +4,7 @@
 import { APPS, fixados, fixar } from './_apps.js';
 import { INVALIDOS, dominioDe } from '../clientes/apps.js';
 import { pilulaDominio } from '../dados/dominios.js';
+import { estadoGeral, ESTADOS, pontoDaLista, principal } from './_apps-projeto.js';
 import { ponte } from '../ponte.js';
 
 const feitoPasso = (k) => document.dispatchEvent(new CustomEvent('lifeos:feito', { detail: k }));
@@ -305,11 +306,14 @@ function indice(el, app) {
     const pino = (a, k) => { const on = fx.includes(a.id); return `<button class="btn-ic nu apps-fixar ${on ? 'on' : ''}"${k === 0 ? ' data-tour="apps.fixar"' : ''} data-fixar="${esc(a.id)}" aria-pressed="${on}" title="${on ? 'Tirar do menu principal' : 'Fixar no menu principal'}">${svg('pin')}</button>`; };
     const item = (a, k) => {
       const href = `#/apps/${esc(a.id)}`, novo = a.novo ? '<span class="rotulo marca">novo</span>' : '', tr = k === 0 ? ' data-tour="apps.cartao"' : '';
-      const vivo = a.notas !== null && a.notas !== undefined ? `${a.notas} ${a.notas === 1 ? 'nota' : 'notas'} em ${a.pasta || a.id + '/'}` : '';
-      if (vista === 'icones') return `<div class="apps-item"${tr}><a class="apps-abrir" href="${href}" title="${esc(a.desc)}"><span class="apps-ic g">${svg(a.ic)}</span><b>${esc(a.nome)}</b></a>${pino(a, k)}</div>`;
-      if (vista === 'lista') return `<div class="apps-item"${tr}><a class="apps-abrir" href="${href}"><span class="apps-ic">${svg(a.ic)}</span><span class="apps-n"><b>${esc(a.nome)}</b>${novo}</span>
-          <span class="apps-d suave">${esc(a.desc)}</span><span class="apps-v">${esc(vivo)}</span><span class="apps-s p fraco">${(a.skills || []).map((x) => `<code>${esc(x)}</code>`).join(' ')}</span>${pilula(a, esc)}</a>${pino(a, k)}</div>`;
-      return `<div class="apps-item"${tr}><a class="apps-abrir" href="${href}"><span class="apps-topo"><span class="apps-ic">${svg(a.ic)}</span><b>${esc(a.nome)}</b>${novo}</span>
+      // um app de projeto (docs/apps-projeto.md) mostra o ponto de estado dos processos, e na lista, o estado e a porta
+      const pj = a.projeto ? pontoDaLista(a.projeto) : '', pjp = a.projeto ? principal(a.projeto) : null;
+      const vivo = a.projeto ? `${ESTADOS[estadoGeral(a.projeto)].nome}${pjp?.porta ? ` · porta ${pjp.porta}` : ''}`
+        : a.notas !== null && a.notas !== undefined ? `${a.notas} ${a.notas === 1 ? 'nota' : 'notas'} em ${a.pasta || a.id + '/'}` : '';
+      if (vista === 'icones') return `<div class="apps-item"${tr}><a class="apps-abrir" href="${href}" title="${esc(a.desc)}"><span class="apps-ic g">${svg(a.ic)}${pj}</span><b>${esc(a.nome)}</b></a>${pino(a, k)}</div>`;
+      if (vista === 'lista') return `<div class="apps-item"${tr}><a class="apps-abrir" href="${href}"><span class="apps-ic">${svg(a.ic)}</span><span class="apps-n"><b>${esc(a.nome)}</b>${pj}${novo}</span>
+          <span class="apps-d suave">${esc(a.desc)}</span><span class="apps-v">${esc(vivo)}</span><span class="apps-s p fraco">${a.projeto ? '' : (a.skills || []).map((x) => `<code>${esc(x)}</code>`).join(' ')}</span>${pilula(a, esc)}</a>${pino(a, k)}</div>`;
+      return `<div class="apps-item"${tr}><a class="apps-abrir" href="${href}"><span class="apps-topo"><span class="apps-ic">${svg(a.ic)}</span><b>${esc(a.nome)}</b>${pj}${novo}</span>
           <span class="apps-cat">${pilula(a, esc)}</span><span class="apps-desc suave">${esc(a.desc)}</span></a>${pino(a, k)}</div>`;
     };
     const novoItem = vista === 'icones' ? `<button class="apps-item apps-novo" data-tour="apps.novo-cartao" data-novo title="Novo app"><span class="apps-ic g">${svg('plus')}</span><b>Novo app</b></button>`

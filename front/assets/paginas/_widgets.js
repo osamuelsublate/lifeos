@@ -17,6 +17,7 @@ import { ARTEFATOS, artefato, TIPOS_ART } from '../dados/artefatos.js';
 import { loja } from '../loja.js';
 import * as I from '../clientes/inicio.js';
 import { iframeDaVista, ligarVista, origemIsolada } from './_apps-vista.js';
+import { widgetDeProjeto } from './_apps-projeto.js';
 import '../clientes/diario.js'; // o diário de hoje (o widget "Diário de hoje") vem do cliente do Diário
 
 const atr = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
@@ -290,6 +291,8 @@ const WAPP = {
 };
 const widgetDeApp = (a) => {
   const d = INSTALADOS[a.id] || {}, w = WAPP[a.id];
+  // o app de projeto (docs/apps-projeto.md): a rota `widget` do próprio app, ou um cartão com o estado
+  if (a.projeto && I.LIGADA) return widgetDeProjeto(a);
   // o widget desenhado pelo Claude (`widget.html`, docs/apps-vista.md): o iframe da origem isolada preenche o cartão
   if (a.widgetVista && I.LIGADA && origemIsolada()) {
     return { id: 'app:' + a.id, nome: a.nome, ic: a.ic, de: 'app', rota: 'apps/' + a.id, tam: [3, 3], min: [3, 2], tour: 'inicio.app',
