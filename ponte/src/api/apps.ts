@@ -33,10 +33,15 @@ import { lerMultipart } from "./anexos.ts";
  * Docker, quando há algum app plugin; `null` sem nenhum). `GET /api/apps/:slug` devolve o app plugin quando não há
  * manifesto com esse slug. E:
  * - `POST /api/apps/:slug/instalar` → copia o modelo (nesta onda, só `exemplo`) para a pasta de apps e sobe
- * - `POST /api/apps/:slug/ligar` · `/desligar` → o app plugin, com o estado
+ * - `POST /api/apps/:slug/ligar` · `/desligar` · `/reiniciar` → o app plugin, com o estado (ligar e reiniciar voltam
+ *   "ligando"); ligar, reiniciar e reconstruir marcam o app como ligado em `<dados>/apps/estado.json`, desligar desmarca
  * - `POST /api/apps/:slug/reconstruir` → refaz a imagem e recria o container, mantendo os dados; o app plugin "ligando"
- * - `GET /api/apps/:slug/logs?linhas=200` → `{ linhas: [texto] }`
- * - mudança de estado: o SSE `muda` `{ recurso: "apps", id: slug, op: "mudou" }`
+ * - `GET /api/apps/:slug/logs?linhas=200&servico=<nome>` → `{ linhas: [texto], servicos: [nome] }` (até 2000 linhas;
+ *   sem `servico`, todos os serviços)
+ * - mudança de estado: o SSE `app` `{ slug, app }` (o app plugin inteiro, como no `GET`); instalar avisa também o
+ *   `muda` `{ recurso: "apps", id: slug, op: "mudou" }`
+ * - a ponte que escuta, ao ligar, sobe os apps marcados como ligados e ouve os eventos do Docker; ao desligar, deixa
+ *   os containers de pé
  *
  * Apps em planejamento (onda 4.1, `apps/novo-app.ts`): a pasta com o contrato e `spec/`, ainda sem `infra/`. Entram
  * em `GET /api/apps` como `tipo: "plugin"`, `estado: "planejamento"` e `planejamento: { etapa, plano }` (e não como
@@ -64,7 +69,10 @@ const NomeDoProcesso = z.string().regex(/^[a-z][a-z0-9-]{0,19}$/, "processo: o n
 const DoProcesso = z.object({ processo: NomeDoProcesso.optional() }).strict();
 const Logs = z.object({ processo: NomeDoProcesso.optional(), linhas: z.coerce.number().int().min(1).max(2000).default(200) });
 const DoTunel = z.object({ ligar: z.boolean() }).strict();
-const LogsDoPlugin = z.object({ linhas: z.coerce.number().int().min(1).max(2000).default(200) });
+const LogsDoPlugin = z.object({
+  linhas: z.coerce.number().int().min(1).max(2000).default(200),
+  servico: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,62}$/, "servico: o nome de um serviço do app").optional(),
+});
 
 export const MAX_EXTRATO = 5 * 1024 * 1024;
 
@@ -86,6 +94,7 @@ const rotas: ModuloDeRotas = async (app, ctx) => {
   // a ponte de verdade (a que escuta) liga os apps com `ligar_sozinho`; os testes por `inject` não ligam nada
   app.addHook("onListen", async () => {
     projetos.subir().catch((e) => app.log.error(e, "apps de projeto: ligar na subida"));
+    plugins.iniciar().catch((e) => app.log.error(e, "apps plugin: subir os ligados na subida"));
   });
   // desligar os processos começa já no preClose, junto com o resto do fechar: o prazo de saída (10 s) é de todos, e o
   // `aoFechar` roda em ordem inversa (os apps, registrados cedo, ficariam por último)
@@ -147,12 +156,16 @@ const rotas: ModuloDeRotas = async (app, ctx) => {
     return projetos.logs(slug, q.processo, q.linhas);
   });
   app.post("/api/apps/:slug/projeto/tunel", async (req) => projetos.tunel(ler(Slug, req.params).slug, ler(DoTunel, req.body).ligar));
-  // apps plugin: instalar (só o exemplo, por enquanto), ligar, reconstruir, desligar e os logs
+  // apps plugin: instalar (só o exemplo, por enquanto), ligar, reiniciar, reconstruir, desligar e os logs
   app.post("/api/apps/:slug/instalar", async (req) => plugins.instalar(ler(Slug, req.params).slug));
   app.post("/api/apps/:slug/ligar", async (req) => plugins.ligar(ler(Slug, req.params).slug));
   app.post("/api/apps/:slug/desligar", async (req) => plugins.desligar(ler(Slug, req.params).slug));
+  app.post("/api/apps/:slug/reiniciar", async (req) => plugins.reiniciar(ler(Slug, req.params).slug));
   app.post("/api/apps/:slug/reconstruir", async (req) => plugins.reconstruir(ler(Slug, req.params).slug));
-  app.get("/api/apps/:slug/logs", async (req) => plugins.logs(ler(Slug, req.params).slug, ler(LogsDoPlugin, req.query).linhas));
+  app.get("/api/apps/:slug/logs", async (req) => {
+    const q = ler(LogsDoPlugin, req.query);
+    return plugins.logs(ler(Slug, req.params).slug, q.linhas, q.servico);
+  });
   app.get("/api/apps/:slug/plano", async (req) => lerPlano(ctx.config.pastaDosApps, ler(Slug, req.params).slug));
   app.patch("/api/apps/:slug", async (req) => apps.fixar(ler(Slug, req.params).slug, ler(Fixar, req.body)));
   // excluir o app inteiro (manifesto, pasta, skill dona, rotinas): tudo para a lixeira, restaurável

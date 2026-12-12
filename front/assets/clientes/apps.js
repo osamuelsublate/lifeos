@@ -8,6 +8,9 @@
 // Um app de projeto (docs/apps-projeto.md) traz `projeto` (o estado dos processos e do túnel; `null` nos apps de
 // notas). O estado mais novo de cada um fica em `PROJETOS`: chega na lista, na tela, na resposta de cada botão e no SSE
 // `app-projeto` `{ slug, projeto }`; quem desenha ouve `muda` de `apps` com `op: 'projeto'`.
+//
+// Um app plugin (docs/reestruturacao/spec.md §3) traz o estado do container; o mais novo chega na lista, na resposta de
+// cada botão e no SSE `app` `{ slug, app }`; quem desenha ouve `muda` de `apps` com `op: 'plugin'`.
 import { loja } from '../loja.js';
 import { ponte } from '../ponte.js';
 import { APPS, appDoManifesto } from '../paginas/_apps.js';
@@ -59,6 +62,8 @@ if (ponte.ligada) {
   });
   // um processo (ou o túnel) de um app de projeto mudou de estado
   ponte.em('app-projeto', (d) => { if (d && typeof d.slug === 'string') aplicarProjeto(d.slug, d.projeto); });
+  // um app plugin mudou de estado (o Docker religou o container, alguém ligou ou desligou)
+  ponte.em('app', (d) => { if (d && typeof d.slug === 'string') aplicarPlugin(d.app); });
 } else {
   porLista(EXEMPLO.map((x) => x.manifesto));
 }
@@ -191,18 +196,23 @@ export async function instalarPlugin(slug) {
   return r;
 }
 
-/** Ligar ou desligar um app plugin. Devolve o app com o estado novo, já aplicado. */
+/** Ligar, desligar ou reiniciar um app plugin. Devolve o app com o estado novo, já aplicado. */
 export async function acaoNoPlugin(slug, acao) {
-  if (!['ligar', 'desligar'].includes(acao)) throw new Error('Ação desconhecida.');
+  if (!['ligar', 'desligar', 'reiniciar'].includes(acao)) throw new Error('Ação desconhecida.');
   const r = await ponte.post(`/api/apps/${encodeURIComponent(slug)}/${acao}`, {});
   aplicarPlugin(r);
   return r;
 }
 
-/** As últimas linhas do log do app plugin (texto do `docker compose logs`). */
-export async function logsDoPlugin(slug, linhas = 200) {
-  const r = await ponte.get(`/api/apps/${encodeURIComponent(slug)}/logs?linhas=${linhas}`);
-  return Array.isArray(r?.linhas) ? r.linhas : [];
+/**
+ * As últimas linhas do log do app plugin (texto do `docker compose logs`, de todos os serviços ou só de `servico`) e
+ * os serviços do app: `{ linhas: [texto], servicos: [nome] }`.
+ */
+export async function logsDoPlugin(slug, { linhas = 200, servico = null } = {}) {
+  const q = new URLSearchParams({ linhas: String(linhas) });
+  if (servico) q.set('servico', servico);
+  const r = await ponte.get(`/api/apps/${encodeURIComponent(slug)}/logs?${q}`);
+  return { linhas: Array.isArray(r?.linhas) ? r.linhas : [], servicos: Array.isArray(r?.servicos) ? r.servicos : [] };
 }
 
 /** Pede a lista de novo à ponte (recarregar o estado do Docker). */

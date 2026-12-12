@@ -41,18 +41,20 @@ fs.appendFileSync(path.join(dir, "chamadas.log"), JSON.stringify({ args, porta: 
 if (fs.existsSync(path.join(dir, "parado"))) { console.error("Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?"); process.exit(1); }
 if (args[0] === "version") { console.log("29.9.1"); process.exit(0); }
 if (args[0] !== "compose") process.exit(2);
-const proj = args[args.indexOf("-p") + 1], e = ler(), cmd = args.find((a) => ["up", "build", "stop", "down", "ps", "logs"].includes(a));
+const proj = args[args.indexOf("-p") + 1], e = ler(), cmd = args.find((a) => ["up", "build", "stop", "down", "ps", "logs", "restart"].includes(a));
 if (cmd === "build") process.exit(0);
+// o volume: /dados/app.db no container é <LIFEOS_PASTA_DADOS>/app.db na máquina
+const rodar = (pasta, porta, dados, base) => { const f = spawn(process.execPath, ["--disable-warning=ExperimentalWarning", path.join(pasta, "servidor/index.mjs")], { env: { ...process.env, PORT: String(porta), LIFEOS_DB: path.join(dados, "app.db"), LIFEOS_BASE: base }, detached: true, stdio: "ignore" }); f.unref(); return f.pid; };
 if (cmd === "up") {
   const pasta = path.dirname(path.dirname(args[args.indexOf("-f") + 1]));
   if (e[proj] && vivo(e[proj].pid) && !e[proj].parado) { if (!args.includes("--force-recreate")) process.exit(0); try { process.kill(e[proj].pid); } catch {} }
-  // o volume: /dados/app.db no container é <LIFEOS_PASTA_DADOS>/app.db na máquina
-  const f = spawn(process.execPath, ["--disable-warning=ExperimentalWarning", path.join(pasta, "servidor/index.mjs")], { env: { ...process.env, PORT: process.env.LIFEOS_PORTA, LIFEOS_DB: path.join(process.env.LIFEOS_PASTA_DADOS, "app.db") }, detached: true, stdio: "ignore" });
-  f.unref();
-  e[proj] = { pid: f.pid, porta: Number(process.env.LIFEOS_PORTA) };
+  e[proj] = { pid: rodar(pasta, process.env.LIFEOS_PORTA, process.env.LIFEOS_PASTA_DADOS, process.env.LIFEOS_BASE), porta: Number(process.env.LIFEOS_PORTA), pasta, dados: process.env.LIFEOS_PASTA_DADOS, base: process.env.LIFEOS_BASE };
   gravar(e);
   process.exit(0);
 }
+// restart: o mesmo container (a mesma porta, as mesmas pastas), de novo de pé
+const esperarMorrer = (pid) => { for (let i = 0; i < 100 && vivo(pid); i++) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20); };
+if (cmd === "restart") { const x = e[proj]; if (x) { try { process.kill(x.pid); } catch {} esperarMorrer(x.pid); x.pid = rodar(x.pasta, x.porta, x.dados, x.base); x.parado = false; x.reinicios = (x.reinicios || 0) + 1; gravar(e); } process.exit(0); }
 if (cmd === "stop" || cmd === "down") { if (e[proj]) { try { process.kill(e[proj].pid); } catch {} if (cmd === "down") delete e[proj]; else e[proj].parado = true; gravar(e); } process.exit(0); }
 if (cmd === "ps") {
   const x = e[proj]; if (!x) process.exit(0);
@@ -60,7 +62,7 @@ if (cmd === "ps") {
   console.log(JSON.stringify({ Service: "app", State: on ? "running" : "exited", Health: "", ExitCode: 0, Publishers: on ? [{ URL: "127.0.0.1", TargetPort: 8080, PublishedPort: x.porta, Protocol: "tcp" }] : [] }));
   process.exit(0);
 }
-if (cmd === "logs") { console.log("app-1  | exemplo ouvindo"); process.exit(0); }
+if (cmd === "logs") { const s = args[args.indexOf("--tail") + 2]; if (!s || s === "app") console.log("app-1  | exemplo ouvindo"); process.exit(0); }
 process.exit(2);
 `;
 
@@ -119,7 +121,10 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+  const antes = chamadas().length;
   await p.app.close();
+  // desligar a ponte não derruba os containers
+  expect(chamadas().slice(antes).filter((c) => c.args.includes("stop") || c.args.includes("down"))).toEqual([]);
   // mata o servidor que o docker falso subiu
   try {
     const e = JSON.parse(readFileSync(join(falsoDir, "estado.json"), "utf8")) as Record<string, { pid: number }>;
@@ -200,9 +205,21 @@ describe("apps plugin pela ponte", () => {
 
   it("logs, desligar (o portão diz que está desligado) e ligar de novo", async () => {
     const lg = await pedir("GET", "/api/apps/exemplo/logs?linhas=20");
-    expect(lg.corpo.linhas).toEqual(["app-1  | exemplo ouvindo"]);
+    expect(lg.corpo).toEqual({ linhas: ["app-1  | exemplo ouvindo"], servicos: ["app"] });
+    expect(chamadas().some((c) => c.args.slice(3).join(" ") === "logs --no-color --timestamps --tail 20")).toBe(true);
+    // por serviço: o nome vai no fim do `compose logs`; um nome fora do padrão dá 400
+    const doApp = await pedir("GET", "/api/apps/exemplo/logs?linhas=2000&servico=app");
+    expect(doApp.corpo.linhas).toEqual(["app-1  | exemplo ouvindo"]);
+    expect(chamadas().some((c) => c.args.slice(3).join(" ") === "logs --no-color --timestamps --tail 2000 app")).toBe(true);
+    expect((await pedir("GET", "/api/apps/exemplo/logs?servico=app;rm")).status).toBe(400);
+    expect((await pedir("GET", "/api/apps/exemplo/logs?linhas=2001")).status).toBe(400);
+    const marcas = () => JSON.parse(readFileSync(join(raiz, "dados/apps/estado.json"), "utf8")).apps;
+    expect(marcas().exemplo.ligado).toBe(true);
     const d = await pedir("POST", "/api/apps/exemplo/desligar", {});
     expect(d.corpo.estado).toBe("desligado");
+    // desligar desmarca no estado.json e manda o SSE `app` com o estado novo
+    expect(marcas().exemplo.ligado).toBe(false);
+    expect(eventos.filter((e) => e.canal === "app").at(-1)!.dado).toMatchObject({ slug: "exemplo", app: { tipo: "plugin", slug: "exemplo", estado: "desligado" } });
     const fora = await pegar(`${PORTAO}/apps/exemplo/api/oi`);
     expect(fora.status).toBe(503);
     expect(String(fora.corpo)).toMatch(/Exemplo está desligado/);
@@ -246,6 +263,30 @@ describe("apps plugin pela ponte", () => {
     expect(chamadas().some((c) => c.args.includes("down"))).toBe(false);
     await esperar(async () => (await pegar(api)).status === 200);
     expect(await textos()).toEqual(["comprar pão", "regar as plantas"]);
+  });
+
+  it("reiniciar: compose restart no mesmo container (a mesma porta), \"ligando\" e depois ligado, com o SSE `app`", async () => {
+    await esperar(async () => (await pedir("GET", "/api/apps/exemplo")).corpo.estado === "ligado");
+    const antes = eventos.length;
+    const ups = chamadas().filter((c) => c.args.includes("up")).length;
+    const r = await pedir("POST", "/api/apps/exemplo/reiniciar", {});
+    expect(r.status).toBe(200);
+    expect(r.corpo).toMatchObject({ slug: "exemplo", estado: "ligando" });
+    await esperar(async () => (await pedir("GET", "/api/apps/exemplo")).corpo.estado === "ligado");
+    expect(chamadas().some((c) => c.args.join(" ") === "compose -p lifeos-teste-exemplo restart")).toBe(true);
+    expect(chamadas().filter((c) => c.args.includes("up")).length).toBe(ups);
+    const doSse = eventos.slice(antes).filter((e) => e.canal === "app").map((e) => (e.dado as any).app.estado);
+    expect(doSse[0]).toBe("ligando");
+    await esperar(() => eventos.slice(antes).some((e) => e.canal === "app" && (e.dado as any).app.estado === "ligado"));
+    await esperar(async () => (await pegar(`${PORTAO}/apps/exemplo/api/oi`)).status === 200);
+    // desligado, reiniciar liga de novo (e marca ligado)
+    await pedir("POST", "/api/apps/exemplo/desligar", {});
+    const r2 = await pedir("POST", "/api/apps/exemplo/reiniciar", {});
+    expect(r2.corpo.estado).toBe("ligando");
+    await esperar(async () => (await pedir("GET", "/api/apps/exemplo")).corpo.estado === "ligado");
+    expect(JSON.parse(readFileSync(join(raiz, "dados/apps/estado.json"), "utf8")).apps.exemplo.ligado).toBe(true);
+    // um app que não existe: 404
+    expect((await pedir("POST", "/api/apps/nada/reiniciar", {})).status).toBe(404);
   });
 
   it("com o Docker parado, a lista diz \"O Docker não está respondendo\" com o que fazer, e ligar dá 503", async () => {

@@ -1,18 +1,28 @@
 // O app plugin (docs/reestruturacao/spec.md §3, §4.1): um app que o LifeOS sobe num container pelo Docker da máquina,
-// com a tela atrás do portão (`http://127.0.0.1:7731/apps/<slug>/`). Aqui ficam a barra (o estado, Ligar / Desligar,
-// Abrir em nova aba, Logs), a tela (o iframe do portão, ou o estado vazio, ou o erro, ou o aviso do Docker), o ponto de
-// estado da lista e o aviso do Docker parado.
+// com a tela atrás do portão (`http://127.0.0.1:7731/apps/<slug>/`). Aqui ficam a barra (o estado, Ligar / Desligar /
+// Reiniciar, Abrir em nova aba, Logs), a tela (o iframe do portão, ou o estado vazio, ou o erro com as últimas linhas
+// do log, ou o aviso do Docker), a gaveta dos logs (por serviço), o ponto de estado da lista e o aviso do Docker parado.
 //
-// O estado chega da ponte (`GET /api/apps`, a resposta de cada botão e o SSE `muda` de `apps`) e fica em `APPS`
-// (`clientes/apps.js`). Reaproveita do app de projeto o sandbox do iframe, a regra do endereço local e o visual.
+// O estado chega da ponte (`GET /api/apps`, a resposta de cada botão e o SSE `app` `{ slug, app }`, que vem dos eventos
+// do Docker: o container caiu e voltou, alguém ligou) e fica em `APPS` (`clientes/apps.js`). Reaproveita do app de
+// projeto o sandbox do iframe, a regra do endereço local, a gaveta dos logs e o visual.
 import { acaoNoPlugin, DOCKER, logsDoPlugin } from '../clientes/apps.js';
 import { ESTADOS, SANDBOX, ponto, urlLocal } from './_apps-projeto.js';
 
 const atr = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const POLL_LOGS = 2000;
+const LINHAS_DA_GAVETA = 2000;
+const LINHAS_DO_ERRO = 15;
+const hora = (iso) => { const d = new Date(iso); return iso && Number.isFinite(+d) ? d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : ''; };
 
 /** O estado do app plugin (`ligado` | `ligando` | `desligado` | `erro`). */
 export const estadoDoPlugin = (a) => (ESTADOS[a?.plugin?.estado] ? a.plugin.estado : 'desligado');
+
+/** Uma linha do `docker compose logs --timestamps` (`app-1  | 2026-…Z texto`) em `{ t, servico, texto }`. */
+export function lerLinhaDoLog(l) {
+  const m = /^(\S+?)(?:-\d+)?\s+\|\s?(?:(\d{4}-\d\d-\d\dT\S+)\s)?(.*)$/.exec(String(l ?? ''));
+  return m ? { servico: m[1], t: m[2] || null, texto: m[3] } : { servico: '', t: null, texto: String(l ?? '') };
+}
 
 /** O ponto do app plugin na lista de Apps (com o nome do estado para leitores de tela). */
 export function pontoDoPlugin(a) {
@@ -28,6 +38,8 @@ export function avisoDoDocker(svg, esc) {
     <div class="p suave">${esc(d.como || 'Abra o Docker Desktop e recarregue esta tela.')}</div></div></div>`;
 }
 
+const FALHOU = { ligar: 'O app não ligou', desligar: 'O app não desligou', reiniciar: 'O app não reiniciou' };
+
 /**
  * Monta a tela de um app plugin em `raiz`. Devolve `{ atualizar(a), parar(), ajustarAltura() }`: `atualizar` troca o
  * estado sem recarregar o iframe enquanto o app segue ligado.
@@ -36,7 +48,9 @@ export function montarPlugin(raiz, op) {
   const { app } = op, { svg, esc } = app;
   let a = op.app_;
   const slug = a.id;
-  let pedindo = null, logsAbertos = false, timerLogs = null, frameChave = '';
+  let pedindo = null, frameChave = '';
+  const logs = { aberto: false, filtro: '', seguir: true, servicos: [], linhas: [], chave: '', timer: null };
+  let erroChave = '', erroLinhas = null;
 
   raiz.innerHTML = `
     <div class="pj" data-plugin="${atr(slug)}">
@@ -46,7 +60,7 @@ export function montarPlugin(raiz, op) {
       </div>
       <div class="pj-palco">
         <div class="pj-area" data-tour="app.plugin.tela"></div>
-        <aside class="pj-logs" id="pg-logs" hidden aria-label="Logs do app"><div class="pj-logs-cab"><b>${svg('terminal')}Logs</b></div><div class="pj-logs-corpo"><pre class="pg-logs-linhas" style="margin:0;white-space:pre-wrap"></pre></div></aside>
+        <aside class="pj-logs" id="pg-logs" hidden aria-label="Logs do app"></aside>
       </div>
     </div>`;
   const $ = (s) => raiz.querySelector(s);
@@ -63,19 +77,39 @@ export function montarPlugin(raiz, op) {
   function desenharBarra() {
     const e = estadoDoPlugin(a), E = ESTADOS[e], url = urlLocal(a.plugin?.url), noAr = e === 'ligado' && !!url;
     $('.pj-estado').innerHTML = `<span class="pj-geral e-${e}" data-pj-geral="${e}" title="${atr(a.plugin?.erro || '')}">${ponto(e)}<b>${E.nome}</b></span><span class="p suave">container</span>`;
-    const desligado = e === 'desligado' || e === 'erro';
     const esp = (x) => (pedindo === x ? ' aria-busy="true" disabled' : pedindo ? ' disabled' : '');
     const gira = (x, ic) => (pedindo === x ? svg('giro', 'st gira') : svg(ic));
-    $('.pj-acoes').innerHTML = `
-      ${desligado
-        ? `<button type="button" class="btn pri" data-pg="ligar"${esp('ligar')}>${gira('ligar', 'play')}Ligar</button>`
-        : `<button type="button" class="btn" data-pg="desligar"${esp('desligar')}>${gira('desligar', 'pausa')}Desligar</button>`}
+    const ligar = `<button type="button" class="btn pri" data-pg="ligar"${esp('ligar')}>${gira('ligar', 'play')}Ligar</button>`;
+    const desligar = `<button type="button" class="btn" data-pg="desligar"${esp('desligar')}>${gira('desligar', 'pausa')}Desligar</button>`;
+    const reiniciar = (pri) => `<button type="button" class="btn${pri ? ' pri' : ''}" data-pg="reiniciar"${esp('reiniciar')} title="Parar e ligar o app de novo">${gira('reiniciar', 'refresh')}Reiniciar</button>`;
+    const botoes = e === 'desligado' ? ligar : e === 'erro' ? reiniciar(true) + desligar : desligar + reiniciar(false);
+    $('.pj-acoes').innerHTML = `${botoes}
       <a class="btn${noAr ? '' : ' desligado'}" data-pg="abrir" ${noAr ? `href="${atr(url)}" target="_blank" rel="noopener noreferrer"` : 'aria-disabled="true" tabindex="-1"'} title="${noAr ? 'Abrir o app numa aba nova' : 'O app está desligado'}">${svg('external')}<span class="some-640">Abrir em nova aba</span></a>
-      <button type="button" class="btn${logsAbertos ? ' on' : ''}" data-pg="logs" aria-expanded="${logsAbertos}" aria-controls="pg-logs">${svg('terminal')}Logs</button>`;
+      <button type="button" class="btn${logs.aberto ? ' on' : ''}" data-pg="logs" aria-expanded="${logs.aberto}" aria-controls="pg-logs">${svg('terminal')}Logs</button>`;
+  }
+
+  const linhaHtml = (l) => {
+    const x = lerLinhaDoLog(l);
+    return `<div class="pj-l"><time>${esc(hora(x.t))}</time>${x.servico ? `<b>${esc(x.servico)}</b>` : ''}<span>${esc(x.texto)}</span></div>`;
+  };
+
+  /** As últimas linhas do log no estado de erro (lidas uma vez a cada erro novo). */
+  async function lerLinhasDoErro(chave) {
+    try {
+      const r = await logsDoPlugin(slug, { linhas: LINHAS_DO_ERRO });
+      if (chave !== erroChave) return;
+      erroLinhas = r.linhas;
+    } catch (err) {
+      if (chave !== erroChave) return;
+      erroLinhas = [`Não deu para ler os logs: ${err.message}`];
+    }
+    const caixa = $('[data-pg-erro-log]');
+    if (caixa) { caixa.innerHTML = erroLinhas.length ? erroLinhas.map(linhaHtml).join('') : '<span class="suave p">O log está vazio.</span>'; caixa.scrollTop = caixa.scrollHeight; }
   }
 
   function desenharArea() {
     const e = estadoDoPlugin(a), url = urlLocal(a.plugin?.url), nome = esc(a.nome || slug);
+    if (e !== 'erro') erroChave = '';
     if (e === 'ligado' && url) {
       if (frameChave === url && area.querySelector('iframe.pj-tela')) return; // segue ligado: o iframe fica
       frameChave = url;
@@ -96,53 +130,102 @@ export function montarPlugin(raiz, op) {
     }
     if (e === 'ligando') {
       area.innerHTML = `<div class="pj-vazio" data-pg-vazio="ligando"><span class="pj-icone e-ligando">${svg('rocket')}</span><h3>Ligando o ${nome}…</h3>
-        <p>Na primeira vez o Docker monta a imagem do app; pode levar um pouco.</p>
+        <p>Na primeira vez o Docker monta a imagem do app; pode levar um pouco. Se o app caiu, o Docker já está religando.</p>
         <button type="button" class="btn" data-pg="logs">${svg('terminal')}Acompanhar nos logs</button></div>`;
       return;
     }
     if (e === 'erro') {
-      area.innerHTML = `<div class="pj-vazio pj-erro" data-pg-vazio="erro"><span class="pj-icone e-erro">${svg('xc')}</span><h3>O ${nome} parou com um erro</h3>
+      const chave = String(a.plugin?.erro || 'erro');
+      if (chave !== erroChave) { erroChave = chave; erroLinhas = null; lerLinhasDoErro(chave); }
+      const linhas = erroLinhas === null ? `<span class="suave p">${svg('giro', 'st gira')} Lendo as últimas linhas do log…</span>`
+        : erroLinhas.length ? erroLinhas.map(linhaHtml).join('') : '<span class="suave p">O log está vazio.</span>';
+      area.innerHTML = `<div class="pj-vazio pj-erro" data-pg-vazio="erro"><span class="pj-icone e-erro">${svg('xc')}</span><h3>O app parou com erro</h3>
         ${a.plugin?.erro ? `<p class="pj-erro-msg">${esc(String(a.plugin.erro))}</p>` : ''}
-        <div class="pj-vazio-acoes"><button type="button" class="btn pri" data-pg="ligar"${pedindo ? ' disabled' : ''}>${svg('refresh')}Tentar de novo</button>
-          <button type="button" class="btn" data-pg="logs">${svg('terminal')}Ver os logs</button></div></div>`;
+        <div class="pj-erro-log" data-pg-erro-log aria-label="As últimas linhas do log">${linhas}</div>
+        <div class="pj-vazio-acoes"><button type="button" class="btn pri" data-pg="reiniciar"${pedindo ? ' disabled' : ''}>${svg('refresh')}Reiniciar</button>
+          <button type="button" class="btn" data-pg="logs">${svg('terminal')}Ver todos os logs</button></div></div>`;
+      const caixa = $('[data-pg-erro-log]'); caixa.scrollTop = caixa.scrollHeight; // as últimas linhas à vista
       return;
     }
-    area.innerHTML = `<div class="pj-vazio" data-pg-vazio="desligado"><span class="pj-icone">${svg('monitor')}</span><h3>O ${nome} está desligado</h3>
-      <p>Ligue para usar. Ele roda num container aqui no seu computador.</p>
-      <div class="pj-vazio-acoes"><button type="button" class="btn pri g" data-pg="ligar"${pedindo ? ' disabled' : ''}>${svg('play')}Ligar o app</button></div></div>`;
+    area.innerHTML = `<div class="pj-vazio" data-pg-vazio="desligado"><span class="pj-icone">${svg('monitor')}</span><h3>Desligado</h3>
+      <p>O ${nome} está desligado. Ligue para usar: ele roda num container aqui no seu computador.</p>
+      <div class="pj-vazio-acoes"><button type="button" class="btn pri g" data-pg="ligar"${pedindo ? ' disabled' : ''}>${svg('play')}Ligar</button></div></div>`;
   }
 
-  async function lerLogs() {
-    if (!logsAbertos) return;
-    try {
-      const linhas = await logsDoPlugin(slug, 300);
-      const pre = $('.pg-logs-linhas'); if (!pre) return;
-      pre.textContent = linhas.length ? linhas.join('\n') : 'O log está vazio.';
-      const corpo = $('.pj-logs-corpo'); corpo.scrollTop = corpo.scrollHeight;
-    } catch (e) {
-      const pre = $('.pg-logs-linhas'); if (pre) pre.textContent = `Não deu para ler os logs: ${e.message}`;
+  // ---------------------------------------------------------------- a gaveta dos logs (a do app de projeto, por serviço)
+  function desenharGaveta() {
+    const g = $('#pg-logs'); g.hidden = !logs.aberto;
+    palco.classList.toggle('com-logs', logs.aberto);
+    if (!logs.aberto) { pararLogs(); return; }
+    if (!g.firstElementChild) {
+      g.innerHTML = `<div class="pj-logs-cab"><b>${svg('terminal')}Logs</b><div class="seg pj-logs-filtro" role="group" aria-label="Serviço"></div>
+          <button type="button" class="btn-ic nu" data-pg="logs-copiar" title="Copiar as linhas">${svg('copy')}</button><button type="button" class="btn-ic nu" data-pg="logs-fechar" title="Fechar os logs">${svg('x')}</button></div>
+        <div class="pj-logs-corpo" tabindex="0"><div class="pj-logs-linhas"><span class="suave p">${svg('giro', 'st gira')} Lendo…</span></div></div>
+        <button type="button" class="btn p pj-logs-fim" data-pg="logs-fim" hidden>${svg('chevdown')}Ir para o fim</button>`;
+      g.querySelector('.pj-logs-corpo').addEventListener('scroll', (e) => {
+        const c = e.currentTarget; logs.seguir = c.scrollHeight - c.scrollTop - c.clientHeight < 24;
+        g.querySelector('.pj-logs-fim').hidden = logs.seguir;
+      });
     }
-    clearTimeout(timerLogs);
-    if (logsAbertos) timerLogs = setTimeout(lerLogs, POLL_LOGS);
+    desenharFiltro();
+  }
+  function desenharFiltro() {
+    const f = $('.pj-logs-filtro'); if (!f) return;
+    // com um serviço só, o filtro não ajuda
+    f.innerHTML = logs.servicos.length > 1 ? [['', 'Todos'], ...logs.servicos.map((s) => [s, s])]
+      .map(([k, n]) => `<button type="button" data-pg-filtro="${atr(k)}" class="${logs.filtro === k ? 'on' : ''}" aria-pressed="${logs.filtro === k}">${esc(n)}</button>`).join('') : '';
+  }
+  async function lerLogs() {
+    clearTimeout(logs.timer); logs.timer = null;
+    if (!logs.aberto || !raiz.isConnected) return;
+    const filtro = logs.filtro;
+    try {
+      const r = await logsDoPlugin(slug, { linhas: LINHAS_DA_GAVETA, servico: filtro || null });
+      if (!logs.aberto || filtro !== logs.filtro) return;
+      if (r.servicos.join() !== logs.servicos.join()) { logs.servicos = r.servicos; desenharFiltro(); }
+      const chave = `${filtro}|${r.linhas.length}|${r.linhas[r.linhas.length - 1] || ''}`;
+      if (chave !== logs.chave) {
+        logs.chave = chave; logs.linhas = r.linhas;
+        const caixa = $('.pj-logs-linhas');
+        if (caixa) caixa.innerHTML = r.linhas.length ? r.linhas.map(linhaHtml).join('') : `<span class="suave p">Nada por aqui ainda${filtro ? ` no serviço ${esc(filtro)}` : ''}.</span>`;
+        const c = $('.pj-logs-corpo'); if (c && logs.seguir) c.scrollTop = c.scrollHeight;
+      }
+    } catch (err) {
+      const caixa = $('.pj-logs-linhas');
+      if (caixa && !logs.linhas.length) caixa.innerHTML = `<span class="pj-l err"><span>Não deu para ler os logs: ${esc(err.message)}</span></span>`;
+    } finally {
+      if (logs.aberto && raiz.isConnected) logs.timer = setTimeout(lerLogs, document.hidden ? POLL_LOGS * 3 : POLL_LOGS);
+    }
+  }
+  function pararLogs() { clearTimeout(logs.timer); logs.timer = null; logs.chave = ''; }
+  function abrirLogs(abrir) {
+    logs.aberto = abrir; logs.seguir = true;
+    desenharBarra(); desenharGaveta();
+    if (abrir) lerLogs();
+  }
+  function copiar(texto, aviso) {
+    const ok = () => app.toast(aviso), nao = () => app.toast('Não deu para copiar: selecione o texto e copie.', 4000, { erro: true });
+    if (navigator.clipboard?.writeText) navigator.clipboard.writeText(texto).then(ok, nao); else nao();
   }
 
   async function acao(x) {
     if (pedindo) return;
     pedindo = x; desenharBarra(); desenharArea();
     try { const r = await acaoNoPlugin(slug, x); if (r) a = { ...a, plugin: { ...a.plugin, estado: r.estado, erro: r.erro, url: r.url } }; }
-    catch (e) { app.toast(`${x === 'ligar' ? 'O app não ligou' : 'O app não desligou'}: ${esc(e.message)}`, 7000, { erro: true }); }
+    catch (e) { app.toast(`${FALHOU[x]}: ${esc(e.message)}`, 7000, { erro: true }); }
     finally { pedindo = null; desenharBarra(); desenharArea(); }
   }
 
   raiz.addEventListener('click', (ev) => {
+    const f = ev.target.closest('[data-pg-filtro]');
+    if (f) { logs.filtro = f.dataset.pgFiltro; logs.chave = ''; logs.seguir = true; desenharFiltro(); lerLogs(); return; }
     const b = ev.target.closest('[data-pg]'); if (!b) return;
     const x = b.dataset.pg;
-    if (x === 'ligar' || x === 'desligar') return void acao(x);
-    if (x === 'logs') {
-      logsAbertos = !logsAbertos; $('#pg-logs').hidden = !logsAbertos; desenharBarra();
-      if (logsAbertos) lerLogs(); else clearTimeout(timerLogs);
-      return;
-    }
+    if (x === 'ligar' || x === 'desligar' || x === 'reiniciar') return void acao(x);
+    if (x === 'logs') return abrirLogs(!logs.aberto);
+    if (x === 'logs-fechar') return abrirLogs(false);
+    if (x === 'logs-fim') { const c = $('.pj-logs-corpo'); logs.seguir = true; c.scrollTop = c.scrollHeight; b.hidden = true; return; }
+    if (x === 'logs-copiar') return copiar(logs.linhas.map((l) => { const y = lerLinhaDoLog(l); return `${hora(y.t)} ${y.servico} ${y.texto}`; }).join('\n'), 'Linhas copiadas.');
     if (x === 'recarregar') import('../clientes/apps.js').then((c) => c.recarregarApps());
   });
 
@@ -151,6 +234,6 @@ export function montarPlugin(raiz, op) {
   return {
     atualizar(novo) { if (!novo) return; a = novo; desenharBarra(); desenharArea(); },
     ajustarAltura,
-    parar() { clearTimeout(timerLogs); logsAbertos = false; removeEventListener('resize', ajustarAltura); },
+    parar() { pararLogs(); logs.aberto = false; removeEventListener('resize', ajustarAltura); },
   };
 }

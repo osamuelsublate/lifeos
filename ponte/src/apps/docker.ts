@@ -22,6 +22,20 @@ export interface OpcoesDaChamada {
 
 export type ExecutorDoDocker = (args: string[], o?: OpcoesDaChamada) => Promise<SaidaDoDocker>;
 
+/**
+ * Um processo do docker que fica de pé e solta linhas (o `docker events`): `aoLinha` a cada linha, `aoFim` quando
+ * sai. Devolve a função que o encerra. Os testes trocam por um falso.
+ */
+export type OuvinteDoDocker = (args: string[], aoLinha: (linha: string) => void, aoFim: (codigo: number) => void) => () => void;
+
+/** Um evento de container de um projeto Compose (o `docker events`). */
+export interface EventoDoDocker {
+  projeto: string;
+  servico: string;
+  /** `start`, `die`, `kill`, `restart`, `health_status: healthy`… */
+  acao: string;
+}
+
 /** A situação do Docker: `ok`, ou a mensagem com o que fazer. */
 export interface SituacaoDoDocker {
   ok: boolean;
@@ -71,6 +85,45 @@ export function executorReal(binario = process.env.LIFEOS_DOCKER || "docker"): E
       });
       filho.on("close", (c) => fim(c ?? 1));
     });
+}
+
+/** O ouvinte de verdade: o binário sem shell, linha a linha, até alguém encerrar. */
+export function ouvinteReal(binario = process.env.LIFEOS_DOCKER || "docker"): OuvinteDoDocker {
+  return (args, aoLinha, aoFim) => {
+    let resto = "";
+    let acabou = false;
+    const filho = spawn(binario, args, { stdio: ["ignore", "pipe", "ignore"] });
+    filho.stdout.on("data", (c: Buffer) => {
+      resto += c.toString("utf8");
+      const linhas = resto.split("\n");
+      resto = linhas.pop() ?? "";
+      for (const l of linhas) if (l.trim()) aoLinha(l);
+    });
+    const fim = (codigo: number) => {
+      if (acabou) return;
+      acabou = true;
+      aoFim(codigo);
+    };
+    filho.on("error", () => fim(127));
+    filho.on("close", (c) => fim(c ?? 1));
+    return () => {
+      acabou = true;
+      filho.kill("SIGTERM");
+    };
+  };
+}
+
+/** Uma linha do `docker events --format '{{json .}}'` de um container de projeto Compose, ou `null`. */
+export function lerEvento(linha: string): EventoDoDocker | null {
+  try {
+    const x = JSON.parse(linha) as { Type?: string; Action?: string; status?: string; Actor?: { Attributes?: Record<string, string> } };
+    const at = x.Actor?.Attributes ?? {};
+    const projeto = at["com.docker.compose.project"];
+    if ((x.Type && x.Type !== "container") || !projeto) return null;
+    return { projeto, servico: at["com.docker.compose.service"] ?? "", acao: String(x.Action ?? x.status ?? "") };
+  } catch {
+    return null;
+  }
 }
 
 /** As linhas do `ps --format json`: um array (versões antigas) ou um objeto por linha. */
@@ -123,8 +176,12 @@ export function resumoDoErro(r: SaidaDoDocker): string {
   return linhas.slice(-4).join(" · ").slice(0, 600) || `o docker saiu com o código ${r.codigo}`;
 }
 
-export function criarDocker(o: { executar?: ExecutorDoDocker } = {}) {
+/** Um nome de serviço do compose (para os logs de um serviço só). */
+export const SERVICO = /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,62}$/;
+
+export function criarDocker(o: { executar?: ExecutorDoDocker; ouvir?: OuvinteDoDocker } = {}) {
   const executar = o.executar ?? executorReal();
+  const ouvir = o.ouvir ?? ouvinteReal();
 
   /** O Docker existe e responde? Com a mensagem de como resolver quando não. */
   async function conferir(): Promise<SituacaoDoDocker> {
@@ -168,6 +225,13 @@ export function criarDocker(o: { executar?: ExecutorDoDocker } = {}) {
     if (r.codigo !== 0) throw new Error(resumoDoErro(r));
   }
 
+  /** `compose restart`: para e liga de novo os containers que existem (sem refazer a imagem nem trocar a porta). */
+  async function reiniciar(projeto: string): Promise<void> {
+    conferirProjeto(projeto);
+    const r = await executar(["compose", "-p", projeto, "restart"], { prazoMs: 120_000 });
+    if (r.codigo !== 0) throw new Error(resumoDoErro(r));
+  }
+
   /** Os containers do projeto (inclusive os parados); `[]` quando o projeto não existe. */
   async function estado(projeto: string): Promise<ContainerDoApp[]> {
     conferirProjeto(projeto);
@@ -176,15 +240,33 @@ export function criarDocker(o: { executar?: ExecutorDoDocker } = {}) {
     return lerPs(r.saida);
   }
 
-  /** As últimas linhas do log do projeto. */
-  async function logs(projeto: string, linhas = 200): Promise<string[]> {
+  /** As últimas linhas do log do projeto (de todos os serviços, ou só de `servico`). */
+  async function logs(projeto: string, linhas = 200, servico?: string): Promise<string[]> {
     conferirProjeto(projeto);
-    const r = await executar(["compose", "-p", projeto, "logs", "--no-color", "--timestamps", "--tail", String(Math.max(1, Math.min(2000, linhas)))], { prazoMs: 15_000 });
+    if (servico !== undefined && !SERVICO.test(servico)) throw new Error(`Nome de serviço inválido: ${servico}`);
+    const args = ["compose", "-p", projeto, "logs", "--no-color", "--timestamps", "--tail", String(Math.max(1, Math.min(2000, linhas))), ...(servico ? [servico] : [])];
+    const r = await executar(args, { prazoMs: 15_000 });
     if (r.codigo !== 0) throw new Error(resumoDoErro(r));
     return r.saida.split("\n").filter((l) => l.trim() !== "");
   }
 
-  return { conferir, subir, reconstruir, parar, apagar, estado, logs };
+  /**
+   * Ouve os eventos dos containers dos projetos Compose cujo nome começa com `prefixo` (`docker events`, filtrado pelo
+   * rótulo do compose). `aoFim` avisa quando o processo sai (o Docker parou): quem ouve decide quando tentar de novo.
+   */
+  function eventos(prefixo: string, aoEvento: (e: EventoDoDocker) => void, aoFim: (codigo: number) => void = () => {}): () => void {
+    const args = ["events", "--filter", "type=container", "--filter", "label=com.docker.compose.project", "--format", "{{json .}}"];
+    return ouvir(
+      args,
+      (linha) => {
+        const e = lerEvento(linha);
+        if (e && e.projeto.startsWith(prefixo) && PROJETO.test(e.projeto)) aoEvento(e);
+      },
+      aoFim,
+    );
+  }
+
+  return { conferir, subir, reconstruir, parar, reiniciar, apagar, estado, logs, eventos };
 }
 
 export type Docker = ReturnType<typeof criarDocker>;
