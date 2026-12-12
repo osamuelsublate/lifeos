@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { MemoriaDosApps } from "../apps/memoria-app.ts";
 import { IndiceDoCofre } from "../indice/servico.ts";
 import type { ModuloDeRotas } from "../nucleo/contexto.ts";
 import { naoAchou } from "../nucleo/erros.ts";
@@ -11,6 +12,11 @@ import { registrarFatia } from "./estado.ts";
  * Registra `ctx.servicos.get("indice")` e a fatia `notas` de `GET /api/estado`. Ao ligar, reindexa se o índice está
  * vazio ou é de outra versão. Depois, fica em dia por dois caminhos: quem grava chama `indice.atualizar(caminho)` /
  * `indice.remover(caminho)`, ou emite `muda` com `recurso: "notas"` (ou `"nota"`) e `id: <caminho>`.
+ *
+ * Os registros dos apps plugin (onda 5.2, `apps/memoria-app.ts`) entram na mesma busca: `ctx.servicos.get("memoriaApps")`,
+ * reindexados a cada 5 minutos e a cada `muda` com `recurso: "apps"` (instalar, ligar, desligar). `GET /api/busca`
+ * devolve as notas em `resultados` e os registros em `apps: { total, resultados }` (só com texto livre e sem filtro
+ * de nota: tag, pasta, tipo, gaveta, domínio e datas são das notas).
  */
 
 const data = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "data no formato AAAA-MM-DD");
@@ -33,12 +39,17 @@ const rotas: ModuloDeRotas = async (app, ctx) => {
   ctx.servicos.set("indice", indice);
   registrarFatia(ctx, "notas", () => indice.arvore());
 
+  const memoriaApps = new MemoriaDosApps(ctx.db, () => ({ pastaDosApps: ctx.config.pastaDosApps, pastaDeDados: ctx.config.pastaDeDados }), (msg) => app.log.warn(msg));
+  ctx.servicos.set("memoriaApps", memoriaApps);
+  memoriaApps.ligar();
+
   const feito = await indice.prepararNoInicio();
   if (feito) app.log.info(`Índice do cofre refeito: ${feito.notas} notas em ${feito.ms} ms.`);
 
   const parar = ctx.eventos.ouvir((e) => {
     if (e.canal !== "muda") return;
     const m = e.dado as Mudanca;
+    if (m.recurso === "apps" && typeof m.id === "string") return memoriaApps.avisar(m.id);
     if (m.recurso !== "notas" && m.recurso !== "nota") return;
     const falhou = (err: unknown) => app.log.warn({ err }, `Índice: não consegui atualizar ${m.id ?? "o cofre"}`);
     if (m.op === "recarregar") indice.reindexar().catch(falhou);
@@ -48,14 +59,15 @@ const rotas: ModuloDeRotas = async (app, ctx) => {
   });
   ctx.aoFechar.push(async () => {
     parar();
-    await indice.fechar();
+    await Promise.all([indice.fechar(), memoriaApps.fechar()]);
   });
 
   app.get("/api/arvore", async () => indice.arvore());
 
   app.get("/api/busca", async (req) => {
     const { q, limite, ...filtros } = ConsultaDaBusca.parse(req.query);
-    return { q, ...indice.buscarComTotal(q, { ...filtros, limite }) };
+    const soNotas = Object.values(filtros).some((v) => v !== undefined) || /(?:^|\s)(tag|path):/i.test(q);
+    return { q, ...indice.buscarComTotal(q, { ...filtros, limite }), apps: soNotas ? { total: 0, resultados: [] } : memoriaApps.buscar(q, limite) };
   });
 
   app.get("/api/ligacoes", async (req) => {

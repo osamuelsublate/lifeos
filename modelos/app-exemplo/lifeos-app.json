@@ -21,7 +21,12 @@
     "publicas": []
   },
   "widget": null,
-  "memoria": [],
+  "memoria": [
+    {
+      "tabela": "itens",
+      "titulo": "texto"
+    }
+  ],
   "permissoes": [],
   "segredos": []
 }

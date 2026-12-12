@@ -329,8 +329,9 @@ function render(el, app) {
       tBusca = setTimeout(() => C.buscar(q, { limite, dominio: loja.lente }).then((r) => {
         if (alvo.pedindo !== k) return; alvo.k = k; alvo.pedindo = null;
         alvo.r = r.resultados.map((x) => ({ a: arquivo(x.caminho) || { c: x.caminho, props: [] }, linhas: (x.linhas || []).slice(0, 3).map(marcas), total: r.total }));
+        alvo.apps = r.apps || []; // os registros dos apps plugin (onda 5.2), com o selo do app
         if (vivo) alvo.depois?.();
-      }, (err) => { alvo.pedindo = null; alvo.k = k; alvo.r = []; alvo.erro = err.message; if (vivo) alvo.depois?.(); }), 180);
+      }, (err) => { alvo.pedindo = null; alvo.k = k; alvo.r = []; alvo.apps = []; alvo.erro = err.message; if (vivo) alvo.depois?.(); }), 180);
     }
     return null;
   }
@@ -355,13 +356,18 @@ function render(el, app) {
       return { a, linhas };
     }).filter(Boolean);
   }
+  // um registro de app na busca: o título, o selo do app e o trecho; clicar abre a tela do app (`#/apps/<slug>?id=`)
+  const seloDoApp = (x) => `<em class="rotulo" data-selo-app="${atr(x.app)}" style="font-style:normal">${esc(x.nome)}</em>`;
+  const resDoApp = (x) => `<a class="mem-res" data-res-app="${atr(x.app)}" href="${atr(x.href)}"><b>${svg('apps')}${esc(x.titulo || 'Registro ' + x.id)} ${seloDoApp(x)}</b><small>registro do app ${esc(x.nome)}</small>${x.trecho ? `<span>${marcas(x.trecho)}</span>` : ''}</a>`;
   function painelBusca() {
     const ach = E.q.trim() ? achar(E.q.trim()) : null; // com a ponte, null enquanto a resposta não chega
+    const doApp = ach && COFRE.ligado ? E.busca.apps || [] : [];
+    const nNotas = ach?.length ? ach[0].total ?? ach.length : 0;
     return `<div class="mem-painel-cab"><span>Buscar</span></div>
       <div class="mem-painel-corpo"><label class="campo">${svg('search')}<input id="mem-q" placeholder="Buscar nas notas" autocomplete="off" value="${atr(E.q)}"></label>
         <p class="mem-dica">Use <button data-op="tag:">tag:</button> e <button data-op="path:">path:</button> para filtrar. Ex.: <code>tag:diario treino</code></p>${avisoLente()}</div>
-      <div class="mem-resultados" id="mem-resultados">${ach === null ? (E.q.trim() ? '<p class="mem-res-n">Buscando…</p>' : '') : ach.length ? `<p class="mem-res-n">${ach[0].total ?? ach.length} ${(ach[0].total ?? ach.length) === 1 ? 'nota' : 'notas'}</p>` + ach.map(({ a, linhas }) =>
-        `<a class="mem-res" href="#/memoria/${atr(a.c)}"><b>${svg(icArq(a.c))}${esc(curto(a.c))}</b><small>${esc(a.c)}</small>${linhas.map((l) => `<span>${l}</span>`).join('')}</a>`).join('')
+      <div class="mem-resultados" id="mem-resultados">${ach === null ? (E.q.trim() ? '<p class="mem-res-n">Buscando…</p>' : '') : ach.length || doApp.length ? `<p class="mem-res-n">${nNotas} ${nNotas === 1 ? 'nota' : 'notas'}${doApp.length ? ` · ${doApp.length} ${doApp.length === 1 ? 'registro de app' : 'registros de apps'}` : ''}</p>` + ach.map(({ a, linhas }) =>
+        `<a class="mem-res" href="#/memoria/${atr(a.c)}"><b>${svg(icArq(a.c))}${esc(curto(a.c))}</b><small>${esc(a.c)}</small>${linhas.map((l) => `<span>${l}</span>`).join('')}</a>`).join('') + doApp.map(resDoApp).join('')
         : `<div class="mem-res-vazio"><p>Nenhuma nota com isso.</p><button class="btn p" id="mem-perg">${svg('sparkle')}Perguntar ao Claude</button></div>`}</div>`;
   }
   function todasTags() {
@@ -1271,9 +1277,12 @@ function render(el, app) {
       E.buscaCasa ||= {};
       if (COFRE.ligado) E.buscaCasa.depois = () => { const i2 = $('#mem-casa-q'); if (i2 && i2.value.trim() === q) i2.dispatchEvent(new Event('input', { bubbles: true })); };
       const porTexto = (COFRE.ligado ? buscarNaPonte(q, E.buscaCasa, 7) || [] : achar(q)).map((x) => x.a).filter((a) => !porNome.includes(a));
-      const res = [...porNome, ...porTexto].slice(0, 7);
+      // os registros dos apps (onda 5.2) entram depois das notas, até 3, com o selo do app
+      const doApp = COFRE.ligado && E.buscaCasa.k === q + '|' + (loja.lente || '') + '|7' ? (E.buscaCasa.apps || []).slice(0, 3) : [];
+      const res = [...porNome, ...porTexto].slice(0, 7 - doApp.length);
       box.hidden = false;
       box.innerHTML = res.map((a, k) => `<a href="#/memoria/${atr(a.c)}" class="${k ? '' : 'foco'}">${svg(icArq(a.c))}<span>${esc(curto(a.c))}</span><small>${esc(a.c)}</small></a>`).join('')
+        + doApp.map((x, k) => `<a href="${atr(x.href)}" data-res-app="${atr(x.app)}" class="${res.length || k ? '' : 'foco'}">${svg('apps')}<span>${esc(x.titulo || 'Registro ' + x.id)}</span>${seloDoApp(x)}</a>`).join('')
         + `<button type="button" data-criar-nota="${atr(q)}">${svg('plus')}<span>Criar a nota “${esc(q)}”</span></button>`;
     }
     else if (t.id === 'mem-g-q') { G.q = t.value; clearTimeout(ligarGrafo.t); ligarGrafo.t = setTimeout(ligarGrafo, 250); }
