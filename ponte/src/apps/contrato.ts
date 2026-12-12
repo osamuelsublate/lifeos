@@ -69,6 +69,19 @@ const Limites = z
   })
   .strict();
 
+/** As variáveis que o LifeOS já dá aos serviços do app: um segredo não pode ter o mesmo nome. */
+const VARIAVEIS_DO_LIFEOS = new Set(["PORT", "DATABASE_URL", "REDIS_URL", "NODE_ENV", "PATH", "HOME"]);
+/** Um segredo do app (`segredos`): o nome da variável e o que ela é. */
+const Segredo = z
+  .object({
+    nome: z
+      .string()
+      .regex(/^[A-Z][A-Z0-9_]{0,59}$/, "o nome de uma variável (MAIÚSCULAS e _), nunca o valor")
+      .refine((n) => !n.startsWith("LIFEOS_") && !VARIAVEIS_DO_LIFEOS.has(n), "este nome é de uma variável que o LifeOS já dá ao app; use outro"),
+    descricao: z.string().max(200, "no máximo 200 letras").default(""),
+  })
+  .strict();
+
 /** O nome do serviço principal (o que o portão chama) no compose gerado. */
 export const SERVICO_PRINCIPAL = "app";
 
@@ -189,7 +202,17 @@ export const Contrato = z
       .array(z.string().regex(PERMISSAO_DO_APP, "uma permissão do LifeOS: notas:<pasta> (ex.: notas:financas), agenda, email, claude ou avisos"))
       .max(30)
       .default([]),
-    segredos: z.array(z.string().regex(/^[A-Z][A-Z0-9_]{0,59}$/, "o nome de uma variável (MAIÚSCULAS e _), nunca o valor")).max(30).default([]),
+    /**
+     * As chaves de serviços externos que o app precisa (onda 3.4; `segredo-app.ts`): `[{ nome, descricao }]`, só o
+     * nome da variável e o que ela é, nunca o valor. A pessoa preenche na tela do app (menu › Segredos); o app recebe
+     * como variável de ambiente nos seus serviços e só liga com todos preenchidos. Um nome solto (`"CHAVE"`) vale como
+     * `{ nome: "CHAVE", descricao: "" }`.
+     */
+    segredos: z
+      .array(z.preprocess((v) => (typeof v === "string" ? { nome: v } : v), Segredo))
+      .max(30, "no máximo 30 segredos")
+      .default([])
+      .refine((ss) => new Set(ss.map((s) => s.nome)).size === ss.length, "um segredo aparece duas vezes"),
   })
   .strict()
   .superRefine(conferirServicos);

@@ -83,8 +83,9 @@ Para trazer um projeto de outra pasta (ex.: um app em Python com FastAPI, uma te
    tem outra arrumação que funciona, prefira apontar o contrato para ela (`servidor.entrada`, `tela.pasta`) a mover
    arquivos.
 4. **Escreva o `lifeos-app.json`** (contrato 1): `slug` igual ao nome da pasta, `nome`, `descricao`, `icone`,
-   `versao`, `tela`, `servidor` (`runtime` e `entrada`), `dados`, `servicos`, `segredos` (os nomes das variáveis do
-   `.env` do original que são chave, senha ou token; nunca o valor), `permissoes` (vazio, se o app não usa nada do
+   `versao`, `tela`, `servidor` (`runtime` e `entrada`), `dados`, `servicos`, `segredos` (as variáveis do `.env` do
+   original que são chave, senha ou token, como `[{ "nome": "CHAVE_DO_TEMPO", "descricao": "A chave da API do
+   tempo" }]`: só o nome e o que é, nunca o valor), `permissoes` (vazio, se o app não usa nada do
    LifeOS). Nada de porta, comando ou caminho absoluto: o validador recusa, com o motivo.
 5. **Adapte às variáveis do LifeOS**, mexendo o mínimo:
    - a porta: o servidor escuta em `0.0.0.0` na porta de `PORT` (8080 no container);
@@ -97,7 +98,10 @@ Para trazer um projeto de outra pasta (ex.: um app em Python com FastAPI, uma te
    - os arquivos (uploads, vídeos gerados): em `LIFEOS_ARQUIVOS` (`/arquivos`), nunca numa pasta do código;
    - a fila: `REDIS_URL`, que o LifeOS dá quando há um serviço `redis`;
    - endereços: `127.0.0.1`, nunca `localhost`; nada de caminho da máquina (`/home/…`) no código;
-   - segredos: lidos do ambiente pelo nome declarado em `segredos`.
+   - segredos: lidos do ambiente pelo nome declarado em `segredos`. Quem preenche é a pessoa, em **Segredos** no menu
+     do app (em Apps); o valor fica fora do código e do cofre e chega aos serviços como variável. Você nunca pede, lê,
+     copia nem escreve o valor (nem do `.env` do original, nem no chat, nem num arquivo); o app com um segredo
+     faltando não liga e diz qual falta ("Falta preencher CHAVE_DO_TEMPO"): diga à pessoa onde preencher.
 6. **Os dados do original não vêm nesta passada**: o app sobe com o banco vazio. Trazer os dados é um passo à parte,
    que a pessoa pede; diga isso na entrega.
 7. Escreva no `README.md` da cópia de onde veio o projeto e o que foi adaptado. Siga em "Passos".
@@ -139,6 +143,9 @@ Para trazer um projeto de outra pasta (ex.: um app em Python com FastAPI, uma te
    `mcp__lifeos__app_logs`), ache a causa (dependência que falta, entrada errada, porta ou prefixo cravados, migração
    com erro, comando que não existe na imagem), corrija na pasta do app e suba de novo. Depois da terceira rodada sem
    subir, pare: não tente outro caminho (nada de rodar o app fora do Docker nem de mexer no Docker à mão).
+   "Falta preencher <NOME>" não é rodada nem erro seu: pare, e diga à pessoa para preencher em Segredos no menu do
+   app; depois de salvar, ela clica em Ligar (ou pede, e você sobe de novo). Um app que já estava ligado reinicia
+   sozinho quando ela muda um segredo.
 7. **Commit no git do app**: `git -C <pasta do app> add -A` e
    `git -C <pasta do app> -c user.name=LifeOS -c user.email=lifeos@127.0.0.1 commit -m "Subir: <o que mudou>"`
    (se não mudou nada, sem commit). Nunca `git push`, nunca `--force`.
@@ -148,7 +155,8 @@ Para trazer um projeto de outra pasta (ex.: um app em Python com FastAPI, uma te
 9. Termine chamando `mcp__lifeos__entregar` uma vez (menos vindo do `/construir-app`, que entrega a onda). No ar,
    `tipo: criado`: `titulo` liderando pelo resultado ("Plantas no ar: simples, com SQLite"), `resumo` em uma linha,
    `md` com **O que avaliei**, **O que mudou** (contrato, `infra/`, código), **Onde está** (o endereço e a pasta do
-   app) e, num projeto que já existe, **O que ficou de fora** (os dados do original, os segredos a preencher), e
+   app) e, num projeto que já existe, **O que ficou de fora** (os dados do original, os segredos a preencher em
+   Segredos no menu do app, só pelos nomes), e
    `onde` `[["Abrir o app", "apps/<slug>"]]`. Se não subiu depois das 3 rodadas, `tipo: problema`: o que não saiu, o
    erro (as linhas que importam do log), o que já foi tentado e o que falta.
 

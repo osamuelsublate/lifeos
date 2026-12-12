@@ -174,6 +174,8 @@ export function gerarCompose(c: ContratoDoApp): string {
         command: comandoDe(s),
         ...comum(s),
         environment: env,
+        // os segredos (onda 3.4, `segredo-app.ts`): o compose lê o arquivo; o valor nunca passa pela ponte nem fica aqui
+        ...(c.segredos.length ? { env_file: [{ path: exigir("LIFEOS_SEGREDOS", "o LifeOS dá o arquivo dos segredos"), required: true }] } : {}),
         extra_hosts: ["host.docker.internal:host-gateway"],
         volumes: [`${exigir("LIFEOS_PASTA_DADOS", "o LifeOS dá a pasta de dados")}:/dados`, `${exigir("LIFEOS_PASTA_ARQUIVOS", "o LifeOS dá a pasta de arquivos")}:/arquivos`],
         ...(s.tipo === "app" ? { ports: [`127.0.0.1:${exigir("LIFEOS_PORTA", "o LifeOS escolhe a porta")}:${PORTA_NO_CONTAINER}`] } : {}),
@@ -220,6 +222,7 @@ export function gerarCompose(c: ContratoDoApp): string {
     "#   LIFEOS_API, LIFEOS_CHAVE_APP  a API do LifeOS para os apps e a chave deste app",
     "#   LIFEOS_CHAVE_PUBLICA, LIFEOS_ROTAS_PUBLICAS  a chave que quem chama pela internet manda em X-API-Key e as rotas",
     "#                 públicas do contrato (separadas por vírgula): o servidor do app confere a chave nelas",
+    ...(c.segredos.length ? [`#   LIFEOS_SEGREDOS  o arquivo dos segredos (${c.segredos.map((x) => x.nome).join(", ")}), preenchidos na tela do app; vira variável nos serviços`] : []),
   ];
   return `${cabecalho.join("\n")}\n${stringify({ services, networks: { rede: { name: exigir("LIFEOS_REDE", "o LifeOS dá o nome da rede") } } }, { lineWidth: 0 })}`;
 }

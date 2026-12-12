@@ -557,7 +557,7 @@ export function criarServicoDePacotes(o: {
         banco: c.dados.banco,
         permissoes: [...new Set(c.permissoes)].map((x) => ({ permissao: x, ...descreverPermissao(x) })),
         internet: c.rotas.publicas,
-        segredos: c.segredos,
+        segredos: c.segredos.map((x) => x.nome),
         dados: { vem: dosDados.length > 0, arquivos: dosDados.length, tamanho: dosDados.reduce((s, a) => s + a.tamanho, 0) },
         infraManual,
         arquivos: doApp.length,

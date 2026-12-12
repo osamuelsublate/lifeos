@@ -11,6 +11,7 @@ import { criarDocker, type ContainerDoApp, type Docker, type EventoDoDocker, typ
 import { levarKitAoApp } from "./kit-do-app.ts";
 import { arquivoDaInternet, ehRotaPublica, gravarMarcasDaInternet, lerMarcasDaInternet, tunelUnicoDe } from "./internet.ts";
 import { chavePublicaDoApp, envDaApi } from "./permissoes-app.ts";
+import { erroDeFalta, mensagemDeFalta, prepararSegredos, segredosFaltando } from "./segredo-app.ts";
 import { ARQUIVO_COMPOSE, motivoDaInfra, nomesDosServicos, prepararInfra, servicosComRota, servicosDaInfra, variavelDaPorta } from "./infra.ts";
 import { PREFIXO_DOS_APPS, type FonteDoPortao, type RotaDoPortao } from "./portao.ts";
 import type { EstadoDoProcesso } from "./processos.ts";
@@ -53,6 +54,10 @@ import type { SituacaoDoNgrok, SituacaoDoTunel, TunelUnico } from "./tunel.ts";
  * internet o portão só deixa passar as `rotas.publicas` dele; o resto dá 404. O compose recebe `LIFEOS_CHAVE_PUBLICA`
  * (a chave que quem chama manda em `X-API-Key`; o app confere) e `LIFEOS_ROTAS_PUBLICAS` (as rotas, separadas por
  * vírgula). Quem está na internet fica em `<pastaDeDados>/apps/internet.json`, e a ponte que escuta religa ao subir.
+ *
+ * Os segredos (onda 3.4, `segredo-app.ts`): o compose recebe só `LIFEOS_SEGREDOS` (o caminho do `segredos.env`, que
+ * ele lê pelo `env_file`), nunca os valores. O app com um segredo faltando não liga ("Falta preencher CHAVE_DO_TEMPO"),
+ * e mudar um segredo de um app ligado sobe de novo (`compose up -d` recria os containers com o ambiente novo).
  */
 
 export { ARQUIVO_COMPOSE, SERVICO_PRINCIPAL };
@@ -462,6 +467,12 @@ export function criarServicoAppsPlugin(
     return { porta, extras };
   }
 
+  /** Lança "Falta preencher …" (409) se o app pede um segredo que a pessoa ainda não preencheu. */
+  function exigirSegredos(l: Lido) {
+    const faltam = segredosFaltando(ctx.config.pastaDeDados, l.contrato);
+    if (faltam.length) throw erroDeFalta(faltam);
+  }
+
   /** Confere o Docker e lança a mensagem com o que fazer quando ele não responde. */
   async function exigirDocker() {
     const s = await situacaoDoDocker(true);
@@ -495,6 +506,14 @@ export function criarServicoAppsPlugin(
    */
   async function subirEmSegundoPlano(l: Lido, modo: "subir" | "reconstruir", op: { esperar?: boolean }): Promise<AppPlugin> {
     const slug = l.slug;
+    const faltam = segredosFaltando(ctx.config.pastaDeDados, l.contrato);
+    if (faltam.length) {
+      // o erro fica no estado do app (o card mostra), e o religar sozinho para até a pessoa preencher
+      errosDeSubir.set(slug, `${mensagemDeFalta(faltam)} (no menu do app › Segredos).`);
+      vistos.delete(slug);
+      void notificar(slug);
+      throw erroDeFalta(faltam);
+    }
     const { porta, extras } = await escolherPortas(slug, l.contrato);
     let dados: ReturnType<typeof prepararDados>;
     try {
@@ -530,7 +549,18 @@ export function criarServicoAppsPlugin(
     const portasDasRotas = Object.fromEntries(Object.entries(extras).map(([nome, p]) => [variavelDaPorta(nome), String(p)]));
     // a internet (onda 3.3): a chave que o app confere em `X-API-Key` nas rotas públicas, e quais são elas
     const internet = { LIFEOS_CHAVE_PUBLICA: chavePublicaDoApp(ctx.config.pastaDeDados, slug), LIFEOS_ROTAS_PUBLICAS: l.contrato.rotas.publicas.join(",") };
-    const env = { LIFEOS_PORTA: String(porta), ...portasDasRotas, LIFEOS_REDE: `${projetoDe(slug)}-rede`, LIFEOS_BASE: `${PREFIXO_DOS_APPS}${slug}/`, LIFEOS_APP: slug, ...dados.env, ...envDaApi(ctx.config, slug), ...internet };
+    const env = {
+      LIFEOS_PORTA: String(porta),
+      ...portasDasRotas,
+      LIFEOS_REDE: `${projetoDe(slug)}-rede`,
+      LIFEOS_BASE: `${PREFIXO_DOS_APPS}${slug}/`,
+      LIFEOS_APP: slug,
+      ...dados.env,
+      ...envDaApi(ctx.config, slug),
+      ...internet,
+      // só o caminho do segredos.env (o compose lê pelo env_file): o valor nunca passa pela ponte
+      ...prepararSegredos(ctx.config.pastaDeDados, l.contrato),
+    };
     const arquivo = join(l.pasta, ARQUIVO_COMPOSE);
     const tarefa = (modo === "reconstruir" ? docker.reconstruir(projetoDe(slug), arquivo, env, l.pasta) : docker.subir(projetoDe(slug), arquivo, env, l.pasta))
       .catch((e: Error & { saida?: string[] }) => {
@@ -552,6 +582,7 @@ export function criarServicoAppsPlugin(
   /** Sobe o app (`compose up -d --build`); se já está subindo, só devolve o estado. */
   async function ligar(slug: string, op: { esperar?: boolean } = {}): Promise<AppPlugin> {
     const l = await exigir(slug);
+    exigirSegredos(l);
     await exigirDocker();
     marcar(slug, true);
     if (subindo.has(slug)) return comoApi(l, vistos.get(slug) ?? (await verEstado(slug)));
@@ -567,6 +598,7 @@ export function criarServicoAppsPlugin(
     const l = await exigir(slug);
     await exigirDocker();
     if (subindo.has(slug)) throw new ErroDaPonte(409, "subindo", `${l.contrato.nome} já está subindo; espere ligar para reiniciar.`);
+    exigirSegredos(l);
     marcar(slug, true);
     const cs = await docker.estado(projetoDe(slug)).catch(() => []);
     if (!cs.length || errosDeSubir.has(slug)) return subirEmSegundoPlano(l, "subir", op);
@@ -595,8 +627,28 @@ export function criarServicoAppsPlugin(
     const l = await exigir(slug);
     await exigirDocker();
     if (subindo.has(slug)) throw new ErroDaPonte(409, "subindo", `${l.contrato.nome} já está subindo; espere ligar para reconstruir.`);
+    exigirSegredos(l);
     marcar(slug, true);
     return subirEmSegundoPlano(l, "reconstruir", op);
+  }
+
+  /**
+   * Depois de a pessoa mudar um segredo: o app ligado (ou com containers) sobe de novo, para os serviços receberem o
+   * valor novo (`compose up -d` recria o que mudou de ambiente; o `compose restart` não relê o env_file). Desligado,
+   * ou com algum segredo ainda faltando, não mexe (vale na próxima vez que ligar). Devolve se reiniciou.
+   */
+  async function aplicarSegredos(slug: string): Promise<{ reiniciado: boolean; faltam: string[]; aviso: string | null }> {
+    const l = await exigir(slug);
+    const faltam = segredosFaltando(ctx.config.pastaDeDados, l.contrato);
+    const cs = await docker.estado(projetoDe(slug)).catch(() => [] as ContainerDoApp[]);
+    const rodando = cs.some((c) => c.estado === "running" || c.estado === "restarting" || c.estado === "created");
+    if (!rodando && marcaDe(slug) !== true) return { reiniciado: false, faltam, aviso: null };
+    if (faltam.length) return { reiniciado: false, faltam, aviso: `${mensagemDeFalta(faltam)}: o app só reinicia com todos preenchidos.` };
+    if (subindo.has(slug)) return { reiniciado: false, faltam, aviso: `${l.contrato.nome} está subindo agora; reinicie depois para valer o segredo novo.` };
+    if (!(await situacaoDoDocker(true)).ok) return { reiniciado: false, faltam, aviso: "O Docker não está respondendo; o segredo vale quando o app ligar de novo." };
+    marcar(slug, true);
+    await subirEmSegundoPlano(l, "subir", {});
+    return { reiniciado: true, faltam, aviso: null };
   }
 
   async function desligar(slug: string): Promise<AppPlugin> {
@@ -928,6 +980,7 @@ export function criarServicoAppsPlugin(
     reiniciar,
     reconstruir,
     desligar,
+    aplicarSegredos,
     logs,
     instalar,
     internet,

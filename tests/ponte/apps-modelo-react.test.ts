@@ -114,6 +114,8 @@ describe("o modelo e o exemplo", () => {
     expect(app.volumes.map((v: string) => v.split(":").at(-1))).toEqual(["/dados", "/arquivos"]);
     expect(app.environment).toMatchObject({ PORT: "8080", LIFEOS_BASE: "${LIFEOS_BASE:-/}", LIFEOS_DB: "${LIFEOS_DB:-/dados/app.db}", LIFEOS_CHAVE_PUBLICA: "${LIFEOS_CHAVE_PUBLICA:-}", LIFEOS_ROTAS_PUBLICAS: "${LIFEOS_ROTAS_PUBLICAS:-}" });
     expect(app.healthcheck.test.join(" ")).toMatch(/api\/oi/);
+    // os segredos (onda 3.4): o arquivo que o LifeOS dá, lido pelo env_file (sem ele, nada)
+    expect(app.env_file).toEqual([{ path: "${LIFEOS_SEGREDOS:-/dev/null}", required: false }]);
     expect(c.networks.rede.name).toBe("${LIFEOS_REDE:?o LifeOS dá o nome da rede}");
     const df = readFileSync(join(MODELO, "infra/Dockerfile"), "utf8");
     expect(df.match(/^FROM /gm)).toHaveLength(3);
