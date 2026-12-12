@@ -11,6 +11,8 @@
 #                 chave deste app; só responde ao que o app pediu em "permissoes" e a pessoa concedeu
 #   LIFEOS_CHAVE_PUBLICA, LIFEOS_ROTAS_PUBLICAS  a chave que quem chama pela internet manda em X-API-Key (outra, não a
 #                 da API) e as rotas públicas do contrato, separadas por vírgula (o servidor confere a chave nelas)
+#   LIFEOS_SEGREDOS  o arquivo com os "segredos" do contrato, que a pessoa preenche na tela do app (menu › Segredos);
+#                 cada um chega ao app como variável de ambiente (o valor nunca fica no código nem neste arquivo)
 # O serviço que o portão chama se chama "app".
 services:
   app:
@@ -31,6 +33,9 @@ services:
       LIFEOS_CHAVE_APP: ${LIFEOS_CHAVE_APP:-}
       LIFEOS_CHAVE_PUBLICA: ${LIFEOS_CHAVE_PUBLICA:-}
       LIFEOS_ROTAS_PUBLICAS: ${LIFEOS_ROTAS_PUBLICAS:-}
+    env_file:
+      - path: ${LIFEOS_SEGREDOS:-/dev/null}
+        required: false
     extra_hosts:
       - "host.docker.internal:host-gateway"
     volumes:

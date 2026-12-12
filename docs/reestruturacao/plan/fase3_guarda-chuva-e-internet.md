@@ -164,12 +164,12 @@ Feito (notas):
   domínio `*.ngrok-free.dev` automático, então até o túnel "sem domínio" usa o domínio da conta.
 
 ## Onda 3.4: segredos pela tela
-Status: pendente
+Status: concluída (12/12/2026)
 Objetivo: o app declara os segredos que precisa, e a pessoa preenche pela tela, sem nunca ir para o código.
 Depende de: 3.3.
 Ler antes: spec §3.2 (`segredos`), §4.3, §10 (API de segredos).
 Escopo:
-  Backend: `ponte/src/apps/` (novo `segredos-app.ts`), `ponte/src/api/apps.ts`
+  Backend: `ponte/src/apps/` (novo `segredo-app.ts`), `ponte/src/api/apps.ts`
   Frontend: `front/assets/paginas/_apps-plugin.js` (menu do app › Segredos)
   Dados: `segredos.env` do app (permissão 600)
   Não tocar: o cofre, o banco do LifeOS
@@ -182,7 +182,43 @@ Aceite técnico:
 * O valor não aparece em `GET`, nos logs da ponte nem no `docker inspect` mostrado na tela.
 Entrega: apps que usam chaves de serviços externos sem expor nada.
 Teste da pessoa:
-1. Abra o app Exemplo › menu › Segredos.
+1. Abra um app que declara `CHAVE_DO_TEMPO` em `segredos` (peça ao Claude um app de teste que mostre o tamanho da
+   chave) › botão Segredos.
 2. Deve aparecer "CHAVE_DO_TEMPO: falta".
-3. Preencha e salve: vira "preenchido" e o app reinicia.
-4. Tente ligar um app com segredo faltando: deve aparecer "Falta preencher CHAVE_DO_TEMPO".
+3. Clique em Ligar com o segredo faltando: deve aparecer "Falta preencher CHAVE_DO_TEMPO".
+4. Preencha e salve: vira "preenchido". Ligue o app; troque o valor e salve: o app reinicia.
+Feito (notas):
+* Contrato: `segredos: [{ nome, descricao }]` (só o nome da variável e o que é; um nome solto, `"CHAVE"`, vale como
+  `{ nome: "CHAVE", descricao: "" }`). Recusa nome repetido, com cara de valor e nome que o LifeOS já dá (`LIFEOS_*`,
+  `PORT`, `DATABASE_URL`, `REDIS_URL`, `NODE_ENV`, `PATH`, `HOME`).
+* Arquivo: `<dados>/apps/<slug>/segredos.env`, permissão 600 (refeita a cada gravação e subida), na raiz da pasta do
+  app, fora de `dados/` e `arquivos/` (as montadas no container). Só os nomes declarados ficam nele. Valores entre
+  aspas duplas com `\`, `"` e `$` escapados: o Compose não interpreta nada (`${OUTRA}`, `\n`, `#`).
+* Como chega ao container sem vazar: o compose traz `env_file` com `${LIFEOS_SEGREDOS}`, e a ponte passa ao `docker
+  compose` só o caminho do arquivo. O valor nunca entra no ambiente da ponte, no `compose.yaml` (que fica na pasta do
+  app, no git e na exportação), no comando nem na saída da subida; a ponte nunca roda `compose config` (que mostraria
+  o valor). O compose gerado só traz o `env_file` (com `required: true`) quando o app declara segredos; o do modelo
+  (`app-react`, igual ao `app-exemplo`) sempre traz, com `${LIFEOS_SEGREDOS:-/dev/null}` e `required: false`. O
+  `docker inspect` mostra o ambiente do container (como toda variável), mas a tela não mostra o `inspect`.
+* API (`ponte/src/api/apps-segredo.ts`): `GET /api/apps/:slug/segredos` → `{ slug, nome, segredos: [{ nome,
+  descricao, preenchido }], faltam }`; `PUT` `{ valores: { NOME: "valor" } }` (vazio apaga) → o mesmo, mais
+  `mudaram`, `reiniciado` e `aviso`. Recusa nome que o app não pediu, valor com quebra de linha ou caractere de
+  controle e acima de 8192 letras, sem repetir o valor na mensagem. O logger da ponte só registra método e URL.
+* Ligar, reiniciar e reconstruir com segredo faltando dão 409 `falta_segredo` "Falta preencher CHAVE_DO_TEMPO (no
+  menu do app › Segredos).", sem marcar o app como ligado. O app marcado como ligado que a ponte tenta subir ao ligar
+  fica no erro com a mesma frase (e o religar sozinho para).
+* Mudar um segredo de um app ligado (ou com containers) sobe de novo (`compose up -d`, que recria o container com o
+  ambiente novo; o `compose restart` não relê o `env_file`). O mesmo valor não reinicia; desligado, não liga; com
+  algum segredo ainda faltando, não mexe e avisa.
+* Tela: botão Segredos na barra do app (`front/assets/paginas/_apps-segredo.js`), com a lista, campo de senha,
+  "preenchido" ou "falta", Apagar e Salvar; o campo volta vazio (o valor nunca volta da ponte).
+* A skill `subir-app` declara os segredos pelo nome e diz que a pessoa preenche em Segredos; o Claude nunca pede nem
+  escreve o valor, e "Falta preencher" não conta como rodada de correção.
+* O Exemplo não ganhou `CHAVE_DO_TEMPO`: com um segredo obrigatório, ele não ligaria ao instalar. O teste da pessoa
+  usa um app que declara o segredo.
+* Testes: `tests/ponte/apps-segredo.test.ts` (contrato, compose gerado, o arquivo 600 só com os declarados, a API
+  que nunca devolve o valor, nada impresso com o valor, o app que não liga, o reinício ao mudar; Docker falso) e o
+  aceite com o Docker real em `tests/ponte/apps-segredo-docker.test.ts` (`LIFEOS_TESTE_DOCKER=1`: o app lê o
+  segredo e responde só tamanho e sha256; trocado, o container é recriado e vê o novo). Aceite à parte com uma ponte
+  de teste de verdade (log em `trace`): o valor não aparece no log, na API nem nas pastas do app.
+* Os arquivos se chamam `segredo-app.ts`, `apps-segredo.ts` e `_apps-segredo.js` (no singular): o `.gitignore` (`segredos*`) e o pre-commit recusam todo caminho com "segredos".
