@@ -380,7 +380,7 @@ export function Casca() {
               <Ic n="flask" />
               Demonstração · motor simulado
             </span>
-            <button className="btn-ic" id="btn-widgets" title="Arrumar os widgets" hidden={caminho !== ""} onClick={() => compat.evento("lifeos:widgets")}>
+            <button className="btn-ic" id="btn-widgets" title="Arrumar os widgets" hidden={caminho !== ""} onClick={() => (areaNova ? document.dispatchEvent(new CustomEvent("lifeos:widgets")) : compat.evento("lifeos:widgets"))}>
               <Ic n="dash" />
             </button>
             <button className="btn-ic" id="btn-notif" title="Notificações" onClick={abrirSino}>

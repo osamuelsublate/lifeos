@@ -42,7 +42,7 @@ async function abrir(page: Page, rota = "") {
 }
 const quadro = (page: Page) => page.frameLocator("iframe.compat-quadro");
 /** As áreas já reescritas em React (ondas 7.3 e 7.4): abrem sem o iframe da compatibilidade. */
-const NOVAS = ["entregas", "aprovacoes", "claude", "skills", "rotinas", "atividade", "insights", "agenda", "diario", "email"];
+const NOVAS = ["", "apps", "entregas", "aprovacoes", "claude", "skills", "rotinas", "atividade", "insights", "agenda", "diario", "email"];
 const areaDoHash = (page: Page) => new URL(page.url()).hash.replace(/^#\/?/, "").split(/[/?]/)[0] ?? "";
 const ehNova = (page: Page) => NOVAS.includes(areaDoHash(page));
 /** A página desenhada: a nova, direto em `#conteudo`, ou a antiga dentro do iframe (a casca de hoje põe `.pagina` dentro de `#conteudo`). */
@@ -66,8 +66,9 @@ const ultimaResposta = (page: Page) => page.locator("#chat-msgs .chat-m.claude[d
 test("cada aba abre (as não reescritas pela compatibilidade) com o topo e os contadores da casca nova", async ({ page, browser }) => {
   const erros = vigiarConsole(page);
   await abrir(page);
-  // o topo antigo some dentro do iframe; o chat antigo fica fora da tela
-  await expect(quadro(page).locator("#topo")).toBeHidden();
+  // o Início é da casca nova (desde a 7.2): sem o iframe da compatibilidade
+  await expect(page.locator("iframe.compat-quadro")).toHaveCount(0);
+  await expect(page.locator("#wgrade .wd").first()).toBeVisible();
   await expect(page.locator("#topo-demo")).toBeVisible();
   await expect(page.locator("#btn-widgets")).toBeVisible(); // só no Início
 
