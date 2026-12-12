@@ -1,13 +1,19 @@
 # O cofre
 
 O cofre é uma pasta comum de Markdown com git (padrão `~/lifeos`). É a memória e a **fonte da verdade do conteúdo**:
-notas, tarefas, diário, hábitos, foco, entregas, artefatos, apps, skills, rotinas e regras. A pessoa e o Claude leem
+notas, diário, entregas, artefatos, apps, skills, rotinas e regras. A pessoa e o Claude leem
 e editam os mesmos arquivos; o app é a vista. O cofre sobrevive ao app: dá para abrir no Obsidian, num editor ou no
 terminal.
 
 O que é da operação (execuções e os seus eventos, aprovações pendentes, notificações, "lida", uso, o índice de busca,
 a fila de ações das integrações) mora no SQLite da ponte, fora do cofre (`~/.local/share/lifeos/lifeos.db`). Pode ser
 apagado e refeito sem perder a vida de ninguém: o índice se refaz com `npx lifeos reindexar`.
+
+A exceção são **tarefas, hábitos e foco**: desde as ondas 6.3 e 6.4 eles moram no mesmo `lifeos.db` (tabelas
+`tarefas`, `habitos`, `habitos_registros` e `foco_sessoes`), e não mais em notas. As notas e os `registro.jsonl` de
+antes foram importados e ficaram no cofre como estavam; o "Exportar para nota" de cada tela grava um retrato em
+`tarefas/exportadas/`, `habitos/exportados/` e `foco/exportados/`. O Claude os lê pelas ferramentas `tarefas_listar`,
+`habitos_listar` e `foco_listar` do servidor `lifeos` ([integracao-com-o-claude.md](integracao-com-o-claude.md) §10).
 
 O modelo do cofre está em [`cofre-modelo/`](../cofre-modelo/). A instalação o copia para a pasta escolhida sem
 sobrescrever nada; numa pasta que já tem notas, acrescenta só o que falta (`CLAUDE.md`, `.claude/`, `.lifeos/`).
@@ -67,11 +73,11 @@ Todos os tipos têm os campos comuns `tipo`, `titulo`, `tags` (lista, padrão va
 |---|---|---|
 | `nota` | gaveta Notas | `estagio`: `rabisco` \| `leitura` \| `permanente` (em `ideias/`). As ligações `[[...]]` vão no corpo. |
 | `captura` | `entrada/<seis primeiras palavras>.md` | `criada` (obrigatório), `origem`: `chat` \| `captura` \| `email` \| `outro`, `destino_sugerido`, `anexos` (caminhos em `entrada/anexos/AAAA-MM-DD/`). |
-| `tarefa` | `tarefas/<lista>/<id>.md` (sem lista: `tarefas/caixa-de-entrada/`) | `id`, `lista`, `titulo` (obrigatórios), `prioridade` 0–3, `data` (AAAA-MM-DD), `hora` (HH:MM), `duracao` (min), `repete` (`freq`: `diaria` \| `semanal` \| `mensal` \| `anual`, `intervalo`, `dias`, `ate` ou `vezes`), `lembrete` (min antes), `feita`, `feita_em`, `anexos`, `subtarefas` (`txt`, `feita`), `skill` (se delegada). A descrição e a "Linha do tempo" vão no corpo. |
+| `tarefa` | no banco do LifeOS (tabela `tarefas`, desde a onda 6.3; as notas de antes em `tarefas/<lista>/<id>.md` foram importadas e ficaram como estavam) | `id`, `lista`, `titulo` (obrigatórios), `prioridade` 0–3, `data` (AAAA-MM-DD), `hora` (HH:MM), `duracao` (min), `repete` (`freq`: `diaria` \| `semanal` \| `mensal` \| `anual`, `intervalo`, `dias`, `ate` ou `vezes`), `lembrete` (min antes), `feita`, `feita_em`, `anexos`, `subtarefas` (`txt`, `feita`), `skill` (se delegada). A descrição e a "Linha do tempo" vão no corpo. |
 | `lista` | `tarefas/<lista>/_lista.md` | `nome`, `cor`, `icone`, `ordem`. |
 | `diario` | `diario/AAAA-MM-DD.md` | `data`, `humor` 1–5, `pergunta`. O corpo tem seções: `## Reflexão` (sua) e o que a `/diario` escreve. |
-| `habito` | `habitos/<slug>.md` | `nome`, `icone`, `cor`, `semanal`, `dias` (`seg`…`dom`), `meta`, `unidade`, `arquivado`. Os check-ins ficam em `habitos/registro.jsonl`, uma linha `{ habito, data, valor, em }` por check-in (desfazer é outra linha com `valor: 0`). |
-| foco | `foco/registro.jsonl` | Uma linha por sessão: `{ inicio, fim, modo: pomodoro \| cronometro, tarefa }`. Não é nota. |
+| `habito` | no banco do LifeOS (tabelas `habitos` e `habitos_registros`, desde a onda 6.4; as notas `habitos/<slug>.md` e o `habitos/registro.jsonl` de antes foram importados e ficaram como estavam) | `nome`, `icone`, `cor`, `semanal`, `dias` (`seg`…`dom`), `meta`, `unidade`, `arquivado`. Um check-in por linha, `{ habito, data, valor, em }` (desfazer é outra linha com `valor: 0`). |
+| foco | no banco do LifeOS (tabela `foco_sessoes`, desde a onda 6.4; o `foco/registro.jsonl` de antes foi importado) | Uma linha por sessão: `{ inicio, fim, modo: pomodoro \| cronometro, tarefa }`. Não é nota. |
 | `entrega` | `entregas/AAAA-MM-DD-<slug>.md` | `tipo_entrega`: `plano` \| `resumo` \| `achado` \| `relatorio` \| `rascunho` \| `resposta` \| `criado` \| `problema`; `titulo`, `resumo`, `execucao` (o id na Atividade), `onde` (pares `[rótulo, rota]`), `decisao` (`{ tipo: aprovado \| recusado, quando, editado?, nota? }`), `dominio`. |
 | `artefato` | `artefatos/<slug>/artefato.md` + `v1.html`, `v2.html`… | `titulo`, `formato` (`pagina` \| `grafico` \| `calculadora` \| `linha-do-tempo` \| `3d` \| `imagem`), `vivo`, `retrato_de`, `versao`, `de` (as notas de origem), `publicado` (`false` ou o link), `publicado_versao`, `feito_por`, `dominio`. |
 | `evento` | `agenda/eventos/<id>.md` (agenda `local`) | `id`, `agenda`, `titulo`, `inicio`, `fim`, `dia_todo`, `repete` ou `rrule`, `pessoas`, `link`, `local`, `anexos`, `origem`: `local` \| `google` \| `demonstracao`, `externo_id`, `proposto`. |

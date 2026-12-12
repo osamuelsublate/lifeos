@@ -1,20 +1,26 @@
 # Hábitos
 
-A definição de cada hábito e o registro dos check-ins.
+Os hábitos e os check-ins moram no **banco do LifeOS**, e não mais em notas (desde a onda 6.4). Aqui ficam as revisões
+da semana.
 
 - **Dona:** a tela da Agenda › Hábitos (criar hábito e fazer check-in são tipo A) e a skill `/revisar-habitos` (só as
   revisões, `habitos/revisao-*.md`). Nenhuma skill faz check-in pela pessoa.
+- **Ler:** por `mcp__lifeos__habitos_listar` (os hábitos, a sequência e os check-ins dos últimos N dias). Não leia
+  `habitos/<slug>.md` nem `habitos/registro.jsonl`: são os de antes da mudança, já importados, e não mudam mais.
 - **Gaveta:** Registros. Na Memória, as notas abrem só para leitura.
 
 ## Arquivos
 
 | Arquivo | O que é |
 |---|---|
-| `habitos/<slug>.md` | a definição de um hábito |
-| `habitos/registro.jsonl` | os check-ins, um por linha |
+| `habitos/<slug>.md` | a definição de um hábito de antes do banco (já importada; não muda mais) |
+| `habitos/registro.jsonl` | os check-ins de antes do banco (já importados; não mudam mais) |
+| `habitos/exportados/*.md` | o "Exportar para nota" da tela: um retrato dos hábitos e check-ins do banco |
 | `habitos/revisao-AAAA-NN.md` | a revisão da semana NN, escrita por `/revisar-habitos` |
 
-## Formato da definição
+## Os campos do hábito
+
+No banco, na mesma forma das notas de antes:
 
 ```markdown
 ---
@@ -43,9 +49,9 @@ Uma nota do Claude sobre o hábito, se houver.
 | `semanal` | `true` para um hábito da semana, que conta uma vez por semana |
 | `arquivado` | `true` tira o hábito da lista sem apagar nada |
 
-## Formato do registro
+## Os check-ins
 
-Uma linha JSON por check-in, com o `valor` feito (sem meta, `1`). Para cada hábito e data, vale a última linha.
+Um check-in por linha no banco (como era no `registro.jsonl`), com o `valor` feito (sem meta, `1`). Para cada hábito e data, vale a última linha.
 Desfazer um check-in acrescenta uma linha com `"valor": 0` (nada se apaga).
 
 ```json

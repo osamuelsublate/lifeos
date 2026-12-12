@@ -6,6 +6,9 @@ allowed-tools:
   - Grep
   - Glob
   - Write
+  - mcp__lifeos__tarefas_listar
+  - mcp__lifeos__habitos_listar
+  - mcp__lifeos__foco_listar
   - mcp__lifeos__tarefas_atualizar
   - mcp__lifeos__propor
   - mcp__lifeos__entregar
@@ -20,10 +23,12 @@ Faz o plano da semana: o que é fixo, onde cabe o foco, o que conflita e o que f
 - `CLAUDE.md` e `agenda/CLAUDE.md` (as regras de horário e as regras ensinadas)
 - `agenda/espelho/AAAA-MM.json` (o espelho dos eventos; o conector é a fonte quando o espelho estiver velho)
 - `agenda/semana-AAAA-NN.md` (a semana anterior, para ver o que funcionou)
-- `tarefas/` (as abertas com data nesta semana e as atrasadas)
-- `habitos/` e `habitos/registro.jsonl` (os hábitos com horário)
+- as tarefas abertas com data nesta semana e as atrasadas, por `mcp__lifeos__tarefas_listar` (`prazo_ate` domingo)
+- os hábitos com horário, por `mcp__lifeos__habitos_listar`
 - `diario/AAAA-MM-DD.md` (o `sono` dos últimos dias)
-- `foco/registro.jsonl` (quanto foco rendeu na semana passada)
+- quanto foco rendeu na semana passada, por `mcp__lifeos__foco_listar` (`de` e `ate` da semana passada)
+
+Tarefas, hábitos e foco moram no banco do LifeOS, não em notas: não leia `tarefas/`, `habitos/` nem `foco/`.
 
 ## Escreve
 
@@ -38,7 +43,8 @@ Faz o plano da semana: o que é fixo, onde cabe o foco, o que conflita e o que f
    destes passos.
 2. Liste os compromissos da semana. Use o conector do Google Agenda para listar os eventos de segunda a domingo; sem
    conector, use o espelho em `agenda/espelho/`.
-3. Liste as tarefas abertas da semana e as atrasadas, os hábitos com horário e o sono recente.
+3. Liste as tarefas abertas da semana e as atrasadas (`mcp__lifeos__tarefas_listar`), os hábitos com horário
+   (`mcp__lifeos__habitos_listar`), o foco da semana passada (`mcp__lifeos__foco_listar`) e o sono recente.
 4. Escolha a prioridade da semana em uma frase. Proponha de 2 a 4 **blocos de foco** nos horários livres, respeitando as
    regras de horário. Dormiu pouco nos últimos dias: deixe o dia seguinte mais leve.
 5. Ache os **conflitos** (dois compromissos na mesma hora, uma tarefa com prazo sem tempo livre) e dê uma sugestão para

@@ -224,7 +224,10 @@ toda execução. Cada ferramenta é validada pela ponte e grava como "o Claude, 
 | `entregar` | A entrega da execução, em `entregas/`. | Livre |
 | `notificar` | Um aviso no sino. | Livre |
 | `propor` | Uma proposta na Triagem (destino de captura, ligação, nota nova, evento). | Livre |
-| `tarefas_criar`, `tarefas_atualizar` | Uma tarefa, no formato de `tarefas/CLAUDE.md`. | Pode ficar livre (está na lista branca) |
+| `tarefas_criar`, `tarefas_atualizar` | Uma tarefa, no formato de `tarefas/CLAUDE.md` (gravada no banco do LifeOS). | Pode ficar livre (está na lista branca) |
+| `tarefas_listar` | As tarefas do banco, com filtros (abertas ou feitas, prazo até, concluídas desde, lista, texto). As skills leem tarefas por aqui: desde a onda 6.3 elas não são notas. | Livre (só lê) |
+| `habitos_listar` | Os hábitos com a sequência e os check-ins dos últimos N dias, do banco (onda 6.4). | Livre (só lê) |
+| `foco_listar` | As sessões de foco de um período e os totais, do banco (onda 6.4). | Livre (só lê) |
 | `rotina_criar` | Uma rotina, sempre pausada. | Livre (a ponte confere) |
 | `acao_resultado` | O resultado de cada ação do lote `/aplicar-acoes`. | Livre |
 | `regra_ensinar` | Uma linha em `## Regras ensinadas` de um `CLAUDE.md` de pasta. | Nunca livre |

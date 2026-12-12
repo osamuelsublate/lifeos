@@ -29,7 +29,7 @@ import { motivoForaDaListaBranca } from "./lista-branca.ts";
 import { caminhoDaSkill, ferramentasDe, NOME_DE_SKILL } from "../../skills/skills.ts";
 import { analisarNota } from "../../cofre/formato.ts";
 import { conferirMexer, ehClaudeMd } from "../../cofre/cofre.ts";
-import { talvez, type ServicoTarefas } from "./servicos.ts";
+import { talvez, type LeitorDeFoco, type LeitorDeHabitos, type LeitorDeTarefas, type ServicoTarefas } from "./servicos.ts";
 import { caminhoDaTela, claudeMdDoAjuste, gravarNoCofre, motivoDoHtmlDaTela } from "../../apps/vista.ts";
 import { verApp, verProjeto } from "../../apps/ver.ts";
 import { motivosDoProjeto, type ServicoProjetos } from "../../apps/projetos.ts";
@@ -747,7 +747,7 @@ export function criarFerramentas(d: DependenciasDasFerramentas): SdkMcpToolDefin
       }),
   );
 
-  return [entregar, notificar, propor, tarefasCriar, tarefasAtualizar, appRegistrar, appNovo, appVer, appProjeto, appTunel, skillGravar, rotinaCriar, regraEnsinar, acaoResultado, publicar, lixeira, espelhoAgenda, ...ferramentasDosDadosDeApp(d)];
+  return [entregar, notificar, propor, tarefasCriar, tarefasAtualizar, appRegistrar, appNovo, appVer, appProjeto, appTunel, skillGravar, rotinaCriar, regraEnsinar, acaoResultado, publicar, lixeira, espelhoAgenda, ...ferramentasDosDadosDeApp(d), ...ferramentasDeLeitura(d)];
 }
 
 // ------------------------------------------------------------------ o Claude dentro dos apps plugin (onda 5.1)
@@ -820,6 +820,149 @@ function ferramentasDosDadosDeApp(d: DependenciasDasFerramentas): SdkMcpToolDefi
   return [appEsquema, appConsultar, appAlterar];
 }
 
+// ------------------------------------------------------------------ ler tarefas, hábitos e foco (onda 6.5)
+
+/**
+ * Desde as ondas 6.3 e 6.4, tarefas, hábitos e foco moram no banco do LifeOS (`lifeos.db`), e não mais em notas: as
+ * skills leem por estas ferramentas, que só leem (`SEMPRE_LIVRES`). A lógica é a dos serviços de domínio
+ * (dominio/tarefas.ts, habitos.ts e foco.ts), os mesmos da API HTTP.
+ */
+export const FERRAMENTAS_DE_LEITURA = ["tarefas_listar", "habitos_listar", "foco_listar"];
+
+const dataAaaaMmDd = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "data no formato AAAA-MM-DD");
+const semAcento = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+const NOMES_DOS_DIAS = ["seg", "ter", "qua", "qui", "sex", "sáb", "dom"];
+
+function ferramentasDeLeitura(d: DependenciasDasFerramentas): SdkMcpToolDefinition<any>[] {
+  const { ctx } = d;
+  const hoje = () => hojeEm(d.fuso);
+
+  const tarefasListar = tool(
+    "tarefas_listar",
+    "Lista as tarefas do LifeOS (elas moram no banco, não em notas: não leia tarefas/ do cofre). Só lê. Padrão: as abertas, das com prazo mais cedo (atrasadas primeiro) às sem prazo. Cada linha traz o id, para mcp__lifeos__tarefas_atualizar.",
+    {
+      estado: z.enum(["abertas", "feitas", "todas"]).optional().describe("abertas (padrão), feitas ou todas; descartadas nunca entram"),
+      prazo_ate: dataAaaaMmDd.optional().describe("Só as com prazo até esta data (AAAA-MM-DD), atrasadas incluídas; sem prazo ficam de fora"),
+      prazo_de: dataAaaaMmDd.optional().describe("Só as com prazo a partir desta data (AAAA-MM-DD)"),
+      feitas_desde: dataAaaaMmDd.optional().describe("Só as concluídas a partir desta data (AAAA-MM-DD), ex.: hoje"),
+      lista: z.string().optional().describe('O id da lista (a pasta), ex.: casa; "caixa-de-entrada" para as sem lista'),
+      texto: z.string().optional().describe("Procura no título, na descrição e nas tags (sem diferença de acento e maiúscula)"),
+      limite: z.number().int().positive().max(500).optional().describe("Quantas no máximo (padrão 100)"),
+    },
+    async (a) =>
+      protegido(async () => {
+        const s = talvez<LeitorDeTarefas>(ctx, "tarefas");
+        if (!s || typeof s.listar !== "function") return semServico("tarefas");
+        const estado = a.estado ?? "abertas";
+        let r = (await s.listar({ ...(a.lista ? { lista: a.lista } : {}), ...(estado === "todas" ? {} : { feita: estado === "feitas" }) })).filter((t) => !t.descartada);
+        if (a.prazo_ate) r = r.filter((t) => t.data && t.data <= a.prazo_ate!);
+        if (a.prazo_de) r = r.filter((t) => t.data && t.data >= a.prazo_de!);
+        if (a.feitas_desde) r = r.filter((t) => t.feita && t.feita_em && t.feita_em.slice(0, 10) >= a.feitas_desde!);
+        if (a.texto?.trim()) {
+          const q = semAcento(a.texto.trim());
+          r = r.filter((t) => semAcento([t.titulo, t.desc, ...t.tags].join(" ")).includes(q));
+        }
+        r.sort(
+          (x, y) =>
+            (x.data ?? "9999").localeCompare(y.data ?? "9999") ||
+            (x.hora ?? "99").localeCompare(y.hora ?? "99") ||
+            y.prioridade - x.prioridade ||
+            String(x.id).localeCompare(String(y.id), "pt-BR", { numeric: true }),
+        );
+        if (!r.length) return ok("Nenhuma tarefa com esses filtros.");
+        const limite = a.limite ?? 100;
+        const h = hoje();
+        const linhas = r.slice(0, limite).map((t) => {
+          const partes = [`- [${t.feita ? "x" : " "}] ${t.id} · ${t.titulo || "(sem título)"}`, `lista ${t.lista}`];
+          if (t.data) partes.push(`prazo ${t.data}${t.hora ? ` ${t.hora}` : ""}${t.duracao ? ` (${t.duracao} min)` : ""}${!t.feita && t.data < h ? " (atrasada)" : ""}`);
+          if (t.prioridade) partes.push(`prioridade ${t.prioridade}`);
+          if (t.repete) partes.push(`repete ${t.repete}`);
+          if (t.tags.length) partes.push(`tags ${t.tags.join(", ")}`);
+          if (t.subtarefas.length) partes.push(`subtarefas ${t.subtarefas.filter((x) => x.feita).length}/${t.subtarefas.length}`);
+          if (t.skill) partes.push(`skill ${t.skill}`);
+          if (t.feita && t.feita_em) partes.push(`feita em ${t.feita_em.slice(0, 16).replace("T", " ")}`);
+          const desc = t.desc.replace(/\s+/g, " ").trim();
+          return partes.join(" · ") + (desc ? `\n  ${desc.length > 200 ? `${desc.slice(0, 200)}…` : desc}` : "");
+        });
+        const cab = `${r.length} tarefa(s)${r.length > limite ? ` (mostrando ${limite}; use um filtro ou limite)` : ""}. Hoje é ${h}.`;
+        return ok(`${cab}\n${linhas.join("\n")}`);
+      }),
+  );
+
+  const habitosListar = tool(
+    "habitos_listar",
+    "Lista os hábitos do LifeOS com a sequência e os check-ins dos últimos dias (eles moram no banco, não em notas: não leia habitos/registro.jsonl). Só lê.",
+    {
+      dias: z.number().int().positive().max(120).optional().describe("Quantos dias de check-ins, contando hoje (padrão 7)"),
+      arquivados: z.boolean().optional().describe("Incluir os arquivados (padrão: não)"),
+    },
+    async (a) =>
+      protegido(async () => {
+        const s = talvez<LeitorDeHabitos>(ctx, "habitos");
+        if (!s || typeof s.listar !== "function") return semServico("habitos");
+        const op = { arquivados: a.arquivados ?? false };
+        const dias = a.dias ?? 7;
+        const [lista, hist] = await Promise.all([s.listar(op), s.historico(dias, op)]);
+        if (!lista.length) return ok("Nenhum hábito cadastrado.");
+        const blocos = lista.map((x) => {
+          const quando = x.dias ? x.dias.map((i) => NOMES_DOS_DIAS[i]).join(", ") : x.repete === "uteis" ? "dias úteis" : "todo dia";
+          const partes = [`- ${x.nome} (${x.id})`];
+          if (x.meta) partes.push(`meta ${x.meta}`);
+          partes.push(quando + (x.inicio ? ` às ${x.inicio}` : ""));
+          partes.push(`sequência ${x.numeros.atual} (melhor ${x.numeros.melhor})`);
+          partes.push(`no mês ${x.numeros.taxa}%`);
+          partes.push(`hoje: ${x.hoje ? "feito" : x.hojeEDia ? "ainda não" : "não é dia"}`);
+          if (x.pausado) partes.push("pausado");
+          if (x.arquivado) partes.push("arquivado");
+          const ds = hist[x.id] ?? [];
+          const grade = ds.map((g) => (g.valor > 0 ? "x" : g.conta ? "." : "-")).join("");
+          const valores = ds.filter((g) => g.valor > 0 && (x.metaNum !== null || g.valor !== 1)).map((g) => `${g.data.slice(5)}=${g.valor}`);
+          const feitos = ds.filter((g) => g.valor > 0).map((g) => g.data.slice(5));
+          return [
+            partes.join(" · "),
+            `  ${grade}  (${ds[0]?.data ?? ""} a ${ds.at(-1)?.data ?? ""})`,
+            `  feitos: ${feitos.length ? feitos.join(", ") : "nenhum"}${valores.length ? ` · valores: ${valores.join(", ")}` : ""}`,
+          ].join("\n");
+        });
+        return ok(`${lista.length} hábito(s). Últimos ${dias} dia(s), um caractere por dia, do mais antigo a hoje: x feito, . faltou, - não era dia.\n${blocos.join("\n")}`);
+      }),
+  );
+
+  const focoListar = tool(
+    "foco_listar",
+    "Lista as sessões de foco (pomodoro e cronômetro) num período, com os totais (elas moram no banco, não em notas: não leia foco/registro.jsonl). Só lê. Sem datas, só hoje.",
+    {
+      de: dataAaaaMmDd.optional().describe("Primeiro dia (AAAA-MM-DD); sem ele, o mesmo que ate, ou hoje"),
+      ate: dataAaaaMmDd.optional().describe("Último dia (AAAA-MM-DD); sem ele, o mesmo que de, ou hoje"),
+    },
+    async (a) =>
+      protegido(async () => {
+        const s = talvez<LeitorDeFoco>(ctx, "foco");
+        if (!s || typeof s.listar !== "function") return semServico("foco");
+        if (a.de && a.ate && a.de > a.ate) return falha("de precisa ser antes de ate.");
+        const de = a.de ?? a.ate ?? hoje();
+        const ate = a.ate ?? a.de ?? hoje();
+        const r = await s.listar(de, ate);
+        const sessoes = [...r.sessoes].sort((x, y) => Date.parse(x.inicio) - Date.parse(y.inicio));
+        const minutos = sessoes.reduce((t, x) => t + x.min, 0);
+        const pomos = sessoes.filter((x) => x.tipo === "pomo").length;
+        const porDia = new Map<string, number>();
+        for (const x of sessoes) porDia.set(x.data, (porDia.get(x.data) ?? 0) + x.min);
+        const periodo = de === ate ? de : `${de} a ${ate}`;
+        const cab = [
+          `Foco em ${periodo}: ${sessoes.length} sessão(ões), ${minutos} min, ${pomos} pomodoro(s).`,
+          `Dias seguidos com foco até hoje: ${r.total.sequencia}. De sempre: ${r.total.minutos} min em ${r.total.pomos} pomodoro(s).`,
+        ];
+        if (!sessoes.length) return ok(cab.join("\n"));
+        if (porDia.size > 1) cab.push(`Por dia: ${[...porDia].map(([dia, m]) => `${dia} ${m} min`).join(", ")}.`);
+        const linhas = sessoes.map((x) => `- ${x.data} ${x.ini} · ${x.min} min · ${x.modo === "pomodoro" ? "pomodoro" : "cronômetro"}${x.tarefa ? ` · tarefa ${x.tarefa}` : ""}`);
+        return ok(`${cab.join("\n")}\n${linhas.join("\n")}`);
+      }),
+  );
+
+  return [tarefasListar, habitosListar, focoListar];
+}
+
 /** Os nomes das ferramentas do servidor `lifeos` (sem o prefixo `mcp__lifeos__`). */
 export const FERRAMENTAS_DO_LIFEOS = [
   "entregar",
@@ -840,6 +983,7 @@ export const FERRAMENTAS_DO_LIFEOS = [
   "lixeira",
   "espelho_agenda_gravar",
   ...FERRAMENTAS_DOS_DADOS_DE_APP,
+  ...FERRAMENTAS_DE_LEITURA,
 ];
 
 /** Quanto as ferramentas dos apps de projeto esperam um processo ficar pronto antes de contar como ficou. */

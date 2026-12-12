@@ -594,6 +594,26 @@ export function criarServicoHabitos(ctx: Contexto) {
       return { caminho, habitos: lista.length, registros: regs.length };
     },
 
+    /**
+     * Os check-ins dos últimos `dias` dias (contando hoje), por hábito: cada dia com o valor e se contava (era dia do
+     * hábito e ele já existia). Para a ferramenta `habitos_listar` do Claude, que não lê mais o `registro.jsonl`.
+     */
+    async historico(dias = 7, { arquivados = false } = {}) {
+      await pronto();
+      const ck = lerCheckins(db);
+      const h = hoje();
+      const janela = diasDe(somarDias(h, -(Math.max(1, dias) - 1)), h);
+      const r: Record<string, Array<{ data: string; valor: number; conta: boolean }>> = {};
+      for (const n of definicoes(db)) {
+        if (!arquivados && n.fm.arquivado === true) continue;
+        const id = n.caminho.split("/").pop()!.replace(/\.md$/, "");
+        const reg = ck.get(id) ?? new Map<string, number>();
+        const criada = typeof n.fm.criada === "string" ? n.fm.criada.slice(0, 10) : null;
+        r[id] = janela.map((d) => ({ data: d, valor: reg.get(d) ?? 0, conta: ehDia(n.fm, d) && (!criada || d >= criada || reg.has(d)) }));
+      }
+      return r;
+    },
+
     importar: () => importarHabitos(ctx),
     relatorio: () => relatorioGuardado(db, "habitos"),
   };

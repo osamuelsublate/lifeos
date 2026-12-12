@@ -5,6 +5,7 @@ allowed-tools:
   - Read
   - Grep
   - Glob
+  - mcp__lifeos__tarefas_listar
   - mcp__lifeos__entregar
 ---
 
@@ -17,7 +18,8 @@ diário é da `/diario` e da pessoa.
 
 - `CLAUDE.md` e `agenda/CLAUDE.md`
 - `agenda/espelho/AAAA-MM.json` (o espelho dos eventos de hoje)
-- `tarefas/` (as de hoje e as atrasadas)
+- as tarefas de hoje e as atrasadas, por `mcp__lifeos__tarefas_listar` (`prazo_ate` hoje): elas moram no banco do
+  LifeOS, não em notas
 - `financas/contas/*.md` (o que vence hoje e amanhã, se o app Finanças existir)
 - `email/triagem-AAAA-MM-DD.md` (a última triagem, se houver)
 - `diario/AAAA-MM-DD.md` (ontem: o `sono`)
@@ -31,7 +33,8 @@ diário é da `/diario` e da pessoa.
 1. Liste os compromissos de hoje no espelho da agenda, `agenda/espelho/AAAA-MM.json`. Numa rotina, é sempre o espelho:
    não chame o conector. Num pedido da pessoa, se o espelho estiver velho (o `atualizado` é de antes de hoje), diga
    isso no resumo.
-2. Liste as tarefas de hoje e as atrasadas, as contas que vencem hoje ou amanhã e o que a última triagem do e-mail
+2. Liste as tarefas de hoje e as atrasadas com `mcp__lifeos__tarefas_listar` (`prazo_ate` igual a hoje; a ferramenta
+   marca as atrasadas), as contas que vencem hoje ou amanhã e o que a última triagem do e-mail
    deixou como "precisa de você".
 3. Se a pessoa usa previsão do tempo (ela diz no `CLAUDE.md` onde mora) e a busca na web está liberada, procure a
    previsão de hoje para a cidade. Sem cidade ou sem busca (numa rotina, ela não é livre), pule.

@@ -92,6 +92,9 @@ export const SEMPRE_LIVRES = new Set([
   "mcp__lifeos__espelho_agenda_gravar", // só no /espelhar-agenda; só grava agenda/espelho/, convertido pela ponte
   "mcp__lifeos__app_esquema", // só lê: as tabelas do banco de um app plugin (onda 5.1)
   "mcp__lifeos__app_consultar", // só lê: o banco do app aberto em modo leitura, até 500 linhas (onda 5.1)
+  "mcp__lifeos__tarefas_listar", // só lê: as tarefas do banco do LifeOS (onda 6.5)
+  "mcp__lifeos__habitos_listar", // só lê: os hábitos, as sequências e os check-ins do banco (onda 6.5)
+  "mcp__lifeos__foco_listar", // só lê: as sessões de foco do banco (onda 6.5)
   "Read",
   "Grep",
   "Glob",

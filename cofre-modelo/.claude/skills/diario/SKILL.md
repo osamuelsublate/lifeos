@@ -7,6 +7,8 @@ allowed-tools:
   - Glob
   - Edit
   - Write
+  - mcp__lifeos__tarefas_listar
+  - mcp__lifeos__habitos_listar
   - mcp__lifeos__entregar
 ---
 
@@ -21,8 +23,10 @@ Fecha o dia: resume o que a pessoa escreveu, sem reescrever nada, mantém "O dia
 - `diario/padroes.md`
 - `entrada/` (as capturas de hoje)
 - `entregas/` (as entregas de hoje)
-- `tarefas/` (as concluídas hoje)
-- `habitos/registro.jsonl` (os check-ins de hoje)
+- as tarefas concluídas hoje, por `mcp__lifeos__tarefas_listar` (`estado: feitas`, `feitas_desde` hoje)
+- os check-ins de hoje, por `mcp__lifeos__habitos_listar` (`dias: 1`)
+
+Tarefas e hábitos moram no banco do LifeOS, não em notas: não leia `tarefas/` nem `habitos/registro.jsonl`.
 
 ## Escreve
 
@@ -42,7 +46,8 @@ Fecha o dia: resume o que a pessoa escreveu, sem reescrever nada, mantém "O dia
 4. Escreva ou substitua só a seção **Resumo do Claude**: três ou quatro linhas, citando as palavras da pessoa entre
    aspas. Se a Reflexão está em branco, escreva "Hoje ficou em branco." e nada mais. **Não mude uma vírgula da
    Reflexão nem das Anotações.** Se precisar editar a nota, use `Edit` só nas suas seções.
-5. Atualize **O dia**: as capturas, as entregas e o que foi feito hoje, em listas curtas, com `[[ligações]]`.
+5. Atualize **O dia**: as capturas, as entregas e o que foi feito hoje (as tarefas concluídas e os hábitos marcados,
+   pelas duas ferramentas), em listas curtas, com `[[ligações]]`.
 6. Releia as últimas 7 entradas. Um padrão que já apareceu 3 vezes (com as datas) entra em `diario/padroes.md`, com
    uma linha de evidência. Menos que isso, não.
 7. Escreva a `pergunta` de amanhã: uma só, aberta, que saia do dia de hoje. Grave-a na nota de amanhã (crie a nota só
