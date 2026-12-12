@@ -13,7 +13,9 @@ import { SERVICO_PRINCIPAL, type ContratoDoApp } from "./contrato.ts";
  *   `postgres` (o banco do app quando `dados.banco: "postgres"`; o LifeOS põe o serviço `postgres` se faltar).
  *
  * Tudo na rede só do app, com o usuário dono das pastas do app, `restart: unless-stopped`, `no-new-privileges` e
- * limite de memória e CPU. Só o principal publica porta (em `127.0.0.1`, a que o LifeOS escolheu). As imagens base são
+ * limite de memória e CPU. Publicam porta (em `127.0.0.1`, a que o LifeOS escolheu na faixa interna) só o principal e
+ * os serviços com `rota` (onda 3.2: `LIFEOS_PORTA_<NOME>`, que o portão leva a `/apps/<slug>/<nome>/`); banco, fila e
+ * worker sem rota não publicam nada e só falam dentro da rede do app. As imagens base são
  * as padrão do LifeOS: `node:22-slim` e `python:3.12-slim` com `uv`, e o ffmpeg quando o contrato pede.
  *
  * Quando gera: `infra: "gerada"` no contrato, a cada subida; `infra: "manual"`, nunca; sem o campo, só quando o
@@ -53,7 +55,15 @@ export interface ServicoDaInfra {
   estatico?: string;
   ferramentas: string[];
   limites: { memoria: string; cpus: number };
+  /** Um serviço extra que responde HTTP e o portão leva a `/apps/<slug>/<nome>/` (publica `LIFEOS_PORTA_<NOME>`). */
+  rota: boolean;
 }
+
+/** A variável com a porta publicada de um serviço com rota (`painel-web` → `LIFEOS_PORTA_PAINEL_WEB`). */
+export const variavelDaPorta = (nome: string) => `LIFEOS_PORTA_${nome.toUpperCase().replace(/-/g, "_")}`;
+
+/** Os serviços extras com rota (os que publicam porta além do principal). */
+export const servicosComRota = (c: ContratoDoApp): string[] => c.servicos.filter((s) => s.rota && s.tipo === "worker").map((s) => s.nome);
 
 const ENTRADA_PADRAO: Record<RuntimeDaImagem, string> = { node: "servidor/index.mjs", python: "servidor/main.py" };
 
@@ -75,16 +85,17 @@ export function servicosDaInfra(c: ContratoDoApp): ServicoDaInfra[] {
     ...(c.servidor.runtime === "nenhum" ? { estatico: c.tela.pasta ?? (c.tela.modo === "build" ? "tela/dist" : "tela") } : { entrada: c.servidor.entrada ?? ENTRADA_PADRAO[runtimeDoApp] }),
     ferramentas: [...(c.servidor.ferramentas ?? [])],
     limites: { ...LIMITES_PADRAO.app, ...(c.limites ?? {}) },
+    rota: false,
   };
   const extras: ServicoDaInfra[] = c.servicos.map((s) => {
     if (s.tipo === "worker") {
       const runtime = (s.runtime ?? (c.servidor.runtime === "nenhum" ? "node" : c.servidor.runtime)) as RuntimeDaImagem;
-      return { nome: s.nome, tipo: "worker", descricao: s.descricao ?? "", runtime, entrada: s.entrada!, ferramentas: [...(s.ferramentas ?? [])], limites: { ...LIMITES_PADRAO.worker, ...(s.limites ?? {}) } };
+      return { nome: s.nome, tipo: "worker", descricao: s.descricao ?? "", runtime, entrada: s.entrada!, ferramentas: [...(s.ferramentas ?? [])], limites: { ...LIMITES_PADRAO.worker, ...(s.limites ?? {}) }, rota: s.rota };
     }
-    return { nome: s.nome, tipo: s.tipo, descricao: s.descricao ?? "", ferramentas: [], limites: { ...LIMITES_PADRAO[s.tipo], ...(s.limites ?? {}) } };
+    return { nome: s.nome, tipo: s.tipo, descricao: s.descricao ?? "", ferramentas: [], limites: { ...LIMITES_PADRAO[s.tipo], ...(s.limites ?? {}) }, rota: false };
   });
   if (c.dados.banco === "postgres" && !extras.some((s) => s.tipo === "postgres"))
-    extras.push({ nome: "postgres", tipo: "postgres", descricao: "o banco do app", ferramentas: [], limites: { ...LIMITES_PADRAO.postgres } });
+    extras.push({ nome: "postgres", tipo: "postgres", descricao: "o banco do app", ferramentas: [], limites: { ...LIMITES_PADRAO.postgres }, rota: false });
   return [principal, ...extras];
 }
 
@@ -111,7 +122,7 @@ function comandoDe(s: ServicoDaInfra): string[] {
 
 function saudeDe(s: ServicoDaInfra): Record<string, unknown> | null {
   const tempos = { interval: "10s", timeout: "3s", retries: 3, start_period: "30s", start_interval: "1s" };
-  if (s.tipo === "app") {
+  if (s.tipo === "app" || s.rota) {
     const test =
       s.runtime === "python"
         ? ["CMD", "python", "-c", `import socket; socket.create_connection(('127.0.0.1', ${PORTA_NO_CONTAINER}), 2)`]
@@ -140,9 +151,10 @@ export function gerarCompose(c: ContratoDoApp): string {
   for (const s of ss) {
     if (s.tipo === "app" || s.tipo === "worker") {
       const env: Record<string, string> = {
-        ...(s.tipo === "app" ? { PORT: String(PORTA_NO_CONTAINER) } : {}),
+        ...(s.tipo === "app" || s.rota ? { PORT: String(PORTA_NO_CONTAINER) } : {}),
         LIFEOS_APP: `\${LIFEOS_APP:-${c.slug}}`,
-        LIFEOS_BASE: `\${LIFEOS_BASE:-/apps/${c.slug}/}`,
+        // um serviço com rota recebe o caminho inteiro do portão: o prefixo dele é /apps/<slug>/<nome>/
+        LIFEOS_BASE: `\${LIFEOS_BASE:-/apps/${c.slug}/}${s.rota ? `${s.nome}/` : ""}`,
         LIFEOS_DB: "${LIFEOS_DB:-/dados/app.db}",
         LIFEOS_ARQUIVOS: "${LIFEOS_ARQUIVOS:-/arquivos}",
         // a API do LifeOS para os apps (onda 5.3): só responde ao que o app pediu em `permissoes` e a pessoa concedeu
@@ -162,6 +174,7 @@ export function gerarCompose(c: ContratoDoApp): string {
         extra_hosts: ["host.docker.internal:host-gateway"],
         volumes: [`${exigir("LIFEOS_PASTA_DADOS", "o LifeOS dá a pasta de dados")}:/dados`, `${exigir("LIFEOS_PASTA_ARQUIVOS", "o LifeOS dá a pasta de arquivos")}:/arquivos`],
         ...(s.tipo === "app" ? { ports: [`127.0.0.1:${exigir("LIFEOS_PORTA", "o LifeOS escolhe a porta")}:${PORTA_NO_CONTAINER}`] } : {}),
+        ...(s.rota ? { ports: [`127.0.0.1:${exigir(variavelDaPorta(s.nome), `o LifeOS escolhe a porta do serviço ${s.nome}`)}:${PORTA_NO_CONTAINER}`] } : {}),
         ...(deps.length ? { depends_on: Object.fromEntries(deps.map((d) => [d.nome, { condition: "service_healthy" }])) } : {}),
         ...(saude ? { healthcheck: saude } : {}),
       };
@@ -193,7 +206,8 @@ export function gerarCompose(c: ContratoDoApp): string {
     `# ${MARCA} a partir do lifeos-app.json (ponte/src/apps/infra.ts). Tipo: ${tipo}.`,
     "# Para escrever à mão: tire esta primeira linha (ou ponha \"infra\": \"manual\" no contrato) e o LifeOS não mexe mais.",
     "# Quem sobe é o LifeOS, com o projeto lifeos-<slug> e estas variáveis:",
-    "#   LIFEOS_PORTA  a porta em 127.0.0.1 que o portão usa (escolhida pelo LifeOS, nunca mostrada); só o serviço app publica",
+    "#   LIFEOS_PORTA  a porta em 127.0.0.1 do serviço app, que o portão usa (escolhida pelo LifeOS, nunca mostrada)",
+    ...ss.filter((s) => s.rota).map((s) => `#   ${variavelDaPorta(s.nome)}  a porta em 127.0.0.1 do serviço ${s.nome}, que o portão leva a /apps/<slug>/${s.nome}/`),
     "#   LIFEOS_REDE   a rede só deste app (lifeos-<slug>-rede)",
     "#   LIFEOS_BASE   o prefixo do app no portão (/apps/<slug>/); LIFEOS_APP, o slug",
     "#   LIFEOS_PASTA_DADOS, LIFEOS_PASTA_ARQUIVOS  as pastas do app na máquina, montadas em /dados e /arquivos",

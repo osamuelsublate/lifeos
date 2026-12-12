@@ -1,7 +1,7 @@
 # Gerado pelo LifeOS a partir do lifeos-app.json (ponte/src/apps/infra.ts). Tipo: simples (um serviço).
 # Para escrever à mão: tire esta primeira linha (ou ponha "infra": "manual" no contrato) e o LifeOS não mexe mais.
 # Quem sobe é o LifeOS, com o projeto lifeos-<slug> e estas variáveis:
-#   LIFEOS_PORTA  a porta em 127.0.0.1 que o portão usa (escolhida pelo LifeOS, nunca mostrada); só o serviço app publica
+#   LIFEOS_PORTA  a porta em 127.0.0.1 do serviço app, que o portão usa (escolhida pelo LifeOS, nunca mostrada)
 #   LIFEOS_REDE   a rede só deste app (lifeos-<slug>-rede)
 #   LIFEOS_BASE   o prefixo do app no portão (/apps/<slug>/); LIFEOS_APP, o slug
 #   LIFEOS_PASTA_DADOS, LIFEOS_PASTA_ARQUIVOS  as pastas do app na máquina, montadas em /dados e /arquivos

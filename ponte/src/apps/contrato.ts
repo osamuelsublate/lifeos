@@ -73,7 +73,7 @@ const Limites = z
 export const SERVICO_PRINCIPAL = "app";
 
 /** As regras entre campos dos serviços (nomes únicos, o worker com entrada, um redis e um postgres no máximo). */
-function conferirServicos(c: { servidor: { runtime: string }; dados: { banco: string }; servicos: Array<{ nome: string; tipo: string; runtime?: string; entrada?: string }> }, ctx: z.RefinementCtx) {
+function conferirServicos(c: { servidor: { runtime: string }; dados: { banco: string }; servicos: Array<{ nome: string; tipo: string; runtime?: string; entrada?: string; rota: boolean }> }, ctx: z.RefinementCtx) {
   const vistos = new Set<string>([SERVICO_PRINCIPAL]);
   const contar = (tipo: string) => c.servicos.filter((s) => s.tipo === tipo).length;
   c.servicos.forEach((s, i) => {
@@ -83,7 +83,11 @@ function conferirServicos(c: { servidor: { runtime: string }; dados: { banco: st
     if (s.tipo === "worker") {
       if (!s.entrada) ctx.addIssue({ code: "custom", path: onde("entrada"), message: "o worker precisa da entrada (ex.: servidor/worker.mjs)" });
       if (!s.runtime && c.servidor.runtime === "nenhum") ctx.addIssue({ code: "custom", path: onde("runtime"), message: "o app não tem servidor: diga o runtime do worker (node ou python)" });
-    } else if (s.runtime || s.entrada) ctx.addIssue({ code: "custom", path: onde(), message: `um serviço ${s.tipo} usa a imagem padrão do LifeOS: sem runtime nem entrada` });
+    } else {
+      if (s.runtime || s.entrada) ctx.addIssue({ code: "custom", path: onde(), message: `um serviço ${s.tipo} usa a imagem padrão do LifeOS: sem runtime nem entrada` });
+      // banco e fila só falam dentro da rede do app: nunca recebem pedido do portão
+      if (s.rota) ctx.addIssue({ code: "custom", path: onde("rota"), message: `um serviço ${s.tipo} não tem rota: só fala dentro da rede do app (rota é para um serviço do tipo worker que responde HTTP)` });
+    }
     if (s.tipo === "postgres" && c.dados.banco !== "postgres") ctx.addIssue({ code: "custom", path: onde("tipo"), message: 'o postgres é o banco do app: declare dados.banco: "postgres"' });
   });
   for (const tipo of ["redis", "postgres"]) if (contar(tipo) > 1) ctx.addIssue({ code: "custom", path: ["servicos"], message: `no máximo um serviço ${tipo}` });
@@ -127,6 +131,11 @@ export const Contrato = z
      * Os serviços extras do guarda-chuva (§4.2, onda 3.1; `infra.ts`), além do principal (`app`): `worker` (o mesmo
      * código do app, outra `entrada`; `runtime` padrão = o do servidor), `redis` e `postgres` (este só com
      * `dados.banco: "postgres"`; sem ele declarado, o LifeOS põe um serviço `postgres`).
+     *
+     * `rota: true` (só no `worker`, onda 3.2): o serviço responde HTTP em `PORT` e o portão o leva em
+     * `/apps/<slug>/<nome>/` (com o prefixo repassado; ele recebe `LIFEOS_BASE=/apps/<slug>/<nome>/`). Um serviço
+     * `api` com rota fica com `/apps/<slug>/api/` (sem ele, quem responde ali é o principal). Sem rota, o serviço só
+     * fala dentro da rede do app e `/apps/<slug>/<nome>/` dá 404.
      */
     servicos: z
       .array(
