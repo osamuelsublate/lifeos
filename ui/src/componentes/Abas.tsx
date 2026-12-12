@@ -33,7 +33,9 @@ export function Abas({ abas, ativa, aoTrocar, children, rotulo = "Seções" }: P
     const prox = abas[(i + passo + abas.length) % abas.length];
     if (!prox) return;
     trocar(prox.id);
-    (e.currentTarget.parentElement?.querySelector(`[data-aba="${CSS.escape(prox.id)}"]`) as HTMLElement | null)?.focus();
+    // sem CSS.escape (o jsdom não tem): procura pelo atributo, comparando o valor
+    const irmaos = e.currentTarget.parentElement?.querySelectorAll<HTMLElement>("[data-aba]") ?? [];
+    Array.from(irmaos).find((b) => b.dataset.aba === prox.id)?.focus();
   };
   return (
     <div>
