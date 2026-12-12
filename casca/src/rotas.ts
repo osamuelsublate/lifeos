@@ -6,6 +6,8 @@ import { PAGINAS as PAGINAS_APROVACOES } from "./paginas/aprovacoes/index.ts";
 import { PAGINAS as PAGINAS_CLAUDE } from "./paginas/claude/index.ts";
 import { Diario } from "./paginas/diario/Diario.tsx";
 import { Email } from "./paginas/email/Email.tsx";
+import { AreaApps, casaApps } from "./paginas/apps/index.ts";
+import { Inicio } from "./paginas/inicio/index.ts";
 import { PAGINAS as PAGINAS_ENTREGAS } from "./paginas/entregas/index.ts";
 
 export interface Area {
@@ -131,6 +133,9 @@ export const AREAS_NOVAS: AreaNova[] = [
   { area: "agenda", casa: casaAgenda, Pagina: Agenda },
   { area: "diario", casa: (c) => c === "diario" || c.startsWith("diario/"), Pagina: Diario },
   { area: "email", casa: (c) => c === "email" || c.startsWith("email/"), Pagina: Email },
+  // onda 7.2: o Início (a rota vazia) e Apps (a lista, os apps plugin e os em planejamento; os outros, pela antiga)
+  { area: "", casa: (c) => c === "", Pagina: Inicio },
+  { area: "apps", casa: casaApps, Pagina: AreaApps },
 ];
 /** A área nova de um caminho, ou `undefined`. */
 export const casarArea = (caminho: string) => AREAS_NOVAS.find((p) => p.area === areaDe(caminho) && p.casa(caminho));

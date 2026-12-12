@@ -48,7 +48,9 @@ Teste da pessoa:
 3. Navegue por todas as abas: todas abrem.
 
 ## Onda 7.2: Início e Apps em React
-Status: pendente
+Status: concluída (12/12/2026)
+Nota: como na 7.1, a casca de hoje segue em `/` e as páginas antigas não saem (a tarefa 3 fica para a 7.5, junto com a
+troca da padrão); o Início e Apps novos valem em `127.0.0.1:7730/nova/`.
 Objetivo: Início (com widgets) e Apps reescritos com o kit.
 Depende de: 7.1.
 Ler antes: `docs/02-inicio.md`, `docs/08-apps.md` (já no padrão novo da fase 6).
@@ -64,9 +66,29 @@ Tarefas:
 Aceite técnico:
 * Print igual ou melhor que o antigo; testes de tela de Início e Apps verdes.
 Entrega: as duas telas mais usadas em React.
+Como ficou:
+* O Início e Apps entram como áreas em `AREAS_NOVAS` (`rotas.ts`): o Início na rota vazia; Apps com `casaApps`, que fica
+  com a lista, os apps plugin, os em planejamento e o endereço de app que não existe. Os apps de notas e os de projeto
+  (o Criativos) continuam abrindo pela compatibilidade.
+* `paginas/inicio/`: a grade de 12 / 6 / 1 colunas com arrastar, as cinco bordas, o teclado, Subir/Descer no celular, o
+  menu ⋯ e a janela "Widgets do Início" (o ícone de grade do topo manda `lifeos:widgets` para a área nova). O arranjo é o
+  mesmo (`lifeos-inicio-v2`, no navegador e nas preferências, valendo o mais novo). Os widgets leem a loja e um cache
+  próprio (`dados.ts`, a lógica de `clientes/inicio.js`): Entregas, Aprovações, Agenda (concluir tarefa), E-mail, Diário,
+  Hábitos (com o Skyline), Memória (a galáxia), Rotinas, Uso do plano, Primeiros passos, os apps (o cartão do app plugin
+  num iframe pelo portão, com `?tema=` e o `postMessage` do tema; desligado, o aviso com Ligar) e os artefatos.
+* `paginas/apps/`: a lista nos três formatos, o alfinete, Novo app (o chat com `/spec-plan`), Importar, a ajuda "?", os
+  apps de exemplo; a tela do app plugin (barra com o estado e um ponto por serviço, Ligar / Desligar / Reiniciar, Abrir
+  em nova aba, Logs por serviço, Internet, Permissões, Exportar e Segredos) e a do app em planejamento ou construção
+  (o plano e "Construir a próxima onda").
+* O 3D (galáxia e Skyline) ainda vem de `front/assets/tres.js`, carregado em tempo de execução; muda de lugar na 7.5.
+* "Resumo do dia": a saudação e a frase de estado saíram do Início de propósito antes desta onda; o resumo são os
+  widgets de hoje (Agenda, Entregas, Aprovações, E-mail), como na casca de hoje.
+* Testes: `tests/e2e/casca-inicio-apps.spec.ts` (ponte de teste com Docker falso: Início com widgets, a janela Widgets,
+  Apps, instalar e abrir o app plugin, Desligar/Ligar, Logs, as janelas e o cartão no Início) e `casca-nova.spec.ts`
+  com o Início e Apps entre as áreas novas. Prints conferidos contra os da casca de hoje (`LIFEOS_PRINTS=<pasta>`).
 Teste da pessoa:
-1. Abra o Início: os widgets estão lá.
-2. Abra Apps e um app: liga, desliga e mostra os logs como antes.
+1. Abra `127.0.0.1:7730/nova/`: o Início tem os widgets de sempre, no mesmo arranjo.
+2. Abra Apps e um app plugin: liga, desliga e mostra os logs como antes.
 
 ## Onda 7.3: Entregas, Aprovações e Claude em React
 Status: concluída (12/12/2026)
