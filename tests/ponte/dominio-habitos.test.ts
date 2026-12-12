@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { analisarNota } from "../../ponte/src/cofre/formato.ts";
 import { diaDaSemana, hoje, isoLocal, somarDias } from "../../ponte/src/dominio/tempo.ts";
-import { FUSO, escreverArquivo, lerArquivo, montar, type Montado } from "./dominio-dubles.ts";
+import { FUSO, escreverArquivo, existeArquivo, lerArquivo, montar, type Montado } from "./dominio-dubles.ts";
 
 let m: Montado;
 let h: string;
@@ -13,6 +13,7 @@ afterEach(async () => {
   await m.fechar();
 });
 
+const habito = (id: string) => m.ctx.db.prepare("SELECT * FROM habitos WHERE id = ?").get(id) as Record<string, unknown> | undefined;
 const linha = (habito: string, data: string, valor = 1) => JSON.stringify({ habito, data, valor, em: `${data}T08:00:00-03:00` });
 
 describe("hábitos", () => {
@@ -35,8 +36,9 @@ describe("hábitos", () => {
     });
     expect(r.corpo.hist).toHaveLength(34);
     expect(r.corpo.hist.every((v: number) => v === -1)).toBe(true); // antes de o hábito existir
-    const fm = analisarNota(await lerArquivo(m.raiz, "habitos/meditar.md")).fm;
-    expect(fm).toMatchObject({ tipo: "habito", nome: "Meditar", icone: "lotus", descricao: "10 min pela manhã", lista: "saude", inicio: "07:00" });
+    // desde a onda 6.4, o hábito mora no banco: nenhuma nota nova no cofre
+    expect(habito("meditar")).toMatchObject({ nome: "Meditar", icone: "lotus", descricao: "10 min pela manhã", lista: "saude", inicio: "07:00", caminho: "habitos/meditar.md" });
+    expect(await existeArquivo(m.raiz, "habitos/meditar.md")).toBe(false);
 
     const outro = await m.pedir("POST", "/api/habitos", { nome: "Meditar" });
     expect(outro.corpo.id).toBe("meditar-2");
@@ -51,7 +53,8 @@ describe("hábitos", () => {
     expect(b.corpo).toMatchObject({ hoje: false, numeros: { atual: 0, total: 0 } });
     const c = await m.pedir("POST", "/api/habitos/agua/checkin", { feito: true });
     expect(c.corpo.hoje).toBe(true);
-    const reg = (await lerArquivo(m.raiz, "habitos/registro.jsonl")).trim().split("\n").map((l) => JSON.parse(l));
+    const reg = m.ctx.db.prepare("SELECT habito, data, valor, em FROM habitos_registros ORDER BY seq").all() as Array<{ habito: string; data: string; valor: number; em: string }>;
+    expect(await existeArquivo(m.raiz, "habitos/registro.jsonl")).toBe(false);
     expect(reg.map((l) => [l.habito, l.data, l.valor])).toEqual([
       ["agua", h, 1],
       ["agua", h, 0],
@@ -85,8 +88,7 @@ describe("hábitos", () => {
     const r = (await m.pedir("POST", "/api/habitos", { nome: "Treinar", repete: "semana", dias: [naoHoje] })).corpo;
     expect(r.dias).toEqual([naoHoje]);
     expect(r.hojeEDia).toBe(false);
-    const fm = analisarNota(await lerArquivo(m.raiz, "habitos/treinar.md")).fm;
-    expect(fm.dias).toEqual([["seg", "ter", "qua", "qui", "sex", "sab", "dom"][naoHoje]]);
+    expect(JSON.parse(String(habito("treinar")!.dias))).toEqual([["seg", "ter", "qua", "qui", "sex", "sab", "dom"][naoHoje]]);
     const ck = await m.pedir("POST", "/api/habitos/treinar/checkin", {});
     expect(ck.status).toBe(409);
     expect(ck.corpo.erro.mensagem).toBe("Não é dia deste hábito.");
@@ -106,7 +108,9 @@ describe("hábitos", () => {
     expect(med).toMatchObject({ hoje: true, meta: "10 min" });
     // editar converte a meta em texto para `descricao` (no schema, `meta` é número)
     expect((await m.pedir("PATCH", "/api/habitos/meditar", { nome: "Meditar cedo" })).status).toBe(200);
-    expect(analisarNota(await lerArquivo(m.raiz, "habitos/meditar.md")).fm).toMatchObject({ descricao: "10 min" });
+    expect(habito("meditar")).toMatchObject({ descricao: "10 min", meta: null, nome: "Meditar cedo" });
+    // a nota de antes fica como estava
+    expect(analisarNota(await lerArquivo(m.raiz, "habitos/meditar.md")).fm).toMatchObject({ nome: "Meditar", meta: "10 min" });
   });
 
   it("a grade de 52 semanas e as fatias do estado", async () => {
@@ -133,8 +137,9 @@ describe("foco", () => {
     const ini = isoLocal(h, "00:10", FUSO);
     const fim = isoLocal(h, "00:50", FUSO);
     await m.pedir("POST", "/api/foco", { inicio: ini, fim, modo: "cronometro", tarefa: 3 });
-    const linhas = (await lerArquivo(m.raiz, "foco/registro.jsonl")).trim().split("\n").map((l) => JSON.parse(l));
+    const linhas = m.ctx.db.prepare("SELECT inicio, fim, modo, tarefa FROM foco_sessoes ORDER BY seq").all();
     expect(linhas[1]).toEqual({ inicio: ini, fim, modo: "cronometro", tarefa: "3" });
+    expect(await existeArquivo(m.raiz, "foco/registro.jsonl")).toBe(false);
     const g = (await m.pedir("GET", "/api/foco")).corpo;
     expect(g.sessoes).toHaveLength(2);
     expect(g.sessoes[1]).toMatchObject({ ini: "00:10", min: 40, tipo: "crono" });

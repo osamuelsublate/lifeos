@@ -52,7 +52,7 @@ Teste da pessoa:
 3. Crie um registro novo: ele fica salvo depois de reiniciar o app.
 
 ## Onda 6.3: tarefas no banco
-Status: pendente
+Status: concluída
 Objetivo: as tarefas saem das notas e vão para o banco do LifeOS, com a tela de tarefas igual.
 Depende de: 6.2.
 Ler antes: spec §5 (assumido); `ponte/src/dominio/tarefas.ts`, `repeticao.ts`; `docs/cofre.md` (formato das tarefas).
@@ -74,9 +74,17 @@ Teste da pessoa:
 1. Abra as tarefas: estão todas lá.
 2. Crie uma tarefa com prazo amanhã e marque outra como feita.
 3. Reinicie o LifeOS: tudo continua igual.
+Feito (12/12/2026): tabela `tarefas` (migração `120-tarefas.sql`, com `importacao_origens` e `importacoes_cofre`);
+`dominio/tarefas.ts` lê e grava no banco; as listas continuam notas. A importação roda sozinha na primeira leitura,
+**só lê** o cofre (as notas ficam como estavam, sem marca: nada a commitar nem a desfazer), confere total, abertas e
+feitas, grava o relatório em `importacoes_cofre` e numa entrega ("Tarefas no banco do LifeOS"); nota que não dá
+para ler fica de fora e entra no relatório. Depois disso, cada leitura importa só caminhos novos (a triagem da caixa
+de entrada ainda escreve tarefa como nota); nota já importada não é relida. Excluir guarda a tarefa no banco
+(`excluida`), sem lixeira. "Exportar para nota": `POST /api/tarefas/exportar` grava `tarefas/exportadas/<data-hora>.md`.
+O serviço `tarefas` ganhou `listar` e `listas` (os lembretes e o e-mail leem do banco).
 
 ## Onda 6.4: hábitos e foco no banco
-Status: pendente
+Status: concluída
 Objetivo: hábitos e foco saem das notas e vão para o banco do LifeOS, com as telas iguais.
 Depende de: 6.3.
 Ler antes: spec §5 (assumido); `ponte/src/dominio/habitos.ts`, `foco.ts`.
@@ -96,3 +104,13 @@ Teste da pessoa:
 1. Abra os hábitos: as sequências estão iguais.
 2. Marque um hábito de hoje e faça uma sessão de foco de 1 minuto.
 3. Reinicie o LifeOS: tudo continua lá.
+Feito (12/12/2026): tabelas `habitos`, `habitos_registros` e `foco_sessoes` (migração `130-habitos-foco.sql`);
+`dominio/habitos.ts` e `foco.ts` leem e gravam no banco. A importação é a da 6.3: só lê `habitos/<slug>.md`,
+`habitos/registro.jsonl` e `foco/registro.jsonl` (ficam como estavam), cada linha do `.jsonl` tem a sua chave (hash
+da linha e a vez em que aparece), e na primeira vez confere, além das contagens, as sequências, os números e o mapa de
+calor (calculados das notas e do banco) e os totais do foco; relatório em `importacoes_cofre` e em duas entregas.
+"Exportar para nota": `POST /api/habitos/exportar` e `POST /api/foco/exportar` (`habitos/exportados/`, `foco/exportados/`).
+Fica para depois (fora do escopo desta onda): as skills que liam `tarefas/`, `habitos/registro.jsonl` e
+`foco/registro.jsonl` direto do cofre (`/resumo-do-dia`, `/planejar-semana`, `/diario`, `/revisar-habitos`) passam a ver
+só o que havia até a migração; precisam de uma ferramenta de leitura (`tarefas_listar`, `habitos_listar`, `foco_listar`)
+ou de ler pela API. A triagem da caixa de entrada ainda grava tarefa como nota (a importação a traz para o banco).

@@ -8,7 +8,14 @@ import type { ModuloDeRotas } from "../nucleo/contexto.ts";
 /** Tarefas e listas (frente domínio). Detalhes em `dominio/tarefas.ts`. */
 const rotas: ModuloDeRotas = async (app, ctx) => {
   const t = criarServicoTarefas(ctx);
-  const paraOClaude: ServicoTarefas = { criar: async (c, a) => t.criar(c, a), atualizar: async (id, c, a) => t.atualizar(id, c, a) };
+  // `listar` e `listas`: os lembretes e o e-mail leem as tarefas do banco por aqui (desde a onda 6.3, não há mais notas)
+  const paraOClaude: ServicoTarefas & Pick<typeof t, "listar" | "listas" | "exportar"> = {
+    criar: async (c, a) => t.criar(c, a),
+    atualizar: async (id, c, a) => t.atualizar(id, c, a),
+    listar: (f) => t.listar(f),
+    listas: (o) => t.listas(o),
+    exportar: (a) => t.exportar(a),
+  };
   ctx.servicos.set("tarefas", paraOClaude);
   fatia(app, ctx, "tarefas", () => t.listar(), []);
   fatia(app, ctx, "listas", () => t.listas(), []);
@@ -18,6 +25,7 @@ const rotas: ModuloDeRotas = async (app, ctx) => {
     return t.listar({ lista: q.lista, feita: booleano(q.feita, "feita"), de: q.de, ate: q.ate });
   });
   app.post("/api/tarefas", async (req, res) => res.code(201).send(await t.criar(req.body, VOCE)));
+  app.post("/api/tarefas/exportar", async (_req, res) => res.code(201).send(await t.exportar(VOCE)));
   app.get<{ Params: { id: string } }>("/api/tarefas/:id", async (req) => t.obter(req.params.id));
   app.patch<{ Params: { id: string } }>("/api/tarefas/:id", async (req) => t.atualizar(req.params.id, req.body, VOCE));
   app.delete<{ Params: { id: string } }>("/api/tarefas/:id", async (req) => t.excluir(req.params.id, VOCE));

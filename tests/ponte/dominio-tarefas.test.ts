@@ -5,6 +5,7 @@ import { hoje, somarDias } from "../../ponte/src/dominio/tempo.ts";
 import { FUSO, escreverArquivo, existeArquivo, lerArquivo, montar, multipart, type Montado } from "./dominio-dubles.ts";
 
 let m: Montado;
+const linha = (id: string) => m.ctx.db.prepare("SELECT * FROM tarefas WHERE id = ?").get(id) as Record<string, unknown> | undefined;
 beforeEach(async () => {
   m = await montar();
 });
@@ -79,9 +80,10 @@ describe("tarefas", () => {
       desc: "A do corredor.",
       por: "você",
     });
-    const nota = analisarNota(await lerArquivo(m.raiz, "tarefas/casa/1.md"));
-    expect(nota.fm).toMatchObject({ tipo: "tarefa", id: "1", lista: "casa", titulo: "Trocar a lâmpada", data: d, hora: "09:30" });
-    expect(nota.corpo.trim()).toBe("A do corredor.");
+    // desde a onda 6.3, a tarefa mora no banco: nenhuma nota nova no cofre
+    expect(linha("1")).toMatchObject({ id: "1", lista: "casa", titulo: "Trocar a lâmpada", data: d, hora: "09:30", prioridade: 3, descricao: "A do corredor." });
+    expect(JSON.parse(String(linha("1")!.tags))).toEqual(["casa", "obra"]);
+    expect(await existeArquivo(m.raiz, "tarefas/casa/1.md")).toBe(false);
 
     // o próximo id continua a sequência
     expect((await m.pedir("POST", "/api/tarefas", { titulo: "Outra" })).corpo.id).toBe(2);
@@ -133,14 +135,16 @@ describe("tarefas", () => {
     expect((await m.pedir("PATCH", "/api/tarefas/99", { feita: true })).status).toBe(404);
   });
 
-  it("DELETE manda para a lixeira", async () => {
+  it("DELETE tira a tarefa das listas e a guarda no banco (nada se apaga)", async () => {
     await m.pedir("POST", "/api/tarefas", { titulo: "Some" });
     const r = await m.pedir("DELETE", "/api/tarefas/1");
     expect(r.status).toBe(200);
-    expect(r.corpo).toMatchObject({ id: 1, idLixeira: expect.any(String) });
-    expect(await existeArquivo(m.raiz, "tarefas/caixa-de-entrada/1.md")).toBe(false);
-    expect(await existeArquivo(m.raiz, `.lixeira/${r.corpo.idLixeira}`)).toBe(true);
+    expect(r.corpo).toEqual({ id: 1, idLixeira: null });
+    expect(linha("1")!.excluida).toEqual(expect.any(Number));
     expect((await m.pedir("GET", "/api/tarefas")).corpo).toEqual([]);
+    expect((await m.pedir("GET", "/api/tarefas/1")).status).toBe(404);
+    // o id excluído não volta a ser usado
+    expect((await m.pedir("POST", "/api/tarefas", { titulo: "Nova" })).corpo.id).toBe(2);
   });
 
   it("anexos por multipart vão para tarefas/anexos/ e ficam ligados à tarefa", async () => {
@@ -171,7 +175,11 @@ describe("tarefas", () => {
     expect(t).toMatchObject({ id: "t-0142", titulo: "Revisar a proposta", prioridade: 3, data: "2026-11-26", lembrete: 30, sub: [{ txt: "Revisar", feito: true }], desc: "Descrição." });
     const p = (await m.pedir("PATCH", "/api/tarefas/t-0142", { feita: true })).corpo;
     expect(p.feita).toBe(true);
-    expect(analisarNota(await lerArquivo(m.raiz, "tarefas/caixa-de-entrada/t-0142.md")).fm).toMatchObject({ prioridade: 3, titulo: "Revisar a proposta" });
+    // a mudança vai para o banco, na forma do schema; a nota de antes fica como estava
+    expect(linha("t-0142")).toMatchObject({ prioridade: 3, titulo: "Revisar a proposta", feita: 1, origem: "tarefas/caixa-de-entrada/t-0142.md" });
+    const original = analisarNota(await lerArquivo(m.raiz, "tarefas/caixa-de-entrada/t-0142.md")).fm;
+    expect(original.prioridade).toBe("alta");
+    expect(original).not.toHaveProperty("feita");
   });
 
   it("registra o serviço `tarefas` para o servidor MCP e as fatias do estado", async () => {

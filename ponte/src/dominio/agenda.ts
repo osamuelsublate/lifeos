@@ -27,7 +27,7 @@ import {
   slug,
 } from "./comum.ts";
 import { contarAntes, deRrule, deslocarRegra, excecoesDaRrule, ocorreEm, ocorrencias, repParaFront, repeticaoDeEntrada, type Repeticao } from "./repeticao.ts";
-import { lerTarefas, tarefaParaApi } from "./tarefas.ts";
+import { lerTarefasDoBanco, tarefaParaApi } from "./tarefas.ts";
 import {
   dataValida,
   decHora,
@@ -963,7 +963,7 @@ export function criarServicoAgenda(ctx: Contexto) {
     async conflitos(op: { de?: string; ate?: string } = {}) {
       const h = hojeNoFuso(fuso());
       const { de, ate } = janela(op.de ?? h, op.ate ?? somarDias(op.de ?? h, 14));
-      const c = cofre();
+      cofre(); // sem cofre, 503 (como as outras leituras)
       const evs = await s.listar({ de, ate });
       interface Bloco {
         tipo: "evento" | "tarefa";
@@ -984,7 +984,7 @@ export function criarServicoAgenda(ctx: Contexto) {
         const t1 = Date.parse(ev.termino);
         blocos.push({ tipo: "evento", id: ev.id, titulo: ev.titulo, data: ev.data, t0, t1, ini: decHora(ev.ini), fim: partes(t1, fuso()).hora, agenda: ev.agenda, rotulo: ev.conflito });
       }
-      for (const n of await lerTarefas(c)) {
+      for (const n of await lerTarefasDoBanco(ctx)) {
         const t = tarefaParaApi(n);
         if (!t.data || !t.hora || t.feita || t.descartada || t.data < de || t.data > ate) continue;
         const t0 = instanteDe(t.data, t.hora, fuso());
