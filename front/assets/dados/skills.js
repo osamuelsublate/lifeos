@@ -1,4 +1,4 @@
-// Dados de exemplo de Skills e Rotinas: o que a loja não tem (SKILL.md, aprendizados, permissões, horários, tetos).
+// Dados de exemplo de Skills e Rotinas: o que a loja não tem (SKILL.md, aprendizados, permissões, horários).
 // Ao carregar, enriquece `loja.skills`, `loja.rotinas` e `loja.FLUXOS` uma vez só (os objetos são os mesmos da loja).
 import { skillsGeradas, rotinasGeradas } from './_volume.js';
 import { loja } from '../loja.js';
@@ -44,7 +44,7 @@ const FLUXOS_NOVOS = {
   '/criar-rotina': { modelo: 'Sonnet', esforco: 'médio', custo: 0.06, etapas: [
     e('ctx', 'Ler contexto', 2, [], ['$ claude -p "/criar-rotina …" --model sonnet', 'rotinas/ · 8 rotinas existentes']),
     e('horario', 'Escolher o horário', 3, ['ctx'], ['sem conflito com as outras rotinas', 'cron proposto a partir da sua frase']),
-    e('escreve', 'Escrever a definição', 4, ['horario'], ['+ rotinas/nova-rotina.yml', 'teto de uso: 7% do limite semanal por mês']),
+    e('escreve', 'Escrever a definição', 4, ['horario'], ['+ rotinas/nova-rotina.yml', 'skill, modelo e colunas de permissão']),
     e('agenda', 'Registrar no agendador', 2, ['escreve'], ['crontab atualizado', 'começa pausada: ligue quando quiser']),
   ] },
 };
@@ -56,7 +56,7 @@ const A = (data, txt, origem, hash, menos, mais) => ({ data, txt, origem, hash, 
 const SKILLS_EXTRA = {
   '/planejar-semana': {
     conectores: ['Google Agenda'], le: ['agenda/', 'hoje/tarefas.md', 'habitos/2026-11.md'], escreve: ['agenda/semana-NN.md', 'agenda/blocos-foco.md'],
-    custoMedio: 0.29, teto: 1.2, criada: '3 ago 2026', rotinas: [],
+    custoMedio: 0.29, criada: '3 ago 2026', rotinas: [],
     quando: 'No domingo à noite ou na segunda cedo, ou sempre que a semana mudar muito. Também quando você disser "organiza minha semana".',
     regras: ['Nunca marcar nada antes das 10 h sem perguntar.', 'No máximo 3 blocos de foco por semana, de 2 h cada.', 'Dia seguinte a uma noite com menos de 6 h de sono: metade do volume.', 'Criar eventos na agenda sempre pede aprovação.'],
     exemplos: ['/planejar-semana', '/planejar-semana sem reuniões na sexta', 'organiza minha semana, viajo na quinta'],
@@ -72,7 +72,7 @@ const SKILLS_EXTRA = {
   },
   '/triagem-email': {
     conectores: ['Gmail'], le: ['email/CLAUDE.md', 'email/tom-pessoal.md'], escreve: ['email/triagem-AAAA-MM-DD.md'],
-    custoMedio: 0.011, teto: 0.1, criada: '21 jul 2026', rotinas: ['triagem-email'],
+    custoMedio: 0.011, criada: '21 jul 2026', rotinas: ['triagem-email'],
     quando: 'Toda manhã útil (a rotina cuida disso) ou quando a caixa encher. Também quando você disser "o que tem de importante no e-mail?".',
     regras: ['Newsletters nunca viram "precisa de você".', 'Rascunhos no seu tom pessoal: curto, cordial, sem "prezado".', 'Enviar sempre pede aprovação, um e-mail por vez.', 'Nada de apagar: no máximo arquivar.'],
     exemplos: ['/triagem-email', '/triagem-email só trabalho', 'tem algo urgente no e-mail?'],
@@ -88,7 +88,7 @@ const SKILLS_EXTRA = {
   },
   '/diario': {
     conectores: [], le: ['diario/', 'hoje/tarefas.md', 'habitos/2026-11.md'], escreve: ['diario/AAAA-MM-DD.md', 'diario/padroes.md'],
-    custoMedio: 0.09, teto: 0.4, criada: '10 jul 2026', rotinas: ['diario'],
+    custoMedio: 0.09, criada: '10 jul 2026', rotinas: ['diario'],
     quando: 'Toda noite, às 22:30 (a rotina dispara). Também quando você quiser registrar algo no meio do dia.',
     regras: ['Uma pergunta aberta por dia. Nenhuma genérica: todas saem do seu dia.', 'Padrão só entra em padroes.md depois de aparecer 3 vezes.', 'O diário nunca sai do computador: nenhum conector.'],
     exemplos: ['/diario', '/diario hoje foi puxado', 'o que eu escrevi sobre sono este mês?'],
@@ -104,7 +104,7 @@ const SKILLS_EXTRA = {
   },
   '/revisar-habitos': {
     conectores: [], le: ['habitos/2026-11.md', 'saude/sono.csv'], escreve: ['habitos/revisao-semana-NN.md'],
-    custoMedio: 0.04, teto: 0.2, criada: '2 set 2026', rotinas: ['revisao-de-habitos'],
+    custoMedio: 0.04, criada: '2 set 2026', rotinas: ['revisao-de-habitos'],
     quando: 'No domingo à noite (a rotina dispara) ou quando uma sequência quebrar e você quiser entender por quê.',
     regras: ['Sugerir no máximo 2 ajustes por revisão.', 'Nunca remover um hábito: propor pausa.', 'Cruzar sempre com o sono da semana.'],
     exemplos: ['/revisar-habitos', 'por que eu parei de ler às quintas?'],
@@ -115,7 +115,7 @@ const SKILLS_EXTRA = {
   },
   '/check-financas': {
     conectores: ['Banco'], le: ['financas/CLAUDE.md', 'financas/categorias.md'], escreve: ['financas/2026-11.md', 'financas/fechamento-semana-NN.md'],
-    custoMedio: 0.021, teto: 0.15, criada: '18 ago 2026', rotinas: ['check-financas'],
+    custoMedio: 0.021, criada: '18 ago 2026', rotinas: ['check-financas'],
     quando: 'Toda sexta às 18:00 (a rotina dispara) ou quando você quiser saber "como estou este mês?".',
     regras: ['Só leitura no banco: esta skill nunca paga nada.', 'Gasto sem categoria clara fica como "a conferir", não chuta.', 'Avisar quando uma categoria passar de 80% do orçamento.'],
     exemplos: ['/check-financas', '/check-financas novembro', 'quanto gastei com mercado este mês?'],
@@ -128,7 +128,7 @@ const SKILLS_EXTRA = {
   },
   '/compras': {
     conectores: ['Navegador'], le: ['casa/compras.md'], escreve: ['casa/compras-AAAA-MM-DD.md'],
-    custoMedio: 0.018, teto: 0.15, criada: '9 set 2026', rotinas: [],
+    custoMedio: 0.018, criada: '9 set 2026', rotinas: [],
     quando: 'Quando a lista de compras passar de 10 itens ou você disser "faz as compras".',
     regras: ['Comparar pelo menos 3 mercados.', 'Marca só importa onde a lista disser.', 'Fechar o pedido sempre pede aprovação.'],
     exemplos: ['/compras', '/compras só hortifrúti', 'compra um presente para a Ana até R$ 150'],
@@ -141,63 +141,63 @@ const SKILLS_EXTRA = {
 
 const SKILLS_NOVAS = [
   { nome: '/resumo-do-dia', desc: 'Junta agenda, tempo e tarefas num resumo curto e publica em Entregas', modelo: 'Sonnet', esforco: 'médio', usos: 301, fluxo: 'Resumo do dia',
-    conectores: ['Google Agenda'], le: ['agenda/', 'hoje/tarefas.md'], escreve: ['entregas/ (o resumo)', 'diario/AAAA-MM-DD.md (o dia)'], custoMedio: 0.03, teto: 0.1, criada: '2 jul 2026', rotinas: ['resumo-do-dia'],
+    conectores: ['Google Agenda'], le: ['agenda/', 'hoje/tarefas.md'], escreve: ['entregas/ (o resumo)', 'diario/AAAA-MM-DD.md (o dia)'], custoMedio: 0.03, criada: '2 jul 2026', rotinas: ['resumo-do-dia'],
     quando: 'Todo dia às 07:00 (a rotina dispara). Raramente à mão.',
     regras: ['No máximo 8 linhas.', 'Começar pelo que tem hora marcada.', 'Publicar no LifeOS (Entregas, Início e Hoje), nunca em outro aplicativo.'],
     exemplos: ['/resumo-do-dia', 'como está meu dia?'],
     perms: [P('Google Agenda', 'Ler eventos', 'livre'), P('Memória', 'Publicar a entrega no LifeOS', 'livre')],
     aprendizados: [A('19 nov 2026', 'Passou a incluir a previsão de chuva', 'você perguntou 3 manhãs seguidas', '8a13fd2', [], ['- Se houver chance de chuva acima de 50%, dizer em que horário.'])] },
   { nome: '/vigia-passagens', desc: 'Busca voos para as viagens planejadas e avisa quando o preço cai', modelo: 'Sonnet', esforco: 'médio', usos: 124, fluxo: 'Vigia de passagens',
-    conectores: ['Navegador'], le: ['viagens/lisboa-2027.md'], escreve: ['viagens/precos.csv'], custoMedio: 0.31, teto: 0.5, criada: '14 out 2026', rotinas: ['vigia-de-passagens'],
+    conectores: ['Navegador'], le: ['viagens/lisboa-2027.md'], escreve: ['viagens/precos.csv'], custoMedio: 0.31, criada: '14 out 2026', rotinas: ['vigia-de-passagens'],
     quando: 'A cada 6 horas (a rotina dispara), enquanto houver viagem sem passagem comprada.',
     regras: ['Só vigia e avisa: nunca compra.', 'Avisar só quando cair abaixo do teto da viagem.', 'Ignorar voos com mais de 1 conexão.'],
     exemplos: ['/vigia-passagens', 'quanto está SP–Lisboa em março?'],
     perms: [P('Navegador', 'Pesquisar voos (sessão isolada)', 'livre'), P('Navegador', 'Comprar', 'nunca')],
     aprendizados: [A('10 nov 2026', 'Passou a ignorar voos com mais de 1 conexão', 'você descartou 2 avisos', 'f52b0a9', [], ['- Ignorar voos com mais de 1 conexão.'])] },
   { nome: '/pagar-contas', desc: 'Acha os boletos do mês, confere os valores e prepara o pagamento', modelo: 'Sonnet', esforco: 'médio', usos: 14,
-    conectores: ['Gmail', 'Banco'], le: ['financas/CLAUDE.md', 'financas/contas-fixas.md'], escreve: ['financas/2026-11.md'], custoMedio: 0.02, teto: 0.15, criada: '1 out 2026', rotinas: ['pagar-contas'],
+    conectores: ['Gmail', 'Banco'], le: ['financas/CLAUDE.md', 'financas/contas-fixas.md'], escreve: ['financas/2026-11.md'], custoMedio: 0.02, criada: '1 out 2026', rotinas: ['pagar-contas'],
     quando: 'Toda segunda às 09:00 (a rotina dispara) ou quando chegar um boleto novo.',
     regras: ['Pagar sempre pede aprovação, um boleto por vez.', 'Valor diferente do mês anterior em mais de 10%: avisar antes.', 'Nunca pagar boleto de remetente desconhecido.'],
     exemplos: ['/pagar-contas', 'tem boleto vencendo esta semana?'],
     perms: [P('Gmail', 'Buscar boletos', 'livre'), P('Banco', 'Ler extrato', 'livre'), P('Banco', 'Pagar', 'aprova')],
     aprendizados: [A('3 nov 2026', 'Passou a comparar o valor com o mês anterior', 'a conta de luz veio 40% acima', '1e6c4b8', [], ['- Valor diferente do mês anterior em mais de 10%: avisar antes.'])] },
   { nome: '/agendar', desc: 'Acha um horário livre e prepara o evento na agenda', modelo: 'Haiku', esforco: 'baixo', usos: 37,
-    conectores: ['Google Agenda'], le: ['agenda/CLAUDE.md'], escreve: [], custoMedio: 0.006, teto: 0.05, criada: '25 ago 2026', rotinas: [],
+    conectores: ['Google Agenda'], le: ['agenda/CLAUDE.md'], escreve: [], custoMedio: 0.006, criada: '25 ago 2026', rotinas: [],
     quando: 'Quando você disser "marca…" ou uma tarefa tiver cara de compromisso (dentista, reunião, revisão do carro).',
     regras: ['Preferir manhãs de terça e quinta.', 'Sempre com lembrete de 1 hora.', 'Criar o evento pede aprovação.'],
     exemplos: ['/agendar dentista', '/agendar almoço com a Ana semana que vem'],
     perms: [P('Google Agenda', 'Ver horários livres', 'livre'), P('Google Agenda', 'Criar evento', 'aprova')],
     aprendizados: [A('5 nov 2026', 'Aprendeu que suas manhãs livres são terça e quinta', 'você escolheu esses dias 5 vezes', '77d0e1c', [], ['- Preferir manhãs de terça e quinta.'])] },
   { nome: '/rascunho', desc: 'Escreve o primeiro rascunho de um texto a partir das suas notas', modelo: 'Sonnet', esforco: 'médio', usos: 22,
-    conectores: [], le: ['escrita/CLAUDE.md', 'diario/'], escreve: ['escrita/rascunhos/'], custoMedio: 0.05, teto: 0.3, criada: '12 set 2026', rotinas: [],
+    conectores: [], le: ['escrita/CLAUDE.md', 'diario/'], escreve: ['escrita/rascunhos/'], custoMedio: 0.05, criada: '12 set 2026', rotinas: [],
     quando: 'Quando uma tarefa for "escrever…" (post, proposta, mensagem difícil) e você quiser começar de algo.',
     regras: ['Rascunho é rascunho: nunca publica nem envia.', 'Usar as suas notas antes de inventar.', 'No seu tom: direto, sem jargão.'],
     exemplos: ['/rascunho post da semana', '/rascunho resposta para a proposta do cliente'],
     perms: [P('Memória', 'Ler notas e diário', 'livre'), P('Memória', 'Escrever em escrita/rascunhos/', 'livre')],
     aprendizados: [A('18 nov 2026', 'Passou a abrir com um caso concreto', 'você reescreveu a abertura de 3 posts', '3b9e7f4', ['- Abrir com a tese do texto.'], ['- Abrir com um caso concreto; a tese vem no segundo parágrafo.'])] },
   { nome: '/treino', desc: 'Monta o treino do dia a partir do plano, das cargas e do sono', modelo: 'Haiku', esforco: 'baixo', usos: 41,
-    conectores: [], le: ['treino/CLAUDE.md', 'treino/registro.csv', 'saude/sono.csv'], escreve: ['treino/AAAA-MM-DD.md'], custoMedio: 0.008, teto: 0.05, criada: '30 set 2026', rotinas: [],
+    conectores: [], le: ['treino/CLAUDE.md', 'treino/registro.csv', 'saude/sono.csv'], escreve: ['treino/AAAA-MM-DD.md'], custoMedio: 0.008, criada: '30 set 2026', rotinas: [],
     quando: 'Antes de treinar, ou quando você disser "qual o treino de hoje?".',
     regras: ['Dormiu menos de 6 h: reduzir o volume em 20%.', 'Subir carga só depois de 2 treinos completos na mesma.', 'Dor relatada no diário: trocar o exercício, não insistir.'],
     exemplos: ['/treino', '/treino só 30 minutos hoje'],
     perms: [P('Memória', 'Ler treino/ e saude/', 'livre'), P('Memória', 'Escrever em treino/', 'livre')],
     aprendizados: [A('21 nov 2026', 'Passou a reduzir o volume depois de noites curtas', 'você cortou séries em 3 treinos', 'ad41c06', [], ['- Dormiu menos de 6 h: reduzir o volume em 20%.'])] },
   { nome: '/triar-entrada', desc: 'Lê a caixa de entrada e sugere o destino de cada captura: tarefa, registro, rabisco ou descarte', modelo: 'Haiku', esforco: 'baixo', usos: 58,
-    conectores: [], le: ['entrada/', 'CLAUDE.md'], escreve: ['entrada/'], custoMedio: 0.01, teto: 0.05, criada: '3 nov 2026', rotinas: [],
+    conectores: [], le: ['entrada/', 'CLAUDE.md'], escreve: ['entrada/'], custoMedio: 0.01, criada: '3 nov 2026', rotinas: [],
     quando: 'Quando a caixa de entrada passar de 5 itens, ou quando você clicar em "Triar tudo".',
     regras: ['Só sugere: quem decide o destino é você.', 'Na dúvida entre tarefa e ideia, perguntar.', 'Nunca apagar uma captura: descartar só com o seu ok.'],
     exemplos: ['/triar-entrada', 'organiza o que eu anotei hoje'],
     perms: [P('Memória', 'Ler as capturas', 'livre'), P('Memória', 'Mover ou transformar uma captura', 'aprova')],
     aprendizados: [A('18 nov 2026', 'Frases que começam com verbo viram tarefa', 'você mudou o destino 4 vezes', '2c91ab7', [], ['- Captura que começa com verbo no infinitivo: sugerir tarefa.'])] },
   { nome: '/triagem', desc: 'Cuida das notas de ideias: propõe ligações, notas permanentes a partir dos rabiscos e duplicatas para juntar', modelo: 'Sonnet', esforco: 'médio', usos: 11,
-    conectores: [], le: ['ideias/', 'entrada/', 'diario/'], escreve: ['ideias/'], custoMedio: 0.14, teto: 0.5, criada: '8 nov 2026', rotinas: ['triagem-das-notas'],
+    conectores: [], le: ['ideias/', 'entrada/', 'diario/'], escreve: ['ideias/'], custoMedio: 0.14, criada: '8 nov 2026', rotinas: ['triagem-das-notas'],
     quando: 'Todo domingo às 18:00 (a rotina dispara) ou quando você pedir na Memória.',
     regras: ['Uma ideia por nota, com título que é uma afirmação.', 'Toda ligação sugerida vem com a frase que a justifica.', 'Tudo é proposta: nada entra no cofre sem o seu ok.', 'Escrever com as suas palavras, não com as do livro.'],
     exemplos: ['/triagem', 'liga minhas notas sobre sono'],
     perms: [P('Memória', 'Ler todas as notas', 'livre'), P('Memória', 'Criar, ligar ou juntar notas', 'aprova'), P('Memória', 'Apagar nota', 'nunca')],
     aprendizados: [A('22 nov 2026', 'Parou de propor ligação só por palavra em comum', 'você recusou 5 de 8', 'b7e02d4', [], ['- Só sugerir ligação quando uma nota explica, contradiz ou exemplifica a outra.'])] },
   { nome: '/perguntar-memoria', desc: 'Responde a uma pergunta só com o que está nas suas notas, citando cada uma', modelo: 'Sonnet', esforco: 'médio', usos: 37,
-    conectores: [], le: ['todas as notas'], escreve: ['ideias/ (se você salvar a resposta)'], custoMedio: 0.03, teto: 0.2, criada: '8 nov 2026', rotinas: [],
+    conectores: [], le: ['todas as notas'], escreve: ['ideias/ (se você salvar a resposta)'], custoMedio: 0.03, criada: '8 nov 2026', rotinas: [],
     quando: 'Quando você perguntar algo sobre a sua própria vida, em Memória → Perguntar.',
     regras: ['Só afirmar o que uma nota sustenta, e citar a nota.', 'Se as notas não respondem, dizer isso.', 'Não completar com conhecimento geral sem avisar.'],
     exemplos: ['/perguntar-memoria o que eu já concluí sobre dormir cedo?', 'o que a Ana gosta?'],
@@ -211,33 +211,33 @@ const semanas = (usos, k) => Array.from({ length: 12 }, (_, i) => Math.max(0, Ma
 // ------------------------------------------------------------------ rotinas: horário (ag), custo, histórico, permissões
 // ag: { freq: 'dia' | 'uteis' | 'semana' | 'mes' | 'horas' | 'manual', hora: 'HH:MM', dia: 0..6 (seg = 0; no mês, 1..31), dias, cada: N horas }
 const ROTINAS_EXTRA = {
-  'Resumo do dia': { id: 'resumo-do-dia', skill: '/resumo-do-dia', modelo: 'Sonnet', ag: { freq: 'dia', hora: '07:00' }, custoMes: 0.78, teto: 1.5,
+  'Resumo do dia': { id: 'resumo-do-dia', skill: '/resumo-do-dia', modelo: 'Sonnet', ag: { freq: 'dia', hora: '07:00' }, custoMes: 0.78,
     hist: ['feito', 'feito', 'feito', 'feito', 'feito', 'feito', 'feito'], desc: 'Agenda, tempo e tarefas do dia em Entregas antes de você acordar.',
     livre: ['Ler a agenda e as tarefas', 'Consultar a previsão do tempo', 'Publicar o resumo em Entregas'], aprova: [], avisa: 'Entregas' },
-  '/triagem-email': { id: 'triagem-email', skill: '/triagem-email', modelo: 'Haiku', ag: { freq: 'uteis', hora: '08:30' }, custoMes: 0.2, teto: 1,
+  '/triagem-email': { id: 'triagem-email', skill: '/triagem-email', modelo: 'Haiku', ag: { freq: 'uteis', hora: '08:30' }, custoMes: 0.2,
     hist: ['feito', 'feito', 'feito', 'feito', 'feito', 'feito', 'aguardando'], desc: 'Classifica a caixa de entrada e deixa os rascunhos prontos para você aprovar.',
     livre: ['Ler e classificar os e-mails', 'Escrever rascunhos'], aprova: ['Enviar qualquer e-mail'], avisa: 'Só no LifeOS' },
-  'Vigia de passagens': { id: 'vigia-de-passagens', skill: '/vigia-passagens', modelo: 'Sonnet', ag: { freq: 'horas', cada: 6 }, custoMes: 14.2, teto: 20,
+  'Vigia de passagens': { id: 'vigia-de-passagens', skill: '/vigia-passagens', modelo: 'Sonnet', ag: { freq: 'horas', cada: 6 }, custoMes: 14.2,
     hist: ['feito', 'feito', 'feito', 'cancelado', 'feito', 'feito', 'feito'], desc: 'Procura voos SP–Lisboa (12 a 26 de março) e avisa quando cai abaixo de R$ 3.600.',
     livre: ['Pesquisar voos no navegador (sessão isolada)', 'Salvar os preços em viagens/precos.csv', 'Notificar você'], aprova: [], nunca: ['Comprar passagem'], avisa: 'Entregas' },
-  '/check-financas': { id: 'check-financas', skill: '/check-financas', modelo: 'Sonnet', ag: { freq: 'semana', hora: '18:00', dia: 4 }, custoMes: 0.07, teto: 0.5,
+  '/check-financas': { id: 'check-financas', skill: '/check-financas', modelo: 'Sonnet', ag: { freq: 'semana', hora: '18:00', dia: 4 }, custoMes: 0.07,
     hist: ['feito', 'feito', 'feito', 'feito', 'feito', 'feito', 'erro'], desc: 'Categoriza os gastos da semana e escreve o fechamento.',
     livre: ['Ler o extrato', 'Escrever em financas/'], aprova: [], nunca: ['Pagar ou transferir'], avisa: 'Só no LifeOS' },
-  '/diario': { id: 'diario', skill: '/diario', modelo: 'Opus', ag: { freq: 'dia', hora: '22:30' }, custoMes: 2.31, teto: 4,
+  '/diario': { id: 'diario', skill: '/diario', modelo: 'Opus', ag: { freq: 'dia', hora: '22:30' }, custoMes: 2.31,
     hist: ['feito', 'feito', 'feito', 'feito', 'feito', 'feito', 'feito'], desc: 'Lê o que você escreveu no dia, resume sem reescrever e procura padrões nas últimas entradas.',
     livre: ['Ler e escrever em diario/'], aprova: [], nunca: ['Usar qualquer conector'], avisa: 'Notificação às 22:30' },
 };
 const ROTINAS_NOVAS = [
-  { nome: 'Pagar contas', quando: 'seg 09:00', proxima: 'seg 09:00', tipo: 'ativa', id: 'pagar-contas', skill: '/pagar-contas', modelo: 'Sonnet', ag: { freq: 'semana', hora: '09:00', dia: 0 }, custoMes: 0.08, teto: 0.5,
+  { nome: 'Pagar contas', quando: 'seg 09:00', proxima: 'seg 09:00', tipo: 'ativa', id: 'pagar-contas', skill: '/pagar-contas', modelo: 'Sonnet', ag: { freq: 'semana', hora: '09:00', dia: 0 }, custoMes: 0.08,
     hist: ['feito', 'feito', 'feito', 'feito', 'feito', 'feito', 'aguardando'], desc: 'Acha os boletos da semana, confere os valores e deixa o pagamento pronto para você aprovar.',
     livre: ['Buscar boletos no e-mail', 'Conferir com o mês anterior'], aprova: ['Pagar qualquer boleto'], avisa: 'Só no LifeOS' },
-  { nome: 'Vigia de preços', quando: 'a cada 12 h', proxima: 'hoje 20:00', tipo: 'passiva', id: 'vigia-de-precos', skill: null, fluxo: 'Vigia de preços', modelo: 'Sonnet', ag: { freq: 'horas', cada: 12, inicio: 8 }, custoMes: 4.02, teto: 5,
+  { nome: 'Vigia de preços', quando: 'a cada 12 h', proxima: 'hoje 20:00', tipo: 'passiva', id: 'vigia-de-precos', skill: null, fluxo: 'Vigia de preços', modelo: 'Sonnet', ag: { freq: 'horas', cada: 12, inicio: 8 }, custoMes: 4.02,
     hist: ['feito', 'feito', 'feito', 'feito', 'feito', 'feito', 'feito'], desc: 'Acompanha 4 itens da lista de desejos e avisa quando algum chega ao preço alvo.',
     livre: ['Pesquisar preços no navegador (sessão isolada)', 'Salvar em compras/precos.csv', 'Notificar você'], aprova: [], nunca: ['Comprar'], avisa: 'Notificação' },
-  { nome: 'Revisão de hábitos', quando: 'dom 20:00', proxima: 'dom 20:00', tipo: 'ativa', id: 'revisao-de-habitos', skill: '/revisar-habitos', modelo: 'Sonnet', ag: { freq: 'semana', hora: '20:00', dia: 6 }, custoMes: 0.16, teto: 0.5,
+  { nome: 'Revisão de hábitos', quando: 'dom 20:00', proxima: 'dom 20:00', tipo: 'ativa', id: 'revisao-de-habitos', skill: '/revisar-habitos', modelo: 'Sonnet', ag: { freq: 'semana', hora: '20:00', dia: 6 }, custoMes: 0.16,
     hist: ['feito', 'feito', 'feito', 'feito', 'feito', 'feito', 'feito'], desc: 'Revê as sequências da semana, cruza com o sono e sugere até 2 ajustes.',
     livre: ['Ler habitos/ e saude/', 'Escrever a revisão'], aprova: [], avisa: 'Só no LifeOS' },
-  { nome: 'Triagem das notas', quando: 'dom 18:00', proxima: 'dom 18:00', tipo: 'ativa', id: 'triagem-das-notas', skill: '/triagem', modelo: 'Sonnet', ag: { freq: 'semana', hora: '18:00', dia: 6 }, custoMes: 0.62, teto: 2,
+  { nome: 'Triagem das notas', quando: 'dom 18:00', proxima: 'dom 18:00', tipo: 'ativa', id: 'triagem-das-notas', skill: '/triagem', modelo: 'Sonnet', ag: { freq: 'semana', hora: '18:00', dia: 6 }, custoMes: 0.62,
     hist: ['feito', 'feito', 'feito', 'feito', 'feito', 'feito', 'feito'], desc: 'Passa pelos rabiscos da semana e propõe ligações, notas permanentes e duplicatas para juntar. Você aprova na Memória.',
     livre: ['Ler todas as notas', 'Escrever as propostas'], aprova: ['Criar, ligar ou juntar notas (uma a uma, na Triagem)'], nunca: ['Apagar uma nota'], avisa: 'Entregas' },
 ];
@@ -338,7 +338,7 @@ function semear() {
   const geradas = skillsGeradas(720, loja.skills.map((x) => x.nome)); loja.skills.push(...geradas); // o volume (dados/_volume.js)
   loja.skills.forEach((s, k) => {
     Object.assign(s, SKILLS_EXTRA[s.nome] || {});
-    faltando(s, { conectores: [], le: [], escreve: [], regras: [], exemplos: [s.nome], perms: [], aprendizados: [], rotinas: [], custoMedio: 0.03, teto: 0.2, criada: '2026', quando: s.desc + '.' });
+    faltando(s, { conectores: [], le: [], escreve: [], regras: [], exemplos: [s.nome], perms: [], aprendizados: [], rotinas: [], custoMedio: 0.03, criada: '2026', quando: s.desc + '.' });
     s.fluxo ??= s.nome;
     s.slug = s.nome.replace(/^\//, '');
     s.semanas ??= semanas(s.usos, k);
@@ -347,7 +347,7 @@ function semear() {
   loja.rotinas.push(...rotinasGeradas(431, geradas));
   for (const r of loja.rotinas) {
     Object.assign(r, ROTINAS_EXTRA[r.nome] || {});
-    faltando(r, { ligada: true, hist: [], livre: [], aprova: [], nunca: [], custoMes: 0, teto: 1, modelo: 'Sonnet', avisa: 'Só no LifeOS', desc: '' });
+    faltando(r, { ligada: true, hist: [], livre: [], aprova: [], nunca: [], custoMes: 0, modelo: 'Sonnet', avisa: 'Só no LifeOS', desc: '' });
     r.id ??= r.nome.toLowerCase().replace(/^\//, '').replace(/\s+/g, '-');
     r.fluxo ??= loja.FLUXOS[r.nome] ? r.nome : r.skill;
     r.ag ??= { freq: 'dia', hora: '09:00' };

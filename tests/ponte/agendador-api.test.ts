@@ -48,7 +48,6 @@ describe("rotas de rotinas", () => {
       quando: "todo dia às 07:00",
       cron: "0 7 * * *",
       ligada: false,
-      teto: 0.1,
       livre: ["Ler as notas", "Buscar nas notas", "Publicar o resultado em Entregas", "Ler a agenda"],
       aprova: ["Send message"],
       nunca: ["Rodar comandos no terminal"],
@@ -57,6 +56,7 @@ describe("rotas de rotinas", () => {
       arquivo: ".lifeos/rotinas/resumo-do-dia.yaml",
     });
     expect(corpo.rotinas[0].proxima).toMatch(/^(hoje|amanhã) 07:00$/);
+    expect(corpo.rotinas[0]).not.toHaveProperty("teto");
   });
 
   it("GET /api/estado inclui as fatias rotinas (com próxima) e skills", async () => {
@@ -110,6 +110,8 @@ describe("rotas de rotinas", () => {
     const texto = readFileSync(join(ctx.config.pastaDoCofre, ".lifeos/rotinas/revisao-de-habitos.yaml"), "utf8");
     expect(texto).toContain('cron: "0 20 * * 0"');
     expect(texto).toContain('hora: "20:00"');
+    // o teto_usd de quem ainda manda é ignorado: não vai para o arquivo
+    expect(texto).not.toContain("teto_usd");
     const outra = await pedir("POST", "/api/rotinas", { nome: "Revisão de hábitos", skill: "/revisar-habitos", quando: { frequencia: "diaria", hora: "09:00" } });
     expect(outra.json().id).toBe("revisao-de-habitos-2");
     expect((await pedir("POST", "/api/rotinas", { nome: "Sem skill" })).statusCode).toBe(400);
@@ -121,7 +123,9 @@ describe("rotas de rotinas", () => {
     const r = await pedir("POST", "/api/rotinas/resumo-do-dia/rodar");
     expect(r.statusCode).toBe(200);
     expect(ex.abertas[0]!.pedido).toMatchObject({ pedido: "/resumo-do-dia", origem: "rotina", modelo: "sonnet" });
-    expect(ex.abertas[0]!.extra).toMatchObject({ rotina: "resumo-do-dia", teto: 0.1 });
+    expect(ex.abertas[0]!.extra).toMatchObject({ rotina: "resumo-do-dia" });
+    expect(ex.abertas[0]!.extra).not.toHaveProperty("teto");
+    expect(ex.abertas[0]!.extra).not.toHaveProperty("maxTurnos");
     expect(r.json().rotina.hist).toEqual(["feito"]);
     const pagina = (await pedir("GET", "/api/rotinas/resumo-do-dia")).json();
     expect(pagina.historico[0]).toMatchObject({ id: ex.abertas[0]!.execucao.id, motivo: "agora", estado: "feito" });

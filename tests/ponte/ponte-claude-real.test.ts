@@ -6,8 +6,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 /**
  * A fumaça da ponte inteira com o Claude de verdade (gasta o plano). Só roda com `LIFEOS_TESTE_REAL=1`, com o login
- * do Claude Code da máquina. Sobe a ponte (`LIFEOS_MOTOR=claude`) num cofre vazio temporário, põe os tetos em
- * US$ 0,05 por execução e US$ 0,20 na semana (pausar ao bater) e roda, sempre com haiku:
+ * do Claude Code da máquina. Sobe a ponte (`LIFEOS_MOTOR=claude`) num cofre vazio temporário e roda, sempre com haiku
+ * e pedidos curtos (desde 12/12 não há teto de uso para segurar o gasto):
  *   1. uma pergunta no chat;
  *   2. uma skill que só lê (`/perguntar-memoria`) sobre uma nota do cofre;
  *   3. uma rotina com `Write` na coluna de aprovação, que para em Aprovações e grava depois do ok;
@@ -108,10 +108,6 @@ describe.skipIf(!REAL)("ponte com o Claude de verdade", () => {
     token = readFileSync(join(config, "token"), "utf8").trim();
     const inst = await api("POST", "/api/instalacao", { pasta: cofre, comeco: "vazio" });
     expect(inst).toBeTruthy();
-    // sem histórico para converter % em US$, o maxBudgetUsd é o teto em US$ (o que segura o gasto deste teste)
-    const tetos = await api("PUT", "/api/config/tetos", { porExecucaoUsdSemHistorico: 0.05, porExecucaoPct: 1, aoBater: "pausar" });
-    expect(tetos.porExecucaoUsdSemHistorico).toBe(0.05);
-    expect(tetos.porExecucaoPct).toBe(1);
     // uma nota para a skill de memória achar
     mkdirSync(join(cofre, "ideias"), { recursive: true });
     writeFileSync(join(cofre, "ideias", "cafe.md"), "---\ntipo: ideia\n---\n# Café\n\nConclusão de outubro: café depois das 15h atrapalha o meu sono.\n");
@@ -148,7 +144,6 @@ describe.skipIf(!REAL)("ponte com o Claude de verdade", () => {
       skill: "Crie o arquivo ideias/fumaca.md com exatamente o texto: oi da rotina. Use a ferramenta Write uma vez e termine.",
       quando: { frequencia: "manual" },
       modelo: "haiku",
-      teto_usd: 0.05,
       livre: ["Read"],
       aprovacao: ["Write"],
       nunca: [],

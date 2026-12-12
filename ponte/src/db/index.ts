@@ -18,7 +18,7 @@ const PASTA_MIGRACOES = join(dirname(fileURLToPath(import.meta.url)), "migracoes
  * Migrações: `db/migracoes/NNN-nome.sql`, aplicadas em ordem de nome, uma vez cada.
  * Faixas por módulo, para frentes paralelas não colidirem:
  *   000–099 núcleo · 100–199 cofre e índice · 200–299 execuções, eventos, aprovações, entregas lidas
- *   300–399 agendador e rotinas · 400–499 conectores e caches de agenda/e-mail · 500–599 uso, tetos, notificações
+ *   300–399 agendador e rotinas · 400–499 conectores e caches de agenda/e-mail · 500–599 uso do plano, notificações
  *   600–699 apps e artefatos · 700–799 configuração e instalação
  */
 export function abrirBanco(arquivo: string): Banco {

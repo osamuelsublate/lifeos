@@ -1,7 +1,7 @@
 import { buscarUso, dinheiro, numPct, usoDaExecucao, reiniciaTxt, lerPlanoAgora, DE_ONDE } from '../clientes/uso.js';
 import { ponte } from '../ponte.js';
 // Insights: uso e custo do Claude, no molde do Insights/Pulse — período, números do período, gasto por dia empilhado por
-// modelo, execuções por skill/rotina, tetos e as recomendações do Claude para gastar menos (no molde dos alertas do Dependabot).
+// modelo, execuções por skill/rotina, os limites do plano e as recomendações do Claude para gastar menos (no molde dos alertas do Dependabot).
 const DIA = 864e5;
 const SEM = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];
 const MESES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
@@ -54,10 +54,6 @@ const RECS = [
   { id: 'diario-esforco', nivel: 'media', eco: 0.35, tit: 'Esforço médio no /diario em dias curtos', txt: 'Em 4 de 7 noites a entrada teve menos de 5 linhas. O esforço alto só rende quando há o que analisar.', afeta: 'skill /diario', de: 'Opus · alto sempre', para: 'Opus · médio se a entrada for curta' },
   { id: 'cache-1h', nivel: 'baixa', eco: 0.25, tit: 'Cache de 1 hora para o CLAUDE.md da raiz', txt: 'Ele é lido em todas as execuções. Com o cache de 1 hora, as rotinas da manhã reaproveitam a leitura umas das outras: o cache sobe de 37% para cerca de 55%.', afeta: 'todas as execuções', de: 'cache de 5 min', para: 'cache de 1 h' },
 ].map((r) => ({ ...r, estado: 'aberta' }));
-const TETOS = [
-  ['Esta semana', null, null, 'config/tetos'], ['Hoje', 1.12, 3.0, 'config/tetos'], ['Vigia de preços · mês', 4.0, 5.0, 'rotinas'],
-  ['Vigia de passagens · mês', 6.2, 10.0, 'rotinas'], ['/diario · mês', 2.52, 4.0, 'skills'],
-];
 
 let periodo = '7', abaRec = 'aberta';
 
@@ -83,7 +79,6 @@ function renderPrototipo(el, app) {
         <section class="caixa" data-tour="ins.caras"><div class="caixa-cab">${svg('coins')}Execuções que mais usaram o plano <a class="direita p" style="font-weight:400" href="#/atividade">ver toda a atividade</a></div><div id="ins-caras"></div></section>
       </div>
       <aside class="lateral">
-        <section data-tour="ins.tetos"><h3>${svg('shield')}Tetos <a class="direita p" style="font-weight:400" href="#/config/tetos">ajustar</a></h3><div class="pilha" id="ins-tetos" style="gap:12px"></div></section>
         <section data-tour="ins.modelos"><h3>Modelos <span class="suave p" style="font-weight:400">pelo uso do plano</span></h3><div id="ins-mix"></div></section>
         <section data-tour="ins.horas"><h3>Quando o Claude trabalha</h3><div class="ins-horas" id="ins-horas"></div>
           <p class="p suave" style="margin-top:8px">As colunas cheias são as rotinas (vigias de 6 em 6 h, resumo às 7 h, diário às 22 h). O miolo do dia são os seus pedidos.</p></section>
@@ -150,13 +145,6 @@ function renderPrototipo(el, app) {
       <a class="ins-nome" href="#/${f.tipo === 'skill' ? 'skills' : f.tipo === 'rotina' ? 'rotinas' : 'atividade'}">${svg(f.tipo === 'skill' ? 'zap' : f.tipo === 'rotina' ? 'clock' : 'sparkle')}<span>${esc(f.nome)}</span></a>
       <span class="ins-barra" title="${f.runs} execuções"><i style="width:${Math.max(1.5, (f.runs / maxR) * 100)}%"></i></span>
       <span class="mono ins-n">${f.runs}</span><span class="mono suave ins-c">${usd(f.custo)}</span>`).join('')}</div>`;
-
-    // tetos
-    el.querySelector('#ins-tetos').innerHTML = TETOS.map(([nome, v, t, rota]) => {
-      const usado = v ?? loja.uso.gastoSemana, tt = t ?? loja.uso.teto, p = Math.round((usado / tt) * 100), alto = p >= 80;
-      return `<div><div class="ins-teto p"><a href="#/${rota}">${nome}</a><span class="mono ${alto ? 'alto' : 'suave'}" title="${p}% do teto">${usd(usado)} de ${usd(tt)}</span></div>
-        <div class="barra ${alto ? 'ins-alto' : ''}" style="margin-top:4px"><i style="width:${Math.min(100, p)}%"></i></div></div>`;
-    }).join('');
 
     // modelos (parte do gasto)
     const partes = MODELOS.map(([m, nm]) => [m, nm, soma(atual, (x) => x[m])]);
@@ -243,7 +231,6 @@ function renderReal(el, app) {
       <aside class="lateral">
         <section data-tour="ins.plano"><h3>Limites do plano</h3><div id="ins-plano"></div></section>
         <section data-tour="ins.semana"><h3>O que mais usou nesta semana <span class="suave p" style="font-weight:400" title="${esc(APROX)}">≈ % da semana</span></h3><div class="pilha" id="ins-semana" style="gap:10px"></div></section>
-        <section data-tour="ins.tetos"><h3>${svg('shield')}Tetos <a class="direita p" style="font-weight:400" href="#/config/tetos">ajustar</a></h3><div class="pilha" id="ins-tetos" style="gap:12px"></div></section>
         <section data-tour="ins.modelos"><h3>Modelos <span class="suave p" style="font-weight:400">pelo uso do plano</span></h3><div id="ins-mix"></div></section>
         <section data-tour="ins.horas"><h3>Quando o Claude trabalha</h3><div class="ins-horas" id="ins-horas"></div>
           <p class="p suave" style="margin-top:8px">As últimas 4 semanas, por dia da semana e hora. As colunas cheias costumam ser as rotinas; o miolo do dia, os seus pedidos.</p></section>
@@ -273,6 +260,7 @@ function renderReal(el, app) {
       + (porModelo.length ? porModelo.map(([n, j]) => janela(`Semana · ${n}`, j)).join('') : janela('Semana · Opus', pl.opus))}</div>
       <p class="p suave" style="margin-top:6px">${pl.nome ? `Plano ${esc(pl.nome)} · ` : ''}${esc(DE_ONDE)}${quando}.</p>
       ${motivo ? `<p class="p suave" id="ins-plano-motivo">${esc(motivo)}</p>` : ''}
+      ${typeof dados?.avisoPct === 'number' ? `<p class="p suave" id="ins-plano-aviso">Nada é limitado: ${dados.avisoPct > 0 ? `o sino avisa quando a semana passar de ${numPct(dados.avisoPct)}%` : 'o aviso do sino está desligado'} (<a href="#/config/uso">mudar</a>).</p>` : ''}
       <button class="btn p nu" id="ins-plano-ler"${lendoPlano ? ' disabled' : ''}>${svg('giro')}${lendoPlano ? 'Lendo…' : 'Ler de novo'}</button>`;
   }
 
@@ -332,12 +320,6 @@ function renderReal(el, app) {
       <div class="barra" style="margin-top:4px"><i style="width:${Math.max(2, (f.pct / maxM) * 100)}%"></i></div></div>`).join('')
       : `<p class="p suave">${d.limites?.semana?.pct === null || d.limites?.semana?.pct === undefined ? 'Sem leitura do plano ainda.' : 'Nada medido nesta semana ainda.'}</p>`;
 
-    // tetos (Configurações → Tetos), em % da semana do plano
-    el.querySelector('#ins-tetos').innerHTML = d.tetos.map((t) => { const perto = (t.pct ?? 0) >= 80;
-      const usado = t.usado === null ? '—' : t.aproximado ? aprox(t.usado) : pct(t.usado);
-      return `<div><div class="ins-teto p"><a href="#/${esc(t.rota)}">${esc(t.nome)}</a><span class="mono ${perto ? 'alto' : 'suave'}" title="${t.usado === null ? 'sem leitura do plano ainda' : `${t.pct}% do teto`}">${usado} de ${pct(t.teto)}</span></div>
-        <div class="barra ${perto ? 'ins-alto' : ''}" style="margin-top:4px"><i style="width:${Math.min(100, t.pct ?? 0)}%"></i></div></div>`; }).join('');
-
     // modelos: a parte de cada um no uso do plano (≈) e a mistura por número de execuções
     const total = d.porModelo.reduce((s2, m) => s2 + (m.pct || 0), 0), execs = d.porModelo.reduce((s2, m) => s2 + m.execucoes, 0);
     el.querySelector('#ins-mix').innerHTML = (total > 0 ? `<div class="prop">${d.porModelo.filter((m) => m.pct).map((m) => `<i class="ins-bg ${esc(m.modelo)}" style="width:${(m.pct / total) * 100}%;${COR[m.modelo] || ''}"></i>`).join('')}</div>
@@ -381,7 +363,7 @@ function renderReal(el, app) {
       app.toast(`O Claude está revendo o uso · <a href="#/entregas/${esc(String(x.id))}">acompanhar</a>`);
     }
   });
-  // uma execução terminou, o plano foi lido ou um teto mudou: os números se refazem
+  // uma execução terminou, o plano foi lido ou o aviso mudou: os números se refazem
   let espera = 0;
   const ouvir = loja.em('muda', (ev) => { if (ev.detail?.recurso !== 'uso') return; clearTimeout(espera); espera = setTimeout(carregar, 600); });
   return () => { vivo = false; clearTimeout(espera); ouvir(); };
@@ -393,7 +375,7 @@ function render(el, app) {
 
 const TOUR_PROTOTIPO = {
       nome: 'Insights',
-      resumo: 'Quanto o Claude trabalhou, quanto do plano usou e onde dá para usar menos. Todo uso aparece em % do limite semanal do plano, nunca em dinheiro. Abra uma vez por semana, ou quando um teto estiver perto de estourar.',
+      resumo: 'Quanto o Claude trabalhou, quanto do plano usou e onde dá para usar menos. Todo uso aparece em % do limite semanal do plano, nunca em dinheiro. Abra uma vez por semana, ou quando a semana do plano estiver perto do fim.',
       regioes: [
         { sel: '[data-tour="claude.nav"]', titulo: 'As cinco partes da aba Claude', tipo: ['A'], voce: 'Alterna entre Visão geral, Skills, Rotinas, Atividade e Insights. Também se chega aqui pelo menu do perfil, em "Uso do plano".', claude: 'Nada: é navegação.' },
         { sel: '[data-tour="ins.periodo"]', titulo: 'Período', tipo: ['A'], voce: 'Escolhe 7 dias, 30 dias ou o mês (do dia 1 até hoje). O resumo, os números, os gráficos e as contagens por skill e por modelo mudam junto. A escolha fica lembrada enquanto o app está aberto.', claude: 'Nada: é um filtro.', experimente: 'Clique em "30 dias".' },
@@ -403,7 +385,6 @@ const TOUR_PROTOTIPO = {
         { sel: '[data-tour="ins.recs"]', titulo: 'Recomendações do Claude', tipo: ['B', 'C'], voce: 'Lê cada sugestão de economia (o que muda, de quê para quê, quanto do limite semanal poupa por semana e quem é afetado) e decide: Aplicar ou Dispensar. As abas "abertas" e "fechadas" separam o que falta decidir do que já foi aplicado ou dispensado; nas fechadas dá para Desfazer ou Reabrir.', claude: 'Revê o próprio uso toda semana e propõe as mudanças. Ao aplicar, ele altera a rotina ou a configuração numa execução que você pode acompanhar.', como: 'aplicar vira uma execução avulsa; o número dela fica na recomendação', experimente: 'Clique em "Aplicar" na primeira.' },
         { sel: '[data-tour="ins.fluxos"]', titulo: 'Execuções por skill e rotina', tipo: ['A'], voce: 'Vê quem mais roda (a barra e o número) e quem mais usa o plano (a % à direita). Rodar muito e usar pouco é normal (triagem); o contrário merece atenção. O nome leva para Skills, Rotinas ou Atividade.', claude: 'Nada: são contagens.' },
         { sel: '[data-tour="ins.caras"]', titulo: 'Execuções que mais usaram o plano', tipo: ['A'], voce: 'Abre as 5 execuções que mais usaram o plano para entender o porquê: cada uma mostra o número, quando foi, os tokens, o modelo e a % do limite da semana. "ver toda a atividade" abre a lista completa.', claude: 'Nada: é uma lista.' },
-        { sel: '[data-tour="ins.tetos"]', titulo: 'Tetos', tipo: ['A', 'C'], voce: 'Acompanha quanto de cada limite já foi usado: a semana inteira, o dia e os tetos mensais de rotinas e skills. Acima de 80% a linha fica em destaque. "ajustar" abre Configurações → Tetos; cada nome leva para onde aquele teto é definido.', claude: 'Ao bater num teto, ele para e avisa em vez de continuar consumindo o plano.', como: 'os tetos ficam em Configurações → Tetos e na definição de cada rotina' },
         { sel: '[data-tour="ins.modelos"]', titulo: 'Modelos', tipo: ['A'], voce: 'Vê a parte de cada modelo no uso do plano no período e, embaixo, a mistura por número de execuções (que costuma inverter a ordem: os modelos leves rodam mais vezes).', claude: 'Nada: são contagens.' },
         { sel: '[data-tour="ins.horas"]', titulo: 'Quando o Claude trabalha', tipo: ['A', 'C'], voce: 'Vê em que dias e horas há mais execuções: cada quadradinho é uma hora de um dia da semana, e quanto mais forte, mais execuções. Passe o mouse para ver o dia e a hora.', claude: 'As colunas cheias são as rotinas, que ele roda sozinho no horário marcado. O miolo do dia são os seus pedidos.' },
         { sel: '[data-tour="ins.cache"]', titulo: 'Cache', tipo: ['A'], voce: 'Vê que parte das leituras veio do cache. Quanto maior, menos do plano cada execução usa.', claude: 'Reaproveita o contexto que se repete (o CLAUDE.md e as regras das áreas) em vez de ler tudo de novo.', como: 'o que vem do cache consome 10% do normal' },
@@ -422,9 +403,8 @@ const TOUR_REAL = {
     { sel: '[data-tour="ins.recs"]', titulo: 'Recomendações do Claude', tipo: ['B', 'C'], voce: 'Clica em "Pedir recomendações": o Claude lê estes números e sugere onde usar menos do plano. O resultado chega em Entregas, e nada muda sem você. Para receber toda semana, crie uma rotina com o mesmo pedido.', claude: 'Revê o próprio uso a partir dos agregados e propõe as mudanças (de quê para quê, quanto do limite semanal poupa, quem é afetado).', como: 'um pedido avulso no Haiku, com os agregados do período no texto' },
     { sel: '[data-tour="ins.fluxos"]', titulo: 'Execuções por skill e rotina', tipo: ['A'], voce: 'Vê quem mais roda (a barra e o número) e quanto do plano usou (≈ % da semana, à direita). Rodar muito e usar pouco é normal; o contrário merece atenção. O nome leva para a skill, a rotina ou a Atividade.', claude: 'Nada: são contagens.' },
     { sel: '[data-tour="ins.caras"]', titulo: 'Execuções que mais usaram o plano', tipo: ['A'], voce: 'Abre as 5 execuções que mais usaram o plano no período: cada uma mostra o número, quando foi, os tokens, o modelo e o ≈ % da semana. "ver toda a atividade" abre a lista.', claude: 'Nada: é uma lista.' },
-    { sel: '[data-tour="ins.plano"]', titulo: 'Limites do plano', tipo: ['A'], voce: 'Vê a sessão de 5 horas, a semana e as semanas por modelo, em % do limite do seu plano, com quando cada uma reinicia: o mesmo que o /usage. Sem leitura, a caixa diz por quê; "Ler de novo" pede uma leitura agora.', claude: 'Nada: o número vem do próprio Claude Code, sem chamar o modelo.', como: 'o método de uso do Agent SDK (`POST /api/uso/ler`), lido também ao subir a ponte, a cada 5 min enquanto ele trabalha e antes e depois de cada execução; sem o método, o `rate_limit_event`' },
+    { sel: '[data-tour="ins.plano"]', titulo: 'Limites do plano', tipo: ['A'], voce: 'Vê a sessão de 5 horas, a semana e as semanas por modelo, em % do limite do seu plano, com quando cada uma reinicia: o mesmo que o /usage. Sem leitura, a caixa diz por quê; "Ler de novo" pede uma leitura agora. Embaixo, o ponto em que o sino avisa (o link leva a Configurações → Uso do plano): nada é limitado.', claude: 'Nada: o número vem do próprio Claude Code, sem chamar o modelo. Cada execução roda até o fim; se o plano acabar, o Claude para até a janela reiniciar.', como: 'o método de uso do Agent SDK (`POST /api/uso/ler`), lido também ao subir a ponte, a cada 5 min enquanto ele trabalha e antes e depois de cada execução; sem o método, o `rate_limit_event`' },
     { sel: '[data-tour="ins.semana"]', titulo: 'O que mais usou nesta semana', tipo: ['A'], voce: 'Vê as skills, rotinas e pedidos que mais usaram a semana do plano, somando o ≈ % de cada execução.', claude: 'Nada: são somas.', como: 'aproximado: outras sessões do Claude no mesmo período (o terminal, o claude.ai, outra execução) contam junto' },
-    { sel: '[data-tour="ins.tetos"]', titulo: 'Tetos', tipo: ['A', 'C'], voce: 'Acompanha cada teto em % da semana do plano: a semana inteira, a execução que mais usou e a semana de cada rotina. Perto do teto a linha fica em destaque. "ajustar" abre Configurações → Tetos.', claude: 'Antes de cada execução, a ponte confere a última leitura: com "pausar", a que passaria do teto não começa e vira uma entrega de problema. A que começa leva o teto por execução convertido em US$ (`maxBudgetUsd`).', como: 'os tetos ficam em `.lifeos/config.json`; o aviso sai uma vez por semana, pelo sino' },
     { sel: '[data-tour="ins.modelos"]', titulo: 'Modelos', tipo: ['A'], voce: 'Vê a parte de cada modelo no uso do plano no período (≈) e, embaixo, a mistura por número de execuções (que costuma inverter a ordem: os modelos leves rodam mais vezes).', claude: 'Nada: são contagens.' },
     { sel: '[data-tour="ins.horas"]', titulo: 'Quando o Claude trabalha', tipo: ['A', 'C'], voce: 'Vê em que dias e horas há mais execuções nas últimas 4 semanas: quanto mais forte o quadradinho, mais execuções. Passe o mouse para ver o dia, a hora e quantas.', claude: 'As rotinas rodam sozinhas no horário marcado; o resto são os seus pedidos.' },
     { sel: '[data-tour="ins.cache"]', titulo: 'Cache', tipo: ['A'], voce: 'Vê que parte das leituras veio do cache. Quanto maior, menos do plano cada execução usa. Sem o dado, a caixa explica por quê.', claude: 'Reaproveita o contexto que se repete (o CLAUDE.md e as regras das áreas) em vez de ler tudo de novo.', como: '`cache_read_input_tokens` e `cache_creation_input_tokens` do `usage` de cada execução' },

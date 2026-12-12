@@ -2,8 +2,8 @@ import { expect, test } from "@playwright/test";
 import { abrir, subirPonte, type PonteDeTeste } from "./casca-ajuda.ts";
 
 /**
- * Configurações ligadas à ponte (frente uso, insights e configurações; portas 7940–7949): o fuso e um teto ficam
- * gravados e sobrevivem ao recarregar; a Zona de perigo só age com a palavra digitada.
+ * Configurações ligadas à ponte (frente uso, insights e configurações; portas 7940–7949): o fuso e o aviso do uso do
+ * plano ficam gravados e sobrevivem ao recarregar; a Zona de perigo só age com a palavra digitada.
  */
 
 test.describe.configure({ mode: "serial" });
@@ -30,19 +30,20 @@ test("mudar o fuso e recarregar: continua o escolhido", async ({ page }) => {
   await ponte.api("PUT", "/api/config/geral", { fuso: "America/Sao_Paulo" });
 });
 
-test("mudar um teto: gravado, no Insights e depois de recarregar", async ({ page }) => {
-  await abrir(page, ponte, "config/tetos");
-  const semana = page.locator('input[data-teto="semanaPct"]');
-  await expect(semana).toHaveValue("80");
-  await semana.fill("65");
-  await semana.press("Enter");
-  await semana.blur();
-  await expect.poll(async () => (await ponte.api("GET", "/api/config/tetos")).semanaPct).toBe(65);
-  expect((await ponte.api("GET", "/api/estado")).uso.teto).toBe(65);
+test("mudar o aviso da semana do plano: gravado, no Insights e depois de recarregar; Insights sem tetos", async ({ page }) => {
+  await abrir(page, ponte, "config/uso");
+  const aviso = page.locator('input[data-uso="avisarEmPct"]');
+  await expect(aviso).toHaveValue("80");
+  await aviso.fill("65");
+  await aviso.press("Enter");
+  await aviso.blur();
+  await expect.poll(async () => (await ponte.api("GET", "/api/config/uso")).avisarEmPct).toBe(65);
+  expect((await ponte.api("GET", "/api/estado")).uso.avisoPct).toBe(65);
   await page.reload();
-  await expect(page.locator('input[data-teto="semanaPct"]')).toHaveValue("65");
+  await expect(page.locator('input[data-uso="avisarEmPct"]')).toHaveValue("65");
   await abrir(page, ponte, "insights");
-  await expect(page.locator("#ins-tetos")).toContainText("de 65%");
+  await expect(page.locator("#ins-plano-aviso")).toContainText("65%");
+  await expect(page.locator("#ins-tetos")).toHaveCount(0);
 });
 
 test("a Zona de perigo pede a palavra digitada antes de apagar", async ({ page }) => {

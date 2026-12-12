@@ -17,7 +17,6 @@ import { normalizarQuando, Quando, quandoParaCron } from "./quando.ts";
  * quando: { frequencia: diaria, hora: "07:00" }
  * cron: "0 7 * * *"              # derivado de `quando` (a ponte reescreve)
  * modelo: sonnet                 # o modelo é da rotina, nunca da skill
- * teto_usd: 0.5
  * livre: [Read, mcp__claude_ai_Google_Calendar__list_events]
  * aprovacao: []
  * nunca: []
@@ -29,6 +28,9 @@ import { normalizarQuando, Quando, quandoParaCron } from "./quando.ts";
  * `livre`, `aprovacao` e `nunca` aceitam o nome de uma ferramenta (`mcp__srv__ferramenta`, `Bash(git log *)`), um
  * texto para a tela ("Ler a agenda") ou os dois: `{ txt: "Ler a agenda", ferramenta: "mcp__…" }`. Só as ferramentas
  * entram nas colunas de permissão da execução; a tela mostra o texto.
+ *
+ * `teto_usd` (de antes de 12/12, quando a rotina tinha teto por execução) continua sendo aceito na leitura, com
+ * qualquer valor, e é ignorado: desde então nenhuma rotina tem teto de uso. Não é mais escrito numa rotina nova.
  */
 
 const minusculo = (v: unknown) => (typeof v === "string" ? v.trim().toLowerCase() : v);
@@ -48,7 +50,6 @@ export const Rotina = z
     quando: Quando,
     cron: z.string().optional(),
     modelo: z.preprocess(minusculo, Modelo).default("sonnet"),
-    teto_usd: z.number().positive("o teto precisa ser maior que zero").default(1),
     livre: acoes,
     aprovacao: acoes,
     nunca: acoes,
@@ -139,8 +140,12 @@ function aspas(doc: Document) {
   }
 }
 
+/** Os campos que não se escrevem mais (o `teto_usd` de antes de 12/12): um arquivo antigo pode tê-los, e eles ficam lá. */
+const CAMPOS_ANTIGOS = ["teto_usd"];
+const semCamposAntigos = (o: Record<string, unknown>) => Object.fromEntries(Object.entries(o).filter(([k]) => !CAMPOS_ANTIGOS.includes(k)));
+
 /** A ordem das chaves num arquivo novo, para ficar legível. */
-const ORDEM = ["nome", "descricao", "tipo", "skill", "quando", "cron", "modelo", "teto_usd", "livre", "aprovacao", "nunca", "avisa", "ligada", "perdida"];
+const ORDEM = ["nome", "descricao", "tipo", "skill", "quando", "cron", "modelo", "livre", "aprovacao", "nunca", "avisa", "ligada", "perdida"];
 
 export class RepositorioDeRotinas {
   readonly pasta: string;
@@ -228,7 +233,7 @@ export class RepositorioDeRotinas {
 
   /** Cria `<id>.yaml`. O id sai do nome (ou do `id` pedido), sem colidir com um existente. */
   criar(obj: Record<string, unknown>, idPedido?: string): RotinaLida {
-    const r = validarRotina(obj);
+    const r = validarRotina(semCamposAntigos(obj));
     let id = idPedido ?? slugDe(r.nome);
     if (!ID_DE_ROTINA.test(id)) throw invalido("O id da rotina usa só letras minúsculas, números e hífen.");
     if (idPedido && this.arquivoDe(id)) throw conflito(`Já existe uma rotina com o id ${id}.`);
@@ -253,7 +258,7 @@ export class RepositorioDeRotinas {
     const caminho = this.arquivoDe(id)!;
     const doc = parseDocument(atual.texto);
     if (doc.errors.length) throw invalido(`O arquivo ${atual.arquivo} tem YAML inválido; corrija à mão antes de editar pela tela.`);
-    for (const [k, v] of Object.entries(patch)) {
+    for (const [k, v] of Object.entries(semCamposAntigos(patch))) {
       if (v === undefined) continue;
       if (v === null) doc.delete(k);
       else doc.set(k, v);

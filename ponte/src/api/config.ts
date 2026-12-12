@@ -19,7 +19,7 @@ import { usoDe } from "./uso.ts";
 
 /**
  * Configurações (prompt §8.11): `GET/PUT /api/config/:secao` (geral, aparencia, notificacoes, permissoes, modelos,
- * tetos), `GET /api/servidor`, `POST /api/servidor/motor`, `POST /api/servidor/reindexar` e
+ * uso: só o aviso da semana do plano), `GET /api/servidor`, `POST /api/servidor/motor`, `POST /api/servidor/reindexar` e
  * `POST /api/servidor/perigo` (a Zona de perigo, com a palavra digitada). Conectores são de `GET /api/conectores`.
  */
 
@@ -32,7 +32,7 @@ export const FUSOS = [
   ["Europe/Lisbon", "Lisboa (UTC+0)"],
 ] as const;
 
-const SECOES = ["geral", "aparencia", "notificacoes", "permissoes", "modelos", "tetos"] as const;
+const SECOES = ["geral", "aparencia", "notificacoes", "permissoes", "modelos", "uso"] as const;
 type Secao = (typeof SECOES)[number];
 
 function servidorDe(ctx: Contexto): Servidor {
@@ -83,16 +83,9 @@ const rotas: ModuloDeRotas = (app, ctx) => {
         return { ...c.notificacoes, silencio: await lerSilencio(ctx), avisoDoArquivo };
       case "permissoes":
         return lerPermissoes(ctx);
-      case "tetos":
-        return {
-          ...c.tetos,
-          unidade: "pct_semana",
-          uso: uso.tetos(),
-          rotinasDoCofre: uso.rotinasDoAgendador().map((r) => ({ ...r, teto: uso.tetoDaRotina(r.id, c), proprio: typeof c.tetos.rotinasPct[r.id] === "number" })),
-          limites: uso.limites(),
-          conversao: uso.conversao(),
-          avisoDoArquivo,
-        };
+      case "uso":
+        // só o aviso da semana (desde 12/12 não há teto nem trava de uso) e a leitura do plano, para mostrar
+        return { ...c.uso, unidade: "pct_semana", limites: uso.limites(), avisoDoArquivo };
       default:
         return { ...c[secao], avisoDoArquivo };
     }
@@ -142,18 +135,9 @@ const rotas: ModuloDeRotas = (app, ctx) => {
       }
       return ler("notificacoes");
     }
-    if (secao === "tetos" && corpo.rotinasPct !== undefined) {
-      // as rotinas entram por cima das que já estão (`null` tira o teto próprio da rotina)
-      const atual = { ...configDoCofre(ctx).tetos.rotinasPct } as Record<string, number>;
-      for (const [k, v] of Object.entries(z.record(z.string(), z.number().nullable()).parse(corpo.rotinasPct))) {
-        if (v === null) delete atual[k];
-        else atual[k] = v;
-      }
-      corpo.rotinasPct = atual;
-    }
     if (!(secao in SECOES_DO_ARQUIVO)) throw naoAchou("Seção desconhecida.");
     await gravarSecao(ctx, secao as SecaoDoArquivo, corpo);
-    if (secao === "tetos") ctx.eventos.mudou({ recurso: "uso", op: "mudou", dado: uso.fatia() });
+    if (secao === "uso") ctx.eventos.mudou({ recurso: "uso", op: "mudou", dado: uso.fatia() });
     return ler(secao);
   });
 

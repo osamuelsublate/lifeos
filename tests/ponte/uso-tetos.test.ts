@@ -6,7 +6,7 @@ import { agregar, detalheDoModelUsage, periodo, type LinhaDeUso } from "../../po
 import type { ServicoUso } from "../../ponte/src/uso/servico.ts";
 import { ponteDeTeste, type Ponte } from "./execucoes-ajuda.ts";
 
-/** Frente uso, insights e configurações (portas 7940–7949): os agregados, o plano e os tetos (fase 8). */
+/** Frente uso, insights e configurações (portas 7940–7949): os agregados, o plano e (desde 12/12) nenhum teto. */
 
 const FUSO = "America/Sao_Paulo";
 const dia = (data: string, hora = "10:00") => Date.parse(`${data}T${hora}:00-03:00`);
@@ -95,7 +95,7 @@ describe("agregação de uso", () => {
 
 // ------------------------------------------------------------------ com a ponte
 
-/** Um motor de teste: cada execução custa `custo` (ou estoura o teto). Guarda o teto que recebeu. */
+/** Um motor de teste: cada execução custa `custo` (ou estoura o teto). Guarda o teto que recebeu (desde 12/12, nenhum). */
 function motorDeCusto(estado: { custo: number; estourar?: boolean; chamadas: number; tetos: Array<number | undefined>; limite?: unknown[] }): Motor {
   return {
     nome: "simulado",
@@ -120,6 +120,7 @@ function motorDeCusto(estado: { custo: number; estourar?: boolean; chamadas: num
   };
 }
 
+/** Os tetos de antes de 12/12 no `.lifeos/config.json`: aceitos e ignorados. */
 function tetos(p: Ponte, t: Record<string, unknown>) {
   mkdirSync(join(p.config.pastaDoCofre, ".lifeos"), { recursive: true });
   writeFileSync(join(p.config.pastaDoCofre, ".lifeos", "config.json"), JSON.stringify({ tetos: t }));
@@ -127,7 +128,7 @@ function tetos(p: Ponte, t: Record<string, unknown>) {
 
 const avisosDeTeto = (p: Ponte) => p.notificacoes.listar({ limite: 100 }).filter((n) => n.tipo === "teto");
 
-describe("o plano e os tetos (fase 8)", () => {
+describe("o plano, sem tetos (fase 8; sem trava desde 12/12)", () => {
   let p: Ponte;
   afterEach(() => p?.fechar());
 
@@ -138,7 +139,7 @@ describe("o plano e os tetos (fase 8)", () => {
     let { corpo: estado } = await p.api("GET", "/api/estado");
     expect(estado.uso.limites).toMatchObject({ origem: null, sessao: { pct: null, reinicia: null }, semana: { pct: null }, opus: { pct: null } });
     expect(estado.uso.gastoSemana).toBeCloseTo(0.05);
-    expect(estado.uso).toMatchObject({ estimativa: true, moeda: "USD", teto: 80, unidade: "pct_semana", semanaPct: null });
+    expect(estado.uso).toMatchObject({ estimativa: true, moeda: "USD", avisoPct: 80, unidade: "pct_semana", semanaPct: null });
     const { corpo: uso } = await p.api("GET", "/api/uso?periodo=7");
     expect(uso.limites.sessao.pct).toBeNull();
     expect(uso.rotulo).toBe("estimativa");
@@ -151,16 +152,17 @@ describe("o plano e os tetos (fase 8)", () => {
     expect(estado.uso.limites.semana.pct).toBeNull(); // a janela que não veio continua vazia
   });
 
-  it("sem leitura do plano (o motor simulado), os tetos em % não seguram nada e o maxBudgetUsd é o teto em US$", async () => {
+  it("os tetos antigos (até em US$) não seguram nada nem viram maxBudgetUsd", async () => {
     const m = { custo: 0.6, chamadas: 0, tetos: [] as Array<number | undefined> };
     p = await ponteDeTeste({ porta: 7941, dubleDoMotor: motorDeCusto(m) });
     tetos(p, { porExecucaoPct: 3, semanaPct: 1, aoBater: "pausar", porExecucaoUsdSemHistorico: 0.5 });
     await p.execucoes.esperar((await p.pedir("primeira")).id);
     const fim = await p.execucoes.esperar((await p.pedir("segunda")).id);
     expect(fim.estado).toBe("feito");
-    expect(m.tetos).toEqual([0.5, 0.5]);
+    expect(m.tetos).toEqual([undefined, undefined]);
     expect(avisosDeTeto(p)).toHaveLength(0);
     const uso = p.ctx.servicos.get("uso") as ServicoUso;
-    expect(uso.tetos().find((t) => t.id === "semana")).toMatchObject({ usado: null, teto: 1 });
+    // sem leitura do plano não há o que avisar; o semanaPct antigo virou o aviso
+    expect(uso.fatia()).toMatchObject({ semanaPct: null, avisoPct: 1 });
   });
 });

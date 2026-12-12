@@ -128,7 +128,7 @@ export function criarFerramentas(d: DependenciasDasFerramentas): SdkMcpToolDefin
   // título e o texto e monta o HTML do sino só com o `<b>` e o `<br>` dela (a forma de `loja.notificacoes`)
   const notificar = tool(
     "notificar",
-    "Cria um aviso que não é entrega (teto perto do fim, conector com erro). Resultado de trabalho vai por entregar. Texto puro: a ponte não aceita HTML.",
+    "Cria um aviso que não é entrega (a semana do plano perto do fim, conector com erro). Resultado de trabalho vai por entregar. Texto puro: a ponte não aceita HTML.",
     {
       titulo: z.string().min(1).max(120).optional().describe("A manchete do aviso, em texto puro"),
       texto: z.string().max(500).optional().describe("Uma linha a mais, em texto puro"),
@@ -141,7 +141,7 @@ export function criarFerramentas(d: DependenciasDasFerramentas): SdkMcpToolDefin
         const titulo = (a.titulo ?? a.txt ?? "").trim();
         if (!titulo) return falha("O aviso precisa de um titulo.");
         if (a.rota !== undefined && !/^[a-z0-9][a-z0-9/_.-]*$/i.test(a.rota)) return falha("rota no formato do app, ex.: entregas/1042 ou financas.");
-        if (a.tipo !== undefined && !/^[a-z0-9_-]{1,32}$/i.test(a.tipo)) return falha("tipo é uma palavra, ex.: teto.");
+        if (a.tipo !== undefined && !/^[a-z0-9_-]{1,32}$/i.test(a.tipo)) return falha("tipo é uma palavra, ex.: conector.");
         const s = talvez<ServicoNotificacoes>(ctx, "notificacoes");
         if (!s) return semServico("notificacoes");
         const texto = a.texto?.trim();
@@ -447,7 +447,6 @@ export function criarFerramentas(d: DependenciasDasFerramentas): SdkMcpToolDefin
       skill: z.string().min(1).describe("O prompt: /nome-da-skill e, se quiser, argumentos"),
       quando: z.record(z.string(), z.unknown()).describe('{ frequencia: diaria|dias_uteis|semanal|mensal, dias?, hora: "HH:MM" }'),
       modelo: z.enum(MODELOS_DE_ROTINA).optional(),
-      teto_usd: z.number().positive().max(TETO_MAXIMO_DA_ROTINA).optional().describe("Até 2.00 por execução"),
       livre: z.array(acaoDaRotina).optional(),
       aprovacao: z.array(acaoDaRotina).optional(),
       nunca: z.array(acaoDaRotina).optional(),
@@ -473,9 +472,6 @@ export function criarFerramentas(d: DependenciasDasFerramentas): SdkMcpToolDefin
         if (largas.length) return falha(`Rotina recusada: em livre, ${largas.join("; ")}.`);
         if (a.modelo !== undefined && !(MODELOS_DE_ROTINA as readonly string[]).includes(a.modelo)) {
           return falha(`Rotina recusada: o modelo é um de ${MODELOS_DE_ROTINA.join(", ")}.`);
-        }
-        if (a.teto_usd !== undefined && !(typeof a.teto_usd === "number" && a.teto_usd > 0 && a.teto_usd <= TETO_MAXIMO_DA_ROTINA)) {
-          return falha("Rotina recusada: o teto_usd vai de 0,01 até 2,00 por execução.");
         }
         const { id, ...campos } = a;
         const lida = new RepositorioDeRotinas(d.raiz).criar({ ...campos, ligada: false }, id);
@@ -773,9 +769,8 @@ async function temNotas(abs: string): Promise<boolean> {
   return false;
 }
 
-/** Os modelos de uma rotina (os quatro aliases) e o teto máximo por execução que o Claude pode pôr. */
+/** Os modelos de uma rotina (os quatro aliases). Desde 12/12 a rotina não tem teto de uso (`teto_usd` saiu). */
 export const MODELOS_DE_ROTINA = ["haiku", "sonnet", "opus", "fable"] as const;
-export const TETO_MAXIMO_DA_ROTINA = 2.0;
 
 /** As skills de manutenção da ponte: o Claude nunca as reescreve. */
 export const ehSkillDeManutencao = (nome: string) => nome === "aplicar-acoes" || nome.startsWith("espelhar-");

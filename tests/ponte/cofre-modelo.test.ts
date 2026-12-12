@@ -341,8 +341,8 @@ describe("rotinas do cofre-modelo", () => {
       expect(r.cron).toBe(v.cron);
       expect(r.cron).toBe(quandoParaCron(v.quando));
       expect(["haiku", "sonnet", "opus", "fable"]).toContain(r.modelo);
-      expect(typeof r.teto_usd).toBe("number");
-      expect(r.teto_usd).toBeGreaterThan(0);
+      // sem teto de uso desde 12/12: a rotina do modelo não escreve o campo antigo
+      expect(r).not.toHaveProperty("teto_usd");
       for (const a of r.avisa) expect(["entrega", "aprovacao", "problema"]).toContain(a);
       expect(["rodar", "pular"]).toContain(r.perdida);
     });

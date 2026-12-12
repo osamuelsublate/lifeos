@@ -136,7 +136,7 @@ const AREAS = [
 const SUB_CLAUDE = [['claude', 'Visão geral', 'sparkle'], ['skills', 'Skills', 'zap'], ['rotinas', 'Rotinas', 'clock'], ['atividade', 'Atividade', 'play'], ['insights', 'Insights', 'bars']];
 const naClaude = (area) => SUB_CLAUDE.some(([id]) => id === area);
 // endereços de antes da reorganização continuam funcionando
-const MUDOU = [[/^hoje$/, 'agenda/hoje'], [/^hoje\/(.+)$/, 'agenda/item/$1'], [/^apps\/agenda$/, 'agenda/semana'], [/^apps\/email(\/.*)?$/, 'email$1'], [/^apps\/diario(\/.*)?$/, 'diario$1']];
+const MUDOU = [[/^hoje$/, 'agenda/hoje'], [/^hoje\/(.+)$/, 'agenda/item/$1'], [/^apps\/agenda$/, 'agenda/semana'], [/^apps\/email(\/.*)?$/, 'email$1'], [/^apps\/diario(\/.*)?$/, 'diario$1'], [/^config\/tetos$/, 'config/uso']]; // config/tetos: os avisos e links de antes de 12/12
 const paginas = []; // { rota: 'atividade/:id', area, titulo, render(el, ctx) → limpar?, tour? }
 const TOURS = {};   // área/rota → tour
 

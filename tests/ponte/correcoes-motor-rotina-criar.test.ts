@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -6,7 +6,10 @@ import type { ExecucaoEmCurso } from "../../ponte/src/contrato/execucao.ts";
 import { Licencas } from "../../ponte/src/motor/claude/aprovador.ts";
 import { criarFerramentas } from "../../ponte/src/motor/claude/ferramentas.ts";
 
-/** Achado 5: `rotina_criar` aceitava colunas largas (`livre: ["*"]`, conectores, publicar), teto e modelo à vontade. */
+/**
+ * Achado 5: `rotina_criar` aceitava colunas largas (`livre: ["*"]`, conectores, publicar) e modelo à vontade. O teto
+ * saiu em 12/12 (nenhuma rotina tem teto de uso): um `teto_usd` que ainda venha é ignorado.
+ */
 
 let raiz: string;
 beforeEach(() => {
@@ -27,13 +30,12 @@ function chamar(args: Record<string, unknown>) {
 const texto = (r: { content: Array<{ text?: string }> }) => r.content.map((c) => c.text).join("");
 const nenhumaRotina = () => !existsSync(join(raiz, ".lifeos/rotinas")) || readdirSync(join(raiz, ".lifeos/rotinas")).length === 0;
 
-describe("correções do motor (5): rotina_criar confere as colunas, o teto e o modelo", () => {
+describe("correções do motor (5): rotina_criar confere as colunas e o modelo", () => {
   it("aceita a lista branca em livre", async () => {
     const r = await chamar({
       livre: ["Read", "Grep", "Glob", "Edit(/leituras/**)", "Write(/leituras/**)", "Edit(/email/triagem-*.md)", "mcp__lifeos__entregar", "mcp__lifeos__propor", { txt: "ler as notas" }],
       aprovacao: ["mcp__claude_ai_Gmail__send_message"],
       nunca: ["mcp__claude_ai_*", "WebFetch"],
-      teto_usd: 2,
       modelo: "haiku",
     });
     expect(r.isError, texto(r)).toBeUndefined();
@@ -65,11 +67,10 @@ describe("correções do motor (5): rotina_criar confere as colunas, o teto e o 
     });
   }
 
-  it("teto_usd vai até 2,00", async () => {
-    const r = await chamar({ teto_usd: 2.01 });
-    expect(r.isError).toBe(true);
-    expect(texto(r)).toContain("2,00");
-    expect(nenhumaRotina()).toBe(true);
+  it("sem teto (12/12): um teto_usd que ainda venha, de qualquer valor, é ignorado e não vai para o arquivo", async () => {
+    const r = await chamar({ teto_usd: 50 });
+    expect(r.isError, texto(r)).toBeUndefined();
+    expect(readFileSync(join(raiz, ".lifeos/rotinas/leituras.yaml"), "utf8")).not.toContain("teto_usd");
   });
 
   it("o modelo é um dos quatro aliases", async () => {

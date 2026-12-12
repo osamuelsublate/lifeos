@@ -38,7 +38,7 @@ Este é o meu sistema de vida. Você (Claude Code) opera tudo o que está nesta 
 ## Modelos
 
 - Triagem e listas: Haiku. Resumos: Sonnet. Planejamento e diário: Opus, esforço alto.
-- Uma execução não passa de 3% do limite semanal do plano. Se a semana passar de 80%, pare e me avise.
+- Uso do plano: sem teto, cada execução roda até o fim. Se a semana do plano passar de 80%, o sino me avisa.
 
 ## Pessoas
 
@@ -715,7 +715,7 @@ export const COMMITS = [
     ['agenda/blocos-foco.md', ['+Semana 47: 3 de 3 cumpridos. O de sexta à tarde rende menos: prefira manhãs.']],
   ] },
   { h: '0c3e6d9', q: 9 * D, autor: 'v', via: '', msg: 'aviso em 80% do limite semanal', arqs: [
-    ['CLAUDE.md', ['-- Teto de 3% por execução e aviso em 90% da semana.', '+- Uma execução não passa de 3% do limite semanal do plano. Se a semana passar de 80%, pare e me avise.']],
+    ['CLAUDE.md', ['-- Aviso em 90% da semana do plano.', '+- Uso do plano: sem teto, cada execução roda até o fim. Se a semana do plano passar de 80%, o sino me avisa.']],
   ] },
   // o Zettelkasten e a caixa de entrada também têm história
   { h: '5d1c8a4', q: 95, autor: 'v', via: '', msg: 'capturei: Almoço com a Ana', arqs: [['entrada/Almoço com a Ana.md', ['+Almoço com a Ana na Cantina da Praça: R$ 86']]] },

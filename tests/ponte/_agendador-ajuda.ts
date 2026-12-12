@@ -34,6 +34,7 @@ export function escrever(raiz: string, caminho: string, texto: string) {
   return c;
 }
 
+/** `teto` escreve o `teto_usd` de antes de 12/12 (aceito na leitura e ignorado); sem ele, a rotina não tem o campo. */
 export function rotinaYaml(o: { nome?: string; skill?: string; hora?: string; frequencia?: string; dias?: string; ligada?: boolean; perdida?: string; modelo?: string; teto?: number } = {}) {
   return [
     "# rotina de teste",
@@ -44,7 +45,7 @@ export function rotinaYaml(o: { nome?: string; skill?: string; hora?: string; fr
     ...(o.dias ? [`  dias: ${o.dias}`] : []),
     `  hora: "${o.hora ?? "07:00"}"`,
     `modelo: ${o.modelo ?? "sonnet"}`,
-    `teto_usd: ${o.teto ?? 0.1}`,
+    ...(o.teto !== undefined ? [`teto_usd: ${o.teto}`] : []),
     "livre: [Read, Grep, mcp__lifeos__entregar, Ler a agenda]",
     "aprovacao: [mcp__claude_ai_Gmail__send_message]",
     "nunca: [Bash]",

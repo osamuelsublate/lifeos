@@ -6,7 +6,7 @@
 
 ## 1. O que é e para que serve
 
-É onde você decide **o que o Claude pode fazer** (conectores e permissões), **com quais modelos** (roteamento), **até quanto do plano ele pode usar** (tetos) e **como ele te avisa** (notificações). Também guarda as preferências do painel (nome, idioma, fuso, tema) e mostra o estado do servidor local, a ponte entre o painel e o Claude Code.
+É onde você decide **o que o Claude pode fazer** (conectores e permissões), **com quais modelos** (roteamento), **quanto do plano ele já usou** (uso do plano) e **como ele te avisa** (notificações). Também guarda as preferências do painel (nome, idioma, fuso, tema) e mostra o estado do servidor local, a ponte entre o painel e o Claude Code.
 
 A tela é um menu lateral de seções e, à direita, formulários simples. **Cada mudança vale na hora** e é confirmada num aviso (toast) no canto da tela.
 
@@ -20,7 +20,7 @@ Configurações **não tem aba** no menu principal. Entra-se pelo **menu do perf
 
 | Item do menu do perfil | Para onde leva |
 |---|---|
-| **Uso do plano** | `#/insights` (os Insights; de lá, o link "ajustar" dos tetos leva a `#/config/tetos`) |
+| **Uso do plano** | `#/insights` (os Insights) |
 | **Configurações** | `#/config` (abre na seção Geral) |
 | **Conectores** | `#/config/conectores` (direto na seção) |
 
@@ -30,7 +30,6 @@ Outros caminhos:
 |---|---|---|
 | Finanças | botão **Reconectar** da faixa do extrato | `#/config/conectores` |
 | Entrega "O fechamento financeiro não saiu" | **Reconectar o Banco** | `#/config/conectores` |
-| Insights | **ajustar**, no bloco dos tetos | `#/config/tetos` |
 | Aprovações | **Mudar as permissões** e o link "Configurações" de uma aprovação aberta | `#/config` |
 | Uma skill (aba de configuração) | o link **Configurações**, no texto sobre as regras gerais de cada conector | `#/config` |
 | Tour completo | os capítulos "Configurações", "Conectores" e "Notificações" | `#/config`, `#/config/conectores`, `#/config/notificacoes` |
@@ -45,13 +44,13 @@ Rotas:
 | `#/config/conectores` | Conectores |
 | `#/config/permissoes` | Permissões |
 | `#/config/modelos` | Modelos e roteamento |
-| `#/config/tetos` | Tetos de uso |
+| `#/config/uso` | Uso do plano |
 | `#/config/servidor` | Servidor local |
 | `#/config/perigo` | Zona de perigo |
 
 Um endereço com uma seção que não existe (`#/config/qualquer`) mostra a seção Geral.
 
-Teclado: não há atalho `g` + letra para Configurações. Endereço para conferir: `index.html?semtour#/config` (sem boas-vindas) · `index.html?tour#/config/tetos` (abre o tour daquela seção).
+Teclado: não há atalho `g` + letra para Configurações. Endereço para conferir: `index.html?semtour#/config` (sem boas-vindas) · `index.html?tour#/config/uso` (abre o tour daquela seção).
 
 Dentro de Configurações nenhuma aba do menu principal fica acesa. A trilha do cabeçalho mostra "LifeOS / Configurações / *Seção*".
 
@@ -72,7 +71,7 @@ O chat flutuante fica embaixo, no centro, como em todas as telas.
 | Grupo | Seções |
 |---|---|
 | **Você** | Geral · Aparência · Notificações |
-| **O que o Claude pode** | Conectores · Permissões · Modelos e roteamento · Tetos de uso |
+| **O que o Claude pode** | Conectores · Permissões · Modelos e roteamento · Uso do plano |
 | **Sistema** | Servidor local · Zona de perigo |
 
 - Cada item é um link para `#/config/<seção>`, com ícone e nome. O item aberto fica em negrito, com uma barra laranja à esquerda.
@@ -156,7 +155,7 @@ Uma linha por tipo de aviso, com duas chaves:
 | **No LifeOS** | se aparece no sino do cabeçalho |
 | **Espelhar no celular** | se o título e o link também vão para o celular (pelo conector do Telegram) |
 
-Os tipos de aviso: Aprovação esperando você · Execução falhou · Teto de uso a 80% · Rotina terminou · Recomendação nova · Resumo do dia.
+Os tipos de aviso: Aprovação esperando você · Execução falhou · Semana do plano passou do aviso · Rotina terminou · Recomendação nova · Resumo do dia.
 
 - **Como fazer**: clique numa chave. Vale na hora, com um aviso do tipo "*Aviso*: no LifeOS ligado" ou "*Aviso*: espelho no celular desligado".
 - Em telas estreitas a tabela rola para os lados.
@@ -321,47 +320,25 @@ Um link ao lado de "Nova regra": leva aos **Insights** (`#/insights`).
 
 Tudo nesta seção fica em memória.
 
-## 10. Tetos de uso (`#/config/tetos`) — tipos A e C
+## 10. Uso do plano (`#/config/uso`) — tipo A
 
-"Limites de uso do plano, em % do limite da semana. Ao bater num teto, o Claude para e avisa, em vez de continuar consumindo."
+"Quanto da semana do plano já foi usado, e quando o sino te avisa."
 
-**A unidade é sempre a mesma: % do limite semanal do seu plano.** O uso do Claude vem do plano, e não de um cartão; por isso não há valores em dinheiro.
+**Não há trava de uso.** Desde 12/12/2026, nenhuma execução (chat, skill, botão ou rotina) para ou deixa de começar
+por uso: não há teto por execução, por rotina nem da semana. Dois motivos: você não quer trava (se o plano acaba, o
+Claude para até a janela reiniciar); e o Claude Code soma, ao continuar uma conversa, o custo dela inteira, então um
+teto em US$ num chat longo parava a execução logo no começo. Detalhes: arquitetura §22.3.
 
-### 10.1 Uma linha de teto
+### 10.1 A semana do plano
 
-| Parte | Conteúdo |
-|---|---|
-| Rótulo e explicação | o que o teto limita |
-| Barra | quanto do teto já foi usado. **Muda para a cor de atenção quando o uso chega ao ponto de aviso** (seção 10.4). |
-| Texto embaixo da barra | "*X*% usados (*Y*%)": **X** é o uso como fração do limite da semana; **Y** é quanto isso representa **deste teto** |
-| Campo, à direita | o teto, em % do limite da semana |
+Uma barra com o uso da semana do plano, em % do limite (o mesmo número do `/usage`), e quando ela reinicia. Sem
+leitura, o motivo. Só mostra: não há campo.
 
-- **Como fazer**: digite o novo valor no campo (as setas andam de 0,5 em 0,5; o mínimo é 0) e saia do campo ou aperte Enter.
-- **Resultado**: a barra e o texto se recalculam e aparece o aviso "Teto atualizado para *N*% do limite semanal".
-- Um valor vazio ou negativo vira 0.
-
-### 10.2 Os tetos gerais
-
-| Teto | O que limita |
-|---|---|
-| **Por execução** | o máximo de uma única execução. A explicação diz qual foi a maior da semana. |
-| **Por dia** | a soma de tudo que roda no dia |
-| **Por semana** | o teto geral da semana. **É o mesmo que aparece no Início e nos Insights**: mudar aqui muda lá, na hora. |
-
-### 10.3 Por rotina (no mês)
-
-Uma linha de teto para cada rotina listada, com o uso dela no mês. Rotinas passivas rodam muitas vezes: o teto por rotina evita surpresa.
-
-### 10.4 Ao chegar perto
+### 10.2 Avisar em
 
 | Campo | Controle | O que faz |
 |---|---|---|
-| **Avisar em** | número, em %, **entre 50 e 100** (de 5 em 5; começa em 80). Um valor fora da faixa é ajustado: abaixo de 50 vira 50, acima de 100 vira 100. | Você recebe uma notificação quando um teto passar deste ponto. É também o ponto em que as barras mudam de cor. Aviso: "Aviso a partir de *N*%". |
-| **Ao bater no teto** | dois botões: **Pausar e avisar** (o padrão) · **Só avisar** | Pausar: a rotina fica esperando você aumentar o teto ou o período virar. Só avisar: o Claude continua e te avisa. Aviso: "Ao bater no teto: pausar e avisar" / "…: só avisar". |
-
-Onde fica guardado: em memória. O teto da semana é o único compartilhado com outras telas (o estado de uso que o Início e os Insights leem).
-
-O que o Claude faz: acompanha o uso e para sozinho ao bater num teto. **No protótipo isto é simulado:** os tetos não interrompem as execuções de exemplo.
+| **Avisar em** | número, em % da semana (começa em 80; 0 desliga) | Quando a semana do plano passa deste ponto, o sino avisa uma vez por semana do plano. É só aviso: nada para. Aviso: "Aviso a partir de *N*%". |
 
 ## 11. Servidor local e Zona de perigo
 
@@ -411,8 +388,7 @@ O que o Claude faz: com as rotinas pausadas, ele só trabalha quando você pede.
 | Conectores (ligado, desligado, reconectado) | em memória | Não |
 | Permissões e exceções | em memória | Não |
 | Modelo padrão, roteador e regras | em memória | Não |
-| Tetos por execução, por dia e por rotina; ponto de aviso; o que fazer ao bater | em memória | Não |
-| Teto da semana | em memória, no estado de uso que o Início e os Insights leem | Não |
+| Ponto de aviso do uso do plano | em memória | Não |
 | Chaves das notificações | em memória | Não |
 | Rotinas pausadas | em memória | Não |
 
@@ -469,9 +445,7 @@ Um título com a pergunta, um texto com a consequência e dois botões: **Cancel
 | Mudar modelo ou esforço de uma regra | Modelos → listas da linha | vale na hora |
 | Criar uma regra | Modelos → "Nova regra" → preencher → "Criar regra" | regra no fim da tabela |
 | Remover uma regra | Modelos → lixeira | o tipo de tarefa volta ao modelo padrão |
-| Mudar um teto | Tetos → digitar a % no campo | barra e texto recalculados |
-| Mudar o ponto de aviso | Tetos → "Avisar em" | as barras mudam de cor a partir dele |
-| Escolher o que acontece no teto | Tetos → "Pausar e avisar" ou "Só avisar" | vale na hora |
+| Mudar o ponto de aviso | Uso do plano → "Avisar em" | o sino avisa a partir dele (0 desliga) |
 | Copiar o comando do servidor | Servidor local → botão de copiar | comando na área de transferência |
 | Pausar ou retomar as rotinas | Zona de perigo → "Pausar tudo" (confirma) / "Retomar" | o Claude para de (ou volta a) rodar sozinho |
 | Desligar todos os conectores | Zona de perigo → "Desligar todos" → confirmar | todos desligados; vai para Conectores |
@@ -481,8 +455,8 @@ Um título com a pergunta, um texto com a consequência e dois botões: **Cancel
 | Tela | Ligação |
 |---|---|
 | **Cabeçalho** | o menu do perfil é a entrada; o botão de sol e lua troca o mesmo tema; o sino recebe a notificação de teste |
-| **Insights** | "Ver o uso por modelo" (Modelos) leva para lá; o teto da semana é o mesmo; o link "ajustar" de lá traz a Tetos |
-| **Início** | o widget de uso do plano usa o mesmo teto da semana |
+| **Insights** | "Ver o uso por modelo" (Modelos) leva para lá; a semana do plano é a mesma |
+| **Início** | o widget de uso do plano mostra a mesma semana do plano |
 | **Entregas** | "Adicionar" um conector e "Reexecutar" levam à entrega do pedido |
 | **Aprovações** | o que está como "Pede aprovação" em Permissões é o que faz uma execução parar lá; Aprovações traz links para cá |
 | **Finanças** | o botão "Reconectar" da faixa do extrato traz a Conectores; depois de reexecutar, a faixa de lá passa a "Extrato sincronizado" |
@@ -506,7 +480,7 @@ As duas rotas (`config` e `config/:sec`) compartilham um tour só. O motor pula 
 | Conectores | Conectores · Reexecutar o que tinha falhado (só depois de reconectar) · Ligados e Adicionar · Um conector · Ligar e desligar · Reconectar (só com um conector em erro) · Os tipos de conector |
 | Permissões | Permissões · A regra de ouro · A tabela de permissões · Exceções |
 | Modelos e roteamento | Modelos e roteamento · Modelo padrão · Roteador automático · Regras de roteamento · Nova regra · Ver o uso por modelo |
-| Tetos de uso | Tetos de uso · Teto por execução · Teto por dia · Teto por semana · Teto por rotina · Avisar em · Ao bater no teto |
+| Uso do plano | Uso do plano · A semana do plano · Avisar em |
 | Servidor local | Servidor local · A ponte é simulada · Estado da ponte · Reiniciar · Como ligar · Últimas linhas |
 | Zona de perigo | Zona de perigo · Pausar todas as rotinas · Desligar todos os conectores · Apagar o histórico de execuções · Exportar tudo |
 
@@ -518,9 +492,9 @@ Tudo acima descreve o protótipo, em que a ponte é simulada (o aviso do §11.1)
 
 | O quê | Como |
 | --- | --- |
-| Onde fica | `.lifeos/config.json` do cofre (vai junto com o cofre, no git): Geral (nome, tratamento, idioma, semana), Aparência (movimento), a tabela de Notificações, Modelos e Tetos. O fuso e o motor são da máquina: `config.json` da pasta de configuração da ponte (fora do cofre); as variáveis `LIFEOS_FUSO` e `LIFEOS_MOTOR` vencem o arquivo quando a ponte reinicia. O horário de silêncio fica em `.lifeos/preferencias.json`, chave `notificacoes.silencio`. As permissões e os conectores, em `.claude/settings.json` do cofre. O tema continua em `lifeos-tema`, no navegador. |
+| Onde fica | `.lifeos/config.json` do cofre (vai junto com o cofre, no git): Geral (nome, tratamento, idioma, semana), Aparência (movimento), a tabela de Notificações, Modelos e Uso do plano (seção `uso`). O fuso e o motor são da máquina: `config.json` da pasta de configuração da ponte (fora do cofre); as variáveis `LIFEOS_FUSO` e `LIFEOS_MOTOR` vencem o arquivo quando a ponte reinicia. O horário de silêncio fica em `.lifeos/preferencias.json`, chave `notificacoes.silencio`. As permissões e os conectores, em `.claude/settings.json` do cofre. O tema continua em `lifeos-tema`, no navegador. |
 | Arquivo quebrado | Um `.lifeos/config.json` que não dá para ler: as seções mostram os padrões, com um aviso, e gravar dá 409, sem tocar no arquivo. O mesmo para um `.claude/settings.json` quebrado, em Permissões e Conectores. |
-| Geral | Cada campo grava ao sair dele; **Salvar** grava os textos de uma vez. Fuso: São Paulo, Manaus, Recife, Rio Branco ou Lisboa (a API aceita qualquer nome IANA); vale na hora, o "hoje" do LifeOS passa a ser o dele e as rotinas são reagendadas. A semana vale para o teto da semana. Silêncio: os dois campos, ou nenhum (sem silêncio); a casca segura os avisos fora da aba nesse intervalo. A pasta é só leitura: trocar é na Zona de perigo. |
+| Geral | Cada campo grava ao sair dele; **Salvar** grava os textos de uma vez. Fuso: São Paulo, Manaus, Recife, Rio Branco ou Lisboa (a API aceita qualquer nome IANA); vale na hora, o "hoje" do LifeOS passa a ser o dele e as rotinas são reagendadas. Silêncio: os dois campos, ou nenhum (sem silêncio); a casca segura os avisos fora da aba nesse intervalo. A pasta é só leitura: trocar é na Zona de perigo. |
 | Aparência | O Movimento vale ao abrir o LifeOS (a fatia `config` de `GET /api/estado`), em qualquer navegador. |
 | Notificações | A tabela (`aprovacao`, `problema`, `teto`, `rotina`, `recomendacao`, `resumo`, cada um com "No LifeOS" e "Espelhar no celular") é gravada. **Enviar uma notificação de teste** é `POST /api/notificacoes/teste`: o "Aviso de teste" entra no sino (e abre Entregas). |
 | Conectores | `GET /api/conectores`: os servidores que o Claude viu no último `system/init` (as ferramentas `mcp__<servidor>__…`, menos as do próprio LifeOS) e os do `.mcp.json` do cofre. Cada linha: o nome, o tipo (oficial para os da conta do Claude; local ou API para os do `.mcp.json`), o estado (**conectado**, **desligado** ou **ainda não visto pelo Claude**), a origem, quantas ferramentas e o que ele permite (deduzido dos nomes das ferramentas). Não há OAuth do LifeOS, então **Adicionar** e **Reconectar** não existem: a faixa do topo manda ligar no claude.ai → Configurações → Conectores, e **Reler os conectores** (`POST /api/motor/conectores`) relê a lista sem mandar mensagem ao modelo. |
@@ -528,8 +502,8 @@ Tudo acima descreve o protótipo, em que a ponte é simulada (o aviso do §11.1)
 | Telegram | Pelo plugin de canais do próprio Claude Code: o LifeOS não tem integração com o Telegram. |
 | Permissões | A tabela é a lista de regras de `permissions` do `.claude/settings.json`: `allow` é **Livre**, `ask` é **Pede aprovação**, `deny` é **Bloqueado**, com a lixeira para tirar e **Uma regra nova** (o nome de uma ferramenta, como `mcp__claude_ai_Gmail__create_draft`, ou uma regra com caminho, como `Edit(/leituras/**)`). As proteções do LifeOS (`Bash`, a leitura de `.env*` e da configuração da ponte, a escrita em `.git/`, `.lixeira/`, `.lifeos/`, `.claude/`, `.mcp.json` e nos `CLAUDE.md`) aparecem como **sempre bloqueado** e não saem do `deny`. A ponte recusa (422, com o motivo) pôr em Livre o que pede aprovação sempre: publicar, pagar, as ferramentas que mudam o próprio LifeOS (regras, apps, skills), apagar por um conector, um curinga `mcp__…*`, um caminho protegido ou o shell. Uma regra fica numa lista só. |
 | Modelos | **Modelo padrão do chat** (Haiku, Sonnet, Opus, Fable; começa em Sonnet), o **Roteador** e as regras, cada uma com o alvo (uma skill, `/nome`, ou o id de uma rotina), o modelo e o esforço (o de quem disparou, baixo, médio, alto ou máximo). Com o roteador ligado, antes de cada execução vale a regra da rotina e, sem ela, a da skill; o modelo vai para a execução, nunca para a skill. Desligado, ou sem regra, vale o modelo de quem disparou. |
-| Tetos | Em **% do limite semanal do plano do Claude** (o mesmo número do `/usage`, que a ponte lê no Claude Code sem chamar o modelo): **Por execução** (padrão 3% da semana; a barra é a execução que mais usou na semana, ≈), **A semana inteira** (80%), **Ao chegar no teto** (**Pausar e avisar** ou **Só avisar**, o padrão), o **padrão de cada rotina** e o de cada rotina (10%, a soma do que ela usou na semana do plano) e, em "Enquanto não há histórico", o **limite de custo por execução** em US$ (padrão 1). Em cima, a semana do plano agora e quando reinicia (sem leitura, o motivo). Com **pausar**, a execução que começaria com a semana (ou a rotina) no teto não começa e vira entrega `problema` ("Não comecei: o teto de uso já foi usado"). O teto por execução vira o `maxBudgetUsd` pela média do histórico (soma do custo ÷ soma dos % medidos; a tela diz quanto vale 1%); sem histórico, vale o limite em US$; a que passa dele no meio vira `problema`. Chegar ao teto avisa uma vez por semana do plano, se "Teto de uso" estiver ligado no LifeOS em Notificações. Uma configuração antiga em US$ é migrada (os tetos em % vão para os padrões; pausar/avisar fica). Detalhes: arquitetura §22.3. |
+| Uso do plano | `GET/PUT /api/config/uso`. Em cima, a semana do plano agora, em % do limite (o mesmo número do `/usage`, que a ponte lê no Claude Code sem chamar o modelo), e quando reinicia (sem leitura, o motivo). Um único campo, **Avisar em** (`avisarEmPct`, padrão 80; 0 desliga): quando a semana passa disso, o sino avisa uma vez por semana do plano, se o aviso de uso do plano (chave `teto` em Notificações) estiver ligado no LifeOS. Não trava nada: não há teto. Um `config.json` antigo com `tetos` é lido sem erro (os campos antigos são ignorados; o `semanaPct` antigo vira o `avisarEmPct` se ainda não houver `uso`). Detalhes: arquitetura §22.3. |
 | Servidor local | `GET /api/servidor`, relido a cada 5 s: "Ponte no ar", o endereço (`http://127.0.0.1:<porta>`), o Claude Code (a versão e se há login, de `GET /api/motor`), a pasta, o **Motor**, a fila ("N rodando · N na fila · N esperando você"), até 2 execuções ao mesmo tempo, no ar desde e a versão. **Reindexar** (`POST /api/servidor/reindexar`) refaz o índice do cofre no lugar do Reiniciar. Trocar o motor (Claude Code ou simulado) pede confirmação, é `POST /api/servidor/motor`, vale para as próximas execuções e a página recarrega. Com o motor simulado, um aviso diz que é o modo de demonstração. **Como ligar** mostra `LIFEOS_PORTA=… LIFEOS_COFRE=… npm start`. As **Últimas linhas** são os pedidos recentes à API (método, caminho sem a query, status e tempo), nunca o token. |
 | Zona de perigo | **Pausar todas as rotinas** pausa cada rotina ligada (`POST /api/rotinas/:id/pausar`); religar é em Rotinas. **Desligar todos os conectores** desliga um a um e leva a Conectores. **Apagar os dados operacionais** (digite "apagar") apaga do banco da ponte as execuções, a Atividade, as aprovações, o índice das entregas, o sino e os números dos Insights; as notas, inclusive `entregas/`, ficam. **Voltar o cofre de demonstração ao início** (digite "recomeçar"). **Trocar o cofre** (digite "trocar"): outra pasta, vazia, com as suas notas ou com um cofre de demonstração novo; o de agora não é tocado. Essas três são `POST /api/servidor/perigo`, recusam (409) enquanto há execução rodando, na fila ou esperando você, e recarregam a página. **Levar tudo** copia o caminho da pasta: o cofre é uma pasta com git, e não há .zip. |
 
-**Limites com a ponte.** Da tabela de Notificações, só "No LifeOS" de "Teto de uso" muda o que acontece hoje: as outras chaves ficam gravadas, o sino recebe os avisos do mesmo jeito, e "Espelhar no celular" não manda nada, porque o LifeOS não tem conector de mensagens. O nome do sistema, o tratamento, o idioma e o modelo padrão do chat ficam gravados em `.lifeos/config.json`, mas nenhuma outra parte do LifeOS os lê ainda. Não existem, com a ponte, o teto por dia, as Exceções de Permissões, o número vermelho de conector com erro no menu nem o "Retomar" da Zona de perigo.
+**Limites com a ponte.** Da tabela de Notificações, só "No LifeOS" do aviso de uso do plano (`teto`) muda o que acontece hoje: as outras chaves ficam gravadas, o sino recebe os avisos do mesmo jeito, e "Espelhar no celular" não manda nada, porque o LifeOS não tem conector de mensagens. O nome do sistema, o tratamento, o idioma e o modelo padrão do chat ficam gravados em `.lifeos/config.json`, mas nenhuma outra parte do LifeOS os lê ainda. Não existem, com a ponte, as Exceções de Permissões, o número vermelho de conector com erro no menu nem o "Retomar" da Zona de perigo.

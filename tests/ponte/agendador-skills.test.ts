@@ -116,9 +116,9 @@ describe("rotas de skills", () => {
       quando: 'Use pela rotina das 08:30 nos dias úteis ou quando a pessoa perguntar "o que tem no e-mail?".',
       regras: ['Newsletters nunca viram "precisa de você".', "Enviar sempre pede aprovação."],
       arquivo: ".claude/skills/triagem-email/SKILL.md",
-      teto: 0.1,
       usos: 0,
     });
+    expect(skills[0]).not.toHaveProperty("teto");
     expect(skills[0].perms).toContainEqual({ con: "Gmail", acao: "Create draft", regra: "livre" });
     expect(skills[0].semanas).toHaveLength(12);
   });

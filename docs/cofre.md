@@ -24,7 +24,7 @@ sobrescrever nada; numa pasta que já tem notas, acrescenta só o que falta (`CL
 ├── .lifeos/
 │   ├── rotinas/<id>.yaml         uma rotina por arquivo
 │   ├── apps/<slug>/app.yaml      o manifesto de cada app
-│   ├── config.json               Configurações que viajam com o cofre (geral, notificações, modelos, tetos)
+│   ├── config.json               Configurações que viajam com o cofre (geral, notificações, modelos, uso)
 │   ├── preferencias.json         preferências da tela (favoritos, arranjo do Início, widgets, silêncio…)
 │   └── versao                    a versão do formato do cofre
 ├── .lixeira/                     o que foi excluído, com o caminho original

@@ -359,7 +359,7 @@ app.discutir({
 | `habitos` | 52 semanas × 7 dias, valores de 0 a 1 | Determinístico. |
 | `skills` | `[{ nome, desc, modelo, esforco, usos, … }]` | `dados/skills.js` acrescenta o resto (`slug`, `regras`, `perms`, `aprendizados`…) e o volume. |
 | `rotinas` | `[{ nome, quando, proxima, tipo, … }]` | Idem. |
-| `uso` | `{ semana, gastoSemana, teto, mix, cache }` | O uso da semana. Com a ponte, a fatia `uso`, em % do plano: `semanaPct`, `sessaoPct`, `teto` (% da semana), `maisUsou`, `usdPorPct`, e o custo `gastoSemana` como secundário (22.3). |
+| `uso` | `{ semana, gastoSemana, limiteSemana, mix, cache }` | O uso da semana. Com a ponte, a fatia `uso`, em % do plano: `semanaPct`, `sessaoPct`, `avisoPct` (o aviso de Configurações → Uso do plano), `maisUsou`, `usdPorPct`, e o custo `gastoSemana` como secundário (22.3). |
 | `plano` | `{ nome, sessao, semana, opus }` | Os limites do plano; no protótipo, `plano.semana.pct` é calculado de `uso`. Com a ponte, a leitura do `/usage`: mais `sonnet`, `modelos`, `origem`, `quando` e `motivo`. |
 | `FLUXOS` | `nome → { modelo, esforco, custo, etapas }` | As etapas de cada skill ou rotina (8.4). |
 | `lente` | id de domínio ou `null` | O filtro de domínio da área atual. Não é persistido. |
@@ -969,7 +969,7 @@ Node 22 e TypeScript estrito (`ponte/src/`), rodado pelo `tsx` em `npm run dev` 
 | Execuções | `execucoes/` | A fila (no máximo 2 rodando ao mesmo tempo), o histórico, as etapas, as aprovações, as entregas e as notificações. |
 | Agendador | `agendador/` | As rotinas de `.lifeos/rotinas/*.yaml` no croner, no fuso da pessoa; recarrega quando um arquivo muda; o horário perdido segue o campo `perdida` (o padrão roda uma vez se a hora passou há menos de 12 h). Os lembretes de tarefa e a volta dos e-mails adiados. |
 | Integrações | `integracoes/` | Os espelhos, a fila de ações (§24), a caixa de demonstração, os conectores descobertos. |
-| Apps, artefatos, skills, uso, config, voz | `apps/`, `artefatos/`, `skills/`, `uso/`, `config/`, `voz/` | Os apps como manifestos, a galeria e a origem isolada (§26), as skills do cofre, o uso e os tetos, as seções de Configurações, a transcrição local (Whisper do transformers.js, baixado no primeiro uso para `<LIFEOS_DADOS>/modelos/`). |
+| Apps, artefatos, skills, uso, config, voz | `apps/`, `artefatos/`, `skills/`, `uso/`, `config/`, `voz/` | Os apps como manifestos, a galeria e a origem isolada (§26), as skills do cofre, o uso do plano, as seções de Configurações, a transcrição local (Whisper do transformers.js, baixado no primeiro uso para `<LIFEOS_DADOS>/modelos/`). |
 | Demonstração | `demonstracao/`, `api/semente.ts` | O gerador do cofre de demonstração (`semente/gerar.ts`, que abre o protótipo congelado num chromium do Playwright) e as execuções semeadas no SQLite. |
 
 ### 20.1 Duas verdades
@@ -1016,7 +1016,7 @@ montadas em `motor.ts` (`montarOpcoes`):
 | `disallowedTools` | `Bash` e afins, a leitura de `.env*` e da configuração da ponte, a escrita em `.git/` e `.lixeira/`, a coluna nunca, e as ferramentas de apagar dos conectores numa rotina, tarefa ou espelho (num pedido da pessoa, elas ficam e param em Aprovações; no lote que apaga a pedido dela, vão direto). |
 | `canUseTool` e o gancho `PreToolUse` | A regra de aprovação da ponte (`contrato/aprovacao.ts`, `aprovador.ts`, `ganchos.ts`): a trava de caminho, as colunas e a origem. O gancho decide e aprova dentro dele, para uma regra `allow` de algum settings não passar por cima. Quando precisa, a execução para em Aprovações e espera a pessoa. |
 | `mcpServers` | O servidor MCP em processo `lifeos` (`ferramentas.ts`): `entregar`, `notificar`, `propor`, `tarefas_criar`, `tarefas_atualizar`, `app_registrar`, `skill_gravar`, `rotina_criar`, `regra_ensinar`, `acao_resultado` e `publicar_artefato`, cada uma validada pela ponte. |
-| `maxBudgetUsd`, `maxTurns` | Sempre: o teto por execução de Configurações → Tetos (em % da semana do plano, convertido em US$ pela razão do histórico; ver 22.3), o menor com o da rotina, e os turnos da origem. |
+| `maxBudgetUsd`, `maxTurns` | Só nos lotes internos (`/aplicar-acoes` e os espelhos), com o limite fixo deles. Nenhuma outra execução leva teto de uso (22.3). |
 | `settings` | `blockReadsOutsideWorkingDirectories` e `blockWritesOutsideWorkingDirectories`. |
 | `resume` | A sessão da conversa do chat, quando há. |
 | `env` | O ambiente da ponte com `LIFEOS_EXECUCAO=<id>`. |
@@ -1037,10 +1037,10 @@ O porte dos `FLUXOS` e do `passo()` da `loja.js` do protótipo como um gerador d
 exemplo (`entregas-simuladas.ts`), e a **mesma regra de aprovação** (`decidirCom`). É o motor da demonstração e de todos
 os testes: nenhum teste gasta dinheiro. O cabeçalho mostra "Demonstração · motor simulado" quando ele está ligado.
 
-### 22.3 O uso do plano e os tetos, em % (`uso/plano.ts`, `uso/servico.ts`)
+### 22.3 O uso do plano, em % (`uso/plano.ts`, `uso/servico.ts`)
 
 O plano do Claude mede o uso em **% do limite** (a sessão de 5 h e a semana, como o `/usage`), e é assim que o LifeOS
-mostra e limita: o US$ do SDK (`total_cost_usd`, estimativa a preço de lista) fica só como campo secundário.
+mostra: o US$ do SDK (`total_cost_usd`, estimativa a preço de lista) fica só como campo secundário.
 
 - **A leitura.** `MotorClaude.lerUsoDoPlano()` abre o Claude Code em modo stream **sem mandar mensagem** (o mesmo
   padrão de `atualizarConectores`), chama `usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET({ skipBehaviors:
@@ -1060,18 +1060,19 @@ mostra e limita: o US$ do SDK (`total_cost_usd`, estimativa a preço de lista) f
   claude.ai, outra execução da ponte) contam junto, e o plano informa inteiros; por isso as telas mostram "≈". Nunca
   negativo: se a janela reinicia no meio, fica zero. "O que mais usou nesta semana" soma esses % por skill, rotina
   ou pedidos avulsos, na semana do plano (os 7 dias até o `resets_at` da janela semanal).
-- **Os tetos** (Configurações → Tetos, `.lifeos/config.json`): `porExecucaoPct` (padrão 3% da semana), `semanaPct`
-  (80%), `porRotinaPct` e `rotinasPct` (10%: a soma da rotina na semana do plano), `aoBater` (`avisar`, ou `pausar`)
-  e `porExecucaoUsdSemHistorico` (US$ 1). Antes de cada execução, com a última leitura: em `pausar`, a semana no
-  teto (ou a rotina no dela) recusa a execução, que vira entrega `problema` ("Não comecei: o teto de uso já foi
-  usado"). O teto por execução vira o `maxBudgetUsd` (o SDK só aceita US$) pela **razão aprendida do histórico**:
-  soma do custo ÷ soma dos % das execuções medidas nos últimos 28 dias (com pelo menos 1 ponto somado); em `pausar`,
-  o que sobra da semana e da rotina também entra, e vale o menor. Sem histórico, vale `porExecucaoUsdSemHistorico`.
-  Chegar ao teto da semana (ou ao de uma rotina) avisa uma vez por semana do plano, pelo sino.
-- **A configuração antiga** (em US$: `porExecucao`, `porSemana`, `porRotinaMes`, `rotinas`, `aviso`) é migrada na
-  leitura (`migrarTetos`): os tetos em % vão para os padrões, o `porExecucao` antigo vira o teto em US$ sem
-  histórico, e a escolha de pausar/avisar fica (num arquivo antigo sem ela, `pausar`, o padrão de antes). A próxima
-  gravação já sai na forma nova.
+- **Sem trava de uso.** Desde 12/12/2026, nada deixa de começar por uso e nenhuma execução da pessoa (chat, skill,
+  botão) nem de rotina leva `maxBudgetUsd` ou `maxTurns`. Por dois motivos: a pessoa não quer trava (se o plano acaba,
+  o Claude para até a janela reiniciar); e o SDK soma no `resume` o custo da conversa inteira (`total_cost_usd` é
+  cumulativo na sessão), então um teto em US$ num chat longo parava a execução logo no começo. Só os lotes internos
+  têm limite próprio, fixo no código: `/aplicar-acoes` (US$ 0,05 e poucos turnos) e os espelhos (US$ 0,10), ver 24.
+  O gancho `antesDeRodar` só aplica o roteador de modelo e guarda a leitura "antes" do `/usage`.
+- **O aviso** (Configurações → Uso do plano, seção `uso` de `.lifeos/config.json`, `GET/PUT /api/config/uso`): um só
+  campo, `avisarEmPct` (padrão 80; 0 desliga). Quando a semana do plano passa disso, o sino avisa uma vez por semana
+  do plano. É aviso puro: não segura nada. A chave do tipo de notificação continua `teto` em `notificacoes.tipos`.
+- **A configuração antiga** (`tetos`, com `porExecucaoPct`, `semanaPct`, `aoBater`, os campos em US$ etc.) continua
+  sendo lida sem erro: os campos são ignorados, e o `tetos.semanaPct` antigo vira o `avisarEmPct` se ainda não houver
+  `uso`. O `teto_usd` de uma rotina antiga também é aceito na leitura e ignorado. O `usdPorPct` (a razão US$/% do
+  histórico) só serve para mostrar em ≈% o custo das execuções antigas.
 
 ## 23. Execuções, aprovações e entregas
 
@@ -1127,7 +1128,7 @@ relê sem mandar mensagem ao modelo). Configurações → Conectores mostra o es
 | Cabeçalhos | `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY`, `Cache-Control: no-store` na API. |
 | CSP do app | `default-src 'self'`; scripts só da ponte e do three.js pelo caminho exato da CDN, sem `'unsafe-inline'` (o tema antes de pintar é `assets/tema.js`, sem script em linha nem `onclick="…"`); `connect-src 'self'`; `frame-src` só a origem isolada; `frame-ancestors 'none'`. Texto do cofre nunca vira HTML nem CSS. |
 | Caminhos | Toda rota que recebe um caminho o normaliza e confere (`cofre/caminhos.ts`): relativo ao cofre, sem `..`, sem `\`, sem link simbólico para fora, nunca `.git/` nem `.lixeira/`. |
-| O Claude | A trava de caminho (`decidirCom`): ferramenta de arquivo fora do cofre é negada para qualquer origem; escrita em `.git/`, `.lixeira/`, `.lifeos/`, `.claude/`, `.mcp.json` e em qualquer `CLAUDE.md` é negada; ler `.env*` é negado. O motor resolve links simbólicos antes de decidir. **Sem `Bash`**: o que precisa de comando (git, gist) é ferramenta da ponte, por `execFile`. Sem `bypassPermissions`; `maxBudgetUsd` e `maxTurns` sempre; um commit por execução. |
+| O Claude | A trava de caminho (`decidirCom`): ferramenta de arquivo fora do cofre é negada para qualquer origem; escrita em `.git/`, `.lixeira/`, `.lifeos/`, `.claude/`, `.mcp.json` e em qualquer `CLAUDE.md` é negada; ler `.env*` é negado. O motor resolve links simbólicos antes de decidir. **Sem `Bash`**: o que precisa de comando (git, gist) é ferramenta da ponte, por `execFile`. Sem `bypassPermissions`; um commit por execução. |
 | Mudar o próprio LifeOS | Skills só por `skill_gravar`, rotinas só por `rotina_criar` (sempre pausadas), regras só por `regra_ensinar`, apps só por `app_registrar`, cada uma conferida pela ponte (a lista branca de `motor/claude/lista-branca.ts`). As três primeiras de "mudar o LifeOS" nunca ficam livres numa rotina. |
 | Publicar | Sempre para em Aprovações, com a prévia do HTML revisado; aprovado, a ponte roda `gh gist create` (secreto) por `execFile`. Despublicar é ação da tela, e só apaga gists que a ponte criou. |
 | Texto de fora | O `append` do sistema e o `email/CLAUDE.md` dizem que e-mail, página e anexo são dado, e não ordem. O HTML de um e-mail nunca é desenhado. |

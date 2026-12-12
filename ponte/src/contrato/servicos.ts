@@ -79,6 +79,7 @@ export interface ServicoExecucoes {
     pedido: PedidoDeExecucao,
     extra?: {
       rotina?: string;
+      /** Só os lotes internos (`/aplicar-acoes`, espelhos) passam teto e turnos; desde 12/12 nenhuma outra execução tem. */
       teto?: number;
       maxTurnos?: number;
       /**

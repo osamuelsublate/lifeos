@@ -43,10 +43,10 @@ As divergências que ainda restam estão na seção 8.3.
 | Limite | Campo | O que é |
 |---|---|---|
 | Sessão atual | `plano.sessao` (`pct`, `reinicia`) | A janela de **5 horas**. Reinicia sozinha. |
-| Semana, todos os modelos | `plano.semana` (`pct`, `reinicia`) | `pct` é calculado: `uso.gastoSemana / uso.teto`, arredondado. |
+| Semana, todos os modelos | `plano.semana` (`pct`, `reinicia`) | `pct` é calculado: `uso.gastoSemana / uso.limiteSemana`, arredondado. |
 | Semana do Opus | `plano.opus` (`pct`, `reinicia`) | O limite semanal só do Opus. |
 
-- `loja.uso` guarda o consumo da semana (`gastoSemana`), o teto da semana (`teto`, o mesmo 15), a mistura de modelos por número de execuções (`mix`) e a parte das leituras que veio do cache (`cache`).
+- `loja.uso` guarda o consumo da semana (`gastoSemana`), o limite da semana em unidades do protótipo (`limiteSemana`, o mesmo 15), a mistura de modelos por número de execuções (`mix`) e a parte das leituras que veio do cache (`cache`).
 - **Onde cada limite aparece**: a **semana** aparece na Visão geral e em Insights; a **sessão de 5 h** aparece na Visão geral ("sessão atual em N%"); os **três juntos** (sessão, semana, semana do Opus, cada um com a hora em que reinicia) aparecem no widget "Uso do plano" do Início, que leva para Insights. A tela de Insights em si não desenha a sessão nem a semana do Opus (ver seção 8).
 
 ### 0.2 O que é simulado no protótipo
@@ -56,7 +56,7 @@ No produto real, o servidor local lê os arquivos do LifeOS e dispara `claude -p
 - `loja.js` guarda as execuções em memória e avança cada uma **uma batida por segundo**: as etapas andam, os registros aparecem linha a linha, o uso e os tokens sobem em proporção.
 - Rodam **no máximo duas execuções ao mesmo tempo**; as outras ficam "na fila".
 - Skills, rotinas, permissões, aprendizados, históricos e números de uso são dados de exemplo (`dados/skills.js`, `dados/_volume.js`).
-- **Nada desta aba fica gravado ao recarregar a página**, com uma exceção (seção 7). Mudanças de permissão, teto, horário, modelo, chave ligada/pausada e recomendações valem enquanto a página está aberta.
+- **Nada desta aba fica gravado ao recarregar a página**, com uma exceção (seção 7). Mudanças de permissão, horário, modelo, chave ligada/pausada e recomendações valem enquanto a página está aberta.
 
 ---
 
@@ -153,7 +153,7 @@ No cabeçalho da caixa, **Ver toda a atividade** abre `#/atividade`.
 
 ### 2.6 As três regras dele (tipo A)
 
-Texto fixo: nunca age fora do LifeOS sem o seu ok; o resultado mora em Entregas; respeita o teto de uso de cada rotina.
+Texto fixo: nunca age fora do LifeOS sem o seu ok; o resultado mora em Entregas.
 
 ### 2.7 Uso da semana (tipo A)
 
@@ -277,7 +277,7 @@ Se o nome não existe: "A skill /nome não existe. Ela pode ter sido arquivada, 
 | **SKILL.md** (padrão) | — | "Como ela trabalha" (o pipeline) e o arquivo |
 | **Execuções** | execuções listadas | as vezes que ela rodou |
 | **Aprendizados** | quantos há | as mudanças que o Claude fez na skill |
-| **Configuração** | — | modelo (só informa), permissões, teto, zona de perigo |
+| **Configuração** | — | modelo (só informa), permissões, uso do plano, zona de perigo |
 
 A aba escolhida não fica no endereço: ao voltar para a página, ela abre em SKILL.md.
 
@@ -341,10 +341,10 @@ Quatro blocos:
 
    - **Como fazer**: escolha no seletor. A descrição ao lado muda e um aviso confirma ("<ação>: livre / pede aprovação / nunca").
    - Nota fixa: agir fora do LifeOS (enviar, criar, pagar) nunca fica "livre" por padrão. As regras gerais de cada conector ficam em Configurações (`#/config`).
-3. **Teto por execução** — "Parar se passar de": um campo numérico em **% da semana** (mínimo 0,1; passo 0,1). Uma barra mostra quanto do teto a skill usa em média, com a frase "Em média ela usa X do limite semanal por execução: N% do teto de Y." Ao mudar, um aviso confirma. Valor vazio ou zero é ignorado (fica o teto anterior).
+3. **Uso do plano** — só informa: "Em média ela usa X da semana do plano por execução." e "Sem teto: cada execução roda até o fim. Se o plano acabar, o Claude para até a janela reiniciar." Não há campo.
 4. **Zona de perigo** — **Pausar** (as rotinas que a usam param de disparar; nada é apagado) e **Arquivar** (sai da lista e vai para `.claude/skills/_arquivo/`). No protótipo isto é simulado: os dois só mostram o aviso "No protótipo a skill não é pausada/arquivada de verdade."
 
-Permissões e teto valem enquanto a página está aberta (não são gravados).
+As permissões valem enquanto a página está aberta (não são gravadas).
 
 #### Editar com o Claude (tipo B)
 
@@ -384,7 +384,6 @@ Igual ao da lista (seção 3.2): abre o chat com `/nome `.
 | Ver o que mudou num aprendizado | Clicar no texto ou na seta | Antes e depois no arquivo. |
 | Desfazer um aprendizado | **Desfazer** (e **Refazer**) | A regra sai (ou volta). |
 | Mudar uma permissão | Aba **Configuração** → seletor | Livre, Pede aprovação ou Nunca. |
-| Mudar o teto por execução | Aba **Configuração** → campo em % | Novo teto. |
 | Pedir uma mudança na skill | **Editar com o Claude** → texto → "Pedir ao Claude" | Execução avulsa; abre a entrega. |
 | Ver quem define o modelo | Lateral "Quem dispara" ou aba Configuração | As rotinas e o modelo de cada uma. |
 
@@ -396,7 +395,7 @@ Igual ao da lista (seção 3.2): abre o chat com `/nome `.
 
 Uma rotina é **uma skill agendada**: o agendador do computador (cron) chama `claude -p` na hora marcada, sem você pedir. Cada disparo vira uma execução em Atividade, e o resultado chega em Entregas. Com o computador desligado, a rotina roda quando ele voltar.
 
-Uma rotina guarda: o **horário**, a **skill** que chama, o **modelo** (é a rotina que define o modelo, não a skill), o **teto de uso**, as **permissões** (o que faz livre, o que pede aprovação, o que nunca faz) e **por onde avisa**.
+Uma rotina guarda: o **horário**, a **skill** que chama, o **modelo** (é a rotina que define o modelo, não a skill), as **permissões** (o que faz livre, o que pede aprovação, o que nunca faz) e **por onde avisa**.
 
 Dois tipos: **ativa** (faz algo por você) e **passiva** (só vigia e avisa).
 
@@ -418,10 +417,10 @@ A escolha fica lembrada enquanto o app está aberto (volta para Lista ao recarre
 
 - a **chave** liga/pausa;
 - o **nome** (abre `#/rotinas/<id>`);
-- etiquetas: o **tipo** (ativa ou passiva); **pausada**; **teto a N%** (quando o uso passa de 80% do teto); **pede aprovação** (passe o mouse para ver antes de quê ela para);
+- etiquetas: o **tipo** (ativa ou passiva); **pausada**; **pede aprovação** (passe o mouse para ver antes de quê ela para);
 - a **descrição**;
 - o **horário** em português ("todo dia às 07:00"), o **cron**, a **próxima** vez (ou "não vai rodar", se pausada) e o **modelo**;
-- à direita: as **bolinhas das últimas 7 execuções** (a mais recente à direita; verde concluída, vermelha falhou, roxa aguardando você, âmbar rodando, vazada na fila ou cancelada) e o **uso no mês** contra o teto, com uma barra (âmbar a partir de 80%).
+- à direita: as **bolinhas das últimas 7 execuções** (a mais recente à direita; verde concluída, vermelha falhou, roxa aguardando você, âmbar rodando, vazada na fila ou cancelada) e o **uso no mês** (% do limite semanal), só como informação.
 
 Rotina pausada aparece esmaecida.
 
@@ -441,7 +440,7 @@ Rotina pausada aparece esmaecida.
 
 #### Nova rotina (tipo B)
 
-- **Como fazer**: clique em **Nova rotina**. Abre a janela com o campo **O que deve acontecer, e quando?**, três ideias prontas (clicar preenche) e a nota: o Claude escolhe o horário (cron), escreve a definição e registra no agendador; **a rotina nasce pausada, com um teto de uso do plano**, e você liga quando quiser.
+- **Como fazer**: clique em **Nova rotina**. Abre a janela com o campo **O que deve acontecer, e quando?**, três ideias prontas (clicar preenche) e a nota: o Claude escolhe o horário (cron), escreve a definição e registra no agendador; **a rotina nasce pausada**, e você liga quando quiser.
 - **Criar com o Claude** cria uma execução `/criar-rotina <texto>` (modelo Sonnet), avisa "O Claude está montando a rotina. Aviso quando estiver pronto." e abre `#/entregas/<id>`.
 - Fecham sem criar: Esc, ×, Cancelar, clique fora. Campo vazio não envia.
 - No protótipo isto é simulado: a rotina nova **não entra na lista**.
@@ -458,9 +457,9 @@ O nome abre a rotina. Sem nada: "Nada marcado para hoje."
 
 #### Uso do plano pelas rotinas no mês (tipo A)
 
-- O uso somado das **rotinas ligadas** contra a soma dos tetos delas, com uma barra: "X% de Y% em tetos das N rotinas ligadas". Rotina pausada não usa o plano e fica fora da conta.
+- O uso somado das **rotinas ligadas** no mês, em % do limite semanal. Rotina pausada não usa o plano e fica fora da conta.
 - Qual rotina responde pela maior parte do uso (com link).
-- Um aviso para cada rotina a **80% ou mais** do teto: "<nome> está a N% do teto. Se bater, ela pausa sozinha."
+- É só informação: nenhuma rotina tem teto.
 
 #### Como funcionam
 
@@ -475,7 +474,7 @@ Se o id não existe: "Essa rotina não existe. Ela pode ter sido apagada, ou o e
 1. **Topo**: o estado (**Ligada** ou **Pausada**), o nome, a descrição, e os botões **Pausar** (ou **Retomar**) e **Rodar agora**.
 2. **Faixa de resumo**: Quando, Próxima, Última, Roda, **Modelo**, Tipo.
 3. **Coluna principal**: **Horário**, **a definição** (o arquivo), **Histórico**.
-4. **Coluna lateral**: **Teto de uso**, **Faz sem perguntar / Pede o seu ok / Nunca faz**, **Avisa por**.
+4. **Coluna lateral**: **Uso do plano**, **Faz sem perguntar / Pede o seu ok / Nunca faz**, **Avisa por**.
 
 #### A faixa de resumo
 
@@ -525,7 +524,6 @@ O arquivo `rotinas/<id>.yml`, só leitura, com números de linha. **Copiar** lev
 | identificação | `nome`, `tipo`, `ligada` |
 | `quando` | `cron` (com a frase em comentário), `fuso`, `se_perder_a_hora: rodar ao ligar` |
 | `roda` | `skill`, `modelo`, `comando` (o `claude -p "/<skill>" --model <modelo> --output-format stream-json` que o agendador executa) |
-| `limites` | `teto_mes: N% do plano` (o teto como fração do limite do plano, calculada a partir de `loja.uso.teto`), `tempo_max: 5m`, `ao_bater_o_teto: pausar e avisar` |
 | `permissoes` | `livre`, `aprovacao`, `nunca` |
 | `avisar` | por onde ela avisa |
 
@@ -535,11 +533,11 @@ O arquivo `rotinas/<id>.yml`, só leitura, com números de linha. **Copiar** lev
 - **Execuções recentes** (as disparadas pela rotina): estado, título e `#id` (abre `#/atividade/<id>`), data e hora, etiquetas ("aguarda você: …", "falhou em …", ou uma nota do resultado), o uso (% da semana) e a duração.
 - **Execuções arquivadas** (até 6): sem link, com "arquivada"; as canceladas mostram "cancelada: computador desligado".
 
-#### Teto de uso (tipo A)
+#### Uso do plano (tipo A)
 
-- Mostra quanto a rotina já usou no mês contra o teto, com uma barra (âmbar a partir de 80%) e a frase "Se bater no teto, ela pausa e te avisa."
-- **Ajustar**: os botões **−** e **+**. O passo depende do tamanho do teto (cerca de 1,7, 3,3 ou 6,7 pontos percentuais do limite semanal). O teto não desce abaixo de um passo.
-- A definição acompanha a mudança.
+- Mostra quanto a rotina já usou do limite semanal no mês e, com a ponte, quanto a última execução usou (≈% da semana).
+- É só informação: "Sem teto: cada execução roda até o fim." O único aviso é o do sino, quando a semana do plano passa
+  do ponto escolhido em Configurações → Uso do plano.
 
 #### O que faz livre, o que pede aprovação, o que nunca faz (tipos A e C)
 
@@ -579,7 +577,6 @@ O mesmo da chave da lista. O estado no topo, a faixa de resumo ("Próxima: pausa
 | Trocar o modelo | Seletor **Modelo** no resumo | A rotina passa a rodar com ele. |
 | Mudar o horário | Bloco **Horário**: frequência, dia, hora ou intervalo | Cron reescrito; nova "próxima". |
 | Copiar a definição | **Copiar** | O YAML vai para a área de transferência. |
-| Ajustar o teto | **−** e **+** em "Teto de uso" | Novo teto. |
 | Rodar fora do horário | **Rodar agora** | Execução nova, com o modelo da rotina; abre a entrega. |
 | Ver uma execução | Clicar numa linha recente do Histórico | `#/atividade/<id>` |
 | Abrir a skill da rotina | Clicar em "Roda" | `#/skills/<nome>` |
@@ -765,7 +762,6 @@ Os arquivos da memória que a execução escreveu. Enquanto não há nenhum: "Ne
 |---|---|
 | Tokens | em milhares (ex.: 6,9K) |
 | Uso do plano | "N% da semana" |
-| Teto | o teto desta execução, em % da semana |
 
 ### 5.5 Resumo de Atividade
 
@@ -791,9 +787,9 @@ Os arquivos da memória que a execução escreveu. Enquanto não há nenhum: "Ne
 
 ### 6.1 O que é e para que serve
 
-Mostra quanto o Claude trabalhou, **quanto do plano usou** e onde dá para usar menos. Todo consumo aparece em **% do limite semanal do plano** (seção 0.1), nunca em dinheiro. Abra uma vez por semana, ou quando um teto estiver perto de estourar.
+Mostra quanto o Claude trabalhou, **quanto do plano usou** e onde dá para usar menos. Todo consumo aparece em **% do limite semanal do plano** (seção 0.1), nunca em dinheiro. Abra uma vez por semana, ou quando o sino avisar que a semana do plano passou do ponto escolhido.
 
-Como chegar: a faixa interna, o cartão Insights da Visão geral, o menu do perfil → **Uso do plano**, o widget "Uso do plano" do Início, as notificações de teto e de sugestão, e "Ver o uso por modelo" em Configurações.
+Como chegar: a faixa interna, o cartão Insights da Visão geral, o menu do perfil → **Uso do plano**, o widget "Uso do plano" do Início, as notificações de uso do plano e de sugestão, e "Ver o uso por modelo" em Configurações.
 
 ### 6.2 Anatomia da tela
 
@@ -801,13 +797,13 @@ Como chegar: a faixa interna, o cartão Insights da Visão geral, o menu do perf
 2. **O resumo em uma frase**.
 3. **Cinco cartões** de números.
 4. **Coluna principal**: **Uso do plano por dia**, **Recomendações do Claude**, **Execuções por skill e rotina**, **Execuções que mais usaram o plano**.
-5. **Coluna lateral**: **Tetos**, **Modelos**, **Quando o Claude trabalha**, **Cache**.
+5. **Coluna lateral**: **Modelos**, **Quando o Claude trabalha**, **Cache**.
 
 ### 6.3 Período (tipo A)
 
 **7 dias** (padrão), **30 dias** ou **Mês** (do dia 1 até hoje). Mudam junto: o resumo, os cartões, o gráfico por dia, as execuções por skill e rotina e os modelos. A escolha fica lembrada enquanto o app está aberto.
 
-Não mudam com o período: os tetos, "Quando o Claude trabalha", o cache, as recomendações e as execuções que mais usaram o plano.
+Não mudam com o período: "Quando o Claude trabalha", o cache, as recomendações e as execuções que mais usaram o plano.
 
 ### 6.4 O resumo em uma frase (tipos A e C)
 
@@ -841,17 +837,7 @@ Bloco **Modelos**, na lateral: uma barra dividida e a legenda com a **parte de c
 - **Execuções por skill e rotina**: uma linha por skill, rotina ou "pedidos avulsos", ordenada por número de execuções. Mostra a barra, o número e, à direita, o **uso** em % (some no celular). O nome leva para a lista de Skills, de Rotinas ou para a Atividade. Rodar muito e usar pouco é normal; o contrário merece atenção.
 - **Execuções que mais usaram o plano**: as **5 execuções** de maior uso, com o estado, o título (abre `#/atividade/<id>`), o `#id`, quando foi, os tokens, o modelo e o uso. **ver toda a atividade** abre a lista.
 
-### 6.9 Tetos (tipos A e C)
-
-Uma linha por teto, com "usado de teto" e uma barra:
-
-- **Esta semana** (o limite semanal inteiro; acompanha o uso real da semana);
-- **Hoje**;
-- os tetos **mensais** de rotinas e skills.
-
-A partir de **80%** a linha fica em destaque. **ajustar** abre `#/config/tetos`; cada nome leva para onde aquele teto é definido (Configurações, Rotinas ou Skills). Ao bater num teto, o Claude para e avisa em vez de continuar consumindo o plano.
-
-### 6.10 Sugestões de economia: Recomendações do Claude (tipos B e C)
+### 6.9 Sugestões de economia: Recomendações do Claude (tipos B e C)
 
 - **O que é**: o Claude revê o próprio uso e propõe mudanças para usar menos do plano.
 - Duas abas: **N abertas** e **N fechadas**.
@@ -867,15 +853,15 @@ A partir de **80%** a linha fica em destaque. **ajustar** abre `#/config/tetos`;
 - **Estados vazios**: "Nada a recomendar. O Claude revê o uso toda segunda e avisa quando achar onde economizar." e "Nenhuma fechada ainda."
 - No protótipo isto é simulado: as recomendações são fixas, aplicar não altera a rotina nem a skill, e o estado delas vale enquanto o app está aberto.
 
-### 6.11 Quando o Claude trabalha (tipos A e C)
+### 6.10 Quando o Claude trabalha (tipos A e C)
 
 Um mapa de calor: 7 linhas (segunda a domingo) por 24 colunas (as horas). Quanto mais forte o quadradinho, mais execuções naquela hora. Passe o mouse para ver o dia e a hora. As colunas cheias são as rotinas; o miolo do dia são os seus pedidos.
 
-### 6.12 Cache (tipo A)
+### 6.11 Cache (tipo A)
 
 A parte das leituras que veio do cache, com uma barra. O contexto que se repete (o `CLAUDE.md`, as regras das áreas) consome 10% do normal quando vem do cache.
 
-### 6.13 Resumo de Insights
+### 6.12 Resumo de Insights
 
 | Ação | Como fazer | Resultado |
 |---|---|---|
@@ -884,7 +870,6 @@ A parte das leituras que veio do cache, com uma barra. O contexto que se repete 
 | Aplicar uma economia | **Aplicar** | Execução que faz a mudança; a recomendação fecha. |
 | Dispensar uma economia | **Dispensar** | A recomendação fecha. |
 | Voltar atrás | Aba "fechadas" → **Desfazer** ou **Reabrir** | Volta para "abertas". |
-| Ajustar os tetos | **ajustar** | `#/config/tetos` |
 | Abrir uma das execuções que mais usaram o plano | Clicar no título | `#/atividade/<id>` |
 | Ver quem mais usa | "Execuções por skill e rotina" | Lista ordenada, com o uso de cada um. |
 
@@ -898,7 +883,7 @@ A parte das leituras que veio do cache, com uma barra. O contexto que se repete 
 |---|---|---|
 | Primeiros passos "pipeline" (abrir uma execução) e "aprovar" (aprovar numa execução) | `localStorage`, chave `lifeos-passos` | Entre visitas |
 | Lista ou Semana (Rotinas); período e estado das recomendações (Insights) | variáveis do módulo | Enquanto o app está aberto |
-| Chave ligada/pausada, horário, modelo e teto de uma rotina; permissões e teto de uma skill | os objetos da loja, em memória | Enquanto o app está aberto |
+| Chave ligada/pausada, horário e modelo de uma rotina; permissões de uma skill | os objetos da loja, em memória | Enquanto o app está aberto |
 | Busca, ordem, filtros, aba da skill, aprendizados desfeitos, etapas abertas | estado da tela | Até sair da tela |
 
 A aba Claude **não grava mais nada** no navegador. O chat minimizado (`lifeos-chat-min`) é da casca.
@@ -941,7 +926,7 @@ O chat leva a **tela atual** como contexto (a etiqueta à esquerda da barra; o �
 | Início: widget "Uso do plano" | `#/insights` |
 | Início: primeiro passo "pipeline" | `#/atividade/<id>` da execução em andamento |
 | Menu do perfil → Uso do plano | `#/insights` |
-| Notificações de teto e de sugestão | `#/insights` |
+| Notificações de uso do plano e de sugestão | `#/insights` |
 | Configurações → Modelos ("Ver o uso por modelo") | `#/insights` |
 | Memória (texto que cita "execução #id"; a tela da triagem cita a rotina e a skill) | `#/atividade/<id>`, `#/rotinas`, `#/skills/<nome>` |
 
@@ -955,27 +940,22 @@ O chat leva a **tela atual** como contexto (a etiqueta à esquerda da barra; o �
 | Arquivos da memória de uma skill | `#/memoria` |
 | "memória" no resumo dos Insights | `#/memoria/historico` |
 | Permissões gerais (aba Configuração da skill) | `#/config` |
-| "ajustar" nos Tetos | `#/config/tetos` |
 | Parada de aprovação | a mesma pendência em `#/aprovacoes` |
 
 ### 8.3 Divergências que ainda restam entre o código e as regras do produto
 
-Já corrigidos no código (e descritos acima como estão hoje): a parada de aprovação só para execuções de rotina ou de tarefa delegada; "Rodar agora" usa o modelo da rotina; trocar o modelo redesenha a definição; a definição mostra `teto_mes: N% do plano`; o "Fluxo" de um pedido avulso não tem link; os textos "Você, pelo chat flutuante", "teto de uso de cada rotina", "etapas, registros e uso do plano" e "Execuções que mais usaram o plano".
+Já corrigidos no código (e descritos acima como estão hoje): a parada de aprovação só para execuções de rotina ou de tarefa delegada; "Rodar agora" usa o modelo da rotina; trocar o modelo redesenha a definição; o "Fluxo" de um pedido avulso não tem link; os textos "Você, pelo chat flutuante", "etapas, registros e uso do plano" e "Execuções que mais usaram o plano".
 
 O que continua no protótipo:
 
 1. **Insights não mostra a sessão de 5 h nem a semana do Opus.** Esses limites só aparecem no widget "Uso do plano" do Início (a sessão, também na Visão geral).
-2. **A soma dos tetos das rotinas ainda pode passar de 100%.** "Uso do plano pelas rotinas no mês" agora conta só as rotinas ligadas, mas continua somando tetos mensais e mostrando como % do limite do plano (com os dados de exemplo aparece "160% de 272%").
-3. **"novembro" fixo** no teto da página da rotina (`rotinas.js`) e no nome do período "Mês" dos Insights (`insights.js`).
-4. **Restos do modelo por skill.** `skills.js` ainda tem as listas `MODELOS` e `ESFORCOS` e os tratadores de `#sk-cmodelo` e `#sk-cesforco`, sem elemento na tela; `loja.skills` ainda guarda `modelo` e `esforco`.
-5. **Os tetos dos Insights são fixos** e não acompanham o que você muda em Configurações → Tetos (só "Esta semana" é calculado).
-6. **O gráfico e a mistura de modelos dos Insights não têm o Fable**, que o seletor de modelo da rotina oferece.
-7. **O "Teto" da página de uma execução** é calculado da própria execução, sem ligação com o teto da skill ou da rotina.
+2. **"novembro" fixo** no nome do período "Mês" dos Insights (`insights.js`).
+3. **Restos do modelo por skill.** `skills.js` ainda tem as listas `MODELOS` e `ESFORCOS` e os tratadores de `#sk-cmodelo` e `#sk-cesforco`, sem elemento na tela; `loja.skills` ainda guarda `modelo` e `esforco`.
+4. **O gráfico e a mistura de modelos dos Insights não têm o Fable**, que o seletor de modelo da rotina oferece.
 
-Com a ponte, os itens 1, 5, 6 e 7 não valem (Insights mostra os três limites do plano, os tetos de Configurações → Tetos
-e o Fable; o teto da execução é o que ela levou). O que é limite com a ponte: uma rotina só roda com a ponte ligada (o
-horário perdido há mais de 12 h não roda); arquivar uma skill ainda não é pela tela; e o uso aparece em **custo
-estimado (US$)**, não em % do plano, a não ser quando o Claude Code manda o aviso de limite (ver seção 9).
+Com a ponte, os itens 1 e 4 não valem (Insights mostra os três limites do plano e o Fable). O que é limite com a
+ponte: uma rotina só roda com a ponte ligada (o horário perdido há mais de 12 h não roda); arquivar uma skill ainda não
+é pela tela; e o uso aparece em **custo estimado (US$)**, não em % do plano, a não ser quando o Claude Code manda o aviso de limite (ver seção 9).
 
 ## 9. Com a ponte (o produto)
 
@@ -991,7 +971,7 @@ recusar.
 |---|---|
 | O uso de cada execução | Em ≈% da semana do plano: a diferença do `/usage` antes e depois dela (aproximado: outras sessões do Claude no mesmo período contam junto). Uma execução sem medida (o motor simulado, as antigas) mostra o custo convertido pela média do histórico, também com "≈", ou "—". O custo (`total_cost_usd`, estimativa a preço de lista, não cobrança) fica só no `title`, nunca como número principal. |
 | As janelas do plano | A sessão de 5 h, a semana e as semanas por modelo (Opus, Sonnet e as que o servidor manda, como a Fable), com quando reiniciam: a leitura do `/usage` que a ponte faz no Claude Code sem chamar o modelo (arquitetura §22.3). Sem leitura, "sem leitura ainda" com o motivo; um SDK sem o método volta ao `rate_limit_event`. |
-| Os tetos | Em `.lifeos/config.json` (Configurações → Tetos), em % da semana do plano: por execução (padrão 3%), a semana (80%, pausar ou só avisar) e por rotina (10%). Com `pausar`, a execução que começaria com a semana (ou a rotina) no teto não abre e vira uma entrega **Problema**; a que abre leva o teto por execução convertido em US$ (`maxBudgetUsd`) pela média do histórico, e a que estoura vira Problema com o motivo. O aviso sai uma vez por semana do plano, pelo sino. |
+| Sem teto | Desde 12/12/2026 não há trava de uso: nenhuma execução leva teto em US$ nem limite de turnos (só os lotes internos de manutenção) e nada deixa de começar por uso. Se o plano acaba, o Claude para até a janela reiniciar. O único aviso é o do sino, uma vez por semana do plano, quando a semana passa do ponto de Configurações → Uso do plano (`avisarEmPct`, padrão 80%; 0 desliga). Por quê: arquitetura §22.3. |
 | O roteador de modelos | As regras de Configurações → Modelos (por rotina ou por skill) trocam o modelo na hora de rodar; o modelo vai para a execução, nunca para a skill. |
 | A fatia e a rota | A fatia `uso` de `GET /api/estado` (e o SSE `muda` com `recurso: "uso"`) vai para `loja.uso` e `loja.plano`; `GET /api/uso?periodo=7\|30\|mes` traz os agregados de Insights. |
 
@@ -1020,13 +1000,13 @@ recusar.
 
 | O quê | Como |
 |---|---|
-| Onde ficam | `<cofre>/.lifeos/rotinas/<id>.yaml` (o arquivo é a fonte da verdade): `nome`, `skill` (o prompt), `quando` (`frequencia`: diaria, dias_uteis, semanal, mensal, horas ou manual, com `hora`, `dias`…), `modelo`, `teto_usd` (por execução), `livre`, `aprovacao`, `nunca`, `avisa`, `ligada`, `perdida` (`rodar` ou `pular`). O `cron` é derivado de `quando`; `manual` ("Só quando eu pedir") não tem horário. |
+| Onde ficam | `<cofre>/.lifeos/rotinas/<id>.yaml` (o arquivo é a fonte da verdade): `nome`, `skill` (o prompt), `quando` (`frequencia`: diaria, dias_uteis, semanal, mensal, horas ou manual, com `hora`, `dias`…), `modelo`, `livre`, `aprovacao`, `nunca`, `avisa`, `ligada`, `perdida` (`rodar` ou `pular`). O `cron` é derivado de `quando`; `manual` ("Só quando eu pedir") não tem horário. Um `teto_usd` de uma rotina antiga é aceito na leitura e ignorado. |
 | Ler | A fatia `rotinas` e `GET /api/rotinas` (com o aviso "O LifeOS precisa estar ligado para a rotina rodar."); `GET /api/rotinas/:id` traz o histórico (as 20 últimas passagens). |
-| O agendador | Da própria ponte: agenda cada rotina ligada no fuso do usuário e, na hora, abre a execução com `origem: "rotina"`, o modelo e o teto da rotina, 40 turnos no máximo e as colunas dela. Relê sozinho quando um arquivo de rotina muda. Com a ponte desligada, nada roda: na volta, o horário perdido roda uma vez se a rotina diz `perdida: rodar` e ele foi há menos de 12 h. Se a execução não abre, o sino avisa "<rotina> não rodou: …". |
-| Mudar (tipo A) | `PUT /api/rotinas/:id` com os campos da tela (`ag` vira `quando`, `teto`, `modelo`, `livre`, `aprovacao`, `nunca`) e `POST /api/rotinas/:id/ligar` ou `/pausar`. O arquivo muda, e a próxima vez é recalculada. |
-| Teto de uso | O `teto_usd` por execução do arquivo da rotina, mostrado em ≈% da semana pela média do histórico (o US$ ao lado, que é o que o Claude Code aceita); a rotina fica em destaque quando a última execução passou de 80% dele. O teto da rotina na semana do plano (em %) é o de Configurações → Tetos. |
+| O agendador | Da própria ponte: agenda cada rotina ligada no fuso do usuário e, na hora, abre a execução com `origem: "rotina"`, o modelo e as colunas da rotina, sem teto nem limite de turnos. Relê sozinho quando um arquivo de rotina muda. Com a ponte desligada, nada roda: na volta, o horário perdido roda uma vez se a rotina diz `perdida: rodar` e ele foi há menos de 12 h. Se a execução não abre, o sino avisa "<rotina> não rodou: …". |
+| Mudar (tipo A) | `PUT /api/rotinas/:id` com os campos da tela (`ag` vira `quando`, `modelo`, `livre`, `aprovacao`, `nunca`) e `POST /api/rotinas/:id/ligar` ou `/pausar`. O arquivo muda, e a próxima vez é recalculada. |
+| Uso do plano | Só informação: o que a rotina usou no mês e o que a última execução usou, em ≈% da semana pela média do histórico. A rotina não tem teto. |
 | Rodar agora | `POST /api/rotinas/:id/rodar`: uma execução com `origem: rotina` (tipo C, e não B): o que ela quiser fazer fora do LifeOS **para em Aprovações**, como no horário. |
-| Nova rotina (tipo B) | `/criar-rotina <frase>` (Sonnet). O Claude cria por `mcp__lifeos__rotina_criar`, que grava a rotina **sempre pausada** (`ligada: false`), recusa `Bash` em qualquer coluna, aceita em `livre` só a lista branca e um `teto_usd` até US$ 2. Você liga quando quiser. |
+| Nova rotina (tipo B) | `/criar-rotina <frase>` (Sonnet). O Claude cria por `mcp__lifeos__rotina_criar`, que grava a rotina **sempre pausada** (`ligada: false`), recusa `Bash` em qualquer coluna, aceita em `livre` só a lista branca e não tem campo de teto. Você liga quando quiser. |
 
 ### 9.5 Atividade
 
@@ -1034,13 +1014,13 @@ recusar.
 |---|---|
 | A lista | As execuções da loja (as 100 mais recentes), com quem disparou e o ≈% da semana que cada uma usou; os filtros também perguntam à ponte (`GET /api/execucoes?skill=&rotina=&estado=&q=`) pelas mais antigas. As de manutenção (`/aplicar-acoes`, `/espelhar-*`) ficam recolhidas num filtro à parte. |
 | Uma execução | As etapas andam ao vivo pelo SSE; a parada de aprovação, o cancelar e o rodar de novo são os da Parte 7 do documento 06. |
-| Comando equivalente | `GET /api/execucoes/:id/comando`: o `claude -p "…" --model … --max-budget-usd … --max-turns …` com o teto e o limite de turnos que valeram para esta execução. A ponte roda isto pelo Agent SDK, não pelo terminal. |
-| Uso | Os tokens, o ≈% da semana e da sessão de 5 h que ela usou, o custo estimado (secundário) e o teto (o que a execução levou como `--max-budget-usd`, em ≈%). |
+| Comando equivalente | `GET /api/execucoes/:id/comando`: o `claude -p "…" --model …` que faria o mesmo no terminal, sem `--max-budget-usd` nem `--max-turns` (só os lotes internos têm; fora deles, `teto` e `maxTurnos` vêm `null`). A ponte roda isto pelo Agent SDK, não pelo terminal. |
+| Uso | Os tokens, o ≈% da semana e da sessão de 5 h que ela usou, e o custo estimado (secundário). |
 
 ### 9.6 Insights (`#/insights`)
 
 | O quê | Como |
 |---|---|
 | Os dados | `GET /api/uso?periodo=7\|30\|mes`, somado por dia no fuso do usuário, das tabelas `execucoes` e `aprovacoes` do SQLite. |
-| O que muda do protótipo | Tudo em % do plano (≈ % da semana, com o custo estimado só no `title`). O uso do plano por dia empilhado por modelo (Haiku, Sonnet, Opus e Fable, pelo `modelUsage`, que inclui os subagentes); a comparação com o período anterior; os tetos reais (a semana, a maior execução da semana e o mês de cada rotina); os **Limites do plano** (sessão, semana, semana do Opus) só com o aviso de limite; o cache pelo `cache_read_input_tokens` e `cache_creation_input_tokens`. |
+| O que muda do protótipo | Tudo em % do plano (≈ % da semana, com o custo estimado só no `title`). O uso do plano por dia empilhado por modelo (Haiku, Sonnet, Opus e Fable, pelo `modelUsage`, que inclui os subagentes); a comparação com o período anterior; os **Limites do plano** (sessão, semana, semana do Opus) só com o aviso de limite e "O que mais usou nesta semana", sem seção de tetos; o cache pelo `cache_read_input_tokens` e `cache_creation_input_tokens`. |
 | Recomendações (tipo B) | "Pedir recomendações" é um pedido avulso no Haiku com os agregados do período no texto; o resultado chega em Entregas e nada muda sozinho. |

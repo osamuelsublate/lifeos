@@ -50,7 +50,6 @@ export interface SkillNaTela {
   perms: Permissao[];
   ferramentas: string[];
   custoMedio: number;
-  teto: number;
   criada: string;
   semanas: number[];
   ultima: ExecucaoDaSkill | null;
@@ -68,8 +67,6 @@ export interface PaginaDaSkill extends SkillNaTela {
   aprendizados: Aprendizado[];
 }
 
-/** Teto por execução quando nenhuma rotina diz outro (o mesmo padrão do protótipo). */
-const TETO_PADRAO = 0.2;
 const SEMANA_MS = 7 * 864e5;
 const MESES = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
 
@@ -162,7 +159,6 @@ export class ServicoDeSkills {
       perms: a.perms,
       ferramentas: a.ferramentas,
       custoMedio: comCusto.length ? +(comCusto.reduce((n, e) => n + e.custo, 0) / comCusto.length).toFixed(4) : 0,
-      teto: rotinas.length ? Math.max(...rotinas.map((r) => r.teto)) : TETO_PADRAO,
       criada: dataCurta(s.mtime, this.ctx.config.fuso),
       semanas,
       ultima: execucoes[0] ?? null,

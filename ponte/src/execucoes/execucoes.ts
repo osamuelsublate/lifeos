@@ -32,13 +32,13 @@ const PRIMEIRO_ID = 1037;
 export type ExtraDaExecucao = NonNullable<Parameters<ServicoExecucoes["abrir"]>[1]>;
 
 /**
- * Um gancho de outra frente (uso e tetos, `ponte/src/uso/`) no ciclo da execução. Todos são opcionais e síncronos;
+ * Um gancho de outra frente (o uso do plano, `ponte/src/uso/`) no ciclo da execução. Todos são opcionais e síncronos;
  * um gancho que lança não derruba a execução (o erro vai para o log).
  */
 export interface GanchoDeExecucoes {
   /**
-   * Logo antes do motor: o teto (`maxBudgetUsd`) que sobra, o modelo do roteador (gravado na execução, nunca na skill),
-   * ou o motivo para não abrir (a execução vira `erro` com uma entrega `problema`, sem chamar o motor).
+   * Logo antes do motor: o modelo do roteador (gravado na execução, nunca na skill). Desde 12/12 nenhum gancho põe teto
+   * nem impede a execução de abrir (não há trava de uso).
    */
   antesDeRodar?(ex: Execucao, extra: ExtraDaExecucao): VereditoDoGancho | void;
   /** Cada evento registrado (do motor e da ponte). */
@@ -48,9 +48,7 @@ export interface GanchoDeExecucoes {
   /** Depois do estado final e da entrega. */
   aoTerminar?(ex: Execucao): void;
 }
-export type VereditoDoGancho =
-  | { teto?: number; modelo?: PedidoDeExecucao["modelo"]; esforco?: PedidoDeExecucao["esforco"] }
-  | { recusar: { motivo: string; md?: string; titulo?: string } };
+export type VereditoDoGancho = { modelo?: PedidoDeExecucao["modelo"]; esforco?: PedidoDeExecucao["esforco"] };
 
 /** Um evento como fica em `eventos_execucao` e como o SSE da execução manda. */
 export type RegistroDeEvento = EventoDaExecucao & { seq: number; quando: number };
@@ -64,8 +62,6 @@ interface EmCurso {
   seq: number;
   /** Quando a ponte encerra a execução por fora (cancelar, recusar), este é o estado final. */
   encerrarComo?: EstadoDaExecucao;
-  /** Um gancho recusou abrir (teto estourado): o motivo e a entrega `problema`. */
-  recusada?: { motivo: string; md?: string; titulo?: string };
   decisoesPrevias: DecisaoPrevia[];
   pergunta?: { id: string; resolver: (r: unknown) => void };
   esperando: Array<(ex: Execucao) => void>;
@@ -108,7 +104,7 @@ export class Execucoes implements ServicoExecucoes {
   aprovacoes!: Aprovacoes;
   entregas!: Entregas;
   notificacoes!: Notificacoes;
-  /** Os ganchos de outras frentes (uso e tetos). */
+  /** Os ganchos de outras frentes (o uso do plano). */
   readonly ganchos: GanchoDeExecucoes[] = [];
 
   constructor(private readonly ctx: Contexto) {
@@ -324,19 +320,10 @@ export class Execucoes implements ServicoExecucoes {
     return r;
   }
 
-  /** Os ganchos `antesDeRodar`: o menor teto, o modelo do roteador, ou a recusa (a primeira vence). */
+  /** Os ganchos `antesDeRodar`: o modelo do roteador. */
   private conferirAntes(a: EmCurso) {
     for (const v of this.chamarGanchos((g) => g.antesDeRodar?.(a.ex, a.extra))) {
       if (!v) continue;
-      if ("recusar" in v) {
-        a.recusada = v.recusar;
-        return;
-      }
-      if (typeof v.teto === "number" && v.teto > 0) {
-        const teto = Math.min(v.teto, a.extra.teto ?? Infinity);
-        a.extra = { ...a.extra, teto };
-        a.ex.teto = teto;
-      }
       if (v.modelo) {
         a.pedido = { ...a.pedido, modelo: v.modelo, ...(v.esforco ? { esforco: v.esforco } : {}) };
         a.ex.modelo = NOME_DO_MODELO[v.modelo] ?? v.modelo;
@@ -348,12 +335,6 @@ export class Execucoes implements ServicoExecucoes {
   private async rodar(a: EmCurso) {
     const id = a.ex.id;
     this.conferirAntes(a);
-    if (a.recusada) {
-      // não abre: nem o motor, nem a vaga da fila; vira `erro` com a entrega `problema` do motivo
-      this.registrar(id, { tipo: "erro", mensagem: a.recusada.motivo });
-      await this.finalizar(a, undefined, new Error(a.recusada.motivo));
-      return;
-    }
     this.registrar(id, { tipo: "estado", estado: "rodando" });
     const motor = this.motor();
     let fim: Extract<EventoDoMotor, { tipo: "fim" }> | undefined;
@@ -434,16 +415,6 @@ export class Execucoes implements ServicoExecucoes {
         titulo: `Pronto: ${ex.titulo}`,
         resumo: primeira.length > 140 ? primeira.slice(0, 138) + "…" : primeira || "Feito.",
         md: texto || "Feito.",
-      });
-    }
-    if (estado === "erro" && a.recusada && !ex.entrega) {
-      await this.entregas.criar({
-        execucao: ex.id,
-        tipo: "problema",
-        titulo: a.recusada.titulo ?? `Não comecei: ${ex.titulo}`,
-        resumo: a.recusada.motivo,
-        md: a.recusada.md ?? `## O que aconteceu\n${a.recusada.motivo}`,
-        onde: [["Ajustar os tetos", "config/tetos"], ["Ver o uso", "insights"]],
       });
     }
     if (estado === "erro") {

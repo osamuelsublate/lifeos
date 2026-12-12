@@ -12,7 +12,7 @@ import { conflito, invalido } from "../nucleo/erros.ts";
  * As seções de Configurações (prompt §8.11) que não têm dono em outro arquivo:
  *
  * - `.lifeos/config.json` do cofre (vai junto com o cofre e entra no git): geral (menos o fuso e a pasta), aparência,
- *   a tabela de notificações, modelos e roteamento, e os tetos.
+ *   a tabela de notificações, modelos e roteamento, e o aviso do uso do plano (a seção antiga `tetos` é ignorada).
  * - `<pastaDeConfig>/config.json` (o da ponte, fora do cofre): o fuso e o motor, que são da máquina. A variável de
  *   ambiente (`LIFEOS_FUSO`, `LIFEOS_MOTOR`) vence o arquivo.
  * - `.lifeos/preferencias.json`, chave `notificacoes.silencio` (`{ inicio, fim }`): o horário de silêncio, que a casca
@@ -78,51 +78,29 @@ export const Modelos = z.object({
   regras: z.array(RegraDeModelo).max(100).default([]),
 });
 
-const dolar = (max: number) => z.number().min(0, "o teto não pode ser negativo").max(max);
-const pctDaSemana = z.number().min(0, "o teto não pode ser negativo").max(100, "o teto vai até 100% da semana");
 /**
- * Os tetos, em % do limite semanal do plano (o mesmo número do `/usage`): é assim que o plano mede. A configuração
- * antiga, em US$, é migrada na leitura (`migrarTetos`).
+ * O uso do plano (Configurações → Uso do plano). Desde 12/12 não há teto nem trava de uso (a pessoa não quer: se o plano
+ * acabar, acabou), então só sobra o aviso: o sino avisa uma vez por semana do plano quando ela passa de `avisarEmPct`
+ * (0 = não avisa). Não segura nada.
  */
-export const Tetos = z.object({
-  /** O máximo de uma execução, em % da semana. Vira o `maxBudgetUsd` pela razão US$/% do histórico (uso/servico.ts). */
-  porExecucaoPct: pctDaSemana.default(3),
-  /** Ao chegar a esta % da semana do plano: pausar (não começa execução nova) ou só avisar. */
-  semanaPct: pctDaSemana.default(80),
-  /** O teto de cada rotina na semana do plano (% da semana), quando a rotina não tem o seu. */
-  porRotinaPct: pctDaSemana.default(10),
-  /** O teto próprio de uma rotina (`id` → % da semana), por cima do padrão. */
-  rotinasPct: z.record(z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/), pctDaSemana).default({}),
-  /** Ao bater: não abre a execução (pausar) ou só avisa. */
-  aoBater: z.enum(["pausar", "avisar"]).default("avisar"),
-  /**
-   * O teto por execução em US$ (estimativa) enquanto não há histórico para converter % em US$: o `maxBudgetUsd` do SDK
-   * é em dólares. Herda o teto por execução da configuração antiga.
-   */
-  porExecucaoUsdSemHistorico: dolar(50).default(1), // o mesmo TETO_PADRAO_USD do MotorClaude
+export const Uso = z.object({
+  avisarEmPct: z.number().min(0, "o aviso não pode ser negativo").max(100, "o aviso vai até 100% da semana").default(80),
 });
 
 /**
- * A configuração antiga (US$: `porExecucao`, `porSemana`, `porRotinaMes`, `rotinas`, `aviso`) vira a nova em %: os
- * valores em dólar não têm conversão fiel para % da semana, então os tetos em % vão para os padrões (execução 3%,
- * semana 80%, rotina 10%), o teto por execução em US$ fica como o de quando não há histórico, e a escolha de
- * "pausar/avisar" é mantida (o padrão antigo era pausar).
+ * A seção antiga `tetos` (em US$ ou em %: `porExecucaoPct`, `semanaPct`, `aoBater`, `rotinasPct`…) não trava mais nada:
+ * é aceita sem erro e ignorada, a não ser pelo `semanaPct`, que vira o `avisarEmPct` enquanto não houver a seção `uso`.
+ * Ela sai do arquivo na primeira vez que o aviso é gravado.
  */
-export function migrarTetos(v: unknown): unknown {
-  if (!v || typeof v !== "object" || Array.isArray(v)) return v;
-  const o = v as Record<string, unknown>;
-  const antigos = ["porExecucao", "porSemana", "porRotinaMes", "rotinas", "aviso"].some((k) => k in o);
-  const novos = ["porExecucaoPct", "semanaPct", "porRotinaPct", "rotinasPct"].some((k) => k in o);
-  if (!antigos || novos) return v;
-  const usd = typeof o.porExecucao === "number" && o.porExecucao > 0 && o.porExecucao <= 50 ? o.porExecucao : undefined;
-  return {
-    aoBater: o.aoBater === "avisar" ? "avisar" : "pausar",
-    ...(usd !== undefined ? { porExecucaoUsdSemHistorico: usd } : {}),
-  };
+export function migrarUso(v: unknown, todo: Record<string, unknown>): unknown {
+  if (todo.uso !== undefined) return v;
+  const t = todo.tetos;
+  const semana = t && typeof t === "object" && !Array.isArray(t) ? (t as Record<string, unknown>).semanaPct : undefined;
+  return typeof semana === "number" && semana >= 0 && semana <= 100 ? { avisarEmPct: semana } : v;
 }
-const MIGRACOES: Partial<Record<string, (v: unknown) => unknown>> = { tetos: migrarTetos };
+const MIGRACOES: Partial<Record<string, (v: unknown, todo: Record<string, unknown>) => unknown>> = { uso: migrarUso };
 
-export const SECOES_DO_ARQUIVO = { geral: Geral, aparencia: Aparencia, notificacoes: Notificacoes, modelos: Modelos, tetos: Tetos } as const;
+export const SECOES_DO_ARQUIVO = { geral: Geral, aparencia: Aparencia, notificacoes: Notificacoes, modelos: Modelos, uso: Uso } as const;
 export type SecaoDoArquivo = keyof typeof SECOES_DO_ARQUIVO;
 export type ConfigDoCofre = { [K in SecaoDoArquivo]: z.infer<(typeof SECOES_DO_ARQUIVO)[K]> };
 
@@ -134,7 +112,7 @@ export function completar(bruto: unknown): ConfigDoCofre {
   const o = bruto && typeof bruto === "object" && !Array.isArray(bruto) ? (bruto as Record<string, unknown>) : {};
   const r = padrao() as Record<string, unknown>;
   for (const [k, s] of Object.entries(SECOES_DO_ARQUIVO)) {
-    const v = s.safeParse((MIGRACOES[k] ?? ((x: unknown) => x))(o[k] ?? {}));
+    const v = s.safeParse((MIGRACOES[k] ?? ((x: unknown) => x))(o[k] ?? {}, o));
     if (v.success) r[k] = v.data;
   }
   return r as ConfigDoCofre;
@@ -188,6 +166,8 @@ export function gravarSecao<K extends SecaoDoArquivo>(ctx: Contexto, secao: K, c
       bruto = {};
     }
     bruto[secao] = novo;
+    // a seção antiga dos tetos (sem efeito desde 12/12) sai quando o aviso é gravado
+    if (secao === "uso") delete bruto.tetos;
     await cofreDe(ctx).gravarTexto(ARQUIVO, JSON.stringify(bruto, null, 2) + "\n", VOCE);
     cache = null;
     ctx.eventos.mudou({ recurso: "config", id: secao, op: "mudou", dado: novo });

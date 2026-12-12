@@ -10,11 +10,11 @@ import { registrarFatia } from "./estado.ts";
  * `GET /api/rotinas` · `GET/PUT /api/rotinas/:id` · `POST /api/rotinas` · `POST /api/rotinas/:id/ligar` ·
  * `POST /api/rotinas/:id/pausar` · `POST /api/rotinas/:id/rodar`.
  *
- * O corpo aceita os campos do arquivo (`quando`, `teto_usd`, `aprovacao`, `descricao`) e também os nomes que a tela
- * do protótipo já usa (`ag`, `teto`, `aprova`, `desc`).
+ * O corpo aceita os campos do arquivo (`quando`, `aprovacao`, `descricao`) e também os nomes que a tela do protótipo
+ * já usa (`ag`, `aprova`, `desc`). `teto`/`teto_usd` são ignorados: desde 12/12 a rotina não tem teto de uso.
  */
 
-const CAMPOS = ["nome", "skill", "quando", "modelo", "teto_usd", "livre", "aprovacao", "nunca", "avisa", "ligada", "perdida", "descricao", "tipo"];
+const CAMPOS = ["nome", "skill", "quando", "modelo", "livre", "aprovacao", "nunca", "avisa", "ligada", "perdida", "descricao", "tipo"];
 const Ag = z.object({
   freq: z.enum(["dia", "uteis", "semana", "horas", "mes", "manual"]),
   hora: z.string().optional(),
@@ -30,7 +30,6 @@ function camposDoCorpo(corpo: unknown): Record<string, unknown> {
   const saida: Record<string, unknown> = {};
   for (const k of CAMPOS) if (c[k] !== undefined) saida[k] = c[k];
   if (c.ag !== undefined && saida.quando === undefined) saida.quando = agParaQuando(Ag.parse(c.ag) as Ag);
-  if (c.teto !== undefined && saida.teto_usd === undefined) saida.teto_usd = c.teto;
   if (c.aprova !== undefined && saida.aprovacao === undefined) saida.aprovacao = c.aprova;
   if (c.desc !== undefined && saida.descricao === undefined) saida.descricao = c.desc;
   return saida;

@@ -23,7 +23,7 @@ trabalho. A segunda parte são as regras do LifeOS; mude com cuidado.
 
 - **Horários:** (ex.: nada de reunião antes das 10 h; nada de aviso depois das 22 h)
 - **Dinheiro:** (ex.: avisar quando uma categoria passar de 80% do orçamento)
-- **Uso do plano:** (ex.: uma execução não passa de 3% do limite semanal; se a semana passar de 80%, parar e avisar)
+- **Uso do plano:** (ex.: me avisar quando a semana do plano passar de 80%)
 
 ## O que nunca fazer
 

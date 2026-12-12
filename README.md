@@ -158,8 +158,8 @@ processo do Claude Code de cada execução; `LIFEOS_URL` é do gerador do tutori
   o Claude tem `Bash` e arquivos fora do cofre num pedido seu. Numa sugestão, rotina ou tarefa, e depois que a
   execução leu um conector (e-mail, agenda), o terminal e a escrita fora do cofre param em Aprovações. O que o LifeOS
   faz por comando (git do cofre, gist) segue como ferramenta da ponte, por `execFile`, sem shell.
-- **Sem `bypassPermissions`**, com `maxBudgetUsd` e `maxTurns` em toda execução, e um commit por execução no cofre,
-  para `git revert`.
+- **Sem `bypassPermissions`**, e um commit por execução no cofre, para `git revert`. Não há trava de uso do plano
+  (sem `maxBudgetUsd` nem `maxTurns`, menos nos lotes internos): ver [`docs/arquitetura.md`](docs/arquitetura.md) §22.3.
 - **Segredos** fora do cofre e do repositório. O pre-commit (`.githooks/pre-commit`) recusa diff com cara de segredo.
 
 Mais em [`docs/arquitetura.md`](docs/arquitetura.md) §25 e em [`docs/contrato.md`](docs/contrato.md) §5.
@@ -176,8 +176,7 @@ Mais em [`docs/arquitetura.md`](docs/arquitetura.md) §25 e em [`docs/contrato.m
 
 Nenhum teste gasta dinheiro: o motor dos testes é o simulado. O `MotorClaude` de verdade só roda com
 `LIFEOS_TESTE_REAL=1`, com o login do Claude Code da máquina: `tests/ponte/ponte-claude-real.test.ts` sobe a ponte
-num cofre vazio, com o limite de custo de US$ 0,05 por execução (o teto em US$ de quando ainda não há histórico
-para converter o teto em % da semana), e roda com haiku uma pergunta, uma skill que
+num cofre vazio e roda com haiku uma pergunta, uma skill que
 só lê, uma rotina que para em Aprovações e uma pergunta do Claude respondida (cerca de US$ 0,02 por rodada). A voz de verdade (baixa o modelo) só com `LIFEOS_TESTE_VOZ=1`; o volume inteiro da semente, com
 `LIFEOS_TESTE_VOLUME=1`. Os testes de navegador precisam do chromium do Playwright (`npx playwright install
 chromium`); `LIFEOS_CHROME` aponta outro executável.

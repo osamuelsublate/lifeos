@@ -2,14 +2,13 @@
 // de verdade. Cada seção lê GET /api/config/<seção> (ou /api/conectores, /api/servidor) e grava com PUT, de forma otimista:
 // a tela muda na hora e, se a ponte recusar, volta ao que era e mostra o motivo.
 import * as cfg from '../clientes/config.js';
-import { dinheiro } from '../clientes/uso.js';
 
 const IDIOMAS = [['pt-BR', 'Português (Brasil)'], ['pt-PT', 'Português (Portugal)'], ['en', 'English'], ['es', 'Español']];
 const MODELOS = [['haiku', 'Haiku'], ['sonnet', 'Sonnet'], ['opus', 'Opus'], ['fable', 'Fable']];
 const ESFORCOS = [['', 'o de quem disparou'], ['low', 'baixo'], ['medium', 'médio'], ['high', 'alto'], ['max', 'máximo']];
 const AVISOS = [
   ['aprovacao', 'Aprovação esperando você', 'O Claude parou e precisa do seu ok'], ['problema', 'Execução falhou', 'Inclui o motivo e o link dos registros'],
-  ['teto', 'Teto de uso atingido', 'Uma vez por teto e semana do plano'], ['rotina', 'Rotina terminou', 'Uma linha por rotina'],
+  ['teto', 'Semana do plano passou do aviso', 'Uma vez por semana do plano'], ['rotina', 'Rotina terminou', 'Uma linha por rotina'],
   ['recomendacao', 'Recomendação nova', 'Quando o Claude achar onde economizar'], ['resumo', 'Resumo do dia', 'Pela rotina do resumo'],
 ];
 const PERM = [['livre', 'Livre', 'allow'], ['aprova', 'Pede aprovação', 'ask'], ['bloq', 'Bloqueado', 'deny']];
@@ -55,7 +54,7 @@ export function renderReal(el, app, { SECOES, GRUPOS }) {
       ${campo('Como o Claude te chama', 'Usado nos resumos e nas entregas.', `<input class="entrada" data-g="chama" maxlength="40" value="${escA(g.chama)}">`, 'geral.chama')}
       ${campo('Idioma', 'O idioma em que o Claude escreve notas, rascunhos e avisos.', `<select class="entrada" data-g="idioma">${opt(IDIOMAS, g.idioma)}</select>`, 'geral.idioma')}
       ${campo('Fuso horário', `As rotinas rodam neste horário, e o "hoje" do LifeOS é o deste fuso.${g.fusoDaVariavel ? ' A variável LIFEOS_FUSO da ponte vence esta escolha quando a ponte reinicia.' : ''}`, `<select class="entrada" data-g="fuso">${opt(fusos.map((f) => [f.id, f.nome]), g.fuso)}</select>`, 'geral.fuso')}
-      ${campo('A semana começa na', 'Vale para os tetos da semana e para os gráficos.', `<div class="seg" data-seg-g="semana">${['domingo', 'segunda'].map((d) => `<button class="${g.semana === d ? 'on' : ''}" data-v="${d}">${d}</button>`).join('')}</div>`, 'geral.semana')}
+      ${campo('A semana começa na', 'Vale para os gráficos e os resumos da semana.', `<div class="seg" data-seg-g="semana">${['domingo', 'segunda'].map((d) => `<button class="${g.semana === d ? 'on' : ''}" data-v="${d}">${d}</button>`).join('')}</div>`, 'geral.semana')}
       ${campo('Horário de silêncio', 'Nesse intervalo o Claude trabalha, mas os avisos não saem fora da aba. Deixe vazio para não ter silêncio.', `<div class="linha-flex"><input class="entrada cfg-hora" type="time" data-sil="inicio" value="${escA(g.silencio?.inicio || '')}"><span class="suave">até</span><input class="entrada cfg-hora" type="time" data-sil="fim" value="${escA(g.silencio?.fim || '')}"></div>`, 'geral.silencio')}
       ${campo('Pasta do LifeOS', 'Onde ficam a memória, as skills e as rotinas. Para mudar, use “Trocar o cofre” na Zona de perigo.', `<div class="cmd-box"><code>${esc(g.pasta)}</code><a class="btn-ic nu" href="#/memoria" title="Abrir a Memória">${svg('external')}</a></div>`, 'geral.pasta')}
       <div class="cfg-pe"><button class="btn pri" id="cfg-salvar" data-tour="cfg.geral.salvar">Salvar</button></div>`; },
@@ -110,28 +109,17 @@ export function renderReal(el, app, { SECOES, GRUPOS }) {
       </tbody></table>` : '<div class="item compacto suave">Nenhuma regra: cada execução usa o modelo de quem disparou.</div>'}</div>
       <div class="cfg-pe"><button class="btn" id="cfg-regra-nova" data-tour="cfg.modelos.nova">${svg('plus')}Nova regra</button><a class="btn nu" data-tour="cfg.modelos.uso" href="#/insights">${svg('bars')}Ver o uso por modelo</a></div>`; },
 
-    tetos: () => { const t = D, usoDe = (id) => t.uso.find((u) => u.id === id), pl = t.limites || {}, conv = t.conversao || {};
+    uso: () => { const u = D, pl = u.limites || {}, semana = pl.semana?.pct, aviso = Number(u.avisarEmPct) || 0;
       const fmt = (v) => String(Math.round((Number(v) || 0) * 10) / 10).replace('.', ',');
-      const usadoTxt = (u) => (u.usado === null ? (typeof pl.semana?.pct === 'number' ? 'nada medido nesta semana' : 'sem leitura ainda') : `${u.aproximado ? '≈' : ''}${fmt(u.usado)}% da semana usados (${u.pct}% do teto)`);
-      const linha = (rot, dica, k, v, u, tour) => `<div class="cfg-campo" data-tour="cfg.tetos.${tour}"><div><label>${rot}</label><p class="p suave">${dica}</p>
-          ${u ? `<div class="barra ${(u.pct ?? 0) >= 80 ? 'ins-alto' : ''}" style="margin-top:8px;max-width:360px"><i style="width:${Math.min(100, u.pct ?? 0)}%"></i></div><p class="p suave" style="margin-top:4px"${u.aproximado ? ' title="A diferença do /usage antes e depois de cada execução: outras sessões do Claude no mesmo período contam junto."' : ''}>${usadoTxt(u)}</p>` : ''}</div>
-          <div class="cfg-ctrl"><label class="cfg-dinheiro"><input class="entrada" type="number" min="0" max="100" step="0.5" data-teto="${escA(k)}" value="${v}" aria-label="${escA(rot)} em % da semana"><span>% da semana</span></label></div></div>`;
-      const semana = pl.semana?.pct;
-      const estadoDoPlano = semana === null || semana === undefined
-        ? `<div class="aviso" style="margin-bottom:16px">${svg('info', 'st neutro')}<div><b>Sem leitura do plano ainda.</b> ${esc(pl.motivo || '')} Sem a leitura, os tetos em % não seguram nada; o teto em US$ de baixo continua valendo por execução.</div></div>`
-        : `<p class="p suave" style="margin-bottom:16px">A semana do plano está em <b>${fmt(semana)}%</b>${pl.semana?.reinicia ? `, e reinicia ${esc(new Date(pl.semana.reinicia).toLocaleString('pt-BR', { weekday: 'long', hour: '2-digit', minute: '2-digit' }))}` : ''} (${esc(pl.nome ? `plano ${pl.nome}, ` : '')}do seu plano do Claude, o mesmo que o /usage).</p>`;
-      const conversao = conv.usdPorPct ? `Pela média do seu histórico (${conv.amostras} ${conv.amostras === 1 ? 'execução medida' : 'execuções medidas'}), 1% da semana ≈ ${dinheiro(conv.usdPorPct)} na estimativa do Claude Code: é assim que o teto vira o limite de custo da execução (maxBudgetUsd).` : 'Ainda não há histórico para converter % da semana no limite de custo da execução (maxBudgetUsd): até lá, vale o teto em US$ de baixo.';
-      return `<p class="suave cfg-intro">Os tetos são em <b>% do limite semanal do seu plano do Claude</b>, o mesmo número do /usage. A ponte lê o plano no Claude Code (sem chamar o modelo) e mede o quanto cada execução usou pela diferença antes e depois dela (≈: outras sessões do Claude no mesmo período contam junto).</p>
-      ${t.avisoDoArquivo ? `<div class="aviso atencao" style="margin-bottom:16px">${svg('info', 'st atencao')}<div>${esc(t.avisoDoArquivo)}</div></div>` : ''}
-      ${estadoDoPlano}
-      ${linha('Por execução', `O máximo que uma execução pode usar. A barra mostra a que mais usou nesta semana. ${conversao}`, 'porExecucaoPct', t.porExecucaoPct, usoDe('execucao'), 'exec')}
-      ${linha('A semana inteira', 'Ao chegar a esta % da semana do plano, o LifeOS pausa as execuções ou só avisa (abaixo). É o teto que aparece no Início e nos Insights.', 'semanaPct', t.semanaPct, usoDe('semana'), 'semana')}
-      ${campo('Ao chegar no teto', 'Pausar: a execução não começa e vira uma entrega de problema, até a semana do plano reiniciar ou você aumentar o teto. Só avisar: ela segue, e você recebe um aviso.', `<div class="seg" data-seg-t="aoBater">${[['pausar', 'Pausar e avisar'], ['avisar', 'Só avisar']].map(([k, n]) => `<button class="${t.aoBater === k ? 'on' : ''}" data-v="${k}">${n}</button>`).join('')}</div>`, 'tetos.aobater')}
-      <h2 class="cfg-h">Por rotina (na semana do plano)</h2>
-      ${linha('Padrão de cada rotina', 'Vale para a rotina que não tem teto próprio abaixo: a soma do que ela usou na semana.', 'porRotinaPct', t.porRotinaPct, null, 'padrao')}
-      ${t.rotinasDoCofre.map((r, k) => linha(esc(r.nome), r.ligada ? 'Rotinas passivas rodam muitas vezes: o teto evita surpresa.' : 'Pausada agora.', 'rot:' + r.id, r.teto, usoDe('rotina:' + r.id), 'rot-' + k)).join('') || '<p class="p suave">Nenhuma rotina no cofre.</p>'}
-      <h2 class="cfg-h">Enquanto não há histórico</h2>
-      ${campo('Limite de custo por execução', 'O Claude Code só aceita o limite de uma execução em dólares (maxBudgetUsd, a estimativa a preço de lista; não é cobrança). Sem histórico para converter a %, vale este.', `<label class="cfg-dinheiro"><span>US$</span><input class="entrada" type="number" min="0.01" max="50" step="0.05" data-teto="porExecucaoUsdSemHistorico" value="${t.porExecucaoUsdSemHistorico}" aria-label="Limite de custo por execução sem histórico, em dólares"></label>`, 'tetos.usd')}`; },
+      const agora = semana === null || semana === undefined
+        ? `<div class="aviso" style="margin-top:8px">${svg('info', 'st neutro')}<div><b>Sem leitura do plano ainda.</b> ${esc(pl.motivo || '')}</div></div>`
+        : `<div class="barra ${aviso > 0 && semana >= aviso ? 'ins-alto' : ''}" style="margin-top:8px;max-width:360px"><i style="width:${Math.min(100, semana)}%"></i></div>
+          <p class="p suave" style="margin-top:4px">A semana do plano está em <b>${fmt(semana)}%</b>${pl.semana?.reinicia ? `, e reinicia ${esc(new Date(pl.semana.reinicia).toLocaleString('pt-BR', { weekday: 'long', hour: '2-digit', minute: '2-digit' }))}` : ''} (${esc(pl.nome ? `plano ${pl.nome}, ` : '')}do seu plano do Claude, o mesmo que o /usage).</p>`;
+      return `<p class="suave cfg-intro">O LifeOS não limita o uso: cada execução roda até o fim; se o plano acabar, o Claude para até a janela reiniciar. A ponte só lê o plano no Claude Code (sem chamar o modelo) para mostrar a semana e avisar.</p>
+      ${u.avisoDoArquivo ? `<div class="aviso atencao" style="margin-bottom:16px">${svg('info', 'st atencao')}<div>${esc(u.avisoDoArquivo)}</div></div>` : ''}
+      <div class="cfg-campo" data-tour="cfg.uso.semana"><div><label>A semana do plano agora</label>${agora}</div></div>
+      ${campo('Avisar quando a semana do plano passar de', 'O sino avisa uma vez por semana do plano. 0 desliga o aviso. Não pausa nem limita nada.', `<label class="cfg-dinheiro"><input class="entrada" type="number" min="0" max="100" step="1" data-uso="avisarEmPct" value="${aviso}" aria-label="Avisar quando a semana do plano passar de, em %"><span>%</span></label>`, 'uso.aviso')}
+      <p class="p suave">Quanto cada skill, rotina e execução usou fica em <a href="#/insights">Insights</a>.</p>`; },
 
     notificacoes: () => { const n = D;
       return `<p class="suave cfg-intro">O que chega até você e por onde. O resultado sempre fica em Entregas e o sino do cabeçalho avisa. Aqui você escolhe quais avisos aparecem no sino e quais também iriam para o celular (só o título e o link).</p>
@@ -222,7 +210,6 @@ export function renderReal(el, app, { SECOES, GRUPOS }) {
       const v = await gravar('geral', campos); if (v) app.toast('Configurações gerais salvas');
     }
     else if ((b = alvo('[data-seg-g] button'))) { const antes = D.semana, v = b.dataset.v; if (antes !== v) gravar('geral', { semana: v }, () => { D.semana = v; }, () => { D.semana = antes; }, `A semana começa na <b>${v}</b>`); }
-    else if ((b = alvo('[data-seg-t] button'))) { const antes = D.aoBater, v = b.dataset.v; if (antes !== v) gravar('tetos', { aoBater: v }, () => { D.aoBater = v; }, () => { D.aoBater = antes; }, v === 'pausar' ? 'Ao chegar no teto: pausar e avisar' : 'Ao chegar no teto: só avisar'); }
     else if ((b = alvo('[data-tema-k]'))) { if (app.temaAtual() !== b.dataset.temaK) document.getElementById('btn-tema').click(); }
     else if ((b = alvo('[data-chave]'))) {
       const [k, a, c] = b.dataset.chave.split(':');
@@ -306,16 +293,12 @@ export function renderReal(el, app, { SECOES, GRUPOS }) {
       gravar('modelos', { regras }, () => { D.regras = regras; }, () => { D.regras = antes; }, `${esc(regras[+k].alvo)} agora usa <b>${esc(MODELOS.find((m) => m[0] === regras[+k].modelo)?.[1] || '')}${regras[+k].esforco ? ' · ' + esc(ESFORCOS.find((x) => x[0] === regras[+k].esforco)?.[1] || '') : ''}</b>`);
     }
     else if (t.id === 'cfg-padrao') { const antes = D.padrao, v = t.value; gravar('modelos', { padrao: v }, () => { D.padrao = v; }, () => { D.padrao = antes; }, `Modelo padrão do chat: <b>${esc(MODELOS.find((m) => m[0] === v)?.[1] || v)}</b>`); }
-    else if (t.dataset.teto) {
-      const k = t.dataset.teto;
-      const pctTxt = (v) => String(v).replace('.', ',');
-      if (k === 'porExecucaoUsdSemHistorico') { const v = Math.max(0.01, Math.min(50, Math.round((+t.value || 0) * 100) / 100)), antes = D[k]; gravar('tetos', { [k]: v }, () => { D[k] = v; }, () => { D[k] = antes; }, `Sem histórico, cada execução para em <b>${dinheiro(v)}</b> (estimativa)`); return; }
-      const v = Math.max(0, Math.min(100, Math.round((+t.value || 0) * 10) / 10));
-      if (k.startsWith('rot:')) { const id = k.slice(4), r = D.rotinasDoCofre.find((x) => x.id === id), antes = r.teto;
-        gravar('tetos', { rotinasPct: { [id]: v } }, () => { r.teto = v; }, () => { r.teto = antes; }, `Teto de ${esc(r.nome)}: <b>${pctTxt(v)}% da semana</b>`).then((n) => { if (n) cfg.esquecer('tetos'); }); }
-      else { const antes = D[k]; gravar('tetos', { [k]: v }, () => { D[k] = v; }, () => { D[k] = antes; }, `Teto atualizado para <b>${pctTxt(v)}% da semana</b>`); }
+    else if (t.dataset.uso === 'avisarEmPct') {
+      const v = Math.max(0, Math.min(100, Math.round(+t.value || 0))), antes = D.avisarEmPct;
+      if (v === antes) { t.value = v; return; }
+      gravar('uso', { avisarEmPct: v }, () => { D.avisarEmPct = v; }, () => { D.avisarEmPct = antes; }, v ? `O sino avisa quando a semana do plano passar de <b>${v}%</b>` : 'Aviso da semana do plano desligado');
     }
   });
-  const parar = loja.em('muda', (ev) => { if (sec === 'servidor' && D) aoVivo(); if (ev.detail?.recurso === 'uso' && sec === 'tetos') { clearTimeout(espera); espera = setTimeout(async () => { try { const v = await cfg.ler('tetos', { fresco: true }); if (vivo && sec === 'tetos' && !el.contains(document.activeElement)) { D = v; desenhar(); } } catch { /* fica */ } }, 800); } });
+  const parar = loja.em('muda', (ev) => { if (sec === 'servidor' && D) aoVivo(); if (ev.detail?.recurso === 'uso' && sec === 'uso') { clearTimeout(espera); espera = setTimeout(async () => { try { const v = await cfg.ler('uso', { fresco: true }); if (vivo && sec === 'uso' && !el.contains(document.activeElement)) { D = v; desenhar(); } } catch { /* fica */ } }, 800); } });
   return () => { vivo = false; clearInterval(relogio); clearTimeout(espera); obs?.disconnect(); parar(); };
 }

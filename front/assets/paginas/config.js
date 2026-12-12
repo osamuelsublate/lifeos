@@ -5,10 +5,10 @@ import { ponte } from '../ponte.js';
 import { renderReal } from './config-real.js';
 const SECOES = [
   ['geral', 'Geral', 'gear'], ['aparencia', 'Aparência', 'sol'], ['conectores', 'Conectores', 'link'], ['permissoes', 'Permissões', 'shield'],
-  ['modelos', 'Modelos e roteamento', 'shuffle'], ['tetos', 'Tetos de uso', 'coins'], ['notificacoes', 'Notificações', 'bell'],
+  ['modelos', 'Modelos e roteamento', 'shuffle'], ['uso', 'Uso do plano', 'coins'], ['notificacoes', 'Notificações', 'bell'],
   ['servidor', 'Servidor local', 'terminal'], ['perigo', 'Zona de perigo', 'flag'],
 ];
-const GRUPOS = [['Você', ['geral', 'aparencia', 'notificacoes']], ['O que o Claude pode', ['conectores', 'permissoes', 'modelos', 'tetos']], ['Sistema', ['servidor', 'perigo']]];
+const GRUPOS = [['Você', ['geral', 'aparencia', 'notificacoes']], ['O que o Claude pode', ['conectores', 'permissoes', 'modelos', 'uso']], ['Sistema', ['servidor', 'perigo']]];
 const MODELOS = ['Haiku 5.5', 'Sonnet 5.5', 'Opus 5.5', 'Fable 5.2'];
 const ESFORCOS = ['baixo', 'médio', 'alto'];
 const min = (m) => Date.now() - m * 60e3;
@@ -37,10 +37,10 @@ const E = {
     ['Planejamento e análise', 'Opus 5.5', 'alto', '/planejar-semana, /check-financas'], ['Diário e reflexão', 'Opus 5.5', 'alto', '/diario'],
     ['Criar apps e skills', 'Fable 5.2', 'alto', 'pedidos de "novo app", "nova skill"'],
   ],
-  tetos: { exec: 0.5, dia: 3, rotinas: [['Vigia de preços', 5, 4.0], ['Vigia de passagens', 10, 6.2], ['/diario', 4, 2.52]], aviso: 80, aoBater: 'pausar' },
+  uso: { aviso: 80 }, // só o ponto do aviso do sino: nada limita o uso
   notifs: [
     ['Aprovação esperando você', 'O Claude parou e precisa do seu ok', true, true], ['Execução falhou', 'Inclui o motivo e o link dos registros', true, true],
-    ['Teto de uso a 80%', 'Antes de pausar a rotina', true, false], ['Rotina terminou', 'Uma linha por rotina', false, false],
+    ['Semana do plano passou do aviso', 'Uma vez por semana do plano', true, false], ['Rotina terminou', 'Uma linha por rotina', false, false],
     ['Recomendação nova', 'Quando o Claude achar onde economizar', true, false], ['Resumo do dia', 'Às 07:00, pela rotina', false, true],
   ],
   pausadas: false, reconectado: false,
@@ -120,19 +120,13 @@ function renderPrototipo(el, app) {
       </tbody></table></div>
       <div class="cfg-pe"><button class="btn" id="cfg-regra-nova" data-tour="cfg.modelos.nova">${svg('plus')}Nova regra</button><a class="btn nu" data-tour="cfg.modelos.uso" href="#/insights">${svg('bars')}Ver o uso por modelo</a></div>`,
 
-    tetos: () => { const u = loja.uso, linha = (rot, dica, k, v, usado) => { const p = Math.round((usado / v) * 100);
-        return `<div class="cfg-campo" data-tour="cfg.tetos.${k.replace(':', '-')}"><div><label>${rot}</label><p class="p suave">${dica}</p>
-          <div class="barra ${p >= E.tetos.aviso ? 'ins-alto' : ''}" style="margin-top:8px;max-width:360px"><i style="width:${Math.min(100, p)}%"></i></div><p class="p suave" style="margin-top:4px">${usd(usado)} usados (${p}%)</p></div>
-          <div class="cfg-ctrl"><label class="cfg-dinheiro"><input class="entrada" type="number" min="0" step="0.5" data-teto="${k}" value="${+(v / app.LIMITE * 100).toFixed(1)}"><span>%</span></label></div></div>`; };
-      return `<p class="suave cfg-intro">Limites de uso do plano, em % do limite da semana. Ao bater num teto, o Claude para e avisa, em vez de continuar consumindo.</p>
-      ${linha('Por execução', 'A maior desta semana usou 2,1% (/planejar-semana).', 'exec', E.tetos.exec, 0.31)}
-      ${linha('Por dia', 'Soma de tudo que roda hoje.', 'dia', E.tetos.dia, 1.12)}
-      ${linha('Por semana', 'O teto que aparece no Início e nos Insights.', 'semana', u.teto, u.gastoSemana)}
-      <h2 class="cfg-h">Por rotina (no mês)</h2>
-      ${E.tetos.rotinas.map(([n, v, usado], k) => linha(n, 'Rotinas passivas rodam muitas vezes: o teto evita surpresa.', 'rot:' + k, v, usado)).join('')}
-      <h2 class="cfg-h">Ao chegar perto</h2>
-      ${campo('Avisar em', 'Você recebe uma notificação quando um teto passar deste ponto.', `<label class="cfg-dinheiro"><input class="entrada" type="number" min="50" max="100" step="5" data-teto="aviso" value="${E.tetos.aviso}"><span>%</span></label>`, 'tetos.aviso')}
-      ${campo('Ao bater no teto', 'Pausar é o padrão: a rotina fica esperando você aumentar o teto ou o período virar.', `<div class="seg" data-seg-t="aoBater">${[['pausar', 'Pausar e avisar'], ['avisar', 'Só avisar']].map(([k, n]) => `<button class="${E.tetos.aoBater === k ? 'on' : ''}" data-v="${k}">${n}</button>`).join('')}</div>`, 'tetos.aobater')}`; },
+    uso: () => { const sem = loja.plano.semana, p = sem.pct, alto = E.uso.aviso > 0 && p >= E.uso.aviso;
+      return `<p class="suave cfg-intro">O LifeOS não limita o uso: cada execução roda até o fim; se o plano acabar, o Claude para até a janela reiniciar. Aqui você só acompanha a semana do plano e escolhe quando o sino avisa.</p>
+      <div class="cfg-campo" data-tour="cfg.uso.semana"><div><label>A semana do plano agora</label>
+        <div class="barra ${alto ? 'ins-alto' : ''}" style="margin-top:8px;max-width:360px"><i style="width:${Math.min(100, p)}%"></i></div>
+        <p class="p suave" style="margin-top:4px">A semana do plano está em <b>${p}%</b>${sem.reinicia ? ` e reinicia ${esc(String(sem.reinicia))}` : ''} (plano ${esc(loja.plano.nome)}, o mesmo número do /usage).</p></div></div>
+      ${campo('Avisar quando a semana do plano passar de', 'O sino avisa uma vez por semana do plano. 0 desliga o aviso. Não pausa nem limita nada.', `<label class="cfg-dinheiro"><input class="entrada" type="number" min="0" max="100" step="1" data-uso="avisarEmPct" value="${E.uso.aviso}" aria-label="Avisar quando a semana do plano passar de, em %"><span>%</span></label>`, 'uso.aviso')}
+      <p class="p suave">Quanto cada skill, rotina e execução usou fica em <a href="#/insights">Insights</a>.</p>`; },
 
     notificacoes: () => `<p class="suave cfg-intro">O que chega até você e por onde. O resultado sempre fica em Entregas e o sino do cabeçalho avisa. Aqui você escolhe quais avisos também são espelhados no celular (só o título e o link: o conteúdo continua no LifeOS).</p>
       <div class="caixa cfg-rolagem" data-tour="cfg.notificacoes.tabela"><table class="cfg-tabela cfg-notifs"><thead><tr><th>Quando</th><th>No LifeOS</th><th>Espelhar no celular</th></tr></thead><tbody>
@@ -194,7 +188,6 @@ function renderPrototipo(el, app) {
     let b;
     if (alvo('#cfg-salvar')) app.toast('Configurações gerais salvas');
     else if ((b = alvo('[data-seg-g] button'))) { E.geral[b.parentElement.dataset.segG] = b.dataset.v; desenhar(); app.toast(`A semana começa na <b>${b.dataset.v}</b>`); }
-    else if ((b = alvo('[data-seg-t] button'))) { E.tetos.aoBater = b.dataset.v; desenhar(); app.toast(b.dataset.v === 'pausar' ? 'Ao bater no teto: pausar e avisar' : 'Ao bater no teto: só avisar'); }
     else if ((b = alvo('[data-tema-k]'))) { if (app.temaAtual() !== b.dataset.temaK) document.getElementById('btn-tema').click(); }
     else if ((b = alvo('[data-chave]'))) {
       const [k, a, c] = b.dataset.chave.split(':');
@@ -243,10 +236,9 @@ function renderPrototipo(el, app) {
     else if (t.dataset.perm) { const [id, k] = t.dataset.perm.split(':'); E.perms[id][+k] = t.value; t.className = 'entrada cfg-sel ' + t.value; app.toast(`${t.getAttribute('aria-label')} → <b>${t.selectedOptions[0].textContent.toLowerCase()}</b>`); }
     else if (t.dataset.regra) { const [k, c] = t.dataset.regra.split(':'); E.regras[+k][+c] = t.value; desenhar(); app.toast(`“${esc(E.regras[+k][0])}” agora usa <b>${E.regras[+k][1]} · ${E.regras[+k][2]}</b>`); }
     else if (t.id === 'cfg-padrao') { E.padrao = t.value; app.toast(`Modelo padrão: <b>${t.value}</b>`); }
-    else if (t.dataset.teto) {
-      const k = t.dataset.teto, v = k === 'aviso' ? Math.max(50, Math.min(100, +t.value || 0)) : (Math.max(0, +t.value || 0) * app.LIMITE) / 100;
-      if (k === 'semana') { loja.uso.teto = v; loja.avisar(); } else if (k.startsWith('rot:')) E.tetos.rotinas[+k.slice(4)][1] = v; else E.tetos[k] = v;
-      desenhar(); app.toast(k === 'aviso' ? `Aviso a partir de <b>${v}%</b>` : `Teto atualizado para <b>${usd(v)}</b> do limite semanal`);
+    else if (t.dataset.uso === 'avisarEmPct') {
+      const v = Math.max(0, Math.min(100, Math.round(+t.value || 0)));
+      E.uso.aviso = v; desenhar(); app.toast(v ? `O sino avisa quando a semana do plano passar de <b>${v}%</b>` : 'Aviso da semana do plano desligado');
     }
   });
   const parar = loja.em('muda', () => { if (sec === 'servidor') vivo(); });
@@ -262,9 +254,9 @@ function render(el, app) {
 const SO_FRONT = 'Nada: é só o front.';
 const TOUR_PROTOTIPO = {
   nome: 'Configurações',
-  resumo: 'Onde você decide o que o Claude pode fazer, com quais modelos, até quanto do plano pode usar e como ele te avisa. São nove seções no menu da esquerda; cada mudança vale na hora e é confirmada num aviso. Neste protótipo quase tudo fica só em memória: volta ao padrão ao recarregar a página (o tema é a exceção).',
+  resumo: 'Onde você decide o que o Claude pode fazer, com quais modelos, quanto do plano já usou e como ele te avisa. São nove seções no menu da esquerda; cada mudança vale na hora e é confirmada num aviso. Neste protótipo quase tudo fica só em memória: volta ao padrão ao recarregar a página (o tema é a exceção).',
   regioes: [
-    { sel: '[data-tour="cfg.menu"]', titulo: 'As seções', tipo: ['A'], voce: 'Clica numa seção para abri-la; cada uma tem o seu endereço (por exemplo `#/config/conectores`). Estão em três grupos: **Você** (Geral, Aparência, Notificações), **O que o Claude pode** (Conectores, Permissões, Modelos e roteamento, Tetos de uso) e **Sistema** (Servidor local, Zona de perigo). O número vermelho em Conectores avisa que um conector está com erro. Em telas estreitas o menu vira uma faixa que rola para os lados.', claude: 'Nada: é navegação.', como: 'Configurações não tem aba: abre pelo menu do perfil (o avatar do cabeçalho), em "Configurações" ou "Conectores"' },
+    { sel: '[data-tour="cfg.menu"]', titulo: 'As seções', tipo: ['A'], voce: 'Clica numa seção para abri-la; cada uma tem o seu endereço (por exemplo `#/config/conectores`). Estão em três grupos: **Você** (Geral, Aparência, Notificações), **O que o Claude pode** (Conectores, Permissões, Modelos e roteamento, Uso do plano) e **Sistema** (Servidor local, Zona de perigo). O número vermelho em Conectores avisa que um conector está com erro. Em telas estreitas o menu vira uma faixa que rola para os lados.', claude: 'Nada: é navegação.', como: 'Configurações não tem aba: abre pelo menu do perfil (o avatar do cabeçalho), em "Configurações" ou "Conectores"' },
 
     // ---------------------------------------------------------------- Geral
     { sel: '[data-tour="cfg.geral"]', titulo: 'Geral', tipo: ['A'], voce: 'Define como o LifeOS se apresenta e em que ritmo trabalha: nome, tratamento, idioma, fuso, primeiro dia da semana e horário de silêncio.', claude: 'Segue essas preferências em tudo que escreve e nos horários das rotinas.', como: 'no produto, viram linhas no CLAUDE.md da raiz e no arquivo de configuração do servidor; no protótipo ficam em memória' },
@@ -305,18 +297,14 @@ const TOUR_PROTOTIPO = {
     { sel: '[data-tour="cfg.modelos.nova"]', titulo: 'Nova regra', tipo: ['A'], voce: 'Abre a janela "Nova regra de roteamento": escreve o tipo de tarefa (obrigatório), escolhe o modelo e o esforço e clica em "Criar regra". A regra entra no fim da tabela, marcada como "regra sua". "Cancelar", o ×, Esc ou um clique fora fecham sem criar.', claude: 'Passa a usar a regra nova nas próximas execuções.' },
     { sel: '[data-tour="cfg.modelos.uso"]', titulo: 'Ver o uso por modelo', tipo: ['A'], voce: 'Clica para abrir os Insights, onde aparece quanto do plano cada modelo usou.', claude: 'Nada: é um atalho.' },
 
-    // ---------------------------------------------------------------- Tetos de uso
-    { sel: '[data-tour="cfg.tetos"]', titulo: 'Tetos de uso', tipo: ['A', 'C'], voce: 'Define os limites de uso do plano por execução, por dia, por semana e por rotina, e o que acontece ao chegar perto e ao bater neles. Tudo é medido em % do limite da semana do seu plano.', claude: 'Acompanha o uso e, ao bater num teto, para e avisa em vez de continuar consumindo.' },
-    { sel: '[data-tour="cfg.tetos.exec"]', titulo: 'Teto por execução', tipo: ['A', 'C'], voce: 'Digita no campo o máximo que uma única execução pode usar, em % do limite da semana. A barra mostra quanto a maior execução da semana já usou: o primeiro número é a fração do plano, o que vem entre parênteses é a fração deste teto.', claude: 'Interrompe a execução que passar desse limite.' },
-    { sel: '[data-tour="cfg.tetos.dia"]', titulo: 'Teto por dia', tipo: ['A', 'C'], voce: 'Digita o máximo para a soma de tudo que roda no dia. A barra mostra o uso de hoje.', claude: 'Soma as execuções do dia e para ao bater no teto.' },
-    { sel: '[data-tour="cfg.tetos.semana"]', titulo: 'Teto por semana', tipo: ['A', 'C'], voce: 'Digita o teto da semana. É o mesmo que aparece no Início e nos Insights: mudando aqui, muda lá.', claude: 'Usa este teto como o limite geral da semana.', experimente: 'Mude para 50 e veja a barra mudar de cor: o uso passou do ponto de aviso.' },
-    { sel: '[data-tour="cfg.tetos.rot-0"]', titulo: 'Teto por rotina', tipo: ['A', 'C'], voce: 'Cada rotina desta lista tem o seu campo e a sua barra, com o uso do mês. A barra muda de cor quando o uso passa do ponto de aviso.', claude: 'Rotinas passivas rodam muitas vezes: ele confere o teto da rotina antes de cada rodada.' },
-    { sel: '[data-tour="cfg.tetos.aviso"]', titulo: 'Avisar em', tipo: ['A', 'C'], voce: 'Digita a porcentagem do teto a partir da qual você quer ser avisado (entre 50 e 100, de 5 em 5; começa em 80; um valor fora da faixa é ajustado para o limite mais próximo). As barras acima mudam de cor a partir desse ponto.', claude: 'Manda uma notificação quando um teto passa desse ponto.' },
-    { sel: '[data-tour="cfg.tetos.aobater"]', titulo: 'Ao bater no teto', tipo: ['A', 'C'], voce: 'Escolhe "Pausar e avisar" (o padrão) ou "Só avisar".', claude: 'Pausar: a rotina espera você aumentar o teto ou o período virar. Só avisar: ele continua e te avisa.' },
+    // ---------------------------------------------------------------- Uso do plano
+    { sel: '[data-tour="cfg.uso"]', titulo: 'Uso do plano', tipo: ['A', 'C'], voce: 'Acompanha quanto da semana do plano já foi usado e escolhe a partir de que ponto o sino avisa. Não há teto: nada é pausado nem limitado.', claude: 'Roda cada execução até o fim. Se o plano acabar, o Claude para até a janela reiniciar.' },
+    { sel: '[data-tour="cfg.uso.semana"]', titulo: 'A semana do plano agora', tipo: ['A'], voce: 'Vê a % da semana do plano já usada (o mesmo número do /usage) e quando ela reinicia. A barra fica âmbar quando passa do ponto do aviso.', claude: 'Nada: é uma leitura.' },
+    { sel: '[data-tour="cfg.uso.aviso"]', titulo: 'Avisar quando passar de', tipo: ['A', 'C'], voce: 'Digita a % da semana do plano a partir da qual o sino avisa (0 desliga; um valor fora de 0 a 100 é ajustado). Vale na hora e um aviso confirma.', claude: 'Nada: quem avisa é o LifeOS, uma vez por semana do plano. Nada é pausado.', como: 'em memória: volta ao padrão ao recarregar', experimente: 'Mude para 30 e veja a barra mudar de cor.' },
 
     // ---------------------------------------------------------------- Notificações
     { sel: '[data-tour="cfg.notificacoes"]', titulo: 'Notificações', tipo: ['A', 'C'], voce: 'Escolhe o que aparece no sino e quais avisos são espelhados no celular (só o título e o link). O resultado sempre fica em Entregas.', claude: 'Manda os avisos pelos canais ligados, respeitando o horário de silêncio.' },
-    { sel: '[data-tour="cfg.notificacoes.tabela"]', titulo: 'O que avisa e por onde', tipo: ['A', 'C'], voce: 'Em cada linha (aprovação esperando, execução que falhou, teto de uso a 80%, rotina que terminou, recomendação nova, resumo do dia) há duas chaves: **No LifeOS** (o sino) e **Espelhar no celular**. Clica para ligar ou desligar; vale na hora.', claude: 'Avisa só pelos canais ligados em cada linha.', como: 'em memória: volta ao padrão ao recarregar' },
+    { sel: '[data-tour="cfg.notificacoes.tabela"]', titulo: 'O que avisa e por onde', tipo: ['A', 'C'], voce: 'Em cada linha (aprovação esperando, execução que falhou, semana do plano que passou do aviso, rotina que terminou, recomendação nova, resumo do dia) há duas chaves: **No LifeOS** (o sino) e **Espelhar no celular**. Clica para ligar ou desligar; vale na hora.', claude: 'Avisa só pelos canais ligados em cada linha.', como: 'em memória: volta ao padrão ao recarregar' },
     { sel: '[data-tour="cfg.notificacoes.silencio"]', titulo: 'Silêncio e Telegram', tipo: ['A'], voce: 'Confere o horário de silêncio em vigor; "mudar em Geral" leva ao campo. O espelho no celular depende do conector do Telegram: o link "Telegram" abre Conectores.', claude: 'Não manda notificação dentro do horário de silêncio.' },
     { sel: '[data-tour="cfg.notificacoes.teste"]', titulo: 'Notificação de teste', tipo: ['A'], voce: 'Clica para receber uma notificação de exemplo: ela aparece no sino do cabeçalho.', claude: SO_FRONT, experimente: 'Clique e depois abra o sino.' },
 
@@ -347,7 +335,7 @@ function tourReal(proto) {
     '[data-tour="cfg.geral"]': { como: `nome, tratamento, idioma e semana no ${COFRE}; o fuso no \`config.json\` da ponte (fora do cofre), e o silêncio em \`.lifeos/preferencias.json\`` },
     '[data-tour="cfg.geral.nome"]': { como: '`geral.nome` no `.lifeos/config.json`, gravado quando você sai do campo' },
     '[data-tour="cfg.geral.fuso"]': { voce: 'Escolhe o fuso. Vale na hora: o "hoje" do LifeOS e o horário das rotinas passam a ser os deste fuso.', como: 'o `config.json` da ponte; a variável `LIFEOS_FUSO`, se houver, vence ao reiniciar' },
-    '[data-tour="cfg.geral.semana"]': { claude: 'Usa esse dia para contar a semana dos tetos e dos gráficos.' },
+    '[data-tour="cfg.geral.semana"]': { claude: 'Usa esse dia para contar a semana nos gráficos e nos resumos.' },
     '[data-tour="cfg.geral.silencio"]': { voce: 'Escolhe a hora de início e a de fim (os dois vazios: sem silêncio). O intervalo também aparece em Notificações.', claude: 'Nesse intervalo ele trabalha, mas os avisos não saem fora da aba.', como: 'a chave `notificacoes.silencio` de `.lifeos/preferencias.json`, que a casca lê' },
     '[data-tour="cfg.geral.pasta"]': { voce: 'Vê onde fica o cofre. Não se edita aqui: para usar outra pasta, vá a Zona de perigo → Trocar o cofre. O botão ao lado abre a Memória.' },
     '[data-tour="cfg.geral.salvar"]': { como: 'grava os campos de texto de uma vez; as listas e os botões já gravam ao mudar' },
@@ -363,11 +351,9 @@ function tourReal(proto) {
     '[data-tour="cfg.modelos.roteador"]': { titulo: 'Roteador', voce: 'Liga ou desliga as regras abaixo. Desligado, cada execução usa o modelo de quem disparou (o do chat ou o da rotina).', claude: 'Ligado, aplica a regra da skill ou da rotina.' },
     '[data-tour="cfg.modelos.regras"]': { voce: 'Em cada regra (a skill ou a rotina), escolhe o **modelo** e o **esforço**. A lixeira remove a regra. Tudo vale na próxima execução.' },
     '[data-tour="cfg.modelos.nova"]': { voce: 'Abre a janela "Nova regra de roteamento": escreve a skill (`/nome`) ou o id da rotina (a lista sugere), escolhe o modelo e o esforço e clica em "Criar regra".' },
-    '[data-tour="cfg.tetos"]': { voce: 'Define até quanto do plano o Claude pode usar: por execução, a semana inteira e por rotina, em % do limite semanal do seu plano (o mesmo do /usage), e o que acontece ao chegar no teto.', claude: 'Antes de cada execução, a ponte confere a última leitura do plano. Com "pausar", a que passaria do teto não começa e vira uma entrega de problema; a que começa leva o teto por execução convertido em US$ como limite.', como: '`tetos` no `.lifeos/config.json`; a ponte lê o plano pelo método de uso do Agent SDK, sem chamar o modelo; o limite vai no `maxBudgetUsd`, convertido de % pela média do histórico' },
-    '[data-tour="cfg.tetos.exec"]': { voce: 'Digita o máximo de uma execução, em % da semana do plano. A barra mostra a execução que mais usou nesta semana (≈: a diferença antes e depois dela).', claude: 'O Claude Code para a execução que passar desse limite (`error_max_budget_usd`), e ela vira uma entrega de problema.', como: 'o SDK só aceita o limite em dólares: a % vira US$ pela razão do histórico (soma do custo ÷ soma dos % das execuções medidas nos últimos 28 dias)' },
-    '[data-tour="cfg.tetos.semana"]': { titulo: 'A semana inteira', voce: 'Digita a % da semana do plano em que o LifeOS pausa ou avisa. É o mesmo teto que aparece no Início e nos Insights.', experimente: undefined },
-    '[data-tour="cfg.tetos.rot-0"]': { voce: 'Cada rotina do cofre tem o seu campo e a sua barra, com o que ela usou na semana do plano (≈). Sem um valor próprio, vale o padrão de cima.', como: 'o teto próprio fica em `tetos.rotinasPct` do `.lifeos/config.json`' },
-    '[data-tour="cfg.tetos.aobater"]': { titulo: 'Ao chegar no teto', claude: 'Pausar: com a semana do plano no teto (ou a rotina no dela), a execução não começa e vira uma entrega de problema, até a semana reiniciar. Só avisar: ela segue, e você recebe um aviso, uma vez por semana.' },
+    '[data-tour="cfg.uso"]': { como: '`uso.avisarEmPct` no `.lifeos/config.json` (`PUT /api/config/uso`); a ponte lê o plano pelo método de uso do Agent SDK, sem chamar o modelo. Nenhuma execução leva limite de custo nem de turnos' },
+    '[data-tour="cfg.uso.semana"]': { voce: 'Vê a % da semana do plano já usada (o mesmo número do /usage) e quando ela reinicia. Sem leitura, a caixa diz por quê. A barra fica âmbar quando passa do ponto do aviso.', como: 'a mesma leitura de Insights → Limites do plano' },
+    '[data-tour="cfg.uso.aviso"]': { claude: 'Nada: quem avisa é a ponte, pelo sino, uma vez por semana do plano. Nada é pausado.', como: '`uso.avisarEmPct` no `.lifeos/config.json`; o aviso é a notificação "Semana do plano passou do aviso", que se liga e desliga em Notificações', experimente: undefined },
     '[data-tour="cfg.notificacoes.tabela"]': { como: '`notificacoes.tipos` no `.lifeos/config.json`. O espelho no celular fica guardado para quando houver um conector de mensagens' },
     '[data-tour="cfg.notificacoes.teste"]': { claude: 'Nada: é a ponte que manda.', como: '`POST /api/notificacoes/teste`: o aviso chega ao sino pelo SSE' },
     '[data-tour="cfg.servidor"]': { voce: 'Confere a ponte (o servidor local entre o painel e o Claude Code), troca o motor, refaz o índice e vê as últimas linhas do que ela fez.', como: '`GET /api/servidor` (nunca mostra o token)' },
@@ -383,8 +369,6 @@ function tourReal(proto) {
   const novas = {
     '[data-tour="cfg.conectores.tipos"]': [{ sel: '[data-tour="cfg.conectores.orientacao"]', titulo: 'Conecte no claude.ai', tipo: ['A'], voce: 'Lê como ligar um serviço novo: o Google Agenda, o Gmail e os outros são conectores da sua conta do Claude (claude.ai → Configurações → Conectores). A ponte não tem login próprio com o Google.', claude: 'Na próxima execução, ele passa a ver as ferramentas do conector, e elas aparecem aqui.' }],
     '[data-tour="cfg.permissoes.excecoes"]': [{ sel: '[data-tour="cfg.permissoes.nova"]', titulo: 'Uma regra nova', tipo: ['A'], voce: 'Escreve o nome de uma ferramenta (ou uma regra com caminho, como `Edit(/diario/**)`), escolhe Livre, Pede aprovação ou Bloqueado e clica em "Adicionar". Uma regra que liberaria o que pede aprovação sempre é recusada, com o motivo.', claude: 'Segue a regra na próxima execução.' }],
-    '[data-tour="cfg.tetos.semana"]': [{ sel: '[data-tour="cfg.tetos.padrao"]', titulo: 'O padrão de cada rotina', tipo: ['A', 'C'], voce: 'Digita o teto, em % da semana do plano, que vale para toda rotina sem um valor próprio.', claude: 'Soma o que a rotina usou na semana do plano e, com "pausar", não abre a execução dela depois do teto.' }],
-    '[data-tour="cfg.tetos.aobater"]': [{ sel: '[data-tour="cfg.tetos.usd"]', titulo: 'Limite de custo sem histórico', tipo: ['A', 'C'], voce: 'Digita o limite de custo de uma execução, em dólares, que vale enquanto ainda não há execuções medidas para converter % em US$.', claude: 'O Claude Code para a execução que passar dele.', como: '`porExecucaoUsdSemHistorico` (estimativa a preço de lista; não é cobrança)' }],
     '[data-tour="cfg.servidor.estado"]': [
       { sel: '[data-tour="cfg.servidor.motor"]', titulo: 'O motor', tipo: ['A'], voce: 'Escolhe entre o Claude Code (de verdade, com o seu login) e o simulado (a demonstração), e confirma. Vale na hora para as execuções novas; a página recarrega.', claude: 'Com o Claude Code, as execuções vão para ele; as que já rodavam terminam no motor em que começaram.', como: '`POST /api/servidor/motor`, gravado no `config.json` da ponte (a variável `LIFEOS_MOTOR` vence ao reiniciar)' },
       { sel: '[data-tour="cfg.servidor.reindexar"]', titulo: 'Reindexar', tipo: ['A'], voce: 'Clica para refazer o índice da Memória (a busca, as ligações e o grafo) a partir dos arquivos do cofre. Um aviso diz quantas notas entraram.', claude: 'Nada: é a ponte que lê os arquivos.', como: '`POST /api/servidor/reindexar`' },
@@ -394,13 +378,13 @@ function tourReal(proto) {
       { sel: '[data-tour="cfg.perigo.trocar"]', titulo: 'Trocar o cofre', tipo: ['A'], voce: 'Clica em "Trocar", escreve a pasta do cofre novo, escolhe como começar, digita **trocar** e confirma. O cofre de agora não é tocado: para voltar, troque de novo.', claude: 'Passa a ler e escrever só na pasta nova.', como: 'a instalação do primeiro uso, que grava a pasta no `config.json` da ponte' },
     ],
   };
-  const fora = new Set(['[data-tour="cfg.conectores.reexec"]', '[data-tour="cfg.conectores.reconectar"]', '[data-tour="cfg.permissoes.excecoes"]', '[data-tour="cfg.tetos.dia"]', '[data-tour="cfg.tetos.aviso"]', '[data-tour="cfg.servidor.reiniciar"]']);
+  const fora = new Set(['[data-tour="cfg.conectores.reexec"]', '[data-tour="cfg.conectores.reconectar"]', '[data-tour="cfg.permissoes.excecoes"]', '[data-tour="cfg.servidor.reiniciar"]']);
   const regioes = [];
   for (const r of proto.regioes) {
     if (!fora.has(r.sel)) regioes.push(Object.fromEntries(Object.entries({ ...r, ...(muda[r.sel] || {}) }).filter(([, v]) => v !== undefined)));
     for (const n of novas[r.sel] || []) regioes.push(n);
   }
-  return { ...proto, resumo: 'Onde você decide o que o Claude pode fazer, com quais modelos, até quanto do plano ele pode usar e como ele te avisa. São nove seções no menu da esquerda; cada mudança vale na hora, fica gravada (no cofre ou no config.json da ponte) e é confirmada num aviso. Se a ponte recusar, a tela volta ao que era e diz por quê.', regioes };
+  return { ...proto, resumo: 'Onde você decide o que o Claude pode fazer, com quais modelos, quanto do plano ele já usou e como ele te avisa. São nove seções no menu da esquerda; cada mudança vale na hora, fica gravada (no cofre ou no config.json da ponte) e é confirmada num aviso. Se a ponte recusar, a tela volta ao que era e diz por quê.', regioes };
 }
 
 const tour = ponte.ligada ? tourReal(TOUR_PROTOTIPO) : TOUR_PROTOTIPO;

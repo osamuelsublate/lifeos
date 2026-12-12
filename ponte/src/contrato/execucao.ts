@@ -58,6 +58,7 @@ export interface Execucao {
   entrega?: string | null;
   sessao?: string | null;
   rotina?: string | null;
+  /** O limite de custo (US$) de um lote interno (`/aplicar-acoes`, espelhos); `null` nas outras: sem teto desde 12/12. */
   teto?: number | null;
   /**
    * Quanto do plano a execução usou, em pontos de % da semana (e da sessão de 5 h): a diferença entre a leitura do

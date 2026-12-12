@@ -73,7 +73,6 @@ export interface RotinaNaTela {
   nunca: string[];
   colunas: ColunasDePermissao;
   avisa: string;
-  teto: number;
   custoMes: number;
   hist: string[];
   ultima: PassagemDaRotina | null;
@@ -474,7 +473,6 @@ export class Agendador {
         nunca: [],
         colunas: { livre: [], aprovacao: [], nunca: [] },
         avisa: "Só no LifeOS",
-        teto: 0,
         erro: r.erro,
       };
     }
@@ -500,7 +498,6 @@ export class Agendador {
       nunca: textos(d.nunca),
       colunas: { livre: regras(d.livre), aprovacao: regras(d.aprovacao), nunca: regras(d.nunca) },
       avisa,
-      teto: d.teto_usd,
     };
   }
 }

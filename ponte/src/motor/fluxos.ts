@@ -137,7 +137,7 @@ export const FLUXOS: Record<string, Fluxo> = {
   '/criar-rotina': { modelo: 'Sonnet', esforco: 'médio', custo: 0.06, etapas: [
     e('ctx', 'Ler contexto', 2, [], ['$ claude -p "/criar-rotina …" --model sonnet', 'rotinas/ · 8 rotinas existentes']),
     e('horario', 'Escolher o horário', 3, ['ctx'], ['sem conflito com as outras rotinas', 'cron proposto a partir da sua frase']),
-    e('escreve', 'Escrever a definição', 4, ['horario'], ['+ rotinas/nova-rotina.yml', 'teto de uso: 7% do limite semanal por mês']),
+    e('escreve', 'Escrever a definição', 4, ['horario'], ['+ rotinas/nova-rotina.yml', 'criada pausada: liga quando quiser']),
     e('agenda', 'Registrar no agendador', 2, ['escreve'], ['crontab atualizado', 'começa pausada: ligue quando quiser']),
   ] },
 // ---- front/assets/dados/artefatos.js

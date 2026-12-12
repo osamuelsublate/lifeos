@@ -28,7 +28,7 @@ describe("rotina editada pela tela vira commit seu", () => {
 
   it("PUT /api/rotinas/:id", async () => {
     await preparar();
-    const r = await m.pedir("PUT", "/api/rotinas/resumo-do-dia", { teto_usd: 0.3 });
+    const r = await m.pedir("PUT", "/api/rotinas/resumo-do-dia", { modelo: "haiku" });
     expect(r.status).toBe(200);
     const hash = await (m.ctx.servicos.get("git") as GitDoCofre).descarregar();
     expect(hash).toMatch(/^[0-9a-f]{40}$/);

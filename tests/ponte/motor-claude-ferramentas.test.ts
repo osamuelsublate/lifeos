@@ -162,7 +162,7 @@ describe("motor-claude: o servidor MCP lifeos", () => {
       skill: "/leituras",
       quando: { frequencia: "semanal", dias: ["dom"], hora: "18:00" },
       modelo: "sonnet",
-      teto_usd: 0.2,
+      teto_usd: 0.2, // de antes de 12/12: ignorado
       livre: ["Read", "mcp__lifeos__entregar"],
       aprovacao: [],
       nunca: ["WebFetch"],
@@ -171,6 +171,7 @@ describe("motor-claude: o servidor MCP lifeos", () => {
     expect(r.isError, texto(r)).toBeUndefined();
     const y = lerYaml(readFileSync(join(raiz, ".lifeos/rotinas/leituras-da-semana.yaml"), "utf8")) as Record<string, unknown>;
     expect(y).toMatchObject({ nome: "Leituras da semana", skill: "/leituras", ligada: false, modelo: "sonnet", cron: expect.any(String) });
+    expect(y).not.toHaveProperty("teto_usd");
     expect(eventos).toEqual([{ tipo: "arquivo", caminho: ".lifeos/rotinas/leituras-da-semana.yaml", op: "criou" }]);
 
     for (const col of ["livre", "aprovacao", "nunca"]) {

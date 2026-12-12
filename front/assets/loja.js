@@ -213,7 +213,7 @@ if (!LIGADA) setInterval(() => {
 const notificacoes = LIGADA ? [] : [
   { txt: '<b>SP–Lisboa caiu para R$ 3.480</b><br>Menor preço em 30 dias, abaixo do seu teto', quando: min(213), lida: false, rota: 'entregas/1039' },
   { txt: '<b>Seu resumo de quinta, 26 de novembro</b><br>4 compromissos e prazo da proposta às 15:00', quando: min(94), lida: false, rota: 'entregas/1040' },
-  { txt: 'Teto da <b>Vigia de preços</b> a 80%', quando: min(48), lida: false, rota: 'insights' },
+  { txt: 'A <b>semana do plano</b> passou de 40%', quando: min(48), lida: false, rota: 'insights' },
   { txt: 'Sugestão: <b>rotear /resumo para o Haiku</b>', quando: min(120), lida: true, rota: 'insights' },
 ];
 function publicar(run, { quando = Date.now(), lida = false } = {}) {
@@ -254,11 +254,11 @@ const rotinas = LIGADA ? [] : [
   { nome: '/check-financas', quando: 'sex 18:00', proxima: 'sex 18:00', tipo: 'ativa' },
   { nome: '/diario', quando: '22:30 · todo dia', proxima: 'hoje 22:30', tipo: 'ativa' },
 ];
-const uso = LIGADA ? { semana: 0, gastoSemana: 0, teto: 0, pctDoTeto: 0, mix: [], cache: null, execucoesSemana: 0 } : { semana: 62, gastoSemana: 6.8, teto: 15, mix: [['Haiku', 46, 'haiku'], ['Sonnet', 41, 'sonnet'], ['Opus', 13, 'opus']], cache: 37 };
+const uso = LIGADA ? { semana: 0, gastoSemana: 0, mix: [], cache: null, execucoesSemana: 0 } : { semana: 62, gastoSemana: 6.8, limiteSemana: 15, mix: [['Haiku', 46, 'haiku'], ['Sonnet', 41, 'sonnet'], ['Opus', 13, 'opus']], cache: 37 };
 // os limites do plano do Claude, como ele mostra: a sessão (janela de 5 h), a semana com todos os modelos e a semana do Opus
 const janelaVazia = () => ({ pct: null, reinicia: null, status: null });
 const plano = LIGADA ? { nome: '', sessao: janelaVazia(), semana: janelaVazia(), opus: janelaVazia() } : { nome: 'Max', sessao: { pct: 37, reinicia: Date.now() + (2 * 60 + 14) * 60e3 }, semana: { reinicia: 'seg, 08:00' }, opus: { pct: 22, reinicia: 'seg, 08:00' } };
-if (!LIGADA) Object.defineProperty(plano.semana, 'pct', { get: () => Math.round((uso.gastoSemana / uso.teto) * 100), enumerable: true });
+if (!LIGADA) Object.defineProperty(plano.semana, 'pct', { get: () => Math.round((uso.gastoSemana / uso.limiteSemana) * 100), enumerable: true });
 
 // ------------------------------------------------------------------ a ponte: o cache, a forma e as escritas otimistas
 const aprovacoes = []; // `GET /api/estado` → aprovacoes: as pendentes e as últimas resolvidas (a forma da ponte)

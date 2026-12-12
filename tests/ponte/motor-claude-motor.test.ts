@@ -33,7 +33,7 @@ afterEach(() => {
 function execucao(o: Partial<ExecucaoEmCurso["pedido"]> = {}, opcoes?: ExecucaoEmCurso["opcoes"], origem: ExecucaoEmCurso["execucao"]["origem"] = "voce"): ExecucaoEmCurso {
   const pedido = { pedido: "/planejar-semana", modelo: "sonnet" as const, contexto: [], anexos: [], origem, ...o };
   return {
-    execucao: { id: "x7", titulo: "Planejar a semana", fluxo: "/planejar-semana", origem, gatilho: origem, modelo: "sonnet", estado: "rodando", inicio: 0, fim: null, custo: 0, tokens: 0, arquivos: [], etapas: [], teto: 0.5 },
+    execucao: { id: "x7", titulo: "Planejar a semana", fluxo: "/planejar-semana", origem, gatilho: origem, modelo: "sonnet", estado: "rodando", inicio: 0, fim: null, custo: 0, tokens: 0, arquivos: [], etapas: [], teto: null },
     pedido,
     colunas: { livre: ["Read", "mcp__claude_ai_Google_Calendar__list_events"], aprovacao: ["mcp__claude_ai_Gmail__send_message"], nunca: ["mcp__claude_ai_Google_Calendar__delete_event"] },
     ...(opcoes ? { opcoes } : {}),
@@ -82,8 +82,9 @@ describe("motor-claude: MotorClaude.executar com o query injetado", () => {
     expect(o.model).toBe("sonnet");
     expect(o.effort).toBe("high");
     expect(o.includePartialMessages).toBe(true);
-    expect(o.maxBudgetUsd).toBe(0.5);
-    expect(o.maxTurns).toBe(40);
+    // sem teto nem limite de turnos (12/12): o SDK roda até o fim
+    expect(o).not.toHaveProperty("maxBudgetUsd");
+    expect(o).not.toHaveProperty("maxTurns");
     expect(o.resume).toBeUndefined();
     expect(o.settingSources).toBeUndefined(); // o padrão carrega user, project e local
     expect(o.abortController).toBeInstanceOf(AbortController);
@@ -137,7 +138,7 @@ describe("motor-claude: MotorClaude.executar com o query injetado", () => {
     const motor = new MotorClaude({ ctx: { config, servicos: new Map() }, query, arquivoDeEstado: null });
     comConectoresConhecidos(motor);
     const ferramentas = ["mcp__claude_ai_Google_Calendar__update_event", "mcp__claude_ai_Google_Calendar__delete_event", "mcp__lifeos__acao_resultado"];
-    const ex = execucao({ pedido: '/aplicar-acoes [{"id":"a-1","tipo":"evento_apagar"}]', modelo: "haiku" }, { ferramentas, maxTurnos: 6 });
+    const ex = execucao({ pedido: '/aplicar-acoes [{"id":"a-1","tipo":"evento_apagar"}]', modelo: "haiku" }, { ferramentas, maxTurnos: 6, teto: 0.05 });
     ex.execucao.fluxo = "/aplicar-acoes";
     ex.colunas.nunca = []; // a coluna Nunca vence até o lote (o lado seguro)
     await coletar(motor.executar(ex, new AbortController().signal, servicos()));
@@ -146,8 +147,27 @@ describe("motor-claude: MotorClaude.executar com o query injetado", () => {
     expect(o.disallowedTools).toEqual(expect.arrayContaining(["mcp__claude_ai_Gmail__send_message", "mcp__claude_ai_Google_Calendar__list_events", "mcp__lifeos__entregar"]));
     expect(o.disallowedTools).not.toContain("mcp__claude_ai_Google_Calendar__delete_event");
     expect(o.disallowedTools).not.toContain("mcp__lifeos__acao_resultado");
+    // o lote interno continua com o teto e os turnos dele
     expect(o.maxTurns).toBe(6);
+    expect(o.maxBudgetUsd).toBe(0.05);
     expect(o.model).toBe("haiku");
+  });
+
+  it("nem rotina nem retomada de chat levam maxBudgetUsd/maxTurns, mesmo com um teto antigo gravado na execução", async () => {
+    const { query, chamadas } = falso(async function* () {
+      yield* fixture("planejar-semana");
+    });
+    const motor = new MotorClaude({ ctx: { config, servicos: new Map() }, query, arquivoDeEstado: null });
+    const daRotina = execucao({}, undefined, "rotina");
+    daRotina.execucao.rotina = "planejar";
+    daRotina.execucao.teto = 1; // uma execução de antes de 12/12 relida da fila
+    await coletar(motor.executar(daRotina, new AbortController().signal, servicos()));
+    await coletar(motor.executar(execucao({ pedido: "e amanhã?", sessao: "s-longa" }), new AbortController().signal, servicos()));
+    for (const { options: o } of chamadas) {
+      expect(o).not.toHaveProperty("maxBudgetUsd");
+      expect(o).not.toHaveProperty("maxTurns");
+    }
+    expect(chamadas[1]!.options.resume).toBe("s-longa");
   });
 
   it("rotina: a aprovação no meio do stream vira 'Aguardar você' (o evento aprovacao é da ponte), e segue", async () => {
@@ -253,7 +273,11 @@ describe("motor-claude: MotorClaude.executar com o query injetado", () => {
   it("comando equivalente", () => {
     const motor = new MotorClaude({ ctx: { config, servicos: new Map() }, arquivoDeEstado: null });
     expect(motor.comandoEquivalente(execucao({ pedido: "o que tem hoje? é 'urgente'", sessao: "s-1", esforco: "low" }))).toBe(
-      `claude -p 'o que tem hoje? é '\\''urgente'\\''' --model sonnet --max-budget-usd 0.50 --max-turns 40 --effort low --resume s-1`,
+      `claude -p 'o que tem hoje? é '\\''urgente'\\''' --model sonnet --effort low --resume s-1`,
+    );
+    // só um lote interno mostra o teto e os turnos dele
+    expect(motor.comandoEquivalente(execucao({ pedido: "/aplicar-acoes []", modelo: "haiku" }, { teto: 0.05, maxTurnos: 6 }))).toBe(
+      "claude -p '/aplicar-acoes []' --model haiku --max-budget-usd 0.05 --max-turns 6",
     );
   });
 });

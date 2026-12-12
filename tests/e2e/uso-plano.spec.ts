@@ -3,8 +3,9 @@ import { abrir, subirPonte, type PonteDeTeste } from "./casca-ajuda.ts";
 
 /**
  * O uso do plano em % (portas 7980–7989): com um motor do Claude de teste (uso-servidor.ts, que responde o `/usage`
- * na forma real e nunca chama o Claude), o widget do Início, Insights e Configurações → Tetos mostram as janelas do
- * plano em %, "o que mais usou nesta semana" em ≈% e nenhum valor em US$ como número principal.
+ * na forma real e nunca chama o Claude), o widget do Início, Insights e Configurações → Uso do plano mostram as janelas
+ * do plano em %, "o que mais usou nesta semana" em ≈% e nenhum valor em US$ como número principal. Desde 12/12 não há
+ * teto: o aviso da semana só avisa, e nada deixa de rodar.
  */
 
 test.describe.configure({ mode: "serial" });
@@ -66,25 +67,25 @@ test("Insights: limites do plano por janela e modelo, o que mais usou na semana,
   await expect(page.locator("#ins-plano-ler")).toContainText("Ler de novo");
 });
 
-test("Configurações → Tetos em % da semana: gravado, e com 'pausar' a semana no teto segura a execução", async ({ page }) => {
+test("Configurações → Uso do plano: sem teto, só o aviso; com a semana acima do aviso a execução roda (o link antigo de Tetos abre aqui)", async ({ page }) => {
   await abrir(page, ponte, "config/tetos");
+  await expect(page).toHaveURL(/#\/config\/uso$/);
   const corpo = page.locator("#cfg-corpo");
-  await expect(corpo).toContainText("% do limite semanal do seu plano do Claude");
+  await expect(corpo).toContainText("O LifeOS não limita o uso");
   await expect(corpo).toContainText("A semana do plano está em");
-  const exec = page.locator('input[data-teto="porExecucaoPct"]');
-  await expect(exec).toHaveValue("3");
-  await exec.fill("2.5");
-  await exec.press("Enter");
-  await exec.blur();
-  await expect.poll(async () => (await ponte.api("GET", "/api/config/tetos")).porExecucaoPct).toBe(2.5);
-  await expect(page.locator('input[data-teto="semanaPct"]')).toHaveValue("80");
-  // a semana em 5% com "pausar": a próxima execução não começa
-  await ponte.api("PUT", "/api/config/tetos", { semanaPct: 5, aoBater: "pausar" });
+  await expect(corpo).not.toContainText("Pausar");
+  await expect(page.locator("input[data-teto]")).toHaveCount(0);
+  const aviso = page.locator('input[data-uso="avisarEmPct"]');
+  await expect(aviso).toHaveValue("80");
+  await aviso.fill("5");
+  await aviso.press("Enter");
+  await aviso.blur();
+  await expect.poll(async () => (await ponte.api("GET", "/api/config/uso")).avisarEmPct).toBe(5);
+  // a semana bem acima do aviso: a próxima execução roda até o fim, e o sino avisa
   const ex = await ponte.api("POST", "/api/execucoes", { pedido: "uma pergunta" });
-  await expect.poll(async () => (await ponte.api("GET", `/api/execucoes/${ex.id}`)).estado, { timeout: 30_000 }).toBe("erro");
-  expect((await ponte.api("GET", `/api/execucoes/${ex.id}`)).erro).toContain("A semana do plano já está em");
+  await expect.poll(async () => (await ponte.api("GET", `/api/execucoes/${ex.id}`)).estado, { timeout: 30_000 }).toBe("feito");
+  await expect.poll(async () => (await ponte.api("GET", "/api/notificacoes")).some((n: { tipo: string; txt: string }) => n.tipo === "teto" && n.txt.includes("Passou do aviso de 5%"))).toBe(true);
   await page.reload();
-  await expect(page.locator('input[data-teto="semanaPct"]')).toHaveValue("5");
-  await expect(page.locator('[data-seg-t="aoBater"] button.on')).toHaveText("Pausar e avisar");
-  await ponte.api("PUT", "/api/config/tetos", { semanaPct: 80, aoBater: "avisar" });
+  await expect(page.locator('input[data-uso="avisarEmPct"]')).toHaveValue("5");
+  await ponte.api("PUT", "/api/config/uso", { avisarEmPct: 80 });
 });

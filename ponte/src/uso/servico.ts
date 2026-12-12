@@ -8,7 +8,7 @@ import { agregar, aliasDe, detalheDoModelUsage, fluxoDe, MODELOS, NOME, periodo,
 import { diferenca, LeitorDoPlano, type FonteDoUso, type JanelaLida, type LeituraDoPlano, type Tentativa } from "./plano.ts";
 
 /**
- * Uso do plano e tetos (prompt §8.12, docs/arquitetura.md "Uso do plano e tetos"), **em % do plano**, como o plano
+ * Uso do plano (prompt §8.12, docs/arquitetura.md "O uso do plano, em %"), **em % do plano**, como o plano
  * do Claude mede:
  *
  * - As janelas do plano (sessão de 5 h, semana, por modelo) vêm da leitura do `/usage` do Claude Code (plano.ts), sem
@@ -19,18 +19,17 @@ import { diferenca, LeitorDoPlano, type FonteDoUso, type JanelaLida, type Leitur
  *   o plano informa a utilização em inteiros. Nunca negativo (a janela que reinicia no meio dá zero).
  * - O custo (`total_cost_usd`, a preço de lista) continua guardado como campo secundário: é estimativa, não cobrança.
  *
- * Sem tetos que travam (12/12): nenhuma execução deixa de abrir por uso nem leva `maxBudgetUsd`. O gancho
- * `antesDeRodar` só aplica o roteador de modelo e guarda a leitura "antes". Chegar ao aviso da semana (Configurações)
- * avisa uma vez só, pelo sino.
+ * Sem trava de uso desde 12/12 (a pessoa não quer: se o plano acabar, acabou; e o SDK soma no `resume` o custo da
+ * conversa inteira, então um teto em US$ num chat longo parava cedo): nenhuma execução deixa de abrir por uso nem leva
+ * `maxBudgetUsd`. O gancho `antesDeRodar` só aplica o roteador de modelo e guarda a leitura "antes". Passar do aviso da
+ * semana (Configurações → Uso do plano) avisa uma vez só, pelo sino, e não segura nada.
  */
 
-/** Abaixo disto (US$), o teto que sobra não dá para uma execução: conta como estourado. */
-export const SOBRA_MINIMA = 0.01;
 /** O "antes" de uma execução pode ser a leitura de até 2 min atrás (para não segurar a execução). */
 export const ANTES_RECENTE_MS = 2 * 60_000;
 /** A razão US$/% vem das execuções medidas destes dias. */
 const DIAS_DA_RAZAO = 28;
-/** Com menos que isto somado (pontos de %), a razão não é confiável: vale o teto em US$. */
+/** Com menos que isto somado (pontos de %), a razão não é confiável. */
 const PCT_MINIMO_DA_RAZAO = 1;
 const SEMANA_MS = 7 * 864e5;
 
@@ -39,7 +38,6 @@ const JANELAS: Record<string, "sessao" | "semana" | "opus" | "sonnet"> = { five_
 const usd = (v: number) => `US$ ${v.toFixed(2).replace(".", ",")}`;
 /** 3 → "3", 2.5 → "2,5". */
 export const pctTxt = (v: number) => String(Math.round(v * 10) / 10).replace(".", ",");
-const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 
 export interface JanelaDoPlano {
   pct: number | null;
@@ -63,22 +61,6 @@ export interface PlanoReal {
   motivo: string | null;
   /** A última tentativa de leitura (boa ou não). */
   leitura: Tentativa | null;
-}
-
-export interface UsoDoTeto {
-  id: string;
-  nome: string;
-  /** Em % da semana do plano (`null` = sem leitura, ou nenhuma execução medida). */
-  usado: number | null;
-  /** O teto, em % da semana. */
-  teto: number;
-  /** `usado` como parte do teto (0 a 100+). */
-  pct: number | null;
-  rota: string;
-  /** Até quando vale (o instante em que a semana do plano reinicia). */
-  ate: number;
-  /** As execuções são medidas por diferença: aproximado. */
-  aproximado: boolean;
 }
 
 export interface Conversao {
@@ -161,20 +143,17 @@ export class ServicoUso implements GanchoDeExecucoes {
     return Number((this.ctx.db.prepare("SELECT COALESCE(SUM(json_extract(dados, '$.custo')), 0) AS s FROM execucoes WHERE inicio >= ?").get(de) as { s: number }).s) || 0;
   }
 
-  /** A soma dos % da semana medidos desde `de` (de tudo ou de uma rotina); `null` se nenhuma execução foi medida. */
-  pctDesde(de: number, rotina?: string, menos?: string): number | null {
-    const sql = `SELECT SUM(u.pct_semana) AS s, COUNT(u.pct_semana) AS n FROM execucoes e JOIN uso_execucao u ON u.execucao = e.id
-      WHERE e.inicio >= ?${rotina ? " AND e.rotina = ?" : ""}${menos ? " AND e.id <> ?" : ""}`;
-    const args: Array<string | number> = [de];
-    if (rotina) args.push(rotina);
-    if (menos) args.push(menos);
-    const r = this.ctx.db.prepare(sql).get(...args) as { s: number | null; n: number };
+  /** A soma dos % da semana medidos desde `de`; `null` se nenhuma execução foi medida. */
+  pctDesde(de: number): number | null {
+    const r = this.ctx.db
+      .prepare("SELECT SUM(u.pct_semana) AS s, COUNT(u.pct_semana) AS n FROM execucoes e JOIN uso_execucao u ON u.execucao = e.id WHERE e.inicio >= ?")
+      .get(de) as { s: number | null; n: number };
     return r.n ? Math.round(Number(r.s) * 10) / 10 : null;
   }
 
   /**
-   * A conversão de % da semana para US$ (o `maxBudgetUsd` do SDK é em dólares): a soma do custo estimado ÷ a soma dos
-   * % das execuções medidas nos últimos 28 dias. Com menos de 1 ponto somado, não há histórico.
+   * A razão US$ (estimativa) por ponto de % da semana, só para mostrar em ≈% um custo antigo sem medida: a soma do custo
+   * estimado ÷ a soma dos % das execuções medidas nos últimos 28 dias. Com menos de 1 ponto somado, não há histórico.
    */
   conversao(agora = Date.now()): Conversao {
     const r = this.ctx.db
@@ -187,53 +166,6 @@ export class ServicoUso implements GanchoDeExecucoes {
     const p = Number(r.p) || 0;
     if (p < PCT_MINIMO_DA_RAZAO || c <= 0) return { usdPorPct: null, amostras: Number(r.n) || 0, fonte: "sem_historico" };
     return { usdPorPct: Math.round((c / p) * 1e4) / 1e4, amostras: Number(r.n), fonte: "historico" };
-  }
-
-  /** O teto de uma rotina na semana do plano (% da semana): o próprio dela, senão o padrão. */
-  tetoDaRotina(id: string, cfg = this.cfg()): number {
-    const proprio = cfg.tetos.rotinasPct[id];
-    return typeof proprio === "number" ? proprio : cfg.tetos.porRotinaPct;
-  }
-
-  /** As rotinas como o agendador as lê. */
-  rotinasDoAgendador(): Array<{ id: string; nome: string; ligada: boolean }> {
-    const ag = this.ctx.servicos.get("agendador") as { listar?: () => Array<{ id: string; dado?: Record<string, unknown> }> } | undefined;
-    try {
-      return (ag?.listar?.() ?? []).flatMap((r) => (r.dado ? [{ id: r.id, nome: String(r.dado.nome ?? r.id), ligada: r.dado.ligada === true }] : []));
-    } catch {
-      return [];
-    }
-  }
-
-  /** Cada teto, com quanto já foi usado, em % da semana do plano (para Insights e Configurações → Tetos). */
-  tetos(agora = Date.now()): UsoDoTeto[] {
-    const cfg = this.cfg();
-    const sem = this.semanaDoPlano(agora);
-    const fracao = (u: number | null, t: number) => (u === null ? null : t > 0 ? Math.round((u / t) * 100) : u > 0 ? 100 : 0);
-    const maior = this.ctx.db
-      .prepare("SELECT MAX(u.pct_semana) AS m FROM execucoes e JOIN uso_execucao u ON u.execucao = e.id WHERE e.inicio >= ? AND u.pct_semana IS NOT NULL")
-      .get(sem.de) as { m: number | null };
-    const semana = this.limites().semana.pct;
-    const lista: UsoDoTeto[] = [
-      { id: "semana", nome: "A semana do plano", usado: semana, teto: cfg.tetos.semanaPct, pct: fracao(semana, cfg.tetos.semanaPct), rota: "config/tetos", ate: sem.ate, aproximado: false },
-      {
-        id: "execucao",
-        nome: "A execução que mais usou na semana",
-        usado: maior.m ?? null,
-        teto: cfg.tetos.porExecucaoPct,
-        pct: fracao(maior.m ?? null, cfg.tetos.porExecucaoPct),
-        rota: "config/tetos",
-        ate: sem.ate,
-        aproximado: true,
-      },
-    ];
-    for (const r of this.rotinasDoAgendador()) {
-      const t = this.tetoDaRotina(r.id, cfg);
-      // com o plano lido e nada medido da rotina na semana, ela usou 0 (sem leitura, não se sabe)
-      const u = this.pctDesde(sem.de, r.id) ?? (semana !== null ? 0 : null);
-      lista.push({ id: `rotina:${r.id}`, nome: `${r.nome} · semana`, usado: u, teto: t, pct: fracao(u, t), rota: `rotinas/${r.id}`, ate: sem.ate, aproximado: true });
-    }
-    return lista;
   }
 
   // ------------------------------------------------------------------ o gancho no ServicoExecucoes
@@ -256,16 +188,6 @@ export class ServicoUso implements GanchoDeExecucoes {
     return new Intl.DateTimeFormat("pt-BR", { timeZone: this.fuso, weekday: "long", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }).format(t);
   }
 
-  private recusa(motivo: string, oQueFazer: string): VereditoDoGancho {
-    return {
-      recusar: {
-        motivo,
-        titulo: "Não comecei: o teto de uso já foi usado",
-        md: `## O que aconteceu\n${motivo}\n\nO uso é o do seu plano do Claude (o mesmo número do \`/usage\`), em % do limite da semana.\n\n## O que fazer\n${oQueFazer}`,
-      },
-    };
-  }
-
   /** As regras de Configurações → Modelos: o modelo vai para a execução, nunca para a skill. */
   private roteador(ex: Execucao, extra: ExtraDaExecucao, cfg: ConfigDoCofre): { modelo?: PedidoDeExecucao["modelo"]; esforco?: PedidoDeExecucao["esforco"] } {
     if (!cfg.modelos.roteador || !cfg.modelos.regras.length) return {};
@@ -285,17 +207,11 @@ export class ServicoUso implements GanchoDeExecucoes {
     }
   }
 
+  /** Só os lotes internos (`/aplicar-acoes`, espelhos) ainda têm limite de custo; o motivo quando um deles passa dele. */
   motivoDoFim(ex: Execucao, fim: { subtipo?: string }): string | undefined {
     if (fim.subtipo !== "error_max_budget_usd") return undefined;
-    const conv = this.conversao();
-    const teto = typeof ex.teto === "number" ? ex.teto : null;
-    const de =
-      teto === null
-        ? ""
-        : conv.usdPorPct !== null
-          ? ` (≈${pctTxt(teto / conv.usdPorPct)}% da semana do plano; ${usd(teto)} na estimativa, pela média do seu histórico)`
-          : ` (${usd(teto)} na estimativa: ainda não há histórico para converter % da semana em US$)`;
-    return `A execução parou no teto por execução${de}: o Claude Code interrompeu ao passar do maxBudgetUsd. O que ela já tinha feito ficou; aumente o teto em Configurações → Tetos para ela ir até o fim.`;
+    const teto = typeof ex.teto === "number" ? ` (${usd(ex.teto)} na estimativa)` : "";
+    return `O lote interno parou no limite de custo dele${teto}: o Claude Code interrompeu ao passar do maxBudgetUsd. O que já tinha sido feito ficou.`;
   }
 
   aoTerminar(ex: Execucao): void {
@@ -320,7 +236,7 @@ export class ServicoUso implements GanchoDeExecucoes {
         .finally(() => this.medindo.delete(m));
       this.medindo.add(m);
     }
-    this.conferirAvisos(ex);
+    this.conferirAvisos();
     this.ctx.eventos.mudou({ recurso: "uso", op: "mudou", dado: this.fatia() });
   }
 
@@ -340,38 +256,23 @@ export class ServicoUso implements GanchoDeExecucoes {
     } catch (e) {
       console.error("[uso] não deu para anotar o % na execução:", e);
     }
-    this.conferirAvisos(ex);
+    this.conferirAvisos();
     this.ctx.eventos.mudou({ recurso: "uso", op: "mudou", dado: this.fatia() });
   }
 
-  // ------------------------------------------------------------------ avisos (uma vez por teto e semana)
+  // ------------------------------------------------------------------ o aviso da semana (uma vez por semana do plano)
 
-  /** Avisa ao chegar ao teto da semana (e ao de uma rotina), uma vez só por teto e semana do plano. */
-  conferirAvisos(ex?: Pick<Execucao, "rotina">) {
-    const cfg = this.cfg();
-    const t = cfg.tetos;
-    const sem = this.semanaDoPlano();
-    const pausar = t.aoBater === "pausar";
+  /** Avisa (só avisa: não segura nada) quando a semana do plano passa do aviso, uma vez só por semana do plano e valor. */
+  conferirAvisos() {
+    const aviso = this.cfg().uso.avisarEmPct;
     const semana = this.limites().semana.pct;
-    if (semana !== null && t.semanaPct > 0 && semana >= t.semanaPct) {
-      this.avisarUmaVez(
-        `semana:${sem.chave}:${t.semanaPct}`,
-        `<b>Semana do plano a ${pctTxt(semana)}%</b><br>O teto é ${pctTxt(t.semanaPct)}%. ${pausar ? `As próximas execuções não começam até a semana reiniciar (${this.quando(sem.ate)}) ou você aumentar o teto.` : "O Claude continua (você escolheu só avisar)."}`,
-        "config/tetos",
-      );
-    }
-    if (ex?.rotina) {
-      const teto = this.tetoDaRotina(ex.rotina, cfg);
-      const usado = this.pctDesde(sem.de, ex.rotina);
-      if (usado !== null && usado > 0 && usado >= teto) {
-        const nome = this.rotinasDoAgendador().find((r) => r.id === ex.rotina)?.nome ?? ex.rotina;
-        this.avisarUmaVez(
-          `rotina:${ex.rotina}:${sem.chave}`,
-          `<b>A rotina ${esc(nome)} usou ≈${pctTxt(usado)}% da semana</b><br>O teto dela é ${pctTxt(teto)}%. ${pausar ? "Ela não roda de novo até a semana do plano reiniciar ou você aumentar o teto." : "Ela continua (você escolheu só avisar)."}`,
-          "config/tetos",
-        );
-      }
-    }
+    if (semana === null || aviso <= 0 || semana < aviso) return;
+    const sem = this.semanaDoPlano();
+    this.avisarUmaVez(
+      `semana:${sem.chave}:${aviso}`,
+      `<b>Semana do plano a ${pctTxt(semana)}%</b><br>Passou do aviso de ${pctTxt(aviso)}%. Nada para: o LifeOS não limita o uso. A semana reinicia ${this.quando(sem.ate)}.`,
+      "insights",
+    );
   }
 
   private avisarUmaVez(chave: string, txt: string, rota: string) {
@@ -554,8 +455,8 @@ export class ServicoUso implements GanchoDeExecucoes {
     return {
       ...a,
       unidade: "pct_semana" as const,
-      tetos: this.tetos(agora),
-      configTetos: cfg.tetos,
+      /** O aviso da semana (Configurações → Uso do plano), em %; 0 = não avisa. Não trava nada. */
+      avisoPct: cfg.uso.avisarEmPct,
       limites: this.limites(),
       semanaDoPlano: sem,
       maisUsou: this.maisUsou(5, agora),
@@ -590,11 +491,8 @@ export class ServicoUso implements GanchoDeExecucoes {
       /** A semana do plano, em % (a mesma do /usage). */
       semanaPct: lim.semana.pct,
       sessaoPct: lim.sessao.pct,
-      /** O teto da semana (% da semana) de Configurações → Tetos. */
-      teto: cfg.tetos.semanaPct,
-      aoBater: cfg.tetos.aoBater,
-      /** A semana do plano como parte do teto. */
-      pctDoTeto: lim.semana.pct === null || cfg.tetos.semanaPct <= 0 ? null : Math.round((lim.semana.pct / cfg.tetos.semanaPct) * 100),
+      /** O aviso da semana (Configurações → Uso do plano), em %; 0 = não avisa. Não trava nada. */
+      avisoPct: cfg.uso.avisarEmPct,
       /** Quem mais usou a semana do plano (≈, soma dos % por execução). */
       maisUsou: this.maisUsou(5, agora),
       /** A soma dos % medidos das execuções do LifeOS na semana (≈). */

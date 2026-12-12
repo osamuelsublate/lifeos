@@ -74,7 +74,7 @@ export function usoDaExecucao(r) {
   return { txt: '—', titulo: `Sem medida do plano para esta execução (ela roda sem o motor do Claude, ou ainda não houve leitura do /usage)${usd}` };
 }
 
-/** Um valor em US$ (soma, média, teto de rotina) em ≈% da semana, com o US$ no título; "—" sem histórico. */
+/** Um valor em US$ (soma, média) em ≈% da semana, com o US$ no título; "—" sem histórico. */
 export function usoDoCusto(usd) {
   const v = Number(usd) || 0;
   const p = pctDoCusto(v);

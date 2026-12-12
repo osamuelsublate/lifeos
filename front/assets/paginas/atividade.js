@@ -4,7 +4,7 @@
 // Com a ponte, as execuções são as da ponte (o cache da loja, fresco pelo SSE, mais as mais antigas que os filtros
 // buscam em `GET /api/execucoes`); as etapas, os registros, os arquivos e o uso chegam ao vivo pelo stream do motor.
 // As de manutenção (`/aplicar-acoes`, `/espelhar-*`) ficam fora da lista por padrão, num filtro próprio.
-import { LIGADA, ehManutencao, usoTxt, tituloDoUso, custo, tituloDoCusto, usdTxt, tokensTxt, buscarExecucao, buscarExecucoes, comandoDaExecucao } from '../clientes/claude.js';
+import { LIGADA, ehManutencao, usoTxt, tituloDoUso, usdTxt, tokensTxt, buscarExecucao, buscarExecucoes, comandoDaExecucao } from '../clientes/claude.js';
 
 const GATILHO = { rotina: 'rotina agendada', tarefa: 'de uma tarefa', 'você': 'você pediu', 'sugestão': 'de uma sugestão' };
 const marcarPasso = (k) => { try { const s = JSON.parse(localStorage.getItem('lifeos-passos') || '{}'); if (!s[k]) { s[k] = 1; localStorage.setItem('lifeos-passos', JSON.stringify(s)); document.dispatchEvent(new CustomEvent('lifeos:passos')); } } catch { /* ok */ } };
@@ -138,7 +138,7 @@ function montarExecucao(el, app, r) {
       <aside class="lateral">
         <section data-tour="exec.comando"><h3>Comando equivalente</h3>
           <div class="cmd-box"><code id="ex-cmd"></code><button class="btn-ic nu" id="ex-copiar" title="Copiar">${svg('copy')}</button></div>
-          <p class="p suave" style="margin-top:8px">${LIGADA ? 'O mesmo trabalho no terminal: o pedido, o modelo, o teto (<code>--max-budget-usd</code>) e o limite de turnos desta execução. A ponte roda isto pelo Agent SDK.' : 'É isto que o servidor local roda no seu computador para esta execução.'}</p></section>
+          <p class="p suave" style="margin-top:8px">${LIGADA ? 'O mesmo trabalho no terminal: o mesmo pedido, com o modelo desta execução. A ponte roda isto pelo Agent SDK, sem limite de uso (só os lotes internos, como os espelhos da agenda e do e-mail, levam um limite próprio).' : 'É isto que o servidor local roda no seu computador para esta execução.'}</p></section>
         <section data-tour="exec.arquivos"><h3>Arquivos tocados</h3><ul class="mini-lista" id="ex-arq"></ul></section>
         <section data-tour="exec.uso"><h3>Uso</h3><dl class="pares" id="ex-uso"></dl></section>
       </aside>
@@ -164,7 +164,6 @@ function montarExecucao(el, app, r) {
     if (rot && r.rotina) return `${sk || esc(r.fluxo)} · <a href="#/rotinas/${esc(rot.id)}">${esc(rot.nome)}</a>`;
     return sk || (rot ? `<a href="#/rotinas/${esc(rot.id)}">${esc(r.fluxo)}</a>` : esc(r.fluxo || ''));
   };
-  const teto = () => comando?.teto ?? r.teto;
 
   const desenhar = () => {
     const [, cls, nome] = app.ESTADOS[r.estado] || app.ESTADOS.fila;
@@ -197,8 +196,8 @@ function montarExecucao(el, app, r) {
     el.querySelector('#ex-cmd').textContent = comando?.comando || '…';
     el.querySelector('#ex-arq').innerHTML = r.arquivos.length ? r.arquivos.map((a) => `<li>${svg('file')}<span class="mono">${esc(a)}</span></li>`).join('') : '<li class="suave p">Nenhum arquivo escrito ainda.</li>';
     el.querySelector('#ex-uso').innerHTML = LIGADA
-      ? `<dt>Tokens</dt><dd class="mono">${tokensTxt(r.tokens)}</dd><dt>Uso do plano</dt><dd class="mono" title="${esc(tituloDoUso(r))}">${usoTxt(app, r)} da semana</dd>${typeof r.pctSessao === 'number' ? `<dt>Sessão de 5 h</dt><dd class="mono" title="a diferença do /usage antes e depois desta execução (aproximado)">≈${String(r.pctSessao).replace('.', ',')}%</dd>` : ''}<dt>Custo estimado</dt><dd class="mono suave" title="total_cost_usd do Claude Code, a preço de lista: não é cobrança">${usdTxt(r.custo)}</dd><dt>Teto</dt><dd class="mono" title="${teto() != null ? esc(`${tituloDoCusto(teto())}. Ao chegar aqui, a execução para (--max-budget-usd ${usdTxt(teto())}).`) : ''}">${teto() != null ? `${custo(app, teto())} por execução` : '…'}</dd>`
-      : `<dt>Tokens</dt><dd class="mono">${tokensTxt(r.tokens)}</dd><dt>Uso do plano</dt><dd class="mono">${app.usd(r.custo)} da semana</dd><dt>Teto</dt><dd class="mono">${app.usd(Math.max(0.5, r.custoAlvo * 4))}</dd>`;
+      ? `<dt>Tokens</dt><dd class="mono">${tokensTxt(r.tokens)}</dd><dt>Uso do plano</dt><dd class="mono" title="${esc(tituloDoUso(r))}">${usoTxt(app, r)} da semana</dd>${typeof r.pctSessao === 'number' ? `<dt>Sessão de 5 h</dt><dd class="mono" title="a diferença do /usage antes e depois desta execução (aproximado)">≈${String(r.pctSessao).replace('.', ',')}%</dd>` : ''}<dt>Custo estimado</dt><dd class="mono suave" title="total_cost_usd do Claude Code, a preço de lista: não é cobrança">${usdTxt(r.custo)}</dd>`
+      : `<dt>Tokens</dt><dd class="mono">${tokensTxt(r.tokens)}</dd><dt>Uso do plano</dt><dd class="mono">${app.usd(r.custo)} da semana</dd>`;
     el.querySelector('#ex-pipe-lista').innerHTML = r.etapas.map((x) => `<button class="item compacto" data-ir="${esc(x.id)}">${st(x.estado)}<div class="corpo"><span class="tit">${esc(x.nome)}</span><div class="meta"><span>${x.deps.length ? 'depois de ' + esc(x.deps.map((d) => r.etapas.find((y) => y.id === d)?.nome || d).join(' + ')) : 'início'}</span></div></div></button>`).join('');
     ajustarAltura();
     pipe?.atualizar(etapas3d());
@@ -261,9 +260,9 @@ export const paginas = [
         { sel: '[data-tour="exec.aprovacao"]', titulo: 'A parada de aprovação', tipo: ['B', 'C'], voce: 'Só aparece quando ele parou, o que acontece nas execuções de rotina ou de tarefa (num pedido seu, o pedido já é o ok e a etapa passa direto). Você lê o que o Claude quer fazer (e o rascunho, se houver) e decide: Aprovar (ele segue de onde parou), Editar (o rascunho vira um campo de texto; clique fora para guardar) ou Recusar (a execução é cancelada e nada sai do LifeOS).', claude: 'Fica parado até a sua resposta. Só depois do ok ele envia, cria ou paga.', como: 'a permissão marca a ação como "pede aprovação"; o servidor segura a execução. A mesma pendência aparece em Aprovações' },
         { sel: '[data-tour="exec.pipeline"]', titulo: 'Pipeline', tipo: ['A'], voce: 'Vê as etapas e a ordem: o que rodou em paralelo, o que já terminou (verde), o que está rodando (âmbar), o que falhou (vermelho), o que espera você (roxo) e o que está na fila (cinza). O cabeçalho conta as etapas concluídas. Em "3D", arraste para girar e clique numa etapa; em "Lista" (a versão em texto, padrão no celular), clique na linha: os dois abrem os registros daquela etapa.', claude: 'Percorre as etapas da esquerda para a direita. As que não dependem uma da outra rodam ao mesmo tempo.', como: 'as etapas saem do stream do Claude Code: cada ferramenta abre uma etapa, leituras seguidas viram "Ler contexto", subagentes ao mesmo tempo são ramos paralelos; tudo chega ao vivo pelo SSE', experimente: 'Clique em uma etapa do pipeline.' },
         { sel: '[data-tour="exec.registros"]', titulo: 'Registros por etapa', tipo: ['A'], voce: 'Clique numa etapa para abrir ou fechar o que aconteceu nela, linha por linha. As etapas rodando, com falha ou aguardando você já vêm abertas. À direita de cada uma, a duração.', claude: 'Escreve aqui cada passo: o que leu, qual ferramenta chamou (em azul), o que gravou (em verde) e onde parou ou errou (em âmbar).', como: 'as mensagens do stream do Agent SDK, uma linha por evento, guardadas na ponte' },
-        { sel: '[data-tour="exec.comando"]', titulo: 'Comando equivalente', tipo: ['A'], voce: 'Copia (no botão ao lado) o comando para rodar a mesma coisa no terminal, se quiser.', claude: 'É o mesmo pedido, com o modelo, o teto e o limite de turnos desta execução.', como: '`GET /api/execucoes/:id/comando`: o `claude -p … --model … --max-budget-usd … --max-turns …` que faria o mesmo' },
+        { sel: '[data-tour="exec.comando"]', titulo: 'Comando equivalente', tipo: ['A'], voce: 'Copia (no botão ao lado) o comando para rodar a mesma coisa no terminal, se quiser.', claude: 'É o mesmo pedido, com o modelo desta execução. Sem limite de uso: só os lotes internos (como os espelhos da agenda e do e-mail) levam um limite próprio.', como: '`GET /api/execucoes/:id/comando`: o `claude -p … --model …` que faria o mesmo' },
         { sel: '[data-tour="exec.arquivos"]', titulo: 'Arquivos tocados', tipo: ['A'], voce: 'Vê quais arquivos da memória esta execução escreveu. Enquanto não há nenhum, a lista diz "Nenhum arquivo escrito ainda".', claude: 'Grava o resultado na memória para usar de novo depois.' },
-        { sel: '[data-tour="exec.uso"]', titulo: 'Uso', tipo: ['A'], voce: 'Confere os tokens consumidos, quanto do plano ela usou (≈ % da semana e da sessão de 5 h: a diferença do /usage antes e depois dela; outras sessões do Claude no mesmo período contam junto), o custo estimado (secundário: a preço de lista, não é cobrança) e o teto desta execução.', claude: 'Se a execução chegar ao teto, ele para e avisa.', como: 'o teto é o `--max-budget-usd`: o teto em % de Configurações → Tetos convertido em US$ pela média do histórico (ou o da rotina, o menor)' },
+        { sel: '[data-tour="exec.uso"]', titulo: 'Uso', tipo: ['A'], voce: 'Confere os tokens consumidos, quanto do plano ela usou (≈ % da semana e da sessão de 5 h: a diferença do /usage antes e depois dela; outras sessões do Claude no mesmo período contam junto) e o custo estimado (secundário: a preço de lista, não é cobrança).', claude: 'Roda a execução até o fim, sem teto; se o plano acabar, o Claude para até a janela reiniciar.', como: 'o ≈% vem da leitura do plano antes e depois dela; o custo é o `total_cost_usd` do resultado' },
       ],
     } },
 ];

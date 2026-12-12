@@ -3,7 +3,7 @@
 //
 // - `loja.recurso('skills' | 'rotinas')`: a fatia de `GET /api/estado` e as mudanças do SSE (`muda`), na forma que as
 //   páginas do protótipo já leem (`loja.skills`, `loja.rotinas`).
-// - Escritas tipo A (gravar o SKILL.md, mudar o horário, o modelo, o teto, as colunas, ligar e pausar) são otimistas:
+// - Escritas tipo A (gravar o SKILL.md, mudar o horário, o modelo, as colunas, ligar e pausar) são otimistas:
 //   mudam o cache na hora e, se a ponte recusar, voltam ao que eram e sai o toast de erro (`loja.avisar('erro')`).
 // - "Rodar agora" (tipo C, `origem: rotina`) é `POST /api/rotinas/:id/rodar`.
 // - Sem a ponte, nada disto roda: as páginas seguem com os dados de exemplo (`dados/skills.js`).
@@ -27,7 +27,7 @@ export function usdTxt(v) {
   return 'US$ ' + n.toFixed(n < 100 ? 2 : 0).replace('.', ',');
 }
 export const TITULO_DO_CUSTO = 'em % da semana do seu plano do Claude (o mesmo que o /usage), aproximado';
-/** Um valor em US$ (soma, média, teto) com a ponte: ≈% da semana pela média do histórico; sem ela, a % do protótipo. */
+/** Um valor em US$ (soma, média) com a ponte: ≈% da semana pela média do histórico; sem ela, a % do protótipo. */
 export const custo = (app, v) => (LIGADA ? usoDoCusto(v).txt : app.usd(v));
 /** O título de um valor em US$ convertido: de onde vem a % e o US$ (secundário). */
 export const tituloDoCusto = (v) => (LIGADA ? usoDoCusto(v).titulo : 'do limite da semana');
@@ -150,13 +150,13 @@ function normalRotina(r) {
   for (const k of ['livre', 'aprova', 'nunca', 'hist']) if (!Array.isArray(r[k])) r[k] = [];
   r.colunas ??= { livre: [], aprovacao: [], nunca: [] };
   r.ag ??= { freq: 'dia', hora: '09:00' };
-  r.modelo ||= 'Sonnet'; r.custoMes ??= 0; r.teto ??= 0; r.desc ??= ''; r.tipo ||= 'ativa';
+  r.modelo ||= 'Sonnet'; r.custoMes ??= 0; r.desc ??= ''; r.tipo ||= 'ativa';
   return r;
 }
 
 const PAGINAS = new Map(); // slug → Promise<página da skill>
 const HISTORICOS = new Map(); // id da rotina → Promise<historico>
-const COMANDOS = new Map(); // id da execução → Promise<{ comando, teto, maxTurnos }>
+const COMANDOS = new Map(); // id da execução → Promise<{ comando, teto, maxTurnos, modelo }> (teto e maxTurnos só nos lotes internos)
 let aviso = 'O LifeOS precisa estar ligado para a rotina rodar.';
 
 async function recarregar(nome) {
@@ -278,7 +278,7 @@ async function escreverRotina(r, mudar, chamada, mensagem) {
     return null;
   }
 }
-/** `PUT /api/rotinas/:id` com os campos da tela (`ag`, `modelo`, `teto`, `livre`, `aprovacao`, `nunca`). */
+/** `PUT /api/rotinas/:id` com os campos da tela (`ag`, `modelo`, `livre`, `aprovacao`, `nunca`). */
 export function salvarRotina(r, campos, mudar = () => {}) {
   if (!LIGADA) { mudar(r); loja.avisar(); return Promise.resolve(r); }
   return escreverRotina(r, mudar, () => ponte.put(`/api/rotinas/${encodeURIComponent(r.id)}`, campos), 'A rotina não foi salva');
@@ -374,7 +374,7 @@ export function avisarExcluido(app, html, idLixeira, nome) {
 }
 
 // ------------------------------------------------------------------ execuções
-/** O "comando equivalente" (`GET /api/execucoes/:id/comando`), com o teto e o limite de turnos da execução. */
+/** O "comando equivalente" (`GET /api/execucoes/:id/comando`): o pedido com o modelo (limite de custo e de turnos só nos lotes internos). */
 export function comandoDaExecucao(id) {
   if (!LIGADA) return Promise.resolve(null);
   if (!COMANDOS.has(id)) COMANDOS.set(id, ponte.get(`/api/execucoes/${encodeURIComponent(id)}/comando`).catch((e) => { COMANDOS.delete(id); throw e; }));

@@ -95,13 +95,19 @@ describe("as seções", () => {
     expect((await m.pedir("PUT", "/api/config/notificacoes", { silencio: { inicio: "25:00", fim: "07:00" } })).status).toBe(400);
   });
 
-  it("tetos e modelos: validados e gravados", async () => {
-    const r = await m.pedir("PUT", "/api/config/tetos", { semanaPct: 70, porExecucaoPct: 2.5, rotinasPct: { "resumo-do-dia": 5 } });
+  it("o aviso do uso do plano e os modelos: validados e gravados; a seção dos tetos não existe mais", async () => {
+    const r = await m.pedir("PUT", "/api/config/uso", { avisarEmPct: 70, porExecucaoPct: 2.5, aoBater: "pausar" });
     expect(r.status).toBe(200);
-    expect(r.corpo).toMatchObject({ semanaPct: 70, porExecucaoPct: 2.5, rotinasPct: { "resumo-do-dia": 5 }, unidade: "pct_semana" });
-    expect((await m.pedir("GET", "/api/estado")).corpo.uso.teto).toBe(70);
-    expect((await m.pedir("PUT", "/api/config/tetos", { semanaPct: 130 })).status).toBe(400);
-    expect((await m.pedir("PUT", "/api/config/tetos", { porExecucaoPct: -1 })).status).toBe(400);
+    expect(r.corpo).toMatchObject({ avisarEmPct: 70, unidade: "pct_semana" });
+    expect(r.corpo).not.toHaveProperty("porExecucaoPct");
+    expect(r.corpo).not.toHaveProperty("aoBater");
+    expect((await m.pedir("GET", "/api/estado")).corpo.uso.avisoPct).toBe(70);
+    expect((await m.pedir("GET", "/api/uso")).corpo.avisoPct).toBe(70);
+    expect((await m.pedir("PUT", "/api/config/uso", { avisarEmPct: 130 })).status).toBe(400);
+    expect((await m.pedir("PUT", "/api/config/uso", { avisarEmPct: -1 })).status).toBe(400);
+    expect((await m.pedir("GET", "/api/config/tetos")).status).toBe(404);
+    expect((await m.pedir("PUT", "/api/config/tetos", { semanaPct: 50 })).status).toBe(404);
+    expect(Object.keys((await m.pedir("GET", "/api/config")).corpo)).toEqual(["geral", "aparencia", "notificacoes", "permissoes", "modelos", "uso"]);
     const mo = await m.pedir("PUT", "/api/config/modelos", { padrao: "haiku", regras: [{ alvo: "/diario", modelo: "opus", esforco: "high" }] });
     expect(mo.corpo).toMatchObject({ padrao: "haiku", regras: [{ alvo: "/diario", modelo: "opus" }] });
     expect((await m.pedir("PUT", "/api/config/modelos", { regras: [{ alvo: "/x", modelo: "gpt" }] })).status).toBe(400);
@@ -110,8 +116,8 @@ describe("as seções", () => {
 
   it("um .lifeos/config.json quebrado: a leitura vale os padrões e a escrita dá 409", async () => {
     escrever(m.cofre, ".lifeos/config.json", "{ nada");
-    expect((await m.pedir("GET", "/api/config/tetos")).corpo).toMatchObject({ semanaPct: 80 });
-    expect((await m.pedir("PUT", "/api/config/tetos", { semanaPct: 3 })).status).toBe(409);
+    expect((await m.pedir("GET", "/api/config/uso")).corpo).toMatchObject({ avisarEmPct: 80 });
+    expect((await m.pedir("PUT", "/api/config/uso", { avisarEmPct: 3 })).status).toBe(409);
   });
 });
 

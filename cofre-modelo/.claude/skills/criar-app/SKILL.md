@@ -187,9 +187,9 @@ slug, é o resto de uma criação que não terminou: use o mesmo slug e continue
    conectores, curingas, publicar nem `Bash`), **sem `model`, `effort` nem `hooks`**, as seções `## Lê`, `## Escreve`,
    `## Passos`, e o fim chamando `mcp__lifeos__entregar`. A skill grava as notas **no formato do passo 1**. Se a ponte
    recusar, corrija pelo motivo. Depois, se a fonte permite, **preencha as primeiras notas agora**, seguindo a skill.
-3. **As rotinas.** Se houver automação, crie com `mcp__lifeos__rotina_criar`, como nos passos 3 a 7 da `/criar-rotina`
-   (`.claude/skills/criar-rotina/SKILL.md`), com `modelo: sonnet`, `teto_usd: 0.20`, `ligada: false` e
-   `perdida: rodar`. O horário sai da resposta de `Frequência`:
+3. **As rotinas.** Se houver automação, crie com `mcp__lifeos__rotina_criar`, como nos passos 3 a 6 da `/criar-rotina`
+   (`.claude/skills/criar-rotina/SKILL.md`), com `modelo: sonnet`, `ligada: false` e `perdida: rodar`. O horário sai
+   da resposta de `Frequência`:
    - "Só quando eu pedir" → a rotina sem agendamento, `quando: { frequencia: manual }`;
    - "Todo dia, às 08:00" → `{ frequencia: diaria, hora: "08:00" }`;
    - "Toda semana, domingo às 18:00" → `{ frequencia: semanal, dias: [dom], hora: "18:00" }`;

@@ -13,16 +13,16 @@ afterEach(async () => {
 });
 
 describe("GET /api/execucoes/:id/comando", () => {
-  it("um pedido avulso: o claude -p com o modelo, o teto e os turnos padrão do motor", async () => {
+  it("um pedido avulso: o claude -p com o modelo, sem teto nem limite de turnos (desde 12/12)", async () => {
     p = await ponteDeTeste({ porta: 7913 });
     const ex = await p.pedir("/resumo-do-dia sem o tempo", { modelo: "haiku" });
     const r = await p.api("GET", `/api/execucoes/${ex.id}/comando`);
     expect(r.status).toBe(200);
-    expect(r.corpo.comando).toBe("claude -p '/resumo-do-dia sem o tempo' --model haiku --max-budget-usd 1.00 --max-turns 40");
-    expect(r.corpo).toMatchObject({ teto: 1, maxTurnos: 40, modelo: "haiku" });
+    expect(r.corpo.comando).toBe("claude -p '/resumo-do-dia sem o tempo' --model haiku");
+    expect(r.corpo).toMatchObject({ teto: null, maxTurnos: null, modelo: "haiku" });
   });
 
-  it("uma execução de rotina leva o teto da rotina", async () => {
+  it("uma execução de rotina não leva teto, nem com o teto_usd antigo no arquivo", async () => {
     p = await ponteDeTeste({ porta: 7914 });
     const pasta = join(p.config.pastaDoCofre, ".lifeos", "rotinas");
     mkdirSync(pasta, { recursive: true });
@@ -32,8 +32,18 @@ describe("GET /api/execucoes/:id/comando", () => {
     const r = await p.api("GET", `/api/execucoes/${rodou.corpo.execucao.id}/comando`);
     expect(r.status).toBe(200);
     expect(r.corpo.comando).toContain("--model opus");
-    expect(r.corpo.comando).toContain("--max-budget-usd 0.25");
-    expect(r.corpo.teto).toBe(0.25);
+    expect(r.corpo.comando).not.toContain("--max-budget-usd");
+    expect(r.corpo.comando).not.toContain("--max-turns");
+    expect(r.corpo).toMatchObject({ teto: null, maxTurnos: null });
+  });
+
+  it("um lote interno (teto e turnos próprios) mostra as flags", async () => {
+    p = await ponteDeTeste({ porta: 7916 });
+    const ex = p.execucoes.abrir({ pedido: "aplica as ações", modelo: "haiku", origem: "voce", contexto: [], anexos: [] }, { teto: 0.05, maxTurnos: 6 });
+    const r = await p.api("GET", `/api/execucoes/${ex.id}/comando`);
+    expect(r.status).toBe(200);
+    expect(r.corpo.comando).toBe("claude -p 'aplica as ações' --model haiku --max-budget-usd 0.05 --max-turns 6");
+    expect(r.corpo).toMatchObject({ teto: 0.05, maxTurnos: 6 });
   });
 
   it("aspas no pedido não quebram o comando", async () => {

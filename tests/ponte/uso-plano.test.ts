@@ -1,7 +1,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { completar, migrarTetos } from "../../ponte/src/config/secoes.ts";
+import { completar, migrarUso } from "../../ponte/src/config/secoes.ts";
 import type { EventoDoMotor, ExecucaoEmCurso, Motor } from "../../ponte/src/contrato/execucao.ts";
 import { abrirBanco } from "../../ponte/src/db/index.ts";
 import { MotorClaude, type FuncaoQuery } from "../../ponte/src/motor/claude/index.ts";
@@ -12,8 +12,9 @@ import { ponteDeTeste, type Ponte } from "./execucoes-ajuda.ts";
 
 /**
  * O uso do plano em % (frente uso, insights e configurações; portas 7947–7949): a leitura do `/usage` do Claude Code
- * pelo método experimental do SDK (com um `query` falso: o modelo nunca é chamado), a diferença por execução, os tetos
- * em % da semana (recusa, aviso e a conversão % → US$ do maxBudgetUsd) e a migração da configuração em US$.
+ * pelo método experimental do SDK (com um `query` falso: o modelo nunca é chamado), a diferença por execução, a falta
+ * de trava (desde 12/12 nada deixa de rodar por uso nem leva maxBudgetUsd/maxTurns, só os lotes internos), o aviso
+ * puro da semana e a leitura da configuração antiga dos tetos.
  */
 
 // os reinícios relativos a agora (a semana do plano são os 7 dias até o reinício da janela semanal)
@@ -217,6 +218,7 @@ interface EstadoDoDuble {
   chamadas: number;
   leituras: number;
   tetos: Array<number | undefined>;
+  turnos: Array<number | undefined>;
   forma?: "dados" | "sem";
   estourar?: boolean;
   limite?: unknown[];
@@ -233,6 +235,7 @@ function dubleDoClaude(e: EstadoDoDuble): Motor & { lerUsoDoPlano: (prazo: numbe
     async *executar(em: ExecucaoEmCurso): AsyncIterable<EventoDoMotor> {
       e.chamadas++;
       e.tetos.push(em.opcoes?.teto);
+      e.turnos.push(em.opcoes?.maxTurnos);
       e.semana += e.porExecucao;
       e.sessao += e.porExecucao * 3;
       yield { tipo: "inicio", sessao: `s-${em.execucao.id}` };
@@ -245,17 +248,18 @@ function dubleDoClaude(e: EstadoDoDuble): Motor & { lerUsoDoPlano: (prazo: numbe
     },
   };
 }
-const estado = (p: Partial<EstadoDoDuble> = {}): EstadoDoDuble => ({ semana: 10, sessao: 20, porExecucao: 2, custo: 0.5, chamadas: 0, leituras: 0, tetos: [], ...p });
+const estado = (p: Partial<EstadoDoDuble> = {}): EstadoDoDuble => ({ semana: 10, sessao: 20, porExecucao: 2, custo: 0.5, chamadas: 0, leituras: 0, tetos: [], turnos: [], ...p });
 
-async function ponteComClaude(porta: number, e: EstadoDoDuble, tetos?: Record<string, unknown>) {
+async function ponteComClaude(porta: number, e: EstadoDoDuble, config?: Record<string, unknown>) {
   const p = await ponteDeTeste({ porta, motor: "claude" });
   p.ctx.servicos.set("motor:claude", dubleDoClaude(e));
-  if (tetos) gravarTetos(p, tetos);
+  if (config) gravarConfig(p, config);
   return p;
 }
-function gravarTetos(p: Ponte, t: Record<string, unknown>) {
+/** O `.lifeos/config.json` do cofre do teste (ex.: `{ tetos: {…} }` de antes de 12/12, ou `{ uso: { avisarEmPct } }`). */
+function gravarConfig(p: Ponte, c: Record<string, unknown>) {
   mkdirSync(join(p.config.pastaDoCofre, ".lifeos"), { recursive: true });
-  writeFileSync(join(p.config.pastaDoCofre, ".lifeos", "config.json"), JSON.stringify({ tetos: t }));
+  writeFileSync(join(p.config.pastaDoCofre, ".lifeos", "config.json"), JSON.stringify(c));
 }
 const usoDe = (p: Ponte) => p.ctx.servicos.get("uso") as ServicoUso;
 const avisos = (p: Ponte) => p.notificacoes.listar({ limite: 100 }).filter((n) => n.tipo === "teto");
@@ -294,7 +298,10 @@ describe("o % por execução e as janelas do plano", () => {
     // o custo continua, como campo secundário
     expect(uso.numeros.custo).toBeCloseTo(1.5);
     const { corpo: est } = await p.api("GET", "/api/estado");
-    expect(est.uso).toMatchObject({ unidade: "pct_semana", semanaPct: 16, sessaoPct: 38, teto: 80 });
+    expect(est.uso).toMatchObject({ unidade: "pct_semana", semanaPct: 16, sessaoPct: 38, avisoPct: 80 });
+    for (const k of ["teto", "aoBater", "pctDoTeto"]) expect(est.uso).not.toHaveProperty(k);
+    expect(uso.avisoPct).toBe(80);
+    for (const k of ["tetos", "configTetos"]) expect(uso).not.toHaveProperty(k);
     expect(est.uso.maisUsou[0].nome).toBe("/planejar-semana");
     // e a execução da loja traz o %
     const { corpo: ex } = await p.api("GET", `/api/execucoes/${um.id}`);
@@ -331,112 +338,118 @@ describe("o % por execução e as janelas do plano", () => {
   });
 });
 
-describe("os tetos em % da semana", () => {
+describe("sem trava de uso (12/12)", () => {
   let p: Ponte;
   afterEach(() => p?.fechar());
 
-  it("pausar: com a semana acima do teto, a execução não começa (mesma entrega de problema, em %)", async () => {
-    const e = estado({ semana: 85 });
-    p = await ponteComClaude(7947, e, { semanaPct: 80, aoBater: "pausar" });
+  /** O `.lifeos/config.json` de antes de 12/12, com tudo o que travava. */
+  const TETOS_ANTIGOS = { tetos: { semanaPct: 80, aoBater: "pausar", porExecucaoPct: 1, porRotinaPct: 1, rotinasPct: { vigia: 0 }, porExecucaoUsdSemHistorico: 0.01 } };
+
+  it("com a semana a 100% e 'pausar' numa configuração antiga, o pedido e a rotina rodam, sem maxBudgetUsd nem maxTurns", async () => {
+    const e = estado({ semana: 100, porExecucao: 0, custo: 0.5 });
+    p = await ponteComClaude(7947, e, TETOS_ANTIGOS);
     await usoDe(p).plano.ler();
-    const ex = await p.pedir("/diario");
-    const fim = await p.execucoes.esperar(ex.id);
-    expect(e.chamadas).toBe(0);
-    expect(fim.estado).toBe("erro");
-    expect(fim.erro).toContain("A semana do plano já está em 85% (o teto é 80%)");
-    const { corpo: en } = await p.api("GET", `/api/entregas/${ex.id}`);
-    expect(en).toMatchObject({ tipo: "problema", titulo: "Não comecei: o teto de uso já foi usado" });
-    expect(en.onde[0]).toEqual(["Ajustar os tetos", "config/tetos"]);
-    expect(avisos(p).filter((n) => n.txt.includes("Semana do plano a 85%"))).toHaveLength(1);
+    const meu = await rodar(p, "/diario");
+    const ex = p.execucoes.abrir({ pedido: "/vigia", modelo: "haiku", origem: "rotina", contexto: [], anexos: [] }, { rotina: "vigia" });
+    const daRotina = await p.execucoes.esperar(ex.id);
+    await usoDe(p).medicoes();
+    expect(meu.estado).toBe("feito");
+    expect(daRotina.estado).toBe("feito");
+    expect(e.chamadas).toBe(2);
+    expect(e.tetos).toEqual([undefined, undefined]);
+    expect(e.turnos).toEqual([undefined, undefined]);
+    expect(p.execucoes.obter(ex.id)!.teto ?? null).toBeNull();
+    // nenhuma entrega "Não comecei"
+    const { corpo: en } = await p.api("GET", `/api/entregas/${meu.id}`);
+    expect(JSON.stringify(en)).not.toContain("Não comecei");
   });
 
-  it("só avisar: a execução segue e o aviso sai uma vez só na semana", async () => {
+  it("antesDeRodar nunca recusa nem põe teto: só o modelo do roteador", async () => {
+    const e = estado({ semana: 100 });
+    p = await ponteComClaude(7948, e, { ...TETOS_ANTIGOS, modelos: { roteador: true, regras: [{ alvo: "/diario", modelo: "haiku" }] } });
+    await usoDe(p).plano.ler();
+    const base = { id: "x1", titulo: "t", origem: "voce", gatilho: "voce", modelo: "Sonnet", estado: "fila", inicio: Date.now(), fim: null, custo: 0, tokens: 0, arquivos: [], etapas: [] };
+    for (const [fluxo, extra] of [["/diario", {}], ["/vigia", { rotina: "vigia" }], ["pedido avulso", {}]] as const) {
+      const v = usoDe(p).antesDeRodar({ ...base, fluxo } as never, extra as never) as Record<string, unknown>;
+      expect(v).not.toHaveProperty("recusar");
+      expect(v).not.toHaveProperty("teto");
+      if (fluxo === "/diario") expect(v).toEqual({ modelo: "haiku" });
+      else expect(v).toEqual({});
+    }
+  });
+
+  it("o aviso da semana é só aviso: a execução segue e ele sai uma vez só na semana", async () => {
     const e = estado({ semana: 79 });
-    p = await ponteComClaude(7948, e, { semanaPct: 80, aoBater: "avisar" });
-    await rodar(p, "primeira"); // 79 → 81: chega ao teto
+    p = await ponteComClaude(7949, e, { uso: { avisarEmPct: 80 } });
+    await rodar(p, "primeira"); // 79 → 81: passa do aviso
     await rodar(p, "segunda"); // 83: a mesma semana, o mesmo aviso
     expect(e.chamadas).toBe(2);
-    const doTeto = avisos(p).filter((n) => n.txt.includes("Semana do plano"));
-    expect(doTeto).toHaveLength(1);
-    expect(doTeto[0]!.txt).toContain("só avisar");
+    const daSemana = avisos(p).filter((n) => n.txt.includes("Semana do plano"));
+    expect(daSemana).toHaveLength(1);
+    expect(daSemana[0]!.txt).toContain("Passou do aviso de 80%");
+    expect(daSemana[0]!.txt).toContain("Nada para");
+    expect(daSemana[0]!.rota).toBe("insights");
   });
 
-  it("o teto por execução vira o maxBudgetUsd pela razão US$/% do histórico; sem histórico, o teto em US$", async () => {
-    const e = estado({ custo: 0.5, porExecucao: 2 });
-    p = await ponteComClaude(7949, e, { porExecucaoPct: 3, porExecucaoUsdSemHistorico: 0.4 });
-    await rodar(p, "primeira");
-    expect(e.tetos[0]).toBe(0.4); // sem histórico
-    expect(usoDe(p).conversao()).toMatchObject({ usdPorPct: 0.25, fonte: "historico", amostras: 1 });
-    await rodar(p, "segunda");
-    expect(e.tetos[1]).toBe(0.75); // 3% × US$ 0,25 por ponto
-    const { corpo: t } = await p.api("GET", "/api/config/tetos");
-    expect(t).toMatchObject({ porExecucaoPct: 3, conversao: { usdPorPct: 0.25 }, unidade: "pct_semana" });
-    expect(t.uso.find((u: { id: string }) => u.id === "execucao")).toMatchObject({ usado: 2, teto: 3, aproximado: true });
+  it("o aviso em 0 não avisa; a configuração antiga avisa no semanaPct dela", async () => {
+    const e = estado({ semana: 99 });
+    p = await ponteComClaude(7947, e, { uso: { avisarEmPct: 0 } });
+    await rodar(p, "uma");
+    expect(avisos(p)).toHaveLength(0);
+    await p.fechar();
+    p = await ponteComClaude(7948, estado({ semana: 99 }), TETOS_ANTIGOS);
+    await rodar(p, "outra");
+    expect(avisos(p).filter((n) => n.txt.includes("Passou do aviso de 80%"))).toHaveLength(1);
   });
 
-  it("o teto da rotina em % da semana segura só aquela rotina", async () => {
-    const e = estado({ porExecucao: 3, custo: 0.3 });
-    p = await ponteComClaude(7947, e, { porExecucaoPct: 5, semanaPct: 90, aoBater: "pausar", rotinasPct: { vigia: 5 } });
-    const abrir = async () => {
-      const ex = p.execucoes.abrir({ pedido: "/vigia", modelo: "haiku", origem: "rotina", contexto: [], anexos: [] }, { rotina: "vigia", teto: 2 });
-      const fim = await p.execucoes.esperar(ex.id);
-      await usoDe(p).medicoes();
-      return fim;
-    };
-    expect((await abrir()).estado).toBe("feito"); // 3%
-    // a segunda: sobram 2% da rotina × US$ 0,10 por ponto = US$ 0,20
-    expect((await abrir()).estado).toBe("feito");
-    expect(e.tetos.at(-1)).toBeCloseTo(0.2);
-    const terceira = await abrir(); // 6% ≥ 5%
-    expect(terceira.estado).toBe("erro");
-    expect(terceira.erro).toContain("Esta rotina já usou ≈6% da semana do plano (o teto dela é 5%)");
-    expect((await rodar(p, "um pedido seu")).estado).toBe("feito");
-    expect(avisos(p).some((n) => n.txt.includes("vigia"))).toBe(true);
-  });
-
-  it("a execução que estoura o maxBudgetUsd vira problema, com o teto em % e em US$ no motivo", async () => {
-    const e = estado({ estourar: true, custo: 0.5 });
-    p = await ponteComClaude(7948, e, { porExecucaoPct: 3, porExecucaoUsdSemHistorico: 0.5 });
-    const fim = await rodar(p, "/planejar-semana");
+  it("um lote interno (com teto e turnos próprios) leva os dele; se estoura, o motivo fala do lote e não de Configurações", async () => {
+    const e = estado({ estourar: true, custo: 0.05 });
+    p = await ponteComClaude(7949, e);
+    const ex = p.execucoes.abrir({ pedido: "aplica as ações", modelo: "haiku", origem: "voce", contexto: [], anexos: [] }, { teto: 0.05, maxTurnos: 6 });
+    const fim = await p.execucoes.esperar(ex.id);
+    await usoDe(p).medicoes();
+    expect(e.tetos).toEqual([0.05]);
+    expect(e.turnos).toEqual([6]);
     expect(fim.estado).toBe("erro");
-    expect(fim.erro).toContain("parou no teto por execução");
-    expect(fim.erro).toContain("US$ 0,50");
-    expect(fim.erro).toContain("maxBudgetUsd");
+    expect(fim.erro).toContain("limite de custo");
+    expect(fim.erro).toContain("US$ 0,05");
+    expect(fim.erro).not.toContain("Configurações");
   });
 });
 
-describe("a migração da configuração em US$", () => {
-  it("os tetos antigos viram os padrões em %, sem perder pausar/avisar", () => {
-    expect(completar({ tetos: { porExecucao: 0.5, porSemana: 10, aviso: 80, aoBater: "avisar", rotinas: { vigia: 2 } } }).tetos).toEqual({
-      porExecucaoPct: 3,
-      semanaPct: 80,
-      porRotinaPct: 10,
-      rotinasPct: {},
-      aoBater: "avisar",
-      porExecucaoUsdSemHistorico: 0.5,
-    });
-    // o padrão antigo era pausar: um arquivo antigo sem aoBater continua pausando
-    expect(completar({ tetos: { porSemana: 5 } }).tetos.aoBater).toBe("pausar");
-    // a nova não muda, e o padrão novo é avisar
-    expect(migrarTetos({ semanaPct: 60 })).toEqual({ semanaPct: 60 });
-    expect(completar({}).tetos).toMatchObject({ porExecucaoPct: 3, semanaPct: 80, aoBater: "avisar" });
+describe("a configuração antiga dos tetos", () => {
+  it("os campos antigos são aceitos e ignorados; o semanaPct vira o aviso enquanto não há a seção uso", () => {
+    // em US$ (antes de 28/11): sem semanaPct, o aviso fica no padrão
+    const antiga = completar({ tetos: { porExecucao: 0.5, porSemana: 10, aviso: 80, aoBater: "pausar", rotinas: { vigia: 2 } } });
+    expect(antiga.uso).toEqual({ avisarEmPct: 80 });
+    expect(antiga).not.toHaveProperty("tetos");
+    // em % (28/11 a 12/12)
+    expect(completar({ tetos: { semanaPct: 60, aoBater: "pausar", porExecucaoPct: 2, rotinasPct: { vigia: 5 } } }).uso).toEqual({ avisarEmPct: 60 });
+    // a seção nova vence a antiga; um valor antigo fora da faixa fica no padrão
+    expect(completar({ uso: { avisarEmPct: 90 }, tetos: { semanaPct: 60 } }).uso).toEqual({ avisarEmPct: 90 });
+    expect(completar({ tetos: { semanaPct: 130 } }).uso).toEqual({ avisarEmPct: 80 });
+    expect(migrarUso({}, { tetos: { semanaPct: 0 } })).toEqual({ avisarEmPct: 0 });
+    expect(completar({}).uso).toEqual({ avisarEmPct: 80 });
   });
 
-  it("pela API: o arquivo antigo é lido em %, e a próxima gravação já sai na forma nova", async () => {
+  it("pela API: o arquivo antigo é lido, e gravar o aviso tira a seção dos tetos do arquivo", async () => {
     const p = await ponteDeTeste({ porta: 7949 });
     try {
-      gravarTetos(p, { porExecucao: 0.7, porSemana: 10, aoBater: "pausar" });
-      const { corpo } = await p.api("GET", "/api/config/tetos");
-      expect(corpo).toMatchObject({ semanaPct: 80, porExecucaoPct: 3, aoBater: "pausar", porExecucaoUsdSemHistorico: 0.7 });
+      gravarConfig(p, { tetos: { semanaPct: 70, aoBater: "pausar", porExecucaoPct: 2 }, modelos: { padrao: "haiku" } });
+      const { corpo } = await p.api("GET", "/api/config/uso");
+      expect(corpo).toMatchObject({ avisarEmPct: 70, unidade: "pct_semana" });
+      for (const k of ["aoBater", "porExecucaoPct", "semanaPct", "rotinasDoCofre", "conversao"]) expect(corpo).not.toHaveProperty(k);
       const r = await p.app.inject({
         method: "PUT",
-        url: "/api/config/tetos",
+        url: "/api/config/uso",
         headers: { host: "127.0.0.1:7949", "x-lifeos-token": "e".repeat(64), "content-type": "application/json" },
-        payload: JSON.stringify({ semanaPct: 70 }),
+        payload: JSON.stringify({ avisarEmPct: 75, aoBater: "pausar" }),
       });
       expect(r.statusCode).toBe(200);
       const arquivo = JSON.parse(readFileSync(join(p.config.pastaDoCofre, ".lifeos", "config.json"), "utf8"));
-      expect(arquivo.tetos).toEqual({ porExecucaoPct: 3, semanaPct: 70, porRotinaPct: 10, rotinasPct: {}, aoBater: "pausar", porExecucaoUsdSemHistorico: 0.7 });
+      expect(arquivo.uso).toEqual({ avisarEmPct: 75 });
+      expect(arquivo).not.toHaveProperty("tetos");
+      expect(arquivo.modelos).toEqual({ padrao: "haiku" });
     } finally {
       await p.fechar();
     }

@@ -95,7 +95,8 @@ test("uma execução simulada: as etapas andam ao vivo na página, com os ramos 
   await expect(page.locator("#ex-pipe-lista")).toContainText(/depois de .+ \+ .+/);
   // os registros por etapa e o comando equivalente da ponte
   await expect(page.locator("#ex-log .log-passo")).not.toHaveCount(0);
-  await expect(page.locator("#ex-cmd")).toHaveText(/^claude -p '\/planejar-semana' --model opus --max-budget-usd [\d.]+ --max-turns \d+$/);
+  // sem teto nem limite de turnos desde 12/12 (só os lotes internos levam)
+  await expect(page.locator("#ex-cmd")).toHaveText(/^claude -p '\/planejar-semana' --model opus$/);
   await expect(page.locator("#ex-uso")).toContainText("Custo estimado");
   expect((await ponte.api("GET", `/api/execucoes/${id}`)).estado).toBe("feito");
 });

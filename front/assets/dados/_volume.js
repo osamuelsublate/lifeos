@@ -202,7 +202,7 @@ export function rotinasGeradas(quantas, skills) {
     const s = skills[(k * 7) % skills.length], [quando, ag] = um(r, FREQS), nome = `${cap(s.nome.slice(1).replace(/-/g, ' '))} · ${quando}`;
     if (out.some((x) => x.nome === nome)) continue;
     const ligada = r() < 0.25;
-    out.push({ nome, quando, proxima: quando, tipo: ag.freq === 'horas' ? 'passiva' : 'ativa', id: slug(nome), skill: s.nome, modelo: s.modelo, ag: { ...ag }, ligada, custoMes: ligada ? +(0.004 + r() * 0.02).toFixed(3) : 0, teto: 0.05,
+    out.push({ nome, quando, proxima: quando, tipo: ag.freq === 'horas' ? 'passiva' : 'ativa', id: slug(nome), skill: s.nome, modelo: s.modelo, ag: { ...ag }, ligada, custoMes: ligada ? +(0.004 + r() * 0.02).toFixed(3) : 0,
       hist: ligada ? Array.from({ length: 7 }, () => (r() < 0.93 ? 'feito' : 'erro')) : [], desc: `${s.desc}, ${quando}.`, gerada: true });
   }
   return out;

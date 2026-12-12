@@ -20,7 +20,7 @@ e nos tipos do pacote instalado, com a data, na seção [Conferido na construç�
 8. [Rotinas](#8-rotinas)
 9. [Conectores e integrações](#9-conectores-e-integrações)
 10. [O servidor MCP `lifeos`](#10-o-servidor-mcp-lifeos)
-11. [Uso, tetos e modelos](#11-uso-tetos-e-modelos)
+11. [Uso e modelos](#11-uso-e-modelos)
 12. [Segurança do Claude](#12-segurança-do-claude)
 13. [Autenticação e termos de uso](#13-autenticação-e-termos-de-uso)
 14. [O que ficou de fora](#14-o-que-ficou-de-fora)
@@ -61,7 +61,7 @@ A exceção registrada: uma ação no Google é A na tela e B por baixo (seção
 | Rotinas | (nada no SDK) | O agendador da própria ponte (croner), lendo `.lifeos/rotinas/*.yaml`. |
 | Conectores | MCP (os conectores do claude.ai e o `.mcp.json`) | Carregados pelo SDK com o login claude.ai; descobertos no `system/init`. |
 | Uso do plano | o método de uso do SDK (`/usage`), `total_cost_usd`, `modelUsage`, `rate_limit_event` | As janelas do plano em % (lidas sem chamar o modelo); o ≈% de cada execução pela diferença antes/depois; o custo estimado como dado secundário; `rate_limit_event` quando o SDK não tem o método. |
-| Tetos | `maxBudgetUsd`, `maxTurns` | O menor teto que sobra (Configurações → Tetos), em toda execução. |
+| Tetos | `maxBudgetUsd`, `maxTurns` | Só nos lotes internos (`/aplicar-acoes`, espelhos). Desde 12/12/2026 não há trava de uso (§11). |
 | Modelos | `model`, `effort` | Os de quem dispara (o chat, a rotina), com o roteador de Configurações → Modelos. |
 
 ## 3. A memória: o cofre com `CLAUDE.md`
@@ -174,9 +174,9 @@ Numa rotina, a pergunta para em Aprovações, como uma aprovação do tipo `perg
 ## 8. Rotinas
 
 O **agendador da própria ponte** (`ponte/src/agendador/`, croner, no fuso da pessoa) lê `.lifeos/rotinas/<id>.yaml`
-(`nome`, `skill`, `quando`, `cron` derivado, `modelo`, `teto_usd`, `livre`, `aprovacao`, `nunca`, `avisa`, `ligada`,
-`perdida`) e recarrega quando um arquivo muda. Na hora, abre a execução com `origem: rotina` e as colunas da rotina;
-"Rodar agora" usa a mesma origem. O horário perdido (a máquina desligada) segue `perdida`: o padrão é rodar uma vez ao
+(`nome`, `skill`, `quando`, `cron` derivado, `modelo`, `livre`, `aprovacao`, `nunca`, `avisa`, `ligada`, `perdida`;
+um `teto_usd` antigo é aceito e ignorado) e recarrega quando um arquivo muda. Na hora, abre a execução com
+`origem: rotina` e as colunas da rotina; "Rodar agora" usa a mesma origem. O horário perdido (a máquina desligada) segue `perdida`: o padrão é rodar uma vez ao
 ligar, se a hora passou há menos de 12 h. As rotinas sugeridas vêm **pausadas** no cofre vazio; rotinas novas só
 por `mcp__lifeos__rotina_criar`, que força `ligada: false` e confere as colunas com a lista branca.
 
@@ -225,17 +225,18 @@ toda execução. Cada ferramenta é validada pela ponte e grava como "o Claude, 
 | `app_ver` | O print da vista, do widget ou do app de projeto no ar, com os erros do console. | Livre (só lê) |
 | `publicar_artefato` | Publica o retrato revisado num gist **secreto** (`gh gist create` por `execFile`), depois da aprovação. | Sempre aprovação (`permission_policy: "always_ask"`) |
 
-## 11. Uso, tetos e modelos
+## 11. Uso e modelos
 
 - **Uso**: em **% do plano**, como o plano mede. As janelas (sessão de 5 h, semana, por modelo) vêm do método de uso
   do SDK (`usage_EXPERIMENTAL_…({ skipBehaviors: true })`, o mesmo do `/usage`), chamado num Claude Code aberto sem
   mensagem: o modelo não é chamado. O de cada execução é a diferença antes/depois (≈). O custo (`total_cost_usd`,
   estimativa a preço de lista; numa sessão retomada, a diferença para o acumulado), os tokens e o `modelUsage` ficam
   como dado secundário. Sem o método, as janelas vêm do `rate_limit_event`. Detalhes: arquitetura §22.3.
-- **Tetos** (`.lifeos/config.json`), em % da semana: por execução, a semana (pausar ou avisar) e por rotina. Com
-  pausar, o que começaria com a semana no teto não começa e vira entrega `problema`; o que começa leva no
-  `maxBudgetUsd` o teto por execução convertido de % em US$ pela razão do histórico (sem histórico, um teto em US$);
-  `error_max_budget_usd` vira `problema`. O aviso sai uma vez por semana do plano.
+- **Sem teto** (desde 12/12/2026): nenhuma execução da pessoa nem de rotina leva `maxBudgetUsd` ou `maxTurns`, e nada
+  deixa de começar por uso. A pessoa não quer trava (se o plano acaba, o Claude para até a janela reiniciar), e o
+  `total_cost_usd` é cumulativo na sessão retomada, então um teto em US$ parava o chat longo logo no começo. Só os
+  lotes internos têm limite fixo (§9). O sino avisa uma vez por semana do plano quando a semana passa de
+  `avisarEmPct` (Configurações → Uso do plano; padrão 80, 0 desliga).
 - **Modelos**: os apelidos `haiku`, `sonnet`, `opus` e `fable`. O modelo é de quem dispara (o seletor do chat ou o
   campo da rotina); o roteador de Configurações → Modelos pode escolher por skill ou rotina. Nunca na skill.
 
@@ -249,7 +250,7 @@ Resumo do que está em [arquitetura.md](arquitetura.md) §25 e em [contrato.md](
   `execFile`;
 - a trava de caminho antes das colunas, com links simbólicos resolvidos: os caminhos protegidos do cofre para qualquer
   origem, e fora do cofre só num pedido seu;
-- `maxBudgetUsd` e `maxTurns` em toda execução, e um commit por execução para `git revert`;
+- um commit por execução para `git revert` (sem teto de uso: §11);
 - o `.claude/`, o `.lifeos/`, o `.mcp.json` e os `CLAUDE.md` só mudam pelas ferramentas da ponte, conferidas;
 - o que o Claude escreve como permissão (o `allowed-tools` de uma skill, a coluna `livre` de uma rotina) só aceita a
   lista branca: uma execução que leu um e-mail não consegue liberar enviar sem aprovação;
@@ -356,7 +357,9 @@ instalado (`@anthropic-ai/claude-agent-sdk` 0.3.332, que traz o Claude Code 2.1.
   O bloqueio de escrita também recusa escrever nos settings do Claude Code. A documentação não diz explicitamente que
   as chaves valem passadas pelo `settings` do `query()`; a trava do LifeOS continua sendo a primeira barreira.
 - `maxBudgetUsd` conta só o gasto desde este `query()`; numa sessão retomada, o total restaurado não entra no teto
-  (https://code.claude.com/docs/en/cli-reference.md, `--max-budget-usd`).
+  (https://code.claude.com/docs/en/cli-reference.md, `--max-budget-usd`). Na prática, com o `resume`, o teto parava o
+  chat longo logo no começo (o `total_cost_usd` vem somado na sessão): um dos motivos de o LifeOS não usar mais teto
+  fora dos lotes internos (§11).
 - **O prompt de sistema é gravado no primeiro pedido da conversa** e reaproveitado ao retomar, até a conversa ser
   compactada (cli-reference.md, "System prompt flags in resumed conversations"). Por isso, numa sessão retomada, o
   chip da tela, os caminhos abertos e os anexos vão também no texto do pedido.
@@ -428,7 +431,7 @@ claude-code-features.md):
 
 **CLI** (cli-reference.md): `claude auth status` imprime JSON com `authMethod` (`none`, `claude.ai`, `oauth_token`,
 `api_key`, `api_key_helper`, `third_party`) e sai com 1 sem login; `GET /api/motor` mostra só o método, nunca a
-conta. `--max-budget-usd` e `--max-turns` existem só em `-p` (o "comando equivalente").
+conta. `--max-budget-usd` e `--max-turns` existem só em `-p` (o "comando equivalente" só os mostra nos lotes internos).
 
 **`gh`** (conferido no `gh` instalado): `gh gist create` já cria gist **secreto**; não há `--secret`, só
 `--public`, que o LifeOS nunca usa. `gh gist delete <url> --yes` apaga sem perguntar.
@@ -462,15 +465,13 @@ https://code.claude.com/docs/en/agent-sdk/cost-tracking.md. O código está em `
   lido como segundos. Sem evento, os campos ficam `null` e a tela mostra um traço com a explicação.
 - **Custo**: `total_cost_usd` é estimativa ("An estimate, not a billing statement"). As telas mostram % do plano; o
   custo aparece só como dado secundário. A única conversão de US$ para % é a razão do histórico (custo ÷ % medido),
-  usada para o `maxBudgetUsd` e para dar um ≈% às execuções sem medida.
+  usada só para dar um ≈% às execuções sem medida.
 - **`modelUsage`** (por modelo: `inputTokens`, `outputTokens`, `cacheReadInputTokens`, `cacheCreationInputTokens`,
   `costUSD`) é cumulativo na sessão: a ponte guarda a parte de cada modelo **na proporção** do custo e dos tokens da
   execução (que já são a diferença), em `uso_execucao`.
-- **Tetos** (`.lifeos/config.json` → `tetos`): por execução, por semana e por rotina no mês. Um gancho no
-  `ServicoExecucoes` (`antesDeRodar`) confere antes do motor: o que não cabe não abre e vira entrega `problema`; o que
-  abre leva no `maxBudgetUsd` o menor teto que sobra. O fim com `subtype: "error_max_budget_usd"` vira `problema` com o
-  teto no motivo. O aviso ao passar do ponto de aviso (80%) e ao estourar sai uma vez por teto e período
-  (`uso_avisos`).
+- **Tetos**: saíram em 12/12/2026 (§11). O gancho do `ServicoExecucoes` (`antesDeRodar`) só aplica o roteador de
+  modelo e guarda a leitura "antes" do `/usage`; nada deixa de abrir por uso. Um `tetos` antigo em `.lifeos/config.json`
+  é lido sem erro e ignorado (o `semanaPct` vira o `avisarEmPct` da seção `uso`, se ela ainda não existir).
 - **Permissões** (`.claude/settings.json` do cofre): a tela nunca tira os `deny` de segurança do `cofre-modelo` nem põe
   em `allow` o que pede aprovação sempre (publicar, pagar, `regra_ensinar`/`app_registrar`/`skill_gravar`, apagar
   por conector, curingas, escrita em caminho protegido). Como o gancho `PreToolUse` do LifeOS decide antes das regras

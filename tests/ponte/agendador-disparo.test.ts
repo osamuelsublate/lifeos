@@ -20,7 +20,7 @@ function semear(ctx: ReturnType<typeof contextoDeTeste>, id: string, ligadaDesde
 }
 
 describe("a rotina dispara na hora", () => {
-  it("abre a execução com origem rotina, o modelo e o teto da rotina e as colunas", async () => {
+  it("abre a execução com origem rotina, o modelo e as colunas, sem teto nem turnos (o teto_usd antigo é ignorado)", async () => {
     // 06:59:30 de sábado em São Paulo
     vi.useFakeTimers({ now: new Date("2026-11-28T09:59:30Z"), toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"] });
     const ctx = contextoDeTeste();
@@ -39,9 +39,10 @@ describe("a rotina dispara na hora", () => {
     expect(a!.pedido).toMatchObject({ pedido: "/resumo-do-dia", modelo: "haiku", origem: "rotina" });
     expect(a!.extra).toMatchObject({
       rotina: "resumo-do-dia",
-      teto: 0.25,
       colunas: { livre: ["Read", "Grep", "mcp__lifeos__entregar"], aprovacao: ["mcp__claude_ai_Gmail__send_message"], nunca: ["Bash"] },
     });
+    expect(a!.extra).not.toHaveProperty("teto");
+    expect(a!.extra).not.toHaveProperty("maxTurnos");
     // o histórico (as bolinhas) é a execução que ela abriu
     const tela = ag.naTela("resumo-do-dia")!;
     expect(tela.hist).toEqual(["feito"]);

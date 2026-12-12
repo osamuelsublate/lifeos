@@ -503,7 +503,7 @@ ${(s.exemplos ?? [s.nome]).map((x: string) => `- \`${x}\``).join("\n")}
     const quando = Quando.parse(agParaQuando(ag));
     const cron = quandoParaCron(quando);
     saida.push(yml(`.lifeos/rotinas/${r.id}.yaml`, {
-      nome: r.nome, skill: r.skill ?? r.fluxo ?? r.nome, quando, cron, modelo: MODELO(r.modelo), teto_usd: 0.5, teto_mes_usd: r.teto ?? null, // o teto do protótipo é por mês
+      nome: r.nome, skill: r.skill ?? r.fluxo ?? r.nome, quando, cron, modelo: MODELO(r.modelo),
       livre: ["Read", "Grep", "Glob", "mcp__lifeos__entregar"], aprovacao: [], nunca: [], avisa: ["entrega", "problema"], ligada: true, perdida: "rodar",
       descricao: r.desc ?? "",
     }, `# Rotina do cofre de demonstração (vinda do protótipo). O que ela pode fazer, em palavras:\n${[...(r.livre ?? []).map((x: string) => `#   livre: ${x}`), ...(r.aprova ?? []).map((x: string) => `#   pede aprovação: ${x}`), ...(r.nunca ?? []).map((x: string) => `#   nunca: ${x}`)].join("\n")}\n`));

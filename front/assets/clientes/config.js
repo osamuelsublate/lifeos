@@ -25,7 +25,7 @@ if (ponte.ligada) {
 }
 
 export const ligada = () => ponte.ligada;
-/** Lê uma seção (`geral`, `aparencia`, `notificacoes`, `permissoes`, `modelos`, `tetos`). */
+/** Lê uma seção (`geral`, `aparencia`, `notificacoes`, `permissoes`, `modelos`, `uso`). */
 export async function ler(secao, { fresco = false } = {}) {
   if (!fresco && CACHE.has(secao)) return CACHE.get(secao);
   const v = await ponte.get(`/api/config/${secao}`);
