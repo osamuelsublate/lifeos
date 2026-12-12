@@ -1,0 +1,52 @@
+# Gerado pelo LifeOS a partir do lifeos-app.json (ponte/src/apps/infra.ts). Tipo: simples (um serviço).
+# Para escrever à mão: tire esta primeira linha (ou ponha "infra": "manual" no contrato) e o LifeOS não mexe mais.
+# Quem sobe é o LifeOS, com o projeto lifeos-<slug> e estas variáveis:
+#   LIFEOS_PORTA  a porta em 127.0.0.1 que o portão usa (escolhida pelo LifeOS, nunca mostrada); só o serviço app publica
+#   LIFEOS_REDE   a rede só deste app (lifeos-<slug>-rede)
+#   LIFEOS_BASE   o prefixo do app no portão (/apps/<slug>/); LIFEOS_APP, o slug
+#   LIFEOS_PASTA_DADOS, LIFEOS_PASTA_ARQUIVOS  as pastas do app na máquina, montadas em /dados e /arquivos
+#   LIFEOS_UID, LIFEOS_GID  o dono das pastas: os containers rodam com ele
+services:
+  app:
+    build:
+      context: ..
+      dockerfile: infra/Dockerfile.node
+      args:
+        FERRAMENTAS: ""
+    command:
+      - node
+      - infra/estatico.mjs
+    restart: unless-stopped
+    user: ${LIFEOS_UID:-1000}:${LIFEOS_GID:-1000}
+    networks:
+      - rede
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 512m
+    cpus: 1
+    environment:
+      PORT: "8080"
+      LIFEOS_APP: ${LIFEOS_APP:-teste}
+      LIFEOS_BASE: ${LIFEOS_BASE:-/apps/teste/}
+      LIFEOS_DB: ${LIFEOS_DB:-/dados/app.db}
+      LIFEOS_ARQUIVOS: ${LIFEOS_ARQUIVOS:-/arquivos}
+      LIFEOS_TELA: tela/dist
+    volumes:
+      - ${LIFEOS_PASTA_DADOS:?o LifeOS dá a pasta de dados}:/dados
+      - ${LIFEOS_PASTA_ARQUIVOS:?o LifeOS dá a pasta de arquivos}:/arquivos
+    ports:
+      - 127.0.0.1:${LIFEOS_PORTA:?o LifeOS escolhe a porta}:8080
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - fetch('http://127.0.0.1:8080'+(process.env.LIFEOS_BASE||'/')).then(r=>process.exit(r.status<500?0:1),()=>process.exit(1))
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 30s
+      start_interval: 1s
+networks:
+  rede:
+    name: ${LIFEOS_REDE:?o LifeOS dá o nome da rede}

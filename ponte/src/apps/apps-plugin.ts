@@ -5,9 +5,10 @@ import { dirname, join } from "node:path";
 import { HOST, origemDosArtefatos } from "../nucleo/config.ts";
 import type { Contexto } from "../nucleo/contexto.ts";
 import { ErroDaPonte, invalido } from "../nucleo/erros.ts";
-import { NOME_DO_CONTRATO, SLUG_DO_APP, validarContrato, type ContratoDoApp } from "./contrato.ts";
+import { NOME_DO_CONTRATO, SERVICO_PRINCIPAL, SLUG_DO_APP, validarContrato, type ContratoDoApp } from "./contrato.ts";
 import { prepararDados } from "./dados-app.ts";
 import { criarDocker, type ContainerDoApp, type Docker, type EventoDoDocker, type SituacaoDoDocker } from "./docker.ts";
+import { ARQUIVO_COMPOSE, motivoDaInfra, nomesDosServicos, prepararInfra } from "./infra.ts";
 import { PREFIXO_DOS_APPS, type FonteDoPortao, type RotaDoPortao } from "./portao.ts";
 import type { EstadoDoProcesso } from "./processos.ts";
 
@@ -33,12 +34,17 @@ import type { EstadoDoProcesso } from "./processos.ts";
  * A tela sabe de cada mudança de
  * estado pelo SSE `app` `{ slug, app }`, que nasce dos eventos do Docker (`docker events` dos projetos do LifeOS) e de
  * uma conferência de segurança a cada 30 s.
+ *
+ * O guarda-chuva (onda 3.1, `infra.ts`): antes de subir, o LifeOS gera o `infra/` a partir do contrato quando é o caso
+ * (sem `infra/compose.yaml`, com a marca "Gerado pelo LifeOS" ou com `infra: "gerada"`; um compose escrito à mão fica).
+ * O estado e o religar valem por serviço: cada app traz `servicos` (`{ nome, estado, erro }`, o principal primeiro), e
+ * um serviço que não é o principal e parou fora do LifeOS (um `docker kill worker`) volta com `compose start <serviço>`,
+ * até 3 vezes em 10 min por serviço, sem mexer nos outros. O estado geral do app continua sendo o do principal.
  */
 
-export const SERVICO_PRINCIPAL = "app";
-export const ARQUIVO_COMPOSE = join("infra", "compose.yaml");
-/** Por enquanto (fase 1), só o app de exemplo se instala pela tela. */
-export const INSTALAVEIS: Record<string, string> = { exemplo: "app-exemplo" };
+export { ARQUIVO_COMPOSE, SERVICO_PRINCIPAL };
+/** Os modelos que se instalam pela tela: o slug do app → a pasta em `modelos/`. */
+export const INSTALAVEIS: Record<string, string> = { exemplo: "app-exemplo", "exemplo-worker": "app-guarda-chuva" };
 /** Quanto tempo o app pode ficar caindo e voltando ("ligando" depois de um `restarting`) antes de virar erro. */
 export const PRAZO_CAINDO_MS = 60_000;
 /** Ligado por esse tempo seguido, as quedas de antes são esquecidas (o Docker também zera a espera depois de 10 s). */
@@ -74,6 +80,13 @@ export function gravarMarcas(arquivo: string, m: MarcasDosApps) {
   renameSync(tmp, arquivo);
 }
 
+/** O estado de um serviço do app (o principal, `app`, e os do guarda-chuva). */
+export interface EstadoDoServico {
+  nome: string;
+  estado: EstadoDoProcesso;
+  erro: string | null;
+}
+
 export interface AppPlugin {
   tipo: "plugin";
   slug: string;
@@ -85,6 +98,8 @@ export interface AppPlugin {
   erro: string | null;
   /** O endereço do app no portão (`http://127.0.0.1:7731/apps/<slug>/`). */
   url: string;
+  /** Um por serviço, o principal primeiro (na ordem do contrato). */
+  servicos: EstadoDoServico[];
 }
 
 export interface ListaDePlugins {
@@ -107,6 +122,41 @@ interface Visto {
   em: number;
   /** O container principal existe e está parado (saiu, foi morto ou parado). */
   parado?: boolean;
+  /** Os serviços que o Docker conhece, e qual é o principal. */
+  servicos?: ServicoVisto[];
+  principal?: string | null;
+}
+
+interface ServicoVisto extends EstadoDoServico {
+  /** O container existe e está parado. */
+  parado?: boolean;
+}
+
+/** O estado de um container (`principal`: o que o portão chama, que precisa da porta publicada). */
+function estadoDeUm(
+  c: ContainerDoApp,
+  principal: boolean,
+  ligadoPelaPessoa: boolean | null | undefined,
+): { estado: EstadoDoProcesso; erro: string | null; caindo?: boolean; parado?: boolean } {
+  const quem = principal ? "O app" : `O serviço ${c.servico}`;
+  switch (c.estado) {
+    case "running":
+      if (c.saude === "starting") return { estado: "ligando", erro: null };
+      if (c.saude === "unhealthy") return { estado: "erro", erro: `${quem} está rodando mas não passou na verificação de saúde. Veja os logs.` };
+      if (principal && !c.porta) return { estado: "erro", erro: "O container não publicou a porta do app." };
+      return { estado: "ligado", erro: null };
+    case "created":
+      return { estado: "ligando", erro: null };
+    case "restarting":
+      return { estado: "ligando", erro: null, caindo: true };
+    case "exited":
+    case "dead":
+      return c.codigoDeSaida && c.codigoDeSaida !== 0 && ligadoPelaPessoa !== false
+        ? { estado: "erro", erro: `${quem} parou com erro (código ${c.codigoDeSaida}).`, parado: true }
+        : { estado: "desligado", erro: null, parado: true };
+    default:
+      return { estado: "desligado", erro: null };
+  }
 }
 
 /**
@@ -118,27 +168,18 @@ interface Visto {
 export function estadoDosContainers(
   cs: ContainerDoApp[],
   op: { ligadoPelaPessoa?: boolean | null } = {},
-): { estado: EstadoDoProcesso; porta: number | null; erro: string | null; caindo?: boolean; parado?: boolean } {
+): { estado: EstadoDoProcesso; porta: number | null; erro: string | null; caindo?: boolean; parado?: boolean; servicos: ServicoVisto[]; principal: string | null } {
   const c = cs.find((x) => x.servico === SERVICO_PRINCIPAL) ?? cs.find((x) => x.porta) ?? cs[0];
-  if (!c) return { estado: "desligado", porta: null, erro: null };
-  const porta = c.porta;
-  switch (c.estado) {
-    case "running":
-      if (c.saude === "starting") return { estado: "ligando", porta, erro: null };
-      if (c.saude === "unhealthy") return { estado: "erro", porta, erro: "O app está rodando mas não passou na verificação de saúde. Veja os logs." };
-      return { estado: porta ? "ligado" : "erro", porta, erro: porta ? null : "O container não publicou a porta do app." };
-    case "created":
-      return { estado: "ligando", porta, erro: null };
-    case "restarting":
-      return { estado: "ligando", porta, erro: null, caindo: true };
-    case "exited":
-    case "dead":
-      return c.codigoDeSaida && c.codigoDeSaida !== 0 && op.ligadoPelaPessoa !== false
-        ? { estado: "erro", porta: null, erro: `O app parou com erro (código ${c.codigoDeSaida}).`, parado: true }
-        : { estado: "desligado", porta: null, erro: null, parado: true };
-    default:
-      return { estado: "desligado", porta: null, erro: null };
-  }
+  if (!c) return { estado: "desligado", porta: null, erro: null, servicos: [], principal: null };
+  const porServico = new Map<string, ContainerDoApp>();
+  for (const x of cs) if (x.servico && !porServico.has(x.servico)) porServico.set(x.servico, x);
+  const servicos: ServicoVisto[] = [...porServico.values()].map((x) => {
+    const e = estadoDeUm(x, x === c, op.ligadoPelaPessoa);
+    return { nome: x.servico, estado: e.estado, erro: e.erro, ...(e.parado ? { parado: true } : {}) };
+  });
+  const e = estadoDeUm(c, true, op.ligadoPelaPessoa);
+  const porta = e.estado === "desligado" || (e.estado === "erro" && e.parado) ? null : c.porta;
+  return { ...e, porta, servicos, principal: c.servico || null };
 }
 
 /** A porta está livre em `127.0.0.1`? */
@@ -217,7 +258,7 @@ export function criarServicoAppsPlugin(
       if (!l || "motivos" in l) return;
       const v = visto ?? (await verEstado(slug).catch(() => null));
       if (!v) return;
-      const chave = `${v.estado}|${v.erro ?? ""}`;
+      const chave = `${v.estado}|${v.erro ?? ""}|${(v.servicos ?? []).map((x) => `${x.nome}:${x.estado}`).join(",")}`;
       if (emitidos.get(slug) === chave) return;
       emitidos.set(slug, chave);
       ctx.eventos.emitir("app", { slug, app: comoApi(l, v) });
@@ -246,7 +287,9 @@ export function criarServicoAppsPlugin(
     }
     const r = validarContrato(texto, slug);
     if (!r.ok) return { slug, motivos: r.motivos };
-    if (!existsSync(join(pasta, ARQUIVO_COMPOSE))) return { slug, motivos: [`falta o ${ARQUIVO_COMPOSE} (o /subir-app gera; dá para escrever à mão)`] };
+    // sem infra/compose.yaml, o LifeOS gera na subida (infra.ts), se o contrato deixa
+    const semInfra = motivoDaInfra(pasta, r.contrato);
+    if (semInfra) return { slug, motivos: [semInfra] };
     return { slug, pasta, contrato: r.contrato };
   }
 
@@ -276,7 +319,9 @@ export function criarServicoAppsPlugin(
     else {
       try {
         const e = estadoDosContainers(await docker.estado(projetoDe(slug)), { ligadoPelaPessoa: marcaDe(slug) });
-        v = { estado: e.estado, porta: e.porta, erro: e.erro, em: agora(), ...(e.parado ? { parado: true } : {}) };
+        v = { estado: e.estado, porta: e.porta, erro: e.erro, em: agora(), ...(e.parado ? { parado: true } : {}), servicos: e.servicos, principal: e.principal };
+        // um serviço (não o principal) parou fora do LifeOS com o app ligado: o LifeOS já vai religar só ele
+        v.servicos = e.servicos.map((x) => (x.parado && x.nome !== e.principal && podeReligarServico(slug, x.nome, v) ? { ...x, estado: "ligando", erro: null } : x));
         // caindo e voltando: "ligando" por até PRAZO_CAINDO_MS; ligado firme por FIRME_MS, as quedas são esquecidas
         if (e.caindo && !caindoDesde.has(slug)) caindoDesde.set(slug, agora());
         if (e.estado === "ligado") {
@@ -309,7 +354,18 @@ export function criarServicoAppsPlugin(
     estado: v.estado,
     erro: v.erro,
     url: urlDe(l.slug),
+    servicos: servicosParaApi(l, v),
   });
+
+  /** Os serviços do app na ordem do contrato; sem containers ainda, os do contrato com o estado geral. */
+  function servicosParaApi(l: Lido, v: Visto): EstadoDoServico[] {
+    const esperados = nomesDosServicos(l.contrato);
+    const vs = v.servicos ?? [];
+    if (!vs.length || subindo.has(l.slug))
+      return esperados.map((nome, i) => ({ nome, estado: i === 0 || v.estado === "ligando" ? v.estado : "desligado", erro: i === 0 ? v.erro : null }));
+    const ordem = (n: string) => (esperados.includes(n) ? esperados.indexOf(n) : esperados.length);
+    return [...vs].sort((a, b) => ordem(a.nome) - ordem(b.nome) || a.nome.localeCompare(b.nome)).map(({ nome, estado, erro }) => ({ nome, estado, erro }));
+  }
 
   async function listar(): Promise<ListaDePlugins> {
     const { validos, invalidos } = await lerTodos();
@@ -363,7 +419,8 @@ export function criarServicoAppsPlugin(
       // religou: a subida já avisou "ligando" e vigia por conta própria
       if (v && (await religarSePreciso(slug, v))) return;
       if (v) await notificar(slug, v);
-      if (fechado || (v && v.estado !== "ligando" && !subindo.has(slug)) || agora() > fim) {
+      const assentou = v && v.estado !== "ligando" && !(v.servicos ?? []).some((x) => x.estado === "ligando") && !subindo.has(slug);
+      if (fechado || assentou || agora() > fim) {
         vigias.delete(slug);
         return;
       }
@@ -381,6 +438,16 @@ export function criarServicoAppsPlugin(
     const slug = l.slug;
     const porta = await escolherPorta(slug);
     let dados: ReturnType<typeof prepararDados>;
+    try {
+      // o infra/ gerado a partir do contrato, quando é o caso (infra.ts)
+      prepararInfra(l.pasta, l.contrato);
+    } catch (e) {
+      const msg = `Não deu para gerar a infraestrutura do app: ${(e as Error).message}`;
+      errosDeSubir.set(slug, msg);
+      vistos.delete(slug);
+      void notificar(slug);
+      throw new ErroDaPonte(500, "infra_do_app", msg);
+    }
     try {
       dados = prepararDados({ pastaDeDados: ctx.config.pastaDeDados, slug, pastaDoApp: l.pasta, contrato: l.contrato });
     } catch (e) {
@@ -484,10 +551,10 @@ export function criarServicoAppsPlugin(
     return { linhas: ls, servicos: [...new Set(cs.map((c) => c.servico).filter(Boolean))].sort() };
   }
 
-  /** Instala um modelo (nesta onda, só o `exemplo`): copia `modelos/<modelo>/` para a pasta de apps e sobe. */
+  /** Instala um modelo (`INSTALAVEIS`: o `exemplo` e o `exemplo-worker`): copia `modelos/<modelo>/` para a pasta de apps e sobe. */
   async function instalar(slug: string, op: { esperar?: boolean } = {}): Promise<AppPlugin> {
     const modelo = INSTALAVEIS[slug];
-    if (!modelo) throw invalido(`Por enquanto só o app de exemplo se instala por aqui (slug "exemplo"), não "${slug}".`);
+    if (!modelo) throw invalido(`Por enquanto só o app de exemplo e o exemplo com worker se instalam por aqui (slug ${Object.keys(INSTALAVEIS).map((k) => `"${k}"`).join(" ou ")}), não "${slug}".`);
     const destino = join(pastaDosApps, slug);
     const jaTem = await stat(destino).then(
       () => true,
@@ -569,9 +636,40 @@ export function criarServicoAppsPlugin(
     return (religadas.get(slug) ?? []).filter((t) => agora() - t < RELIGAR_JANELA_MS).length < RELIGAR_MAX;
   }
 
+  /** Um serviço (não o principal) do app ligado parou fora do LifeOS: pode religar só ele (até RELIGAR_MAX em RELIGAR_JANELA_MS)? */
+  function podeReligarServico(slug: string, servico: string, v: Visto): boolean {
+    if (v.parado || marcaDe(slug) !== true || subindo.has(slug) || errosDeSubir.has(slug) || fechado) return false;
+    return (religadas.get(`${slug}/${servico}`) ?? []).filter((t) => agora() - t < RELIGAR_JANELA_MS).length < RELIGAR_MAX;
+  }
+
+  /** Religa os serviços caídos (`compose start <serviço>`), um religar por serviço por vez; depois vigia o app. */
+  async function religarServicos(slug: string, v: Visto): Promise<boolean> {
+    const caidos = (v.servicos ?? []).filter((x) => x.parado && x.nome !== v.principal && !religando.has(`${slug}/${x.nome}`) && podeReligarServico(slug, x.nome, v));
+    if (!caidos.length) return false;
+    await Promise.all(
+      caidos.map(async (x) => {
+        const k = `${slug}/${x.nome}`;
+        religando.add(k);
+        religadas.set(k, [...(religadas.get(k) ?? []).filter((t) => agora() - t < RELIGAR_JANELA_MS), agora()]);
+        try {
+          await docker.ligarServico(projetoDe(slug), x.nome);
+        } catch {
+          /* não voltou: a próxima conferência tenta de novo, até o limite; depois o serviço fica no erro */
+        } finally {
+          religando.delete(k);
+        }
+      }),
+    );
+    vistos.delete(slug);
+    vigiar(slug, 250);
+    return true;
+  }
+
   async function religarSePreciso(slug: string, v: Visto): Promise<boolean> {
     // dois eventos do Docker (kill e die) podem chegar juntos: um religar só por vez
-    if (religando.has(slug) || !podeReligar(slug, v)) return false;
+    if (religando.has(slug)) return false;
+    // o principal está de pé: só os serviços caídos voltam, um a um
+    if (!podeReligar(slug, v)) return religarServicos(slug, v);
     religando.add(slug);
     religadas.set(slug, [...(religadas.get(slug) ?? []).filter((t) => agora() - t < RELIGAR_JANELA_MS), agora()]);
     try {

@@ -3,6 +3,10 @@
 // Reiniciar, Abrir em nova aba, Logs), a tela (o iframe do portão, ou o estado vazio, ou o erro com as últimas linhas
 // do log, ou o aviso do Docker), a gaveta dos logs (por serviço), o ponto de estado da lista e o aviso do Docker parado.
 //
+// O guarda-chuva (onda 3.1): um app com mais de um serviço (`app`, `worker`, `fila`…) mostra um ponto por serviço na
+// barra (o estado de cada um vem em `servicos`); clicar num serviço abre os logs só dele. Com o principal ligado e um
+// serviço fora do ar, o estado geral é "Ligado em parte".
+//
 // O estado chega da ponte (`GET /api/apps`, a resposta de cada botão e o SSE `app` `{ slug, app }`, que vem dos eventos
 // do Docker: o container caiu e voltou, alguém ligou) e fica em `APPS` (`clientes/apps.js`). Reaproveita do app de
 // projeto o sandbox do iframe, a regra do endereço local, a gaveta dos logs e o visual.
@@ -18,6 +22,17 @@ const hora = (iso) => { const d = new Date(iso); return iso && Number.isFinite(+
 /** O estado do app plugin (`ligado` | `ligando` | `desligado` | `erro`). */
 export const estadoDoPlugin = (a) => (ESTADOS[a?.plugin?.estado] ? a.plugin.estado : 'desligado');
 
+/** Os serviços do app (`{ nome, estado, erro }`, o principal primeiro), como a ponte mandou. */
+export const servicosDoPlugin = (a) => (Array.isArray(a?.manifesto?.servicos) ? a.manifesto.servicos : [])
+  .filter((x) => x && typeof x.nome === 'string')
+  .map((x) => ({ nome: x.nome, estado: ESTADOS[x.estado] && x.estado !== 'parcial' ? x.estado : 'desligado', erro: x.erro || null }));
+
+/** O estado geral para a barra e a lista: o do principal, ou `parcial` quando ele está ligado e outro serviço não. */
+export function estadoGeralDoPlugin(a) {
+  const e = estadoDoPlugin(a);
+  return e === 'ligado' && servicosDoPlugin(a).some((x) => x.estado !== 'ligado') ? 'parcial' : e;
+}
+
 /** Uma linha do `docker compose logs --timestamps` (`app-1  | 2026-…Z texto`) em `{ t, servico, texto }`. */
 export function lerLinhaDoLog(l) {
   const m = /^(\S+?)(?:-\d+)?\s+\|\s?(?:(\d{4}-\d\d-\d\dT\S+)\s)?(.*)$/.exec(String(l ?? ''));
@@ -26,7 +41,7 @@ export function lerLinhaDoLog(l) {
 
 /** O ponto do app plugin na lista de Apps (com o nome do estado para leitores de tela). */
 export function pontoDoPlugin(a) {
-  const e = estadoDoPlugin(a), n = ESTADOS[e].nome;
+  const e = estadoGeralDoPlugin(a), n = ESTADOS[e].nome;
   return `<span class="pj-ponto-lista e-${e}" title="${atr(n)}" data-plugin-estado="${e}">${ponto(e)}<span class="so-leitor">${atr(n)}</span></span>`;
 }
 
@@ -75,8 +90,11 @@ export function montarPlugin(raiz, op) {
   addEventListener('resize', ajustarAltura);
 
   function desenharBarra() {
-    const e = estadoDoPlugin(a), E = ESTADOS[e], url = urlLocal(a.plugin?.url), noAr = e === 'ligado' && !!url;
-    $('.pj-estado').innerHTML = `<span class="pj-geral e-${e}" data-pj-geral="${e}" title="${atr(a.plugin?.erro || '')}">${ponto(e)}<b>${E.nome}</b></span><span class="p suave">container</span>`;
+    const e = estadoDoPlugin(a), g = estadoGeralDoPlugin(a), url = urlLocal(a.plugin?.url), noAr = e === 'ligado' && !!url;
+    const ss = servicosDoPlugin(a);
+    // um ponto por serviço (o guarda-chuva); clicar abre os logs dele
+    const servicos = ss.length > 1 ? `<span class="pj-procs" data-pg-servicos>${ss.map((x) => `<button type="button" class="pj-proc e-${x.estado}" data-pg-servico="${atr(x.nome)}" data-estado="${x.estado}" title="${atr(`${x.nome}: ${ESTADOS[x.estado].nome}${x.erro ? ` · ${x.erro}` : ''}. Clique para ver os logs dele.`)}">${ponto(x.estado)}<span>${esc(x.nome)}</span><span class="so-leitor">${atr(ESTADOS[x.estado].nome)}</span></button>`).join('')}</span>` : '<span class="p suave">container</span>';
+    $('.pj-estado').innerHTML = `<span class="pj-geral e-${g}" data-pj-geral="${g}" title="${atr(a.plugin?.erro || '')}">${ponto(g)}<b>${ESTADOS[g].nome}</b></span>${servicos}`;
     const esp = (x) => (pedindo === x ? ' aria-busy="true" disabled' : pedindo ? ' disabled' : '');
     const gira = (x, ic) => (pedindo === x ? svg('giro', 'st gira') : svg(ic));
     const ligar = `<button type="button" class="btn pri" data-pg="ligar"${esp('ligar')}>${gira('ligar', 'play')}Ligar</button>`;
@@ -211,7 +229,7 @@ export function montarPlugin(raiz, op) {
   async function acao(x) {
     if (pedindo) return;
     pedindo = x; desenharBarra(); desenharArea();
-    try { const r = await acaoNoPlugin(slug, x); if (r) a = { ...a, plugin: { ...a.plugin, estado: r.estado, erro: r.erro, url: r.url } }; }
+    try { const r = await acaoNoPlugin(slug, x); if (r) a = { ...a, manifesto: { ...a.manifesto, servicos: r.servicos ?? a.manifesto?.servicos }, plugin: { ...a.plugin, estado: r.estado, erro: r.erro, url: r.url } }; }
     catch (e) { app.toast(`${FALHOU[x]}: ${esc(e.message)}`, 7000, { erro: true }); }
     finally { pedindo = null; desenharBarra(); desenharArea(); }
   }
@@ -219,6 +237,13 @@ export function montarPlugin(raiz, op) {
   raiz.addEventListener('click', (ev) => {
     const f = ev.target.closest('[data-pg-filtro]');
     if (f) { logs.filtro = f.dataset.pgFiltro; logs.chave = ''; logs.seguir = true; desenharFiltro(); lerLogs(); return; }
+    const sv = ev.target.closest('[data-pg-servico]');
+    if (sv) {
+      logs.filtro = sv.dataset.pgServico; logs.chave = '';
+      if (!logs.servicos.includes(logs.filtro)) logs.servicos = servicosDoPlugin(a).map((x) => x.nome).sort();
+      if (logs.aberto) { logs.seguir = true; desenharFiltro(); lerLogs(); } else abrirLogs(true);
+      return;
+    }
     const b = ev.target.closest('[data-pg]'); if (!b) return;
     const x = b.dataset.pg;
     if (x === 'ligar' || x === 'desligar' || x === 'reiniciar') return void acao(x);

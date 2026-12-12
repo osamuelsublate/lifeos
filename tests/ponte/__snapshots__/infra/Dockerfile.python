@@ -1,0 +1,13 @@
+# Gerado pelo LifeOS (ponte/src/apps/infra.ts): a imagem Python 3.12 com uv dos apps. O comando de cada serviço está no compose.yaml.
+# Para escrever à mão: tire esta primeira linha e o LifeOS não mexe mais (exceto com "infra": "gerada").
+FROM python:3.12-slim
+ARG FERRAMENTAS=""
+RUN if [ -n "$FERRAMENTAS" ]; then apt-get update && apt-get install -y --no-install-recommends $FERRAMENTAS && rm -rf /var/lib/apt/lists/*; fi
+RUN pip install --no-cache-dir uv
+WORKDIR /app
+COPY . .
+ENV UV_PROJECT_ENVIRONMENT=/app/.venv UV_LINK_MODE=copy UV_COMPILE_BYTECODE=1 PYTHONUNBUFFERED=1 PATH="/app/.venv/bin:$PATH" PORT=8080
+RUN if [ -f pyproject.toml ]; then if [ -f uv.lock ]; then uv sync --frozen --no-dev; else uv sync --no-dev; fi; \
+    elif [ -f requirements.txt ]; then uv venv /app/.venv && uv pip install --python /app/.venv/bin/python -r requirements.txt; \
+    else uv venv /app/.venv; fi
+EXPOSE 8080

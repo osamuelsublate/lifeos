@@ -1,0 +1,32 @@
+{
+  "contrato": 1,
+  "slug": "exemplo-python",
+  "nome": "Exemplo em Python",
+  "descricao": "O modelo de app com servidor em Python (FastAPI), para apps de processamento: uma API, um banco só dele e a tela.",
+  "icone": "apps",
+  "versao": "0.1.0",
+  "tela": {
+    "modo": "servidor"
+  },
+  "servidor": {
+    "runtime": "python",
+    "entrada": "servidor/main.py"
+  },
+  "dados": {
+    "banco": "sqlite",
+    "arquivos": true
+  },
+  "servicos": [],
+  "rotas": {
+    "publicas": []
+  },
+  "widget": null,
+  "memoria": [
+    {
+      "tabela": "itens",
+      "titulo": "texto"
+    }
+  ],
+  "permissoes": [],
+  "segredos": []
+}

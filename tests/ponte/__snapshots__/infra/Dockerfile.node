@@ -1,0 +1,10 @@
+# Gerado pelo LifeOS (ponte/src/apps/infra.ts): a imagem Node 22 dos apps. O comando de cada serviço está no compose.yaml.
+# Para escrever à mão: tire esta primeira linha e o LifeOS não mexe mais (exceto com "infra": "gerada").
+FROM node:22-slim
+ARG FERRAMENTAS=""
+RUN if [ -n "$FERRAMENTAS" ]; then apt-get update && apt-get install -y --no-install-recommends $FERRAMENTAS && rm -rf /var/lib/apt/lists/*; fi
+WORKDIR /app
+COPY . .
+RUN if [ -f package.json ]; then if [ -f package-lock.json ]; then npm ci --omit=dev; else npm install --omit=dev; fi; fi
+ENV NODE_ENV=production PORT=8080
+EXPOSE 8080

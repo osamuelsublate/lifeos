@@ -3,7 +3,7 @@
 // do "Novo app". A tela de cada app (o manifesto desenhado pelos blocos) fica em apps-novos.js.
 import { APPS, fixados, fixar, textoDoPlanejamento } from './_apps.js';
 import { INVALIDOS, DOCKER, dominioDe, instalarPlugin } from '../clientes/apps.js';
-import { avisoDoDocker, estadoDoPlugin, pontoDoPlugin } from './_apps-plugin.js';
+import { avisoDoDocker, estadoGeralDoPlugin, pontoDoPlugin } from './_apps-plugin.js';
 import { pilulaDominio } from '../dados/dominios.js';
 import { estadoGeral, ESTADOS, pontoDaLista, principal } from './_apps-projeto.js';
 import { ponte } from '../ponte.js';
@@ -311,13 +311,13 @@ function indice(el, app) {
       // um app de projeto (docs/apps-projeto.md) mostra o ponto de estado dos processos, e na lista, o estado e a porta
       // um app plugin (docs/reestruturacao/spec.md §3) mostra o estado do container
       const pj = a.plugin ? pontoDoPlugin(a) : a.projeto ? pontoDaLista(a.projeto) : '', pjp = a.projeto ? principal(a.projeto) : null;
-      const vivo = a.planejamento ? textoDoPlanejamento(a) : a.plugin ? `${ESTADOS[estadoDoPlugin(a)].nome} · container` : a.projeto ? `${ESTADOS[estadoGeral(a.projeto)].nome}${pjp?.porta ? ` · porta ${pjp.porta}` : ''}`
+      const vivo = a.planejamento ? textoDoPlanejamento(a) : a.plugin ? `${ESTADOS[estadoGeralDoPlugin(a)].nome} · container` : a.projeto ? `${ESTADOS[estadoGeral(a.projeto)].nome}${pjp?.porta ? ` · porta ${pjp.porta}` : ''}`
         : a.notas !== null && a.notas !== undefined ? `${a.notas} ${a.notas === 1 ? 'nota' : 'notas'} em ${a.pasta || a.id + '/'}` : '';
       if (vista === 'icones') return `<div class="apps-item"${tr}><a class="apps-abrir" href="${href}" title="${esc(a.desc)}"><span class="apps-ic g">${svg(a.ic)}${pj}</span><b>${esc(a.nome)}</b></a>${pino(a, k)}</div>`;
       if (vista === 'lista') return `<div class="apps-item"${tr}><a class="apps-abrir" href="${href}"><span class="apps-ic">${svg(a.ic)}</span><span class="apps-n"><b>${esc(a.nome)}</b>${pj}${novo}</span>
           <span class="apps-d suave">${esc(a.desc)}</span><span class="apps-v">${esc(vivo)}</span><span class="apps-s p fraco">${a.projeto ? '' : (a.skills || []).map((x) => `<code>${esc(x)}</code>`).join(' ')}</span>${pilula(a, esc)}</a>${pino(a, k)}</div>`;
       return `<div class="apps-item"${tr}${a.plugin ? ` data-plugin-app="${esc(a.id)}"` : ''}><a class="apps-abrir" href="${href}"><span class="apps-topo"><span class="apps-ic">${svg(a.ic)}</span><b>${esc(a.nome)}</b>${pj}${novo}</span>
-          <span class="apps-cat">${a.planejamento ? `<span class="rotulo" data-planejamento>${esc(textoDoPlanejamento(a))}</span>` : a.plugin ? `<span class="rotulo">${esc(ESTADOS[estadoDoPlugin(a)].nome)}</span>` : pilula(a, esc)}</span><span class="apps-desc suave">${esc(a.desc)}</span></a>${pino(a, k)}</div>`;
+          <span class="apps-cat">${a.planejamento ? `<span class="rotulo" data-planejamento>${esc(textoDoPlanejamento(a))}</span>` : a.plugin ? `<span class="rotulo">${esc(ESTADOS[estadoGeralDoPlugin(a)].nome)}</span>` : pilula(a, esc)}</span><span class="apps-desc suave">${esc(a.desc)}</span></a>${pino(a, k)}</div>`;
     };
     const novoItem = vista === 'icones' ? `<button class="apps-item apps-novo" data-tour="apps.novo-cartao" data-novo title="Novo app"><span class="apps-ic g">${svg('plus')}</span><b>Novo app</b></button>`
       : `<button class="apps-item apps-novo" data-tour="apps.novo-cartao" data-novo>${svg('plus')}<b>Novo app</b>${vista === 'lista' ? '<span class="p suave">O Claude faz a entrevista no chat e escreve a especificação e o plano do app.</span>' : ''}</button>`;
@@ -326,6 +326,7 @@ function indice(el, app) {
     // o Docker parado (só aparece com algum app plugin) e o botão do app de exemplo (onda 1.1)
     el.querySelector('#ap-docker').innerHTML = DOCKER.situacao && !DOCKER.situacao.ok ? avisoDoDocker(svg, esc) : '';
     const ex = el.querySelector('#ap-exemplo'); if (ex) ex.hidden = !ponte.ligada || APPS.some((a) => a.id === 'exemplo');
+    const exw = el.querySelector('#ap-exemplo-worker'); if (exw) exw.hidden = !ponte.ligada || APPS.some((a) => a.id === 'exemplo-worker');
     el.querySelector('#ap-invalidos').innerHTML = INVALIDOS.length ? `<div class="aviso atencao" style="margin-top:12px">${svg('info', 'st atencao')}<div><b>${INVALIDOS.length === 1 ? 'Um manifesto não abriu' : `${INVALIDOS.length} manifestos não abriram`}</b>
       ${INVALIDOS.map((x) => `<div class="p suave"><code>${x.tipo === 'plugin' ? `~/lifeos-apps/${esc(x.slug)}/lifeos-app.json` : `.lifeos/apps/${esc(x.slug)}/app.yaml`}</code>: ${esc(x.motivos.slice(0, 3).join('; '))}</div>`).join('')}</div></div>` : '';
     el.querySelectorAll('#ap-vista button').forEach((b) => { const on = b.dataset.v === vista; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); });
@@ -342,7 +343,8 @@ function indice(el, app) {
         <div class="sec-tit">Seus apps <span class="contador" id="ap-conta"></span></div>
         <div id="ap-docker" style="margin-bottom:12px"></div>
         <div id="ap-grade"></div><div id="ap-invalidos"></div>
-        <div style="margin-top:12px"><button class="btn" id="ap-exemplo" data-tour="apps.exemplo" hidden title="Instala um app mínimo no padrão novo: uma página e uma API, num container do Docker">${svg('plus')}Instalar o app de exemplo</button></div>
+        <div style="margin-top:12px"><button class="btn" id="ap-exemplo" data-tour="apps.exemplo" hidden title="Instala um app mínimo no padrão novo: uma página e uma API, num container do Docker">${svg('plus')}Instalar o app de exemplo</button>
+          <button class="btn" id="ap-exemplo-worker" hidden title="Instala o exemplo de guarda-chuva: uma API, um worker e uma fila, cada um num container">${svg('plus')}Instalar o "Exemplo com worker"</button></div>
       </section>
     </div>`;
   desenhar();
@@ -351,11 +353,12 @@ function indice(el, app) {
     // a porta de entrada de todo app novo (onda 4.1): a entrevista do /spec-plan, no chat
     if (alvo('#ap-novo, [data-novo]')) return novoAppPeloChat(app);
     if (alvo('#ap-ajuda')) return ajudaApps(app);
-    const ex = alvo('#ap-exemplo');
+    const ex = alvo('#ap-exemplo, #ap-exemplo-worker');
     if (ex) {
+      const slug = ex.id === 'ap-exemplo' ? 'exemplo' : 'exemplo-worker', nome = slug === 'exemplo' ? 'o app de exemplo' : 'o "Exemplo com worker"';
       ex.disabled = true;
-      instalarPlugin('exemplo').then(() => app.toast('Instalando o app de exemplo: ele fica <b>Ligado</b> em alguns segundos.'),
-        (err) => { ex.disabled = false; app.toast(`O app de exemplo não foi instalado: ${esc(err.message)}`, 8000, { erro: true }); });
+      instalarPlugin(slug).then(() => app.toast(`Instalando ${nome}: ele fica <b>Ligado</b> em alguns segundos.`),
+        (err) => { ex.disabled = false; app.toast(`${nome[0].toUpperCase()}${nome.slice(1)} não foi instalado: ${esc(err.message)}`, 8000, { erro: true }); });
       return;
     }
     const v = alvo('#ap-vista button'); if (v) { vista = v.dataset.v; try { localStorage.setItem('lifeos-apps-vista', vista); } catch { /* vale só nesta visita */ } return desenhar(); }

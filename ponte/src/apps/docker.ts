@@ -232,6 +232,17 @@ export function criarDocker(o: { executar?: ExecutorDoDocker; ouvir?: OuvinteDoD
     if (r.codigo !== 0) throw new Error(resumoDoErro(r));
   }
 
+  /**
+   * `compose start <servico>`: liga de novo o container parado de um serviço só (o worker que caiu fora do LifeOS), sem
+   * mexer nos outros nem refazer a imagem.
+   */
+  async function ligarServico(projeto: string, servico: string): Promise<void> {
+    conferirProjeto(projeto);
+    if (!SERVICO.test(servico)) throw new Error(`Nome de serviço inválido: ${servico}`);
+    const r = await executar(["compose", "-p", projeto, "start", servico], { prazoMs: 60_000 });
+    if (r.codigo !== 0) throw new Error(resumoDoErro(r));
+  }
+
   /** Os containers do projeto (inclusive os parados); `[]` quando o projeto não existe. */
   async function estado(projeto: string): Promise<ContainerDoApp[]> {
     conferirProjeto(projeto);
@@ -266,7 +277,7 @@ export function criarDocker(o: { executar?: ExecutorDoDocker; ouvir?: OuvinteDoD
     );
   }
 
-  return { conferir, subir, reconstruir, parar, reiniciar, apagar, estado, logs, eventos };
+  return { conferir, subir, reconstruir, parar, reiniciar, ligarServico, apagar, estado, logs, eventos };
 }
 
 export type Docker = ReturnType<typeof criarDocker>;

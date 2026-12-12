@@ -1,0 +1,45 @@
+{
+  "contrato": 1,
+  "slug": "exemplo-worker",
+  "nome": "Exemplo com worker",
+  "descricao": "Um guarda-chuva mínimo: a API recebe a tarefa, a fila guarda e o worker faz e grava no banco, cada um num container.",
+  "icone": "apps",
+  "versao": "0.1.0",
+  "infra": "gerada",
+  "tela": {
+    "modo": "servidor"
+  },
+  "servidor": {
+    "runtime": "node",
+    "entrada": "servidor/api.mjs"
+  },
+  "dados": {
+    "banco": "sqlite",
+    "arquivos": false
+  },
+  "servicos": [
+    {
+      "nome": "worker",
+      "tipo": "worker",
+      "entrada": "servidor/worker.mjs",
+      "descricao": "pega as tarefas da fila e grava no banco"
+    },
+    {
+      "nome": "fila",
+      "tipo": "redis",
+      "descricao": "a fila das tarefas"
+    }
+  ],
+  "rotas": {
+    "publicas": []
+  },
+  "widget": null,
+  "memoria": [
+    {
+      "tabela": "tarefas",
+      "titulo": "texto"
+    }
+  ],
+  "permissoes": [],
+  "segredos": []
+}
