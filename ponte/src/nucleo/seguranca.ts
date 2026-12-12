@@ -65,7 +65,8 @@ export function registrarSeguranca(app: FastifyInstance, opcoes: { porta: number
   app.addHook("onSend", async (req, res, corpo) => {
     res.header("X-Content-Type-Options", "nosniff");
     res.header("Referrer-Policy", "no-referrer");
-    res.header("X-Frame-Options", "DENY");
+    // DENY, a não ser que a rota tenha dito outra coisa (a casca de hoje embutida na nova, `/?embutida=1`: SAMEORIGIN)
+    if (!res.hasHeader("X-Frame-Options")) res.header("X-Frame-Options", "DENY");
     if (/^\/api(\/|$)/i.test(caminhoDecodificado(req) ?? "/api")) res.header("Cache-Control", "no-store");
     return corpo;
   });
