@@ -93,6 +93,8 @@ export interface ServicoExecucoes {
       dataDoDisparo?: string;
       /** As colunas de permissão da rotina (agendador). Sem isto, vale a de Permissões/da skill. */
       colunas?: ColunasDePermissao;
+      /** Quem disparou, como a Atividade mostra (ex.: `app Exemplo`, a API dos apps); sem isto, o da origem. */
+      gatilho?: string;
     },
   ): Execucao;
   obter(id: string): Execucao | undefined;

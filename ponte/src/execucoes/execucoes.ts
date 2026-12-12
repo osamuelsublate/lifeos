@@ -138,7 +138,7 @@ export class Execucoes implements ServicoExecucoes {
       titulo: tituloDoPedido(texto),
       fluxo,
       origem: pedido.origem,
-      gatilho: GATILHO_DA_ORIGEM[pedido.origem],
+      gatilho: extra.gatilho ?? GATILHO_DA_ORIGEM[pedido.origem],
       modelo: NOME_DO_MODELO[pedido.modelo] ?? pedido.modelo,
       esforco: pedido.esforco ?? null,
       estado: "fila",

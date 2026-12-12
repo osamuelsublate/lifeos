@@ -46,6 +46,9 @@ const Rota = z
   .refine((s) => !sobe(s), "a rota não pode sair do endereço do app (..)")
   .refine((s) => !/^[a-z]+:/i.test(s), "a rota é um caminho, não um endereço completo");
 
+/** Uma permissão que o app pode pedir (ver `permissoes`). */
+export const PERMISSAO_DO_APP = /^(?:notas:[a-z0-9_-]+(?:\/[a-z0-9_-]+)*|agenda|email|claude|avisos)$/;
+
 const Nome = z.string().regex(/^[a-z][a-z0-9-]{0,29}$/, "use minúsculas, números e hífens, começando por letra");
 /** O nome de uma tabela ou coluna do banco do app (`memoria`). */
 const Coluna = z.string().regex(/^[A-Za-z_][A-Za-z0-9_]{0,59}$/, "o nome de uma tabela ou coluna do banco do app (letras, números e _)");
@@ -107,7 +110,15 @@ export const Contrato = z
       )
       .max(20)
       .default([]),
-    permissoes: z.array(z.string().regex(/^[a-z]+(?::[a-z0-9/_-]+)?$/, "uma permissão do LifeOS (ex.: agenda, notas:financas)")).max(30).default([]),
+    /**
+     * O que o app pede ao LifeOS (§6.3, onda 5.3; `permissoes-app.ts`): `notas:<pasta>` (ler as notas de uma pasta do
+     * cofre), `agenda` (ler), `email` (ler e preparar rascunho, nunca enviar), `claude` (um pedido curto) e `avisos`
+     * (o sino). Pedir não é ter: a pessoa concede cada uma na tela do app (menu › Permissões).
+     */
+    permissoes: z
+      .array(z.string().regex(PERMISSAO_DO_APP, "uma permissão do LifeOS: notas:<pasta> (ex.: notas:financas), agenda, email, claude ou avisos"))
+      .max(30)
+      .default([]),
     segredos: z.array(z.string().regex(/^[A-Z][A-Z0-9_]{0,59}$/, "o nome de uma variável (MAIÚSCULAS e _), nunca o valor")).max(30).default([]),
   })
   .strict();

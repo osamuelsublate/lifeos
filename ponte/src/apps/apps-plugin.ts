@@ -9,6 +9,7 @@ import { NOME_DO_CONTRATO, SLUG_DO_APP, validarContrato, type ContratoDoApp } fr
 import { prepararDados } from "./dados-app.ts";
 import { criarDocker, type ContainerDoApp, type Docker, type EventoDoDocker, type SituacaoDoDocker } from "./docker.ts";
 import { levarKitAoApp } from "./kit-do-app.ts";
+import { envDaApi } from "./permissoes-app.ts";
 import { PREFIXO_DOS_APPS, type FonteDoPortao, type RotaDoPortao } from "./portao.ts";
 import type { EstadoDoProcesso } from "./processos.ts";
 
@@ -400,7 +401,8 @@ export function criarServicoAppsPlugin(
     subindo.set(slug, modo);
     errosDeSubir.delete(slug);
     caindoDesde.delete(slug);
-    const env = { LIFEOS_PORTA: String(porta), LIFEOS_REDE: `${projetoDe(slug)}-rede`, LIFEOS_BASE: `${PREFIXO_DOS_APPS}${slug}/`, LIFEOS_APP: slug, ...dados.env };
+    // a API do LifeOS para os apps (onda 5.3, `permissoes-app.ts`): o endereço e a chave deste app
+    const env = { LIFEOS_PORTA: String(porta), LIFEOS_REDE: `${projetoDe(slug)}-rede`, LIFEOS_BASE: `${PREFIXO_DOS_APPS}${slug}/`, LIFEOS_APP: slug, ...dados.env, ...envDaApi(ctx.config, slug) };
     const arquivo = join(l.pasta, ARQUIVO_COMPOSE);
     const tarefa = (modo === "reconstruir" ? docker.reconstruir(projetoDe(slug), arquivo, env, l.pasta) : docker.subir(projetoDe(slug), arquivo, env, l.pasta))
       .catch((e: Error) => {

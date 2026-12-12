@@ -100,7 +100,7 @@ function dockerFalso() {
 
 function servicoDePlugins(docker: Docker) {
   const config = { pastaDosApps: apps, pastaDeDados: join(tmp, "dados"), faixaDosContainers: [9460, 9469] as [number, number], portaArtefatos: 9472, prefixoDosProjetos: "lifeos-teste-", pastaDosModelos: MODELOS };
-  return criarServicoAppsPlugin({ config, eventos: { mudou: () => {} } } as never, { docker, intervaloDeVigiaMs: 50 });
+  return criarServicoAppsPlugin({ config, eventos: { mudou: () => {}, emitir: () => {} } } as never, { docker, intervaloDeVigiaMs: 50 });
 }
 
 function ferramentas(o: { servicos?: Map<string, unknown>; navegador?: () => Promise<unknown>; origem?: string | null; ex?: ExecucaoEmCurso } = {}) {

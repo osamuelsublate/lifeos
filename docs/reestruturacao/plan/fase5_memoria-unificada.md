@@ -63,7 +63,21 @@ Teste da pessoa:
 3. Devem aparecer as notas e o item do app, com o selo "Exemplo"; clicar abre o app.
 
 ## Onda 5.3: permissões e a API do LifeOS para os apps
-Status: pendente
+Status: concluída (12/12/2026). A API é um servidor à parte (`ponte/src/apps/api-dos-apps.ts`), que nunca passa pela
+7730 nem pelo portão: escuta só no endereço do host na rede do Docker (o gateway da rede `bridge`, para onde
+`host.docker.internal:host-gateway` aponta; `LIFEOS_APPS_API_HOST` troca), na porta `LIFEOS_APPS_API_PORTA` (7732),
+e recusa `0.0.0.0` e `127.*`. Cada pedido: (1) o IP de origem tem de estar na rede `<prefixo><slug>-rede` de um app,
+sem ser o gateway (é o que diz qual app pede; senão 403 `fora_da_rede`); (2) a chave desse app (`Authorization:
+Bearer`; errada ou de outro app, 401); (3) a permissão pedida no contrato e concedida (senão 403 `sem_permissao` com
+o motivo). As concessões e a chave (`chave-da-api`, 600) ficam em `<dados>/apps/<slug>/`, fora das pastas montadas
+no container (`permissoes-app.ts`); `apps-plugin.ts` passa `LIFEOS_API` e `LIFEOS_CHAVE_APP` ao compose. Rotas:
+`notas` e `notas/ler` (só as pastas concedidas, sem sair por link simbólico), `agenda`, `email` (ler, `email/:id` e
+`email/rascunhos`; enviar não existe), `claude` (origem automática, sem ferramentas, gatilho "app X" em Atividade;
+espera 90 s, depois `claude/:id`), `avisos` (o sino, até 20/min) e `memoria/avisar`. A tela: botão Permissões na
+barra do app (`front/assets/paginas/_apps-permissoes.js`; `GET|PUT /api/apps/:slug/permissoes`). O contrato agora só
+aceita `notas:<pasta>`, `agenda`, `email`, `claude` e `avisos`. Clientes prontos para copiar: `modelos/_cliente/
+lifeos.ts` e `lifeos.py`. O compose do Exemplo ganhou `extra_hosts` e as duas variáveis; ficaram para a 2.3 o botão
+"Me avisar" e o `"permissoes": ["avisos"]` no contrato do Exemplo, e para a 4.4 a tela de importação.
 Objetivo: o app pede no contrato o que quer do LifeOS (notas, agenda, e-mail, Claude, avisos), a pessoa concede na tela, e o app usa uma API que só responde ao concedido.
 Depende de: 5.2.
 Ler antes: spec §6.3, §10 (API para os apps, segurança).
