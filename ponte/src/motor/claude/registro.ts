@@ -10,7 +10,9 @@ import type { Acumulado, ServidorMcp } from "./etapas.ts";
  * - o último `system/init` (versão do Claude Code, conectores descobertos, servidores MCP, skills), que Configurações
  *   → Conectores mostra;
  * - o acumulado de cada sessão (custo e tokens do último `result`), para gravar a diferença quando a próxima mensagem
- *   da conversa retomar a sessão.
+ *   da conversa retomar a sessão;
+ * - a sessão que sucede outra, se o Claude Code der um id novo à conversa (o compacto diário confere o id que volta do
+ *   `/compact`; pela documentação do SDK ele continua o mesmo, só um `forkSession` daria outro).
  */
 
 export interface UltimoInicio {
@@ -88,6 +90,8 @@ interface Dados {
    * o e-mail lido numa mensagem continua no contexto das seguintes. A marca vale para a sessão, não só para a execução.
    */
   marcas?: Record<string, MarcasDaSessao & { em: string }>;
+  /** A sessão que continua outra (id velho → novo), para quem ainda retoma pelo id velho (o front, a fila). */
+  sucessoras?: Record<string, { para: string; em: string }>;
 }
 
 export interface MarcasDaSessao {
@@ -138,7 +142,12 @@ export class RegistroDoMotor {
       const texto = this.armazem?.ler();
       if (texto) {
         const lido = JSON.parse(texto) as Partial<Dados>;
-        d = { ...(lido.inicio ? { inicio: lido.inicio } : {}), sessoes: lido.sessoes ?? {}, ...(lido.marcas ? { marcas: lido.marcas } : {}) };
+        d = {
+          ...(lido.inicio ? { inicio: lido.inicio } : {}),
+          sessoes: lido.sessoes ?? {},
+          ...(lido.marcas ? { marcas: lido.marcas } : {}),
+          ...(lido.sucessoras ? { sucessoras: lido.sucessoras } : {}),
+        };
       }
     } catch {
       /* corrompido: recomeça (só se perde a diferença de custo da próxima retomada) */
@@ -192,6 +201,35 @@ export class RegistroDoMotor {
         .forEach((k) => delete d.marcas![k]);
     }
     this.salvar();
+  }
+
+  /** A sessão que vale hoje para quem retoma `id` (segue a cadeia de sucessoras; sem nenhuma, o próprio `id`). */
+  sucessora(id: string): string {
+    const suc = this.ler().sucessoras ?? {};
+    let atual = id;
+    for (let i = 0; i < 20 && suc[atual] && suc[atual]!.para !== atual; i++) atual = suc[atual]!.para;
+    return atual;
+  }
+
+  /**
+   * A conversa `velha` continua em `nova` (outro id): as marcas passam junto (o que ela leu de fora continua no
+   * contexto, resumido) e o acumulado também (a próxima retomada grava só a diferença).
+   */
+  suceder(velha: string, nova: string) {
+    if (!velha || !nova || velha === nova) return;
+    const d = this.ler();
+    d.sucessoras = { ...(d.sucessoras ?? {}), [velha]: { para: nova, em: new Date().toISOString() } };
+    const chaves = Object.keys(d.sucessoras);
+    if (chaves.length > MAX_SESSOES) {
+      chaves
+        .sort((x, y) => (d.sucessoras![x]!.em < d.sucessoras![y]!.em ? -1 : 1))
+        .slice(0, chaves.length - MAX_SESSOES)
+        .forEach((k) => delete d.sucessoras![k]);
+    }
+    this.salvar();
+    this.marcar(nova, this.marcas(velha));
+    const a = d.sessoes[velha];
+    if (a) this.gravarSessao(nova, { custo: a.custo, tokens: a.tokens });
   }
 
   /**

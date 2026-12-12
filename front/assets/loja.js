@@ -399,10 +399,10 @@ function comPronto(r, promessa) {
 }
 
 /** `loja.criar` com a ponte: `POST /api/execucoes`. Devolve na hora a execução provisória; `r.pronto` resolve com a da ponte. */
-function criarNaPonte(titulo, { modelo, gatilho = 'você', origem, tela, contexto = [], anexos = [], sessao = null, esforco } = {}) {
+function criarNaPonte(titulo, { modelo, gatilho = 'você', origem, tela, contexto = [], anexos = [], sessao = null, esforco, chat = false, depoisDe = null } = {}) {
   const org = origem || ORIGEM_DO_GATILHO[gatilho] || 'voce';
   const r = provisoria(titulo, { modelo, origem: org });
-  const corpo = { pedido: String(titulo), modelo: aliasDoModelo(modelo), origem: org, contexto, anexos, ...(tela ? { tela } : {}), ...(sessao ? { sessao } : {}), ...(esforco ? { esforco } : {}) };
+  const corpo = { pedido: String(titulo), modelo: aliasDoModelo(modelo), origem: org, contexto, anexos, ...(tela ? { tela } : {}), ...(sessao ? { sessao } : {}), ...(esforco ? { esforco } : {}), ...(chat ? { chat: true } : {}), ...(depoisDe ? { depoisDe: String(depoisDe) } : {}) };
   return comPronto(r, ponte.post('/api/execucoes', corpo));
 }
 

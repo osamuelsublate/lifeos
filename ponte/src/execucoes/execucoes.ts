@@ -5,6 +5,7 @@ import {
   GATILHO_DA_ORIGEM,
   PedidoDeExecucao,
   type ColunasDePermissao,
+  type EsperaNaFila,
   type EstadoDaExecucao,
   type EventoDaExecucao,
   type EventoDoMotor,
@@ -24,7 +25,11 @@ import type { Entregas } from "./entregas.ts";
 import { aplicar, escapar, NOME_DO_MODELO, tituloDoPedido } from "./forma.ts";
 import type { Notificacoes } from "./notificacoes.ts";
 
-/** No máximo duas execuções rodando ao mesmo tempo; o resto espera na fila (prompt §10, `passo()` do protótipo). */
+/**
+ * No máximo duas execuções rodando ao mesmo tempo; o resto espera na fila (prompt §10, `passo()` do protótipo).
+ * Além da vaga, a **fila por sessão**: uma mensagem da mesma sessão do Claude (o chat retoma a conversa com `resume`)
+ * só começa depois que as anteriores daquela sessão terminam; sessões diferentes rodam em paralelo.
+ */
 export const MAXIMO_RODANDO = 2;
 /** O id do protótipo: as escritas à mão começam em 1037. */
 const PRIMEIRO_ID = 1037;
@@ -101,6 +106,8 @@ const MSG_SEM_CLAUDE =
 export class Execucoes implements ServicoExecucoes {
   private ativos = new Map<string, EmCurso>();
   private fila: string[] = [];
+  /** Sessões ocupadas por fora das execuções (o compacto diário): a mensagem dessa sessão espera na fila. */
+  private reservadas = new Set<string>();
   private num: number;
   private canal = new EventEmitter().setMaxListeners(0);
   private pronto = false;
@@ -161,9 +168,12 @@ export class Execucoes implements ServicoExecucoes {
         "INSERT INTO execucoes (id, num, titulo, fluxo, origem, estado, inicio, fim, rotina, de, pedido, extra, dados) VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?)",
       )
       .run(id, this.num, ex.titulo, ex.fluxo, ex.origem, ex.estado, ex.inicio, ex.rotina ?? null, ex.de ?? null, JSON.stringify(pedido), JSON.stringify(extra), JSON.stringify(ex));
-    this.ativos.set(id, this.emCurso(ex, pedido, extra, previas));
+    const a = this.emCurso(ex, pedido, extra, previas);
+    this.ativos.set(id, a);
     this.fila.push(id);
-    this.registrar(id, { tipo: "estado", estado: "fila" }, "criou");
+    const espera = this.esperaDaSessao(a);
+    this.registrar(id, { tipo: "estado", estado: "fila", ...(espera ? { espera } : {}) }, "criou");
+    if (espera) console.info(`[execuções] ${id} espera na fila: ${espera === "compacto" ? "a conversa está sendo compactada" : "a mensagem anterior da mesma sessão"}`);
     this.bombear();
     return ex;
   }
@@ -296,12 +306,82 @@ export class Execucoes implements ServicoExecucoes {
 
   bombear() {
     if (!this.pronto || this.fechando) return;
-    while (this.fila.length && this.rodando() < MAXIMO_RODANDO) {
-      const id = this.fila.shift()!;
+    for (const id of [...this.fila]) {
+      if (this.rodando() >= MAXIMO_RODANDO) break;
       const a = this.ativos.get(id);
+      if (a && a.ex.estado === "fila" && this.esperaDaSessao(a)) continue; // a anterior da mesma sessão ainda não acabou
+      this.fila = this.fila.filter((x) => x !== id);
       if (!a || a.ex.estado !== "fila") continue;
+      this.herdarSessao(a);
       void this.rodar(a);
     }
+  }
+
+  // ------------------------------------------------------------------ a fila por sessão
+
+  /** As sessões do Claude que esta execução usa: a que ela retoma e a que o motor já informou. */
+  private sessoesDe(a: EmCurso): string[] {
+    return [a.pedido.sessao, a.ex.sessao].filter((s): s is string => !!s);
+  }
+
+  /**
+   * Por que esta execução ainda não pode começar, além da vaga: uma execução **anterior** (id menor) da mesma sessão
+   * ainda ativa (na fila, rodando ou esperando o seu ok), a execução que ela continua (`depoisDe`) ainda ativa, ou a
+   * sessão ocupada pelo compacto diário. `undefined` = pode.
+   */
+  private esperaDaSessao(a: EmCurso): EsperaNaFila | undefined {
+    const depois = a.pedido.depoisDe;
+    if (depois && depois !== a.ex.id && this.ativos.has(depois)) return "anterior";
+    const s = a.pedido.sessao;
+    if (!s) return undefined;
+    const n = Number(a.ex.id);
+    for (const b of this.ativos.values()) {
+      if (b === a || !(Number(b.ex.id) < n)) continue;
+      if (this.sessoesDe(b).includes(s)) return "anterior";
+    }
+    return this.reservadas.has(s) ? "compacto" : undefined;
+  }
+
+  /**
+   * Logo antes de rodar: a mensagem que continua outra (`depoisDe`) retoma a sessão em que aquela terminou (a primeira
+   * mensagem de uma conversa ainda não tinha sessão quando a seguinte foi mandada).
+   */
+  private herdarSessao(a: EmCurso) {
+    const depois = a.pedido.depoisDe;
+    if (!depois) return;
+    const anterior = this.obter(depois);
+    if (anterior?.sessao && anterior.sessao !== a.pedido.sessao) this.trocarSessao(a, anterior.sessao);
+  }
+
+  private trocarSessao(a: EmCurso, sessao: string) {
+    a.pedido = { ...a.pedido, sessao };
+    a.ex.sessao = sessao;
+    this.ctx.db.prepare("UPDATE execucoes SET pedido = ? WHERE id = ?").run(JSON.stringify(a.pedido), a.ex.id);
+    this.salvar(a.ex);
+  }
+
+  /**
+   * Ocupa uma sessão por fora das execuções (o compacto diário roda o `/compact` nela). `null` se alguma execução
+   * ativa (na fila, rodando ou esperando o seu ok) usa a sessão: quem pediu tenta depois. Enquanto ocupada, a mensagem
+   * nova dessa sessão espera na fila; soltar libera a fila.
+   */
+  ocuparSessao(sessao: string): (() => void) | null {
+    if (!sessao || this.reservadas.has(sessao)) return null;
+    for (const b of this.ativos.values()) if (this.sessoesDe(b).includes(sessao)) return null;
+    this.reservadas.add(sessao);
+    let solto = false;
+    return () => {
+      if (solto) return;
+      solto = true;
+      this.reservadas.delete(sessao);
+      this.bombear();
+    };
+  }
+
+  /** Alguma execução ativa (na fila, rodando ou esperando o seu ok) usa esta sessão. */
+  sessaoOcupada(sessao: string): boolean {
+    for (const b of this.ativos.values()) if (this.sessoesDe(b).includes(sessao)) return true;
+    return this.reservadas.has(sessao);
   }
 
   private motor(): Motor | string {
@@ -413,6 +493,11 @@ export class Execucoes implements ServicoExecucoes {
 
     this.chamarGanchos((g) => g.aoTerminar?.(ex));
     this.ativos.delete(id);
+    // o SDK deu outro id à sessão (um `resume` que bifurcou): a próxima mensagem da fila retoma a sessão nova
+    const velha = a.pedido.sessao;
+    if (velha && ex.sessao && ex.sessao !== velha) {
+      for (const b of this.ativos.values()) if (b.ex.estado === "fila" && b.pedido.sessao === velha) this.trocarSessao(b, ex.sessao);
+    }
     for (const r of a.esperando) r(ex);
     this.bombear();
   }
@@ -518,6 +603,8 @@ export class Execucoes implements ServicoExecucoes {
       this.fila = this.fila.filter((x) => x !== id);
       this.ativos.delete(id);
       for (const r of a.esperando) r(a.ex);
+      // a seguinte da mesma sessão (ou a que continuava esta) pode começar
+      this.bombear();
     }
     return true;
   }
@@ -552,7 +639,8 @@ export class Execucoes implements ServicoExecucoes {
     }
     const pedido = JSON.parse(l.pedido) as PedidoDeExecucao;
     const extra = JSON.parse(l.extra) as ExtraDaExecucao;
-    const nova = this.abrir({ ...pedido, sessao: null }, extra, velha, previas);
+    const { depoisDe: _d, chat: _c, ...semDepois } = pedido;
+    const nova = this.abrir({ ...semDepois, sessao: null }, extra, velha, previas);
     return nova;
   }
 
@@ -564,7 +652,8 @@ export class Execucoes implements ServicoExecucoes {
     const pedido = JSON.parse(l.pedido) as PedidoDeExecucao;
     const extra = JSON.parse(l.extra) as ExtraDaExecucao;
     const base = velha.fluxo.startsWith("/") ? velha.fluxo : velha.titulo;
-    return this.abrir({ ...pedido, pedido: `${base} ${texto.trim()}`, sessao: null }, extra);
+    const { depoisDe: _d, chat: _c, ...semDepois } = pedido;
+    return this.abrir({ ...semDepois, pedido: `${base} ${texto.trim()}`, sessao: null }, extra);
   }
 
   // ------------------------------------------------------------------ perguntas (§6.7)

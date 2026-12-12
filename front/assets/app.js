@@ -417,7 +417,7 @@ function htmlDaExecucao(m) {
   if (r.texto) partes.push(`<div class="chat-texto">${mdSeguro(r.texto)}</div>`);
   else if (terminal && r.estado === 'feito' && r.fimTexto && !r.entrega) partes.push(`<div class="chat-texto">${mdSeguro(r.fimTexto)}</div>`);
   else if (!terminal && !r.pergunta) {
-    const fala = r.estado === 'enviando' ? (m.comAnexos ? 'enviando os anexos…' : 'enviando…') : r.estado === 'fila' ? 'na fila: outras duas execuções estão rodando…' : r.estado === 'aguardando' ? 'esperando o seu ok…' : 'pensando…';
+    const fala = r.estado === 'enviando' ? (m.comAnexos ? 'enviando os anexos…' : 'enviando…') : r.estado === 'fila' ? (r.espera === 'anterior' ? 'na fila: esperando a anterior terminar…' : r.espera === 'compacto' ? 'na fila: esperando a conversa ser compactada…' : 'na fila: outras duas execuções estão rodando…') : r.estado === 'aguardando' ? 'esperando o seu ok…' : 'pensando…';
     partes.push(`<span class="chat-pensa">${svg('giro', 'gira')}${fala}</span>`);
   }
   for (const x of r.respostas) partes.push(`<p class="chat-respondeu">${svg('check')}você respondeu: <b>${esc(x)}</b></p>`);
@@ -528,6 +528,7 @@ function aplicarNoChat(m, ev) {
       break;
     case 'estado':
       r.estado = ev.estado;
+      r.espera = ev.estado === 'fila' ? ev.espera || null : null;
       if (ev.erro) r.erro = ev.erro;
       if (TERMINAIS.has(ev.estado)) {
         r.pergunta = null;
@@ -593,7 +594,9 @@ async function conversarReal(q, { origem = 'voce', sessao = CH.sessao, balao = t
   if (arquivos.length) {
     try { caminhos = await subirAnexos(arquivos); } catch (e) { m.run.estado = 'erro'; m.run.erro = `os anexos não subiram (${e.message})`; agendarConversa(); return; }
   }
-  const r = loja.criar(txt, { modelo: MODELOS[modeloPedido][1], origem, tela: ctx || undefined, contexto: [...(CH.comTela ? caminhosAbertos() : []), ...notas], anexos: caminhos, sessao });
+  // a mensagem anterior desta conversa ainda roda: a ponte espera ela terminar e retoma a sessão em que ela acabou
+  const anterior = CH.conversa.slice(0, -1).reverse().find((x) => x.run && x.exec && x.geracao === m.geracao && !TERMINAIS.has(x.run.estado));
+  const r = loja.criar(txt, { modelo: MODELOS[modeloPedido][1], origem, tela: ctx || undefined, contexto: [...(CH.comTela ? caminhosAbertos() : []), ...notas], anexos: caminhos, sessao, chat: true, depoisDe: anterior?.exec || null });
   document.dispatchEvent(new CustomEvent('lifeos:feito', { detail: 'pedir' }));
   const x = await r.pronto;
   if (!x) { m.run.estado = 'erro'; m.run.erro = 'o pedido não chegou ao Claude.'; agendarConversa(); return; }
