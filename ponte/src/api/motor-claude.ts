@@ -1,4 +1,5 @@
-import { MotorClaude } from "../motor/claude/index.ts";
+import { CompactoDiario, MotorClaude } from "../motor/claude/index.ts";
+import type { Execucoes } from "../execucoes/execucoes.ts";
 import type { ModuloDeRotas } from "../nucleo/contexto.ts";
 import { ErroDaPonte } from "../nucleo/erros.ts";
 
@@ -13,6 +14,9 @@ import { ErroDaPonte } from "../nucleo/erros.ts";
  *   login (só o método, nunca a conta) e os conectores do claude.ai que o último `system/init` trouxe.
  * - `POST /api/motor/conectores`: relê as ferramentas dos conectores sem mandar mensagem ao modelo (roda também uma vez
  *   ao subir, com o motor do Claude, e quando um espelho não acha conector).
+ *
+ * Com o motor do Claude, liga também o compacto diário do chat (motor/claude/compacto.ts): o `/compact` à meia-noite
+ * nas sessões do chat, e ao ligar se a ponte estava desligada à meia-noite.
  */
 const rotas: ModuloDeRotas = (app, ctx) => {
   const motor = new MotorClaude({ ctx });
@@ -27,6 +31,19 @@ const rotas: ModuloDeRotas = (app, ctx) => {
         .then(() => ctx.eventos.mudou({ recurso: "conectores", op: "recarregar" }))
         .catch((e) => app.log.warn({ err: e }, "não consegui ler os conectores do Claude Code"));
     });
+  }
+
+  if (ctx.config.motor === "claude" && !process.env.VITEST) {
+    const compacto = new CompactoDiario({
+      db: ctx.db,
+      fuso: () => ctx.config.fuso,
+      compactar: (sessao, o) => motor.compactar(sessao, o),
+      sessoes: () => ctx.servicos.get("execucoes") as Execucoes | undefined,
+      log: { info: (m) => app.log.info(`[compacto] ${m}`), warn: (m) => app.log.warn(`[compacto] ${m}`) },
+    });
+    ctx.servicos.set("compacto", compacto);
+    app.addHook("onReady", async () => compacto.ligar());
+    ctx.aoFechar.push(() => compacto.desligar());
   }
 
   app.get("/api/motor", async () => ({ motor: ctx.config.motor, claude: await motor.estado() }));

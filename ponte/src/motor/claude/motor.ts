@@ -1,4 +1,4 @@
-import type { McpServerStatus, Options, SDKMessage, SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
+import type { McpServerStatus, Options, SDKMessage, SDKResultMessage, SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import type { ConectoresDescobertos, ServicoEspelhos } from "../../contrato/servicos.ts";
 import { ObservadorDaAgenda } from "./agenda-ao-vivo.ts";
 import { createRequire } from "node:module";
@@ -42,6 +42,23 @@ import { METODO_DE_USO, PRAZO_DA_LEITURA_MS, SemMetodoDeUso } from "../../uso/pl
  * - o gancho `PreToolUse` aplica as colunas e pede a aprovação ele mesmo (ver ganchos.ts): uma regra `allow` de um
  *   settings ou o `allowed-tools` de uma skill aprovaria antes do `canUseTool`.
  */
+
+/** O que `MotorClaude.compactar` devolve (o compacto diário guarda e põe no log). */
+export interface ResultadoDoCompacto {
+  /** O `/compact` terminou com `success` (com ou sem compactação). */
+  ok: boolean;
+  /** Veio o `compact_boundary`: a conversa foi resumida. */
+  compactou: boolean;
+  /** A sessão depois do `/compact` (a mesma, pela documentação; se vier outra, o registro guarda a sucessora). */
+  sessao: string;
+  /** Tokens de contexto antes e depois (do `compact_boundary`). */
+  antes?: number;
+  depois?: number;
+  /** O `total_cost_usd` do `result` (o acumulado da sessão, estimativa a preço de lista). */
+  custo?: number;
+  texto?: string;
+  erro?: string;
+}
 
 export type FuncaoQuery = (p: { prompt: string | AsyncIterable<SDKUserMessage>; options?: Options }) => AsyncIterable<SDKMessage>;
 
@@ -195,7 +212,8 @@ export class MotorClaude implements Motor {
     };
     // `tools` restringe as ferramentas embutidas que o Claude vê (as MCP não: ver semFerramentas)
     if (ex.opcoes?.ferramentas) opcoes.tools = ex.opcoes.ferramentas.filter((t) => !t.startsWith("mcp__"));
-    if (ex.pedido.sessao) opcoes.resume = ex.pedido.sessao;
+    // a conversa pode ter ganhado outro id (registro.ts, sucessoras): retoma a que vale hoje
+    if (ex.pedido.sessao) opcoes.resume = this.registro.sucessora(ex.pedido.sessao);
     if (ex.pedido.esforco) opcoes.effort = ex.pedido.esforco;
     return opcoes;
   }
@@ -214,7 +232,7 @@ export class MotorClaude implements Motor {
 
   private async *rodar(ex: ExecucaoEmCurso, sinal: AbortSignal, servicos: ServicosDoMotor): AsyncGenerator<EventoDoMotor> {
     const fila = new Fila<EventoDoMotor>();
-    const sessaoAnterior = ex.pedido.sessao ?? null;
+    const sessaoAnterior = ex.pedido.sessao ? this.registro.sucessora(ex.pedido.sessao) : null;
     // a conversa retomada herda o que a sessão já leu de fora: o e-mail de uma mensagem continua no contexto da seguinte
     if (sessaoAnterior) {
       const m = this.registro.marcas(sessaoAnterior);
@@ -341,6 +359,92 @@ export class MotorClaude implements Motor {
         consumo.catch(() => {});
       }
     }
+  }
+
+  /**
+   * Roda o `/compact` do Claude Code numa sessão do chat (o compacto diário, compacto.ts), sem abrir execução. Conferido
+   * na documentação do SDK instalado (0.3.332) e em https://code.claude.com/docs/en/agent-sdk/slash-commands.md
+   * (12/12/2026): `/compact` é um comando embutido que se manda como o texto do pedido numa sessão retomada; quando a
+   * compactação roda, vem uma mensagem `system` com `subtype: "compact_boundary"` (com `pre_tokens`) e depois o
+   * `result` (`success`); sem nada para resumir, vem só o `result`, com o motivo no texto. O `resume` continua a mesma
+   * sessão (só `forkSession` daria id novo; sessions.md), e o `compact_boundary` traz o `session_id`: mesmo assim, se
+   * o id voltar diferente, o registro guarda a sucessora e as mensagens seguintes retomam a nova.
+   *
+   * As opções são as de uma mensagem do chat (`montarOpcoes` com uma execução de origem `voce` sem contexto): o mesmo
+   * `cwd`, o `settings`, o `settingSources` padrão, o `permissionMode: "default"`, sem teto e sem `maxTurns`, e o
+   * mesmo `systemPrompt` com o `append` das regras do LifeOS. Isto importa: o Claude Code grava o prompt de sistema no
+   * primeiro pedido e só o refaz **depois de uma compactação**; um `/compact` sem o `append` podia deixar a conversa
+   * compactada sem as regras. Nenhuma ferramenta roda (o `canUseTool` recusa tudo, e o `/compact` não usa nenhuma).
+   */
+  async compactar(sessao: string, o: { modelo?: string; sinal?: AbortSignal } = {}): Promise<ResultadoDoCompacto> {
+    const query = await this.carregarQuery();
+    const alvo = this.registro.sucessora(sessao);
+    const modelo = o.modelo ?? "sonnet";
+    const ex: ExecucaoEmCurso = {
+      execucao: {
+        id: "compacto",
+        titulo: "Compactar a conversa",
+        fluxo: "/compact",
+        origem: "voce",
+        gatilho: "você",
+        modelo,
+        estado: "rodando",
+        inicio: Date.now(),
+        fim: null,
+        custo: 0,
+        tokens: 0,
+        arquivos: [],
+        etapas: [],
+        sessao: alvo,
+      },
+      pedido: { pedido: "/compact", modelo: (["haiku", "sonnet", "opus", "fable"].includes(modelo) ? modelo : "sonnet") as ExecucaoEmCurso["pedido"]["modelo"], contexto: [], anexos: [], origem: "voce", sessao: alvo },
+      colunas: { livre: [], aprovacao: [], nunca: [] },
+    };
+    const controle = new AbortController();
+    const aoAbortar = () => controle.abort();
+    if (o.sinal?.aborted) controle.abort();
+    else o.sinal?.addEventListener("abort", aoAbortar, { once: true });
+    const opcoes = this.montarOpcoes(ex, {
+      abortController: controle,
+      canUseTool: async () => ({ behavior: "deny", message: "O compacto da conversa não usa ferramentas." }),
+    });
+    opcoes.includePartialMessages = false;
+    opcoes.env = { ...process.env, LIFEOS_EXECUCAO: "compacto" };
+    const tradutor = new TradutorDoStream(this.registro.sessao(alvo));
+    async function* entrada(): AsyncGenerator<SDKUserMessage> {
+      yield { type: "user", message: { role: "user", content: "/compact" }, parent_tool_use_id: null, session_id: "" } as SDKUserMessage;
+    }
+    let fronteira: { session_id?: string; compact_metadata?: { pre_tokens?: number; post_tokens?: number } } | undefined;
+    let resultado: SDKResultMessage | undefined;
+    let erro: unknown;
+    try {
+      for await (const m of query({ prompt: entrada(), options: opcoes })) {
+        tradutor.mensagem(m);
+        if (m.type === "system" && (m as { subtype?: string }).subtype === "compact_boundary") fronteira = m as typeof fronteira;
+        if (m.type === "result") resultado = m as SDKResultMessage;
+      }
+    } catch (e) {
+      // o SDK lança depois de entregar um result de erro: o result já diz o que houve
+      erro = e;
+    } finally {
+      o.sinal?.removeEventListener("abort", aoAbortar);
+      controle.abort();
+    }
+    const nova = fronteira?.session_id || resultado?.session_id || tradutor.sessao || alvo;
+    if (nova !== alvo) this.registro.suceder(alvo, nova);
+    if (tradutor.acumulado) this.registro.gravarSessao(nova, tradutor.acumulado);
+    const ok = !!resultado && resultado.subtype === "success" && !resultado.is_error;
+    const texto = resultado && "result" in resultado && typeof resultado.result === "string" ? resultado.result : undefined;
+    return {
+      ok,
+      compactou: !!fronteira,
+      sessao: nova,
+      ...(fronteira?.compact_metadata?.pre_tokens !== undefined ? { antes: fronteira.compact_metadata.pre_tokens } : {}),
+      ...(fronteira?.compact_metadata?.post_tokens !== undefined ? { depois: fronteira.compact_metadata.post_tokens } : {}),
+      ...(resultado ? { custo: Number(resultado.total_cost_usd) || 0 } : {}),
+      ...(texto ? { texto } : {}),
+      ...(!ok ? { erro: o.sinal?.aborted ? "cancelado" : resultado ? `${resultado.subtype}${texto ? `: ${texto}` : ""}` : mensagemDeErro(erro ?? "o Claude terminou sem resultado") } : {}),
+    };
   }
 
   /**

@@ -1,4 +1,5 @@
-export { MotorClaude, type EstadoDoClaude, type FuncaoQuery, type OpcoesDoMotorClaude } from "./motor.ts";
+export { MotorClaude, type EstadoDoClaude, type FuncaoQuery, type OpcoesDoMotorClaude, type ResultadoDoCompacto } from "./motor.ts";
+export { CompactoDiario, CHAVE_DO_COMPACTO, type RelatorioDaPassada } from "./compacto.ts";
 export { TradutorDoStream, conectoresDescobertos, somarTokens, type Acumulado } from "./etapas.ts";
 export { criarAprovador, respostaDoUsuario, Licencas } from "./aprovador.ts";
 export { criarGanchos, motivoParaRecusar, dentroDoCofre, PASTAS_DA_PONTE } from "./ganchos.ts";

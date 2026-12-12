@@ -92,7 +92,17 @@ os passos e o fim com `entregar`. Como escrever uma: [skills.md](skills.md).
 - **O chat flutuante e os botões "Rodar"** mandam `POST /api/execucoes` com `{ pedido, modelo, esforco?, tela,
   contexto, anexos, sessao, origem }`. Os anexos sobem antes (`POST /api/anexos`, para `entrada/anexos/AAAA-MM-DD/`).
 - A conversa do chat é uma **sessão** do SDK: o pedido seguinte leva `resume`. Numa sessão retomada, a tela, o
-  contexto e os anexos vão também no texto do pedido (o prompt de sistema é o da primeira mensagem).
+  contexto e os anexos vão também no texto do pedido (o prompt de sistema é o da primeira mensagem, até a conversa ser
+  compactada). O chat marca `chat: true`; a mensagem mandada enquanto a anterior ainda roda leva `depoisDe`.
+- **Compacto diário** (`motor/claude/compacto.ts`): à meia-noite (fuso do LifeOS), cada sessão do chat com mensagem
+  depois do último compacto dela recebe o `/compact` pelo SDK (`resume` da sessão, as mesmas opções de uma mensagem do
+  chat, com o `append` das regras, sem teto nem `maxTurns`), sem abrir execução: só o log da ponte e a marca em `meta`
+  (`compacto-diario`). Sessão ocupada (mensagem na fila, rodando ou esperando o ok) tenta de novo a cada 10 min até as
+  6h; desligado à meia-noite, roda ao ligar. O `resume` continua o mesmo id (só `forkSession` muda); se o
+  `compact_boundary` voltar com outro, o registro guarda a sucessora e a próxima mensagem retoma a nova.
+- **Fila por sessão**: uma mensagem da mesma sessão (ou com `depoisDe`) espera a anterior terminar (inclusive parada
+  em Aprovações) e só então roda, com `resume`; o chat mostra "na fila: esperando a anterior terminar". Cancelada ou
+  com erro, a seguinte roda normalmente. Sessões diferentes rodam em paralelo.
 - A fila roda no máximo **2 execuções** ao mesmo tempo. O texto chega aos poucos e as etapas aparecem pelo SSE da
   execução (`/api/execucoes/:id/eventos`). **Parar** é `POST /api/execucoes/:id/cancelar` (o `AbortController` do
   `query()`).

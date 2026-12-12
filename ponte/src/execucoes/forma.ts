@@ -161,6 +161,8 @@ export function aplicar(ex: Execucao, ev: EventoDaExecucao, agora = Date.now()):
     case "estado": {
       const antes = ex.estado;
       ex.estado = ev.estado;
+      if (ev.estado === "fila" && ev.espera) ex.espera = ev.espera;
+      else delete ex.espera;
       if (ev.erro) ex.erro = ev.erro;
       if (ev.estado === "rodando" && antes === "fila") ex.inicio = agora;
       if (terminal(ev.estado)) {

@@ -9,6 +9,10 @@ import { terminalLivre } from "./trava.ts";
  * pedido da conversa e o reaproveita ao retomar (`resume`) até a conversa ser compactada. Por isso, numa sessão
  * retomada, o chip da tela, os caminhos abertos e os anexos desta mensagem vão também no texto do pedido, depois do
  * que a pessoa escreveu (o `/skill` continua no começo).
+ *
+ * O compacto diário (compacto.ts) compacta a conversa do chat toda noite: depois dele o Claude Code refaz o prompt de
+ * sistema com o `append` do próximo lançamento. Por isso o `/compact` vai com o mesmo `append` das regras (motor.ts,
+ * `compactar`), e a mensagem seguinte continua levando o contexto no texto (a sessão continua retomada).
  */
 
 export const REGRAS_DO_LIFEOS = `# Você está trabalhando pelo LifeOS

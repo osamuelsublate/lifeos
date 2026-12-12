@@ -19,6 +19,8 @@ export const Esforco = z.enum(["low", "medium", "high", "max"]);
 
 export const EstadoDaExecucao = z.enum(["fila", "rodando", "aguardando", "feito", "erro", "cancelado", "interrompida"]);
 export type EstadoDaExecucao = z.infer<typeof EstadoDaExecucao>;
+/** Por que uma execução na fila espera além da vaga (ver `EventoDaExecucao` `estado`). */
+export type EsperaNaFila = "anterior" | "compacto";
 export const EstadoDaEtapa = z.enum(["fila", "rodando", "aguardando", "feito", "erro"]);
 
 export interface Etapa {
@@ -79,6 +81,8 @@ export interface Execucao {
   /** A pergunta pendente do Claude (§6.7), enquanto espera a resposta. */
   pergunta?: { id: string; perguntas: unknown } | null;
   dominio?: string | null;
+  /** Na fila, por que espera além da vaga: a mensagem anterior da mesma sessão, ou o compacto da conversa. */
+  espera?: EsperaNaFila;
   /** A data do disparo (`AAAA-MM-DD`) de uma rotina, que pode ter rodado atrasada. */
   dataDoDisparo?: string | null;
   /** Execução de exemplo do cofre de demonstração (semeada de `loja.json`): fica no histórico e nunca roda. */
@@ -131,6 +135,16 @@ export const PedidoDeExecucao = z.object({
   anexos: z.array(z.string()).default([]),
   sessao: z.string().nullable().optional(),
   origem: Origem.default("voce"),
+  /**
+   * A mensagem veio do chat flutuante (a conversa que retoma a sessão): é o que o compacto diário procura
+   * (motor/claude/compacto.ts). Uma skill rodada por um botão não marca.
+   */
+  chat: z.boolean().optional(),
+  /**
+   * A execução que esta continua (a mensagem anterior do chat, ainda rodando): esta espera aquela terminar e retoma a
+   * sessão em que ela terminou. Cobre a primeira mensagem de uma conversa, quando o front ainda não sabe a sessão.
+   */
+  depoisDe: z.string().max(40).optional(),
 });
 export type PedidoDeExecucao = z.infer<typeof PedidoDeExecucao>;
 
@@ -181,7 +195,11 @@ export interface ResultadoDoMotor {
  */
 export type EventoDaExecucao =
   | EventoDoMotor
-  | { tipo: "estado"; estado: EstadoDaExecucao; erro?: string }
+  /**
+   * `espera`, só com `estado: "fila"`: por que ela espera além da vaga. `anterior` = outra mensagem da mesma sessão
+   * ainda roda (ou espera o seu ok); `compacto` = a conversa está sendo compactada (o compacto diário).
+   */
+  | { tipo: "estado"; estado: EstadoDaExecucao; erro?: string; espera?: EsperaNaFila }
   | { tipo: "decisao"; aprovacao: string; decisao: "aprovado" | "recusado"; editado?: boolean; nota?: string; rascunho?: string | null }
   | { tipo: "resposta"; pergunta: string; respostas: unknown };
 
