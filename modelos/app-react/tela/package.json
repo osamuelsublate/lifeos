@@ -1,0 +1,23 @@
+{
+  "name": "meu-app-tela",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "A tela do app: Vite + React + TypeScript com o kit @lifeos/ui (o LifeOS põe o kit em vendor/lifeos-ui).",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "lint": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@lifeos/ui": "file:vendor/lifeos-ui",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.2"
+  }
+}

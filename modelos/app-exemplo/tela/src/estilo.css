@@ -1,0 +1,2 @@
+/* O que o exemplo põe por cima do kit: só o arranjo da página (cores, fontes e espaços vêm das variáveis do kit). */
+.exemplo { display: grid; gap: var(--e-5); max-width: 720px; }

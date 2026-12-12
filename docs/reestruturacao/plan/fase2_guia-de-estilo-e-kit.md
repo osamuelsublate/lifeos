@@ -61,7 +61,17 @@ Teste da pessoa:
 3. Veja o exemplo de "Vazio", "Carregando" e "Erro".
 
 ## Onda 2.3: o template de app com o kit
-Status: pendente
+Status: concluída (12/12/2026). `modelos/app-react/`: `tela/` (Vite + React + TS, `base` = `LIFEOS_BASE` passado ao build
+pelo compose, cliente `src/api.ts` relativo ao prefixo), `servidor/` (Fastify: `rewriteUrl` tira o prefixo, serve
+`tela/dist` com volta ao `index.html`, rotas em `rotas.mjs`, SQLite em `banco.mjs`), `infra/Dockerfile` em três etapas e o
+compose no padrão do exemplo. O kit chega ao build pela pasta `tela/vendor/lifeos-ui/` (o `package.json` e o `dist/` do
+`ui/`, sem guia nem mapas; dependência `file:vendor/lifeos-ui` com `install-links=true`), que o LifeOS põe antes de cada
+subida (`ponte/src/apps/kit-do-app.ts`, chamado no `apps-plugin.ts`); pasta e não `.tgz` porque o `integrity` do
+`.tgz` no lock trava o `npm ci` quando o kit muda. O exemplo foi refeito com o modelo (lista, criar, apagar, vazio,
+carregando, erro e avisos do kit; mesma migração e banco). A tela de Apps abre o app com `?tema=` e manda
+`{ tipo: "tema", tema }` ao carregar e a cada troca. Conferido com Playwright por uma ponte de teste e o Docker de
+verdade: a cara do LifeOS nos dois temas, o tema troca junto, sem erro no console do iframe. O build no Docker fica em
+`tests/ponte/apps-modelo-react.test.ts` com `LIFEOS_TESTE_DOCKER=1`.
 Objetivo: um template de app React que já nasce com a cara do LifeOS, e o app de exemplo refeito com ele.
 Depende de: 2.2.
 Ler antes: spec §3.1, §3.3 (`LIFEOS_BASE`), §8 (tema por `postMessage`).

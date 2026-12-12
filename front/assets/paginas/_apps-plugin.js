@@ -9,6 +9,9 @@
 import { acaoNoPlugin, DOCKER, logsDoPlugin } from '../clientes/apps.js';
 import { ESTADOS, SANDBOX, ponto, urlLocal } from './_apps-projeto.js';
 
+/** O tema do LifeOS agora; a tela do app recebe `?tema=` ao abrir e `{ tipo: "tema", tema }` a cada troca (spec §8). */
+const tema = () => (document.documentElement.dataset.tema === 'claro' ? 'claro' : 'escuro');
+const comTema = (u) => { try { const x = new URL(u); x.searchParams.set('tema', tema()); return x.href; } catch { return u; } };
 const atr = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const POLL_LOGS = 2000;
 const LINHAS_DA_GAVETA = 2000;
@@ -115,9 +118,9 @@ export function montarPlugin(raiz, op) {
       frameChave = url;
       area.innerHTML = `<div class="pj-moldura"><iframe class="pj-tela" sandbox="${SANDBOX}" allow="clipboard-write" referrerpolicy="no-referrer" title="${atr(`A tela do app ${a.nome || slug}`)}"></iframe><div class="pj-carregando">${svg('giro', 'st gira')}<span>Abrindo o app…</span></div></div>`;
       const f = area.querySelector('iframe.pj-tela'), c = area.querySelector('.pj-carregando');
-      f.addEventListener('load', () => { c.hidden = true; }, { once: true });
+      f.addEventListener('load', () => { c.hidden = true; mandarTema(); });
       setTimeout(() => { c.hidden = true; }, 8000);
-      f.src = url;
+      f.src = comTema(url);
       return;
     }
     frameChave = '';
@@ -151,6 +154,15 @@ export function montarPlugin(raiz, op) {
       <p>O ${nome} está desligado. Ligue para usar: ele roda num container aqui no seu computador.</p>
       <div class="pj-vazio-acoes"><button type="button" class="btn pri g" data-pg="ligar"${pedindo ? ' disabled' : ''}>${svg('play')}Ligar</button></div></div>`;
   }
+
+  // o tema do LifeOS mudou (ou a tela acabou de carregar): o app recebe `{ tipo: "tema", tema }`, só na origem dele
+  function mandarTema() {
+    const f = area.querySelector('iframe.pj-tela');
+    try { if (f?.contentWindow) f.contentWindow.postMessage({ tipo: 'tema', tema: tema() }, new URL(f.src).origin); } catch { /* ainda carregando */ }
+  }
+  const moTema = new MutationObserver(mandarTema);
+  moTema.observe(document.documentElement, { attributes: true, attributeFilter: ['data-tema'] });
+
 
   // ---------------------------------------------------------------- a gaveta dos logs (a do app de projeto, por serviço)
   function desenharGaveta() {
@@ -234,6 +246,6 @@ export function montarPlugin(raiz, op) {
   return {
     atualizar(novo) { if (!novo) return; a = novo; desenharBarra(); desenharArea(); },
     ajustarAltura,
-    parar() { pararLogs(); logs.aberto = false; removeEventListener('resize', ajustarAltura); },
+    parar() { pararLogs(); logs.aberto = false; removeEventListener('resize', ajustarAltura); moTema.disconnect(); },
   };
 }

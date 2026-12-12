@@ -13,3 +13,6 @@ semente/saida/
 
 # worktrees dos agentes
 .claude/worktrees/
+
+# o kit que o LifeOS põe na tela dos apps (gerado; num app de verdade ele vai para o git do app)
+modelos/*/tela/vendor/

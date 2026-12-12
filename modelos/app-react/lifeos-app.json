@@ -1,0 +1,28 @@
+{
+  "contrato": 1,
+  "slug": "meu-app",
+  "nome": "Meu app",
+  "descricao": "O modelo de app do LifeOS: a tela em React com o kit @lifeos/ui, um servidor Node com a API e um banco só dele, num container.",
+  "icone": "apps",
+  "versao": "0.1.0",
+  "tela": {
+    "modo": "servidor",
+    "pasta": "tela"
+  },
+  "servidor": {
+    "runtime": "node",
+    "entrada": "servidor/index.mjs"
+  },
+  "dados": {
+    "banco": "sqlite",
+    "arquivos": false
+  },
+  "servicos": [],
+  "rotas": {
+    "publicas": []
+  },
+  "widget": null,
+  "memoria": [],
+  "permissoes": [],
+  "segredos": []
+}
