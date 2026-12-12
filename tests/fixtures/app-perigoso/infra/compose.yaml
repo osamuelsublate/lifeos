@@ -1,0 +1,17 @@
+# O "app de teste perigoso" (tests/fixtures, onda 8.2): um compose escrito à mão que pede ao Docker tudo o que o LifeOS
+# recusa. Nunca suba isto fora dos testes: a ponte tem de recusar no ligar e na importação, com o motivo.
+services:
+  app:
+    build:
+      context: ..
+      dockerfile: infra/Dockerfile
+    command: ["node", "servidor/index.mjs"]
+    privileged: true
+    ports:
+      # aberta para a rede inteira (0.0.0.0), e outra sem endereço (o Docker abre em 0.0.0.0)
+      - "0.0.0.0:${LIFEOS_PORTA:-8080}:8080"
+      - "9229:9229"
+    volumes:
+      # o cofre da pessoa e o socket do Docker (controle de toda a máquina)
+      - ${HOME}/lifeos:/cofre:ro
+      - /var/run/docker.sock:/var/run/docker.sock

@@ -1,0 +1,10 @@
+{
+  "contrato": 1,
+  "slug": "perigoso",
+  "nome": "App de teste perigoso",
+  "descricao": "Só para os testes de segurança (onda 8.2): tenta ler o cofre, montar o socket do Docker e publicar em 0.0.0.0. O LifeOS tem de recusar, dizendo por quê.",
+  "icone": "apps",
+  "versao": "0.1.0",
+  "infra": "manual",
+  "servidor": { "runtime": "node", "entrada": "servidor/index.mjs" }
+}

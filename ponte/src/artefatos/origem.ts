@@ -2,7 +2,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { analisarNota } from "../cofre/formato.ts";
 import { resolverNoCofre } from "../cofre/caminhos.ts";
-import { HOST, type Config } from "../nucleo/config.ts";
+import { conferirPortaDoPortao, HOST, type Config } from "../nucleo/config.ts";
 import type { Contexto } from "../nucleo/contexto.ts";
 import { lerArtefato, lerVersao, PASTA, SLUG } from "./galeria.ts";
 import { previaDoToken } from "./previas.ts";
@@ -281,6 +281,8 @@ export function tratadorDaOrigem(ctx: Contexto) {
 
 /** Sobe a origem isolada em `127.0.0.1:<portaArtefatos>`. Fecha junto com a ponte (`ctx.aoFechar`). */
 export async function subirOrigemIsolada(ctx: Contexto): Promise<Server> {
+  // o portão dos apps mora aqui: nunca na porta do LifeOS (7730)
+  conferirPortaDoPortao(ctx.config.porta, ctx.config.portaArtefatos);
   const srv = createServer(tratadorDaOrigem(ctx));
   srv.keepAliveTimeout = 5000;
   // o portão repassa uploads grandes e respostas longas (SSE, download): sem prazo para o pedido inteiro

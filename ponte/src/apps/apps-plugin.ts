@@ -6,12 +6,13 @@ import { HOST, origemDosArtefatos } from "../nucleo/config.ts";
 import type { Contexto } from "../nucleo/contexto.ts";
 import { ErroDaPonte, invalido } from "../nucleo/erros.ts";
 import { NOME_DO_CONTRATO, SERVICO_PRINCIPAL, SLUG_DO_APP, validarContrato, type ContratoDoApp } from "./contrato.ts";
-import { prepararDados } from "./dados-app.ts";
+import { pastasDoApp, prepararDados } from "./dados-app.ts";
 import { criarDocker, type ContainerDoApp, type Docker, type EventoDoDocker, type SituacaoDoDocker } from "./docker.ts";
 import { levarKitAoApp } from "./kit-do-app.ts";
 import { arquivoDaInternet, ehRotaPublica, gravarMarcasDaInternet, lerMarcasDaInternet, tunelUnicoDe } from "./internet.ts";
-import { chavePublicaDoApp, envDaApi } from "./permissoes-app.ts";
-import { erroDeFalta, mensagemDeFalta, prepararSegredos, segredosFaltando } from "./segredo-app.ts";
+import { chavePublicaDoApp, envDaApi, urlDaApiNoContainer } from "./permissoes-app.ts";
+import { arquivoDosSegredos, erroDeFalta, mensagemDeFalta, prepararSegredos, segredosFaltando } from "./segredo-app.ts";
+import { mensagemDaInfraPerigosa, motivosDaInfra, type LimitesDoApp } from "./seguranca-infra.ts";
 import { ARQUIVO_COMPOSE, motivoDaInfra, nomesDosServicos, prepararInfra, servicosComRota, servicosDaInfra, variavelDaPorta } from "./infra.ts";
 import { PREFIXO_DOS_APPS, type FonteDoPortao, type RotaDoPortao } from "./portao.ts";
 import type { EstadoDoProcesso } from "./processos.ts";
@@ -58,6 +59,11 @@ import type { SituacaoDoNgrok, SituacaoDoTunel, TunelUnico } from "./tunel.ts";
  * Os segredos (onda 3.4, `segredo-app.ts`): o compose recebe só `LIFEOS_SEGREDOS` (o caminho do `segredos.env`, que
  * ele lê pelo `env_file`), nunca os valores. O app com um segredo faltando não liga ("Falta preencher CHAVE_DO_TEMPO"),
  * e mudar um segredo de um app ligado sobe de novo (`compose up -d` recria os containers com o ambiente novo).
+ *
+ * A segurança (onda 8.2, `seguranca-infra.ts`): o contrato é validado antes de tudo; o compose gerado já nasce seguro, e
+ * o escrito à mão passa, antes de cada subida, por `docker compose config` (só a estrutura) e pela conferência, que
+ * recusa com o motivo o que é perigoso (`privileged`, o socket do Docker, o cofre, `/` ou `$HOME` montados, porta fora
+ * de `127.0.0.1`, rede de fora do app…). A importação usa a mesma conferência (`conferirInfra`).
  */
 
 export { ARQUIVO_COMPOSE, SERVICO_PRINCIPAL };
@@ -71,6 +77,7 @@ export const ARQUIVO_DO_ESTADO = "estado.json";
 /** O LifeOS religa sozinho um app ligado que parou fora dele (um `docker kill`, um `docker stop`) até 3 vezes em 10 min. */
 export const RELIGAR_MAX = 3;
 export const RELIGAR_JANELA_MS = 10 * 60_000;
+const TUNEL_NAO_ABRIU = "O túnel do ngrok não abriu. Tente de novo daqui a pouco; se continuar, confira o ngrok e o domínio em Configurações › Servidor local.";
 
 /** A marca de quem está ligado (`<pastaDeDados>/apps/estado.json`). */
 export interface MarcasDosApps {
@@ -185,8 +192,9 @@ function estadoDeUm(
   switch (c.estado) {
     case "running":
       if (c.saude === "starting") return { estado: "ligando", erro: null };
-      if (c.saude === "unhealthy") return { estado: "erro", erro: `${quem} está rodando mas não passou na verificação de saúde. Veja os logs.` };
-      if (principal && !c.porta) return { estado: "erro", erro: "O container não publicou a porta do app." };
+      if (c.saude === "unhealthy") return { estado: "erro", erro: `${quem} está rodando, mas não responde à verificação de saúde. Veja os logs (menu do app › Logs) e reinicie.` };
+      if (principal && !c.porta)
+        return { estado: "erro", erro: 'O app está rodando, mas não publicou a porta em 127.0.0.1. Confira o ports do serviço app no infra/compose.yaml ("127.0.0.1:${LIFEOS_PORTA}:8080") e ligue de novo.' };
       return { estado: "ligado", erro: null };
     case "created":
       return { estado: "ligando", erro: null };
@@ -195,7 +203,7 @@ function estadoDeUm(
     case "exited":
     case "dead":
       return c.codigoDeSaida && c.codigoDeSaida !== 0 && ligadoPelaPessoa !== false
-        ? { estado: "erro", erro: `${quem} parou com erro (código ${c.codigoDeSaida}).`, parado: true }
+        ? { estado: "erro", erro: `${quem} parou com erro (código ${c.codigoDeSaida}). Veja nos logs (menu do app › Logs) o que houve e ligue de novo.`, parado: true }
         : { estado: "desligado", erro: null, parado: true };
     default:
       return { estado: "desligado", erro: null };
@@ -379,9 +387,9 @@ export function criarServicoAppsPlugin(
           if (agora() - ligadoDesde.get(slug)! >= FIRME_MS) caindoDesde.delete(slug);
         } else ligadoDesde.delete(slug);
         if (e.estado === "ligando" && caindoDesde.has(slug) && agora() - caindoDesde.get(slug)! > PRAZO_CAINDO_MS)
-          v = { ...v, estado: "erro", erro: "O app cai e o Docker religa sem parar." };
+          v = { ...v, estado: "erro", erro: "O app cai e o Docker religa sem parar: veja nos logs (menu do app › Logs) por que ele cai, corrija e ligue de novo." };
       } catch (err) {
-        v = { estado: "erro", porta: null, erro: `O Docker não respondeu sobre o app: ${(err as Error).message}`, em: agora() };
+        v = { estado: "erro", porta: null, erro: `O Docker não respondeu sobre o app (${(err as Error).message}). Confira se o Docker está ligado e recarregue.`, em: agora() };
       }
     }
     // subindo: "ligando" até o container responder; reconstruindo e reiniciando: "ligando" até o Docker terminar (o
@@ -430,16 +438,75 @@ export function criarServicoAppsPlugin(
   async function obter(slug: string): Promise<(AppPlugin & { docker: SituacaoDoDocker }) | null> {
     const l = await lerApp(slug);
     if (!l) return null;
-    if ("motivos" in l) throw invalido(`O ${NOME_DO_CONTRATO} de ${slug} não vale: ${l.motivos.join("; ")}`);
+    if ("motivos" in l) throw contratoNaoVale(slug, l.motivos);
     const s = await situacaoDoDocker();
     return { ...comoApi(l, await verEstado(slug, s)), docker: s };
   }
 
   async function exigir(slug: string): Promise<Lido> {
     const l = await lerApp(slug);
-    if (!l) throw new ErroDaPonte(404, "nao_encontrado", `Nenhum app plugin ${slug} em ${pastaDosApps}.`);
-    if ("motivos" in l) throw invalido(`O ${NOME_DO_CONTRATO} de ${slug} não vale: ${l.motivos.join("; ")}`);
+    if (!l) throw new ErroDaPonte(404, "nao_encontrado", `Não achei o app ${slug}: a pasta ${join(pastaDosApps, slug)} não existe ou não tem o ${NOME_DO_CONTRATO}.`);
+    if ("motivos" in l) throw contratoNaoVale(slug, l.motivos);
     return l;
+  }
+
+  /** O 422 do contrato que não vale: nada sobe antes de o contrato valer. */
+  const contratoNaoVale = (slug: string, motivos: string[]) =>
+    new ErroDaPonte(422, "contrato_invalido", `O ${NOME_DO_CONTRATO} de ${slug} não vale, e o app não liga assim: ${motivos.join("; ")}. Corrija o contrato (ou peça ao Claude: /subir-app ${slug}).`);
+
+  /** O que o app pode montar e o que é dos outros (a conferência do compose escrito à mão). */
+  const limitesDe = (slug: string, pastaDoApp: string): LimitesDoApp => ({
+    projeto: projetoDe(slug),
+    pastaDoApp,
+    pastaDeDadosDoApp: pastasDoApp(ctx.config.pastaDeDados, slug).raiz,
+    arquivoDosSegredos: arquivoDosSegredos(ctx.config.pastaDeDados, slug),
+    cofre: ctx.config.pastaDoCofre,
+    pastaDeDados: ctx.config.pastaDeDados,
+    pastaDeConfig: ctx.config.pastaDeConfig,
+    pastaDosApps,
+  });
+
+  /**
+   * Confere o `infra/compose.yaml` escrito à mão com o `env` da subida: `motivos` (o que é perigoso; vazio = pode
+   * subir) ou `erro` (o compose nem se resolve). Nunca guarda nem mostra a saída do compose (tem as chaves).
+   */
+  async function inspecionar(slug: string, pastaDoApp: string, env: Record<string, string>): Promise<{ motivos: string[]; erro: string | null }> {
+    try {
+      const modelo = await docker.configuracao(projetoDe(slug), join(pastaDoApp, ARQUIVO_COMPOSE), env, pastaDoApp);
+      return { motivos: motivosDaInfra(modelo, limitesDe(slug, pastaDoApp)), erro: null };
+    } catch (e) {
+      return { motivos: [], erro: (e as Error).message };
+    }
+  }
+
+  /**
+   * A conferência do compose de um app que ainda não está instalado (a importação): o mesmo `inspecionar`, com as
+   * variáveis que o LifeOS daria ao app (as pastas de verdade; as chaves, de mentira), sem gerar nada.
+   */
+  async function conferirInfra(pastaDoApp: string, c: ContratoDoApp, slug: string): Promise<{ motivos: string[]; erro: string | null }> {
+    const pastas = pastasDoApp(ctx.config.pastaDeDados, slug);
+    const env: Record<string, string> = {
+      LIFEOS_PORTA: String(de),
+      ...Object.fromEntries(servicosComRota(c).map((n) => [variavelDaPorta(n), String(de)])),
+      LIFEOS_REDE: `${projetoDe(slug)}-rede`,
+      LIFEOS_BASE: `${PREFIXO_DOS_APPS}${slug}/`,
+      LIFEOS_APP: slug,
+      LIFEOS_PASTA_DADOS: pastas.dados,
+      LIFEOS_PASTA_ARQUIVOS: pastas.arquivos,
+      LIFEOS_PASTA_REDIS: pastas.redis,
+      LIFEOS_PASTA_POSTGRES: pastas.postgres,
+      LIFEOS_PG_SENHA: "conferencia",
+      LIFEOS_DB: "/dados/app.db",
+      LIFEOS_ARQUIVOS: "/arquivos",
+      LIFEOS_UID: String(process.getuid?.() ?? 1000),
+      LIFEOS_GID: String(process.getgid?.() ?? 1000),
+      LIFEOS_API: urlDaApiNoContainer(ctx.config),
+      LIFEOS_CHAVE_APP: "conferencia",
+      LIFEOS_CHAVE_PUBLICA: "conferencia",
+      LIFEOS_ROTAS_PUBLICAS: c.rotas.publicas.join(","),
+      LIFEOS_SEGREDOS: arquivoDosSegredos(ctx.config.pastaDeDados, slug),
+    };
+    return inspecionar(slug, pastaDoApp, env);
   }
 
   /**
@@ -459,7 +526,7 @@ export function criarServicoAppsPlugin(
           return p;
         }
       }
-      throw new ErroDaPonte(503, "sem_porta", `Nenhuma porta livre na faixa ${de}-${ate} (LIFEOS_APPS_PORTAS_INTERNAS).`);
+      throw new ErroDaPonte(503, "sem_porta", `Não há porta livre para o app na faixa ${de}-${ate}: todas estão em uso. Desligue um app que você não está usando, ou aumente a faixa em LIFEOS_APPS_PORTAS_INTERNAS.`);
     };
     const porta = v.porta ?? (await livre());
     const extras: Record<string, number> = {};
@@ -515,25 +582,25 @@ export function criarServicoAppsPlugin(
       throw erroDeFalta(faltam);
     }
     const { porta, extras } = await escolherPortas(slug, l.contrato);
-    let dados: ReturnType<typeof prepararDados>;
-    try {
-      // o infra/ gerado a partir do contrato, quando é o caso (infra.ts)
-      prepararInfra(l.pasta, l.contrato);
-    } catch (e) {
-      const msg = `Não deu para gerar a infraestrutura do app: ${(e as Error).message}`;
+    /** O erro fica no estado do app (o card mostra) e volta para quem pediu. */
+    const falhar = (status: number, codigo: string, msg: string) => {
       errosDeSubir.set(slug, msg);
       vistos.delete(slug);
       void notificar(slug);
-      throw new ErroDaPonte(500, "infra_do_app", msg);
+      return new ErroDaPonte(status, codigo, msg);
+    };
+    let dados: ReturnType<typeof prepararDados>;
+    let decisao: "gerar" | "manter";
+    try {
+      // o infra/ gerado a partir do contrato, quando é o caso (infra.ts)
+      decisao = prepararInfra(l.pasta, l.contrato).decisao;
+    } catch (e) {
+      throw falhar(422, "infra_do_app", `Não deu para gerar a infraestrutura do app: ${(e as Error).message}. Corrija o ${NOME_DO_CONTRATO} (ou peça ao Claude: /subir-app ${slug}).`);
     }
     try {
       dados = prepararDados({ pastaDeDados: ctx.config.pastaDeDados, slug, pastaDoApp: l.pasta, contrato: l.contrato });
     } catch (e) {
-      const msg = `Não deu para preparar o banco do app: ${(e as Error).message}`;
-      errosDeSubir.set(slug, msg);
-      vistos.delete(slug);
-      void notificar(slug);
-      throw new ErroDaPonte(500, "dados_do_app", msg);
+      throw falhar(500, "dados_do_app", `Não deu para preparar o banco do app: ${(e as Error).message}. Confira as migrações em servidor/migracoes/ e ligue de novo.`);
     }
     // o kit @lifeos/ui vai para tela/vendor/lifeos-ui do app (kit-do-app.ts), quando a tela dele pede
     try {
@@ -541,10 +608,6 @@ export function criarServicoAppsPlugin(
     } catch (e) {
       console.warn(`[apps] não deu para pôr o kit em ${slug}: ${(e as Error).message}`);
     }
-    subindo.set(slug, modo);
-    errosDeSubir.delete(slug);
-    saidasDeSubir.delete(slug);
-    caindoDesde.delete(slug);
     // a API do LifeOS para os apps (onda 5.3, `permissoes-app.ts`): o endereço e a chave deste app
     const portasDasRotas = Object.fromEntries(Object.entries(extras).map(([nome, p]) => [variavelDaPorta(nome), String(p)]));
     // a internet (onda 3.3): a chave que o app confere em `X-API-Key` nas rotas públicas, e quais são elas
@@ -561,10 +624,21 @@ export function criarServicoAppsPlugin(
       // só o caminho do segredos.env (o compose lê pelo env_file): o valor nunca passa pela ponte
       ...prepararSegredos(ctx.config.pastaDeDados, l.contrato),
     };
+    // o compose escrito à mão: conferido antes de subir (seguranca-infra.ts); o gerado já nasce seguro
+    if (decisao === "manter") {
+      const r = await inspecionar(slug, l.pasta, env);
+      if (r.erro)
+        throw falhar(422, "infra_invalida", `Não deu para conferir o ${ARQUIVO_COMPOSE} antes de subir: ${r.erro}. Corrija o compose (ou apague o infra/ e deixe o LifeOS gerar, pelo /subir-app ${slug}).`);
+      if (r.motivos.length) throw falhar(422, "infra_perigosa", mensagemDaInfraPerigosa(l.contrato.nome, r.motivos));
+    }
+    subindo.set(slug, modo);
+    errosDeSubir.delete(slug);
+    saidasDeSubir.delete(slug);
+    caindoDesde.delete(slug);
     const arquivo = join(l.pasta, ARQUIVO_COMPOSE);
     const tarefa = (modo === "reconstruir" ? docker.reconstruir(projetoDe(slug), arquivo, env, l.pasta) : docker.subir(projetoDe(slug), arquivo, env, l.pasta))
       .catch((e: Error & { saida?: string[] }) => {
-        errosDeSubir.set(slug, `Não deu para ${modo === "reconstruir" ? "reconstruir" : "subir"} o app: ${e.message}`);
+        errosDeSubir.set(slug, `Não deu para ${modo === "reconstruir" ? "reconstruir" : "subir"} o app: ${e.message}. Veja o erro inteiro nos logs (menu do app › Logs), ou peça ao Claude para corrigir (/subir-app ${slug}).`);
         if (e.saida?.length) saidasDeSubir.set(slug, e.saida);
       })
       .finally(() => {
@@ -608,7 +682,7 @@ export function criarServicoAppsPlugin(
     const tarefa = docker
       .reiniciar(projetoDe(slug))
       .catch((e: Error) => {
-        errosDeSubir.set(slug, `Não deu para reiniciar o app: ${e.message}`);
+        errosDeSubir.set(slug, `Não deu para reiniciar o app: ${e.message}. Tente Desligar e Ligar; se continuar, veja os logs (menu do app › Logs).`);
       })
       .finally(() => {
         subindo.delete(slug);
@@ -692,11 +766,13 @@ export function criarServicoAppsPlugin(
       () => true,
       () => false,
     );
-    if (jaTem && !existsSync(join(destino, NOME_DO_CONTRATO))) throw new ErroDaPonte(409, "pasta_ocupada", `A pasta ${destino} já existe e não é um app plugin.`);
+    if (jaTem && !existsSync(join(destino, NOME_DO_CONTRATO)))
+      throw new ErroDaPonte(409, "pasta_ocupada", `A pasta ${destino} já existe e não é um app do LifeOS (falta o ${NOME_DO_CONTRATO}). Mude o nome dela, ou apague, e instale de novo.`);
     await exigirDocker();
     if (!jaTem) {
       const origem = join(pastaDosModelos, modelo);
-      if (!existsSync(join(origem, NOME_DO_CONTRATO))) throw new ErroDaPonte(500, "sem_modelo", `O modelo ${modelo} não está em ${pastaDosModelos}.`);
+      if (!existsSync(join(origem, NOME_DO_CONTRATO)))
+        throw new ErroDaPonte(500, "sem_modelo", `O modelo ${modelo} não está em ${pastaDosModelos}: a instalação do LifeOS está incompleta. Atualize o LifeOS (git pull) e tente de novo.`);
       await cp(origem, destino, { recursive: true, errorOnExist: true, force: false });
     }
     avisar(slug);
@@ -800,7 +876,7 @@ export function criarServicoAppsPlugin(
     marcarInternet(slug, true);
     const t = await tunel.segurar(donoDoTunel(slug));
     if (t.estado !== "ligado") {
-      errosDaInternet.set(slug, t.erro ?? "O túnel não abriu.");
+      errosDaInternet.set(slug, t.erro ?? TUNEL_NAO_ABRIU);
       marcarInternet(slug, false);
       await tunel.soltar(donoDoTunel(slug));
     }
@@ -819,7 +895,7 @@ export function criarServicoAppsPlugin(
       if (fechado) break;
       const t = await tunel.segurar(donoDoTunel(slug));
       if (t.estado === "ligado") voltaram.push(slug);
-      else errosDaInternet.set(slug, t.erro ?? "O túnel não abriu.");
+      else errosDaInternet.set(slug, t.erro ?? TUNEL_NAO_ABRIU);
     }
     return voltaram;
   }
@@ -994,6 +1070,7 @@ export function criarServicoAppsPlugin(
     fechar,
     projetoDe,
     situacaoDoDocker,
+    conferirInfra,
     marcaDe,
     arquivoDoEstado,
   };

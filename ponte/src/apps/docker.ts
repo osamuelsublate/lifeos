@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { semValores, soAEstrutura } from "./seguranca-infra.ts";
 
 /**
  * O LifeOS fala com o Docker da máquina pelo `docker compose` (docs/reestruturacao/spec.md §4.1): cada app é o projeto
@@ -56,8 +57,10 @@ export interface ContainerDoApp {
 
 export const SEM_DOCKER = "O Docker não está instalado (ou não está no PATH).";
 export const DOCKER_PARADO = "O Docker não está respondendo.";
+export const DOCKER_SEM_PERMISSAO = "O LifeOS não tem permissão para falar com o Docker.";
 const COMO_INSTALAR = "Instale o Docker Desktop com a integração do WSL ligada (ou o Docker Engine no WSL) e recarregue esta tela.";
 const COMO_LIGAR = "Abra o Docker Desktop (ou rode sudo service docker start no WSL), espere ele ficar pronto e recarregue esta tela.";
+const COMO_PERMITIR = "Ponha seu usuário no grupo docker (sudo usermod -aG docker $USER), feche e abra o WSL de novo e recarregue esta tela.";
 
 /** O executor de verdade: roda o binário sem shell, com prazo, e devolve a saída inteira. */
 export function executorReal(binario = process.env.LIFEOS_DOCKER || "docker"): ExecutorDoDocker {
@@ -213,6 +216,7 @@ export function criarDocker(o: { executar?: ExecutorDoDocker; ouvir?: OuvinteDoD
     const r = await executar(["version", "--format", "{{.Server.Version}}"], { prazoMs: 8000 });
     if (r.codigo === 0 && r.saida.trim()) return { ok: true, versao: r.saida.trim(), mensagem: null, como: null };
     if (r.codigo === 127 || /ENOENT|not found|command not found/i.test(r.erro)) return { ok: false, versao: null, mensagem: SEM_DOCKER, como: COMO_INSTALAR };
+    if (/permission denied/i.test(r.erro)) return { ok: false, versao: null, mensagem: DOCKER_SEM_PERMISSAO, como: COMO_PERMITIR };
     return { ok: false, versao: null, mensagem: DOCKER_PARADO, como: COMO_LIGAR };
   }
 
@@ -221,6 +225,23 @@ export function criarDocker(o: { executar?: ExecutorDoDocker; ouvir?: OuvinteDoD
     conferirProjeto(projeto);
     const r = await executar(["compose", "-p", projeto, "-f", arquivoCompose, "up", "-d", "--build", "--remove-orphans"], { env, ...(cwd ? { cwd } : {}), prazoMs: 10 * 60_000 });
     if (r.codigo !== 0) throw new ErroDoDocker(r);
+  }
+
+  /**
+   * `compose config` para a conferência de segurança de um compose escrito à mão (`seguranca-infra.ts`): o modelo já
+   * resolvido (as variáveis, os caminhos, os `include`, todos os perfis), sem abrir os `env_file`, e sem o
+   * `environment` nem os `args` do build (que podem ter chaves: a saída nunca vai para log nem para a tela). Precisa só
+   * do binário, não do Docker ligado. Lança com o erro do compose, sem os valores de `env`.
+   */
+  async function configuracao(projeto: string, arquivoCompose: string, env: Record<string, string>, cwd?: string): Promise<Record<string, unknown>> {
+    conferirProjeto(projeto);
+    const r = await executar(["compose", "-p", projeto, "-f", arquivoCompose, "--profile", "*", "config", "--format", "json", "--no-env-resolution"], { env, ...(cwd ? { cwd } : {}), prazoMs: 30_000 });
+    if (r.codigo !== 0) throw new Error(semValores(resumoDoErro({ ...r, saida: "" }), env));
+    try {
+      return soAEstrutura(JSON.parse(r.saida));
+    } catch {
+      throw new Error("o docker compose config não devolveu a configuração (JSON)");
+    }
   }
 
   /**
@@ -302,7 +323,7 @@ export function criarDocker(o: { executar?: ExecutorDoDocker; ouvir?: OuvinteDoD
     );
   }
 
-  return { conferir, subir, reconstruir, parar, reiniciar, ligarServico, apagar, estado, logs, eventos };
+  return { conferir, subir, configuracao, reconstruir, parar, reiniciar, ligarServico, apagar, estado, logs, eventos };
 }
 
 export type Docker = ReturnType<typeof criarDocker>;

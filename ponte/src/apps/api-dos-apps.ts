@@ -404,7 +404,9 @@ export function ligarApiDosApps(ctx: Contexto, o: OpcoesDaApiDosApps & { log?: (
     const host = ctx.config.hostDaApiDosApps ?? (await gatewayDoDocker(executar).catch(() => null));
     const ip = ipv4(host ?? undefined);
     if (!ip || ip === "0.0.0.0" || ip.startsWith("127.")) {
-      estado.erro = host ? `Endereço recusado para a API dos apps: ${host}.` : "O Docker não respondeu com o endereço do host na rede dele.";
+      estado.erro = host
+        ? `Endereço recusado para a API dos apps: ${host}. Ela só escuta no endereço do host na rede do Docker (nunca em 0.0.0.0 nem em 127.0.0.1): tire LIFEOS_APPS_API_HOST para o LifeOS achar sozinho.`
+        : "O Docker não respondeu com o endereço do host na rede dele: a API dos apps liga quando o Docker estiver de pé (o LifeOS tenta de novo a cada 30 s).";
       if (!fechado) timer = setTimeout(() => void tentar(), o.intervaloMs ?? 30_000);
       timer?.unref?.();
       return;

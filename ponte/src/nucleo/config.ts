@@ -110,9 +110,12 @@ export function lerConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const doArquivoOuNada = (k: string) => (typeof arquivo[k] === "string" && (arquivo[k] as string).trim() ? (arquivo[k] as string).trim() : undefined);
   const motor = (env.LIFEOS_MOTOR ?? doArquivoOuNada("motor") ?? "claude") as Motor;
   if (motor !== "claude" && motor !== "simulado") throw new Error(`LIFEOS_MOTOR inválido: ${motor}`);
+  const porta = inteiro(env.LIFEOS_PORTA, 7730);
+  const portaArtefatos = inteiro(env.LIFEOS_PORTA_ARTEFATOS, 7731);
+  conferirPortaDoPortao(porta, portaArtefatos);
   return {
-    porta: inteiro(env.LIFEOS_PORTA, 7730),
-    portaArtefatos: inteiro(env.LIFEOS_PORTA_ARTEFATOS, 7731),
+    porta,
+    portaArtefatos,
     pastaDoCofre: env.LIFEOS_COFRE ? expandir(env.LIFEOS_COFRE) : (doArquivo ?? expandir("~/lifeos")),
     origemDoCofre: env.LIFEOS_COFRE ? "variavel" : doArquivo ? "arquivo" : "padrao",
     pastaDeDados: expandir(env.LIFEOS_DADOS ?? "~/.local/share/lifeos"),
@@ -128,6 +131,17 @@ export function lerConfig(env: NodeJS.ProcessEnv = process.env): Config {
     motor,
     fuso: env.LIFEOS_FUSO ?? doArquivoOuNada("fuso") ?? "America/Sao_Paulo",
   };
+}
+
+/**
+ * O portão dos apps (e os artefatos) nunca fica na origem do LifeOS (7730, onde o `index.html` tem o token e a API
+ * inteira responde): a mesma porta para os dois é recusada logo na configuração (docs/reestruturacao/spec.md §10).
+ */
+export function conferirPortaDoPortao(porta: number, portaArtefatos: number) {
+  if (porta === portaArtefatos)
+    throw new Error(
+      `LIFEOS_PORTA_ARTEFATOS (${portaArtefatos}) não pode ser a porta do LifeOS (LIFEOS_PORTA, ${porta}): o portão dos apps e os artefatos ficam numa origem separada, sem o token. Use outra porta (o padrão é 7731).`,
+    );
 }
 
 /** A origem do app: a única aceita em `Origin` e a base de qualquer link. */
