@@ -151,6 +151,11 @@ processo do Claude Code de cada execução; `LIFEOS_URL` é do gerador do tutori
 - **Origem isolada dos artefatos.** Um segundo servidor em `127.0.0.1:7731` serve só o HTML das versões, num `iframe`
   com `sandbox="allow-scripts"` e sem `allow-same-origin`: o artefato roda numa origem opaca, sem token, sem cookie e
   sem a API.
+- **Portão dos apps de projeto.** A mesma origem `127.0.0.1:7731` é o portão de todos os apps de projeto
+  ([`docs/apps-projeto.md`](docs/apps-projeto.md)): um proxy reverso (HTTP e WebSocket) em `/apps/<slug>/`, que
+  repassa o prefixo ao app (`LIFEOS_BASE`). Os processos ouvem em portas internas de `127.0.0.1` que a pessoa nunca
+  usa; nenhum app fica na origem do LifeOS (7730), onde estão o token e a API. Para a internet há um túnel só (ngrok)
+  para o portão inteiro, e por ele só passam os processos que o app declarou em `tunel`.
 - **Trava de caminho.** Toda rota que recebe um caminho confere que ele fica dentro do cofre (nada de `..`, links
   simbólicos para fora, `.git/`). Para o Claude, escrever em `.git/`, `.lixeira/`, `.lifeos/`, `.claude/`,
   `.mcp.json` ou num `CLAUDE.md` do cofre é negado, e ler `.env*` do cofre é negado, sempre.

@@ -1,23 +1,31 @@
-import { readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { realpathSync, statSync } from "node:fs";
 import { join, relative, isAbsolute, resolve } from "node:path";
 import { caminhoDoManifesto, lerYaml, pastaDoProjeto, validarManifesto, type Manifesto, type ProjetoDoManifesto } from "../motor/claude/manifesto.ts";
-import { HOST } from "../nucleo/config.ts";
+import { origemDosArtefatos } from "../nucleo/config.ts";
 import type { Contexto } from "../nucleo/contexto.ts";
 import { ErroDaPonte, invalido } from "../nucleo/erros.ts";
-import { SupervisorDeProcessos, type EstadoDoProcessoPublico, type LinhaDeLog, type OpcoesDoSupervisor } from "./processos.ts";
+import type { FonteDoPortao, RotaDoPortao } from "./portao.ts";
+import { baseDoProcesso, SupervisorDeProcessos, type EstadoDoProcessoPublico, type LinhaDeLog, type OpcoesDoSupervisor } from "./processos.ts";
 import { GerenteDeTuneis, type OpcoesDoTunel, type SituacaoDoNgrok, type SituacaoDoTunel } from "./tunel.ts";
 import { readFile } from "node:fs/promises";
 
 /**
  * Os apps de projeto (docs/apps-projeto.md): junta o manifesto (`projeto:`), o supervisor dos processos e o túnel, e
  * diz à tela como cada app está (`projeto` em `GET /api/apps`, o SSE `app-projeto`). Registrado em
- * `ctx.servicos.get("projetos")`.
+ * `ctx.servicos.get("projetos")`. Também é a fonte do portão (`portao.ts`): para que processo vai `/apps/<slug>/…` e
+ * quem pode ser alcançado pela internet.
+ *
+ * O túnel é um só (o ngrok da conta grátis tem um domínio fixo só): aponta para o portão inteiro e fica ligado enquanto
+ * algum app pediu internet. Pela internet, o portão só deixa passar o processo `tunel.processo` dos apps que pediram.
  */
+
+/** A chave do túnel único no `GerenteDeTuneis`. */
+const PORTAO = "portao";
 
 export interface ProjetoNaApi {
   pasta: string;
   ligar_sozinho: boolean;
-  /** A URL do processo principal, quando ele está ligado. */
+  /** A URL do processo principal no portão (`http://127.0.0.1:7731/apps/<slug>/…`), quando ele está ligado. */
   url: string | null;
   /** `url` do principal + a rota `widget`, quando ele está ligado e o app tem widget. */
   widget_url: string | null;
@@ -63,6 +71,10 @@ export interface OpcoesDosProjetos {
 export function criarServicoProjetos(ctx: Contexto, o: OpcoesDosProjetos = {}) {
   /** Os manifestos de projeto já lidos (o último que a ponte viu de cada app). */
   const projetos = new Map<string, ProjetoDoManifesto>();
+  /** O nome de cada app (para as páginas do portão). */
+  const nomes = new Map<string, string>();
+  /** Os apps que pediram internet (o túnel único fica ligado enquanto há algum). */
+  const naInternet = new Set<string>();
   const emitindo = new Set<string>();
 
   const emitir = (slug: string) => {
@@ -85,16 +97,20 @@ export function criarServicoProjetos(ctx: Contexto, o: OpcoesDosProjetos = {}) {
     reservadas: () => [ctx.config.porta, ctx.config.portaArtefatos],
     ...(ctx.config.faixaDosApps ? { faixa: ctx.config.faixaDosApps } : {}),
     aoMudar: emitir,
+    portao: () => origemDosArtefatos(ctx.config),
     ...(o.supervisor ?? {}),
   });
-  const tuneis = new GerenteDeTuneis({ aoMudar: emitir, ...(o.tunel ?? {}) });
+  // o túnel único muda: todos os apps que pediram internet mudam junto
+  const tuneis = new GerenteDeTuneis({ aoMudar: () => [...naInternet].forEach(emitir), ...(o.tunel ?? {}) });
 
   /** O manifesto do app, lido do disco agora (`null` se não existe ou não é válido). */
   async function lerManifesto(slug: string): Promise<Manifesto | null> {
     if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug)) return null;
     try {
       const v = validarManifesto(lerYaml(await readFile(join(ctx.config.pastaDoCofre, caminhoDoManifesto(slug)), "utf8")));
-      return v.ok && v.manifesto.slug === slug ? v.manifesto : null;
+      if (!v.ok || v.manifesto.slug !== slug) return null;
+      nomes.set(slug, v.manifesto.nome);
+      return v.manifesto;
     } catch {
       return null;
     }
@@ -145,20 +161,48 @@ export function criarServicoProjetos(ctx: Contexto, o: OpcoesDosProjetos = {}) {
   async function estado(slug: string, p0?: ProjetoDoManifesto, o: { conferir?: boolean } = {}): Promise<ProjetoNaApi | null> {
     const p = (supervisor.conhece(slug) ? projetos.get(slug) : undefined) ?? p0 ?? projetos.get(slug) ?? (await lerManifesto(slug))?.projeto;
     if (!p) return null;
-    const processos = supervisor.conhece(slug) ? supervisor.estado(slug) : supervisor.estadoSemConfigurar(slug, p.processos);
+    const origem = origemDosArtefatos(ctx.config);
+    // a porta é detalhe interno: a URL de cada processo é a do portão
+    const processos = (supervisor.conhece(slug) ? supervisor.estado(slug) : supervisor.estadoSemConfigurar(slug, p.processos)).map((x) => ({
+      ...x,
+      url: x.url ? `${origem}${baseDoProcesso(slug, x).replace(/\/$/, "")}${x.caminho}` : null,
+    }));
     const principal = processos.find((x) => x.principal) ?? processos[0];
     const url = principal?.url ?? null;
-    const base = principal && url ? `http://${HOST}:${principal.porta}` : null;
     const ngrok = p.tunel || o.conferir ? await tuneis.ngrok(!!o.conferir) : tuneis.ngrokGuardado();
     return {
       pasta: pastaDe(slug, p),
       ligar_sozinho: p.ligar_sozinho,
       url,
-      widget_url: base && p.widget ? `${base}${p.widget}` : null,
+      widget_url: principal && url && p.widget ? `${origem}${baseDoProcesso(slug, principal).replace(/\/$/, "")}${p.widget}` : null,
       processos,
-      tunel: p.tunel ? { processo: p.tunel.processo, dominio: p.tunel.dominio ?? null, ...tuneis.estado(slug) } : null,
+      tunel: p.tunel ? { processo: p.tunel.processo, dominio: p.tunel.dominio ?? null, ...tunelDoApp(slug, p) } : null,
       ngrok,
     };
+  }
+
+  /** O túnel visto de um app: desligado se o app não pediu internet; senão o túnel único, com a URL do processo. */
+  function tunelDoApp(slug: string, p: ProjetoDoManifesto): SituacaoDoTunel {
+    if (!naInternet.has(slug) || !p.tunel) return { estado: "desligado", url: null, erro: null };
+    const t = tuneis.estado(PORTAO);
+    const def = p.processos.find((x) => x.nome === p.tunel!.processo);
+    return { ...t, url: t.url && def ? `${t.url.replace(/\/+$/, "")}${baseDoProcesso(slug, def)}` : null };
+  }
+
+  /** O domínio do túnel único: o do primeiro app (dos que pediram internet) que declarou um. */
+  function dominioDoTunel(): string | undefined {
+    for (const s of naInternet) {
+      const d = projetos.get(s)?.tunel?.dominio;
+      if (d) return d;
+    }
+    return undefined;
+  }
+
+  /** O app sai da internet; sem nenhum app pedindo, o túnel único desliga. */
+  async function soltarTunel(slug: string) {
+    const estava = naInternet.delete(slug);
+    if (naInternet.size === 0) await tuneis.desligar(PORTAO);
+    if (estava) emitir(slug);
   }
 
   const processoValido = (p: ProjetoDoManifesto, processo?: string) => {
@@ -178,8 +222,8 @@ export function criarServicoProjetos(ctx: Contexto, o: OpcoesDosProjetos = {}) {
     const p = await sincronizar(slug);
     processoValido(p, processo);
     await supervisor.desligar(slug, processo);
-    // sem o processo do túnel no ar, o túnel não serve para nada
-    if (p.tunel && (processo === undefined || processo === p.tunel.processo)) await tuneis.desligar(slug);
+    // sem o processo do túnel no ar, o app sai da internet
+    if (p.tunel && (processo === undefined || processo === p.tunel.processo)) await soltarTunel(slug);
     return (await estado(slug))!;
   }
 
@@ -196,19 +240,22 @@ export function criarServicoProjetos(ctx: Contexto, o: OpcoesDosProjetos = {}) {
     return { linhas: supervisor.logs(slug, processo, linhas) };
   }
 
-  /** Liga ou desliga o túnel. Ligar liga antes o processo do túnel, se ele está desligado. */
+  /**
+   * Põe o app na internet (ou tira). Ligar liga antes o processo do túnel, se ele está desligado, e liga o túnel único
+   * (para o portão inteiro) se ele ainda não está no ar. O endereço público do app é `https://<dominio>/apps/<slug>/…`.
+   */
   async function tunel(slug: string, ligarTunel: boolean) {
     const p = await sincronizar(slug);
     if (!p.tunel) throw new ErroDaPonte(409, "sem_tunel", "Este app não tem túnel: ponha `tunel: { processo: <nome> }` no bloco projeto do manifesto.");
     if (!ligarTunel) {
-      await tuneis.desligar(slug);
+      await soltarTunel(slug);
       return (await estado(slug))!;
     }
     const proc = supervisor.estado(slug).find((x) => x.nome === p.tunel!.processo);
     if (!proc || proc.estado === "desligado" || proc.estado === "erro") await supervisor.ligar(slug, p.tunel.processo);
-    const porta = supervisor.porta(slug, p.tunel.processo);
-    if (!porta) throw new ErroDaPonte(409, "sem_porta", `O processo ${p.tunel.processo} não tem porta: ligue o app antes.`);
-    await tuneis.ligar(slug, porta, p.tunel.dominio);
+    naInternet.add(slug);
+    await tuneis.ligar(PORTAO, ctx.config.portaArtefatos, dominioDoTunel());
+    emitir(slug);
     return (await estado(slug))!;
   }
 
@@ -224,7 +271,7 @@ export function criarServicoProjetos(ctx: Contexto, o: OpcoesDosProjetos = {}) {
     }
     const tunelAntes = projetos.get(slug)?.tunel;
     const { mudaram } = await configurar(slug, m.projeto);
-    if (JSON.stringify(tunelAntes) !== JSON.stringify(m.projeto.tunel)) await tuneis.desligar(slug);
+    if (JSON.stringify(tunelAntes) !== JSON.stringify(m.projeto.tunel)) await soltarTunel(slug);
     for (const nome of mudaram) await supervisor.reiniciar(slug, nome);
     if (m.projeto.ligar_sozinho) await supervisor.ligar(slug);
     return { reiniciados: mudaram, ligados: m.projeto.ligar_sozinho };
@@ -233,7 +280,7 @@ export function criarServicoProjetos(ctx: Contexto, o: OpcoesDosProjetos = {}) {
   /** Desliga e esquece (o app foi excluído). */
   async function remover(slug: string) {
     projetos.delete(slug);
-    await tuneis.remover(slug);
+    await soltarTunel(slug);
     await supervisor.remover(slug);
   }
 
@@ -265,38 +312,48 @@ export function criarServicoProjetos(ctx: Contexto, o: OpcoesDosProjetos = {}) {
     return ligados;
   }
 
-  /**
-   * As portas em que um app de projeto pode aparecer num iframe (a CSP do LifeOS, `frame-src`): a faixa das automáticas
-   * e as fixas dos manifestos de projeto do cofre, lidas agora. Nunca as da própria ponte.
-   */
-  function portasDosApps(): number[] {
-    const [de, ate] = ctx.config.faixaDosApps ?? [7740, 7799];
-    const portas = new Set<number>();
-    for (let p = de; p <= ate; p++) portas.add(p);
-    let nomes: string[] = [];
-    try {
-      nomes = readdirSync(join(ctx.config.pastaDoCofre, ".lifeos", "apps"));
-    } catch {
-      /* sem apps */
-    }
-    for (const slug of nomes) {
-      try {
-        const v = validarManifesto(lerYaml(readFileSync(join(ctx.config.pastaDoCofre, caminhoDoManifesto(slug)), "utf8")));
-        if (v.ok) for (const x of v.manifesto.projeto?.processos ?? []) if (typeof x.porta === "number") portas.add(x.porta);
-      } catch {
-        /* manifesto ilegível: não entra */
-      }
-    }
-    portas.delete(ctx.config.porta);
-    portas.delete(ctx.config.portaArtefatos);
-    return [...portas].sort((a, b) => a - b);
+  /** Para onde vai `/apps/<slug>/<segmento>…` no portão (`portao.ts`). */
+  async function rota(slug: string, segmento: string | null): Promise<RotaDoPortao> {
+    let p = supervisor.conhece(slug) ? projetos.get(slug) : undefined;
+    if (!p) p = (await lerManifesto(slug))?.projeto;
+    if (!p) return { tipo: "nenhum" };
+    const procs = supervisor.conhece(slug) ? supervisor.estado(slug) : supervisor.estadoSemConfigurar(slug, p.processos);
+    const peloNome = segmento ? procs.find((x) => x.nome === segmento) : undefined;
+    const alvo = peloNome ?? procs.find((x) => x.principal) ?? procs[0];
+    if (!alvo) return { tipo: "nenhum" };
+    return {
+      tipo: "processo",
+      nome: nomes.get(slug) ?? slug,
+      app: slug,
+      processo: alvo.nome,
+      principal: alvo.principal,
+      porta: alvo.porta,
+      estado: alvo.estado,
+      base: baseDoProcesso(slug, alvo),
+      peloNome: !!peloNome,
+      naInternet: !!p.tunel && p.tunel.processo === alvo.nome && naInternet.has(slug) && tuneis.estado(PORTAO).estado === "ligado",
+      erro: alvo.erro,
+    };
   }
+
+  /** O `Host` público do túnel único, quando ele está ligado. */
+  function hostDoTunel(): string | null {
+    const t = tuneis.estado(PORTAO);
+    if (t.estado !== "ligado" || !t.url) return null;
+    try {
+      return new URL(t.url).host;
+    } catch {
+      return null;
+    }
+  }
+
+  const portao: FonteDoPortao = { rota, hostDoTunel };
 
   async function fechar() {
     await Promise.all([tuneis.desligarTudo(), supervisor.desligarTudo()]);
   }
 
-  return { portasDosApps, estado, ligar, desligar, reiniciar, logs, tunel, aoRegistrar, remover, subir, fechar, sincronizar, supervisor, tuneis };
+  return { portao, estado, ligar, desligar, reiniciar, logs, tunel, aoRegistrar, remover, subir, fechar, sincronizar, supervisor, tuneis };
 }
 
 export type ServicoProjetos = ReturnType<typeof criarServicoProjetos>;

@@ -23,7 +23,19 @@ do protótipo (lido pelo `gh api`, nunca clonado), com as decisões abaixo valen
 
 ## 2. Peças e portas
 
-- Ponte: `ponte/src/`. Fastify em `127.0.0.1:7730` (`LIFEOS_PORTA`); artefatos isolados em `127.0.0.1:7731`.
+- Ponte: `ponte/src/`. Fastify em `127.0.0.1:7730` (`LIFEOS_PORTA`); artefatos isolados em `127.0.0.1:7731`
+  (`LIFEOS_PORTA_ARTEFATOS`), que é também o **portão dos apps de projeto** (`/apps/<slug>/`, proxy reverso HTTP e
+  WebSocket; [apps-projeto.md](apps-projeto.md)) e o alvo do túnel único do ngrok.
+- Apps de projeto: os processos ouvem em portas **internas** da faixa 7740–7799 (`LIFEOS_APPS_PORTAS`), só em
+  `127.0.0.1`. Ninguém usa essas portas direto: a tela, o widget, "Abrir em nova aba", o `app_ver` e o túnel passam
+  pelo portão.
+
+| Porta | O quê |
+|---|---|
+| 7730 | a ponte (o app, a API, o SSE) |
+| 7731 | os artefatos, as vistas dos apps de notas e o portão dos apps de projeto (`/apps/<slug>/…`) |
+| 7740–7799 | internas: um processo de app de projeto em cada (atrás do portão) |
+
 - **Portas de teste por frente** (nunca 7730, que é a do usuário; 8730, 8765 e 8791 são de outros serviços; nunca a
   faixa 7740–7799, que é a dos processos dos apps de projeto da ponte de verdade: as frentes que usavam 7740–7799 foram
   para 9340–9399 em 11/12/2026; os testes dos apps de projeto usam 8840–8869):

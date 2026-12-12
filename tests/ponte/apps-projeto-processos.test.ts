@@ -68,7 +68,7 @@ describe("apps de projeto: o supervisor", () => {
     expect(w.porta).toBeGreaterThanOrEqual(FAIXA[0]);
     expect(w.porta).toBeLessThanOrEqual(FAIXA[1]);
     expect(a.porta).not.toBe(w.porta);
-    expect(w.url).toBe(`http://127.0.0.1:${w.porta}/`);
+    expect(w.url).toBe(`http://127.0.0.1:${w.porta}/apps/teste/`);
     expect(w.pid).toEqual(expect.any(Number));
     const r = await pegar(w.url!);
     expect(r.corpo.env).toEqual({
@@ -78,6 +78,9 @@ describe("apps de projeto: o supervisor", () => {
       LIFEOS_COFRE: cofre,
       PORTA_WEB: String(w.porta),
       PORTA_API_X: String(a.porta),
+      LIFEOS_BASE: "/apps/teste/",
+      LIFEOS_BASE_WEB: "/apps/teste/",
+      LIFEOS_BASE_API_X: "/apps/teste/api-x/",
     });
     expect(variavelDaPorta("meu-worker")).toBe("PORTA_MEU_WORKER");
     // os logs: em memória (out e err) e no arquivo

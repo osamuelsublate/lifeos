@@ -1,13 +1,14 @@
 // O app de projeto (docs/apps-projeto.md): um app web de verdade que a ponte liga como processo (backend, front,
-// worker), cada um numa porta `127.0.0.1:77xx`. A tela do app é o próprio app web num iframe; aqui ficam a barra
+// worker), todos atrás do portão da ponte (`http://127.0.0.1:7731/apps/<slug>/`). A tela do app é o próprio app web num iframe; aqui ficam a barra
 // (o estado de cada processo, Ligar / Desligar / Reiniciar, Abrir em nova aba, Logs e Internet), a gaveta dos logs, o
 // painel do túnel (ngrok), o widget do Início e o ponto de estado da lista.
 //
 // O estado chega da ponte (`projeto` em `GET /api/apps*`, a resposta de cada botão e o SSE `app-projeto`) e fica em
 // `clientes/apps.js`; quem desenha ouve `muda` de `apps` com `op: 'projeto'`.
 //
-// O iframe roda noutra porta, então noutra origem: o app não vê o token nem os cookies do LifeOS. Só entra em iframe
-// um endereço `http://127.0.0.1:<porta>`; a URL do túnel só aparece se for `https://`.
+// O iframe vem do portão, na origem dos artefatos (outra origem que a do LifeOS): o app não vê o token nem os cookies
+// do LifeOS. Só entra em iframe um endereço `http://127.0.0.1:<porta>/apps/…`; a URL do túnel só aparece se for
+// `https://`. As portas internas dos processos não aparecem na tela.
 import { acaoNoProjeto, conferirProjeto, logsDoProjeto, projetoDe, tunelDoProjeto } from '../clientes/apps.js';
 
 export const SANDBOX = 'allow-scripts allow-same-origin allow-forms allow-popups allow-downloads allow-modals';
@@ -18,10 +19,10 @@ const POLL_LOGS = 1500;
 const atr = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const tema = () => (document.documentElement.dataset.tema === 'claro' ? 'claro' : 'escuro');
 
-/** Só um endereço do próprio computador entra no iframe. */
+/** Só um endereço do portão dos apps, no próprio computador, entra no iframe. */
 export function urlLocal(u) {
   if (typeof u !== 'string') return null;
-  try { const x = new URL(u); return x.protocol === 'http:' && x.hostname === '127.0.0.1' && x.port ? x.href : null; } catch { return null; }
+  try { const x = new URL(u); return x.protocol === 'http:' && x.hostname === '127.0.0.1' && x.port && x.pathname.startsWith('/apps/') ? x.href : null; } catch { return null; }
 }
 /** A URL pública do túnel: só `https://`. */
 export function urlPublica(u) {
@@ -68,7 +69,6 @@ const hora = (iso) => { const d = new Date(iso); return Number.isFinite(+d) ? d.
 const desdeTexto = (iso) => { const d = new Date(iso); if (!Number.isFinite(+d)) return ''; const h = d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }); return new Date().toDateString() === d.toDateString() ? `desde ${h}` : `desde ${d.toLocaleDateString('pt-BR', { day: 'numeric', month: 'short' })}, ${h}`; };
 function tituloDoProcesso(x) {
   const e = estadoDe(x), partes = [`${x.nome}: ${ESTADOS[e].nome.toLowerCase()}`];
-  if (x.porta) partes.push(`porta ${x.porta}`);
   if (e === 'ligado' && x.desde) partes.push(desdeTexto(x.desde));
   if (x.erro) partes.push(String(x.erro));
   return partes.join(' · ');
@@ -76,12 +76,12 @@ function tituloDoProcesso(x) {
 
 // ------------------------------------------------------------------ o tour
 export const REGIOES_DO_PROJETO = [
-  { sel: '[data-tour="app.projeto.estado"]', titulo: 'Os processos do app', tipo: ['A', 'C'], voce: 'Vê se o app está no ar: um ponto por processo (verde ligado, amarelo ligando, cinza desligado, vermelho com erro). Clique num processo para ligar, desligar ou reiniciar só ele, ou ver os logs dele.', claude: 'Nada sozinho: a ponte do LifeOS vigia os processos e religa um que cair.', como: 'cada processo roda com `bash -lc "<comando>"` na pasta do projeto, numa porta `127.0.0.1:77xx`; o estado chega pelo SSE `app-projeto`' },
+  { sel: '[data-tour="app.projeto.estado"]', titulo: 'Os processos do app', tipo: ['A', 'C'], voce: 'Vê se o app está no ar: um ponto por processo (verde ligado, amarelo ligando, cinza desligado, vermelho com erro). Clique num processo para ligar, desligar ou reiniciar só ele, ou ver os logs dele.', claude: 'Nada sozinho: a ponte do LifeOS vigia os processos e religa um que cair.', como: 'cada processo roda com `bash -lc "<comando>"` na pasta do projeto, atrás do portão `/apps/<slug>/` da ponte; o estado chega pelo SSE `app-projeto`' },
   { sel: '[data-tour="app.projeto.ligar"]', titulo: 'Ligar, desligar, reiniciar', tipo: ['A'], voce: 'Liga o app inteiro, desliga ou reinicia. Reiniciar ajuda quando o app travou ou depois de mudar uma configuração.', claude: 'Também liga e reinicia quando ajusta o app, para conferir o resultado.', como: '`POST /api/apps/<app>/projeto/ligar|desligar|reiniciar`' },
   { sel: '[data-tour="app.projeto.abrir"]', titulo: 'Abrir em nova aba', tipo: ['A'], voce: 'Abre o app sozinho numa aba do navegador, com a tela inteira.', claude: 'Nada.' },
   { sel: '[data-tour="app.projeto.logs"]', titulo: 'Logs', tipo: ['A'], voce: 'Abre a gaveta com o que os processos escrevem, ao vivo. Escolha um processo para ver só ele; as linhas de erro ficam em vermelho.', claude: 'Lê os mesmos logs quando você pede para consertar algo.', como: '`GET /api/apps/<app>/projeto/logs`: as últimas 2000 linhas de cada processo' },
-  { sel: '[data-tour="app.projeto.internet"]', titulo: 'Internet', tipo: ['A'], voce: 'Liga o túnel: um processo do app ganha um endereço público, para receber pedidos de fora (uma automação, um webhook). Copie o endereço com "Copiar". Sem o ngrok, o painel mostra como instalar e autenticar.', claude: 'Liga o túnel só quando você pede.', como: 'o ngrok (`ngrok http 127.0.0.1:<porta>`); a proteção do endereço é do app: uma chave no cabeçalho, no `.env` do projeto' },
-  { sel: '[data-tour="app.projeto.tela"]', titulo: 'A tela do app', tipo: ['A'], voce: 'Usa o app como ele é. Ele roda noutra porta, então não vê o seu token nem os cookies do LifeOS.', claude: 'Construiu este app com o terminal, na pasta do projeto; confere cada mudança pelo print e pelos logs.' },
+  { sel: '[data-tour="app.projeto.internet"]', titulo: 'Internet', tipo: ['A'], voce: 'Põe o app na internet: um processo dele ganha um endereço público (https://<domínio>/apps/<app>/…), para receber pedidos de fora (uma automação, um webhook). Copie o endereço com "Copiar". Sem o ngrok, o painel mostra como instalar e autenticar.', claude: 'Liga o túnel só quando você pede.', como: 'um túnel só do ngrok para o portão dos apps, compartilhado por todos; pela internet só passa o processo que o app declarou em `tunel`. A proteção do endereço é do app: uma chave no cabeçalho, no `.env` do projeto' },
+  { sel: '[data-tour="app.projeto.tela"]', titulo: 'A tela do app', tipo: ['A'], voce: 'Usa o app como ele é. Ele roda noutra origem (o portão dos apps), então não vê o seu token nem os cookies do LifeOS.', claude: 'Construiu este app com o terminal, na pasta do projeto; confere cada mudança pelo print e pelos logs.' },
 ];
 
 // ------------------------------------------------------------------ a página do app
@@ -128,7 +128,7 @@ export function montarProjeto(raiz, op) {
     const t = p.tunel || null, tl = t ? (t.estado || 'desligado') : null;
     $('.pj-estado').innerHTML = `
       <span class="pj-geral e-${g}" data-pj-geral="${g}">${ponto(g)}<b>${E.nome}</b></span>
-      <span class="pj-procs">${ps.map((x) => { const e = estadoDe(x); return `<button type="button" class="pj-proc e-${e}" id="pj-proc-${atr(x.nome)}" data-pj-proc="${atr(x.nome)}" data-estado="${e}" title="${atr(tituloDoProcesso(x))}" aria-haspopup="menu">${ponto(e)}<span>${esc(x.nome)}</span>${x.porta ? `<small>:${esc(String(x.porta))}</small>` : ''}</button>`; }).join('')}</span>`;
+      <span class="pj-procs">${ps.map((x) => { const e = estadoDe(x); return `<button type="button" class="pj-proc e-${e}" id="pj-proc-${atr(x.nome)}" data-pj-proc="${atr(x.nome)}" data-estado="${e}" title="${atr(tituloDoProcesso(x))}" aria-haspopup="menu">${ponto(e)}<span>${esc(x.nome)}</span></button>`; }).join('')}</span>`;
     const desligado = g === 'desligado' || (g === 'erro' && !ps.some((x) => ['ligado', 'ligando'].includes(estadoDe(x))));
     const esp = (a) => (pedindo === a ? ' aria-busy="true" disabled' : pedindo ? ' disabled' : '');
     const gira = (a, ic) => (pedindo === a ? svg('giro', 'st gira') : svg(ic));
@@ -237,7 +237,7 @@ export function montarProjeto(raiz, op) {
       el.innerHTML = `<div class="pj-net-corpo" data-pj-tunel="ligado"><span class="pj-net-ic e-ligado">${svg('globe')}</span><div>
         <h4>O ${nome} está na internet</h4>
         <div class="pj-url"><code data-pj-url>${esc(pub)}</code><button type="button" class="btn p" data-pj-copiar="${atr(pub)}">${svg('copy')}Copiar</button><a class="btn p nu" href="${atr(pub)}" target="_blank" rel="noopener noreferrer" title="Abrir o endereço público">${svg('external')}</a></div>
-        <p class="p suave">Os pedidos para este endereço chegam ao processo <code>${esc(t.processo || '')}</code>. Quem protege é o app: a chave no cabeçalho, guardada no <code>.env</code> do projeto.</p>
+        <p class="p suave">Os pedidos para este endereço chegam ao processo <code>${esc(t.processo || '')}</code>; o resto do app não fica visível pela internet. O túnel é um só para todos os apps (o mesmo domínio), cada um no seu caminho. Quem protege é o app: a chave no cabeçalho, guardada no <code>.env</code> do projeto.</p>
         <div class="pj-net-acoes"><button type="button" class="btn" data-pj="tunel-desligar"${pedindo ? ' disabled' : ''}>${pedindo === 'tunel' ? svg('giro', 'st gira') : svg('x')}Tirar da internet</button></div></div></div>`;
       return;
     }
@@ -249,7 +249,7 @@ export function montarProjeto(raiz, op) {
     el.innerHTML = `<div class="pj-net-corpo" data-pj-tunel="${e === 'erro' ? 'erro' : 'desligado'}"><span class="pj-net-ic${e === 'erro' ? ' e-erro' : ''}">${svg('globe')}</span><div>
       <h4>${e === 'erro' ? 'O túnel não abriu' : 'Pôr o app na internet'}</h4>
       ${e === 'erro' && t.erro ? `<p class="pj-erro-msg">${esc(String(t.erro))}</p>` : ''}
-      <p class="suave">O processo <code>${esc(t.processo || '')}</code> ganha um endereço público do ngrok, para receber pedidos de fora (uma automação, um webhook). Fica no ar até você tirar ou a ponte reiniciar.</p>
+      <p class="suave">O processo <code>${esc(t.processo || '')}</code> ganha um endereço público no túnel do LifeOS (<code>https://&lt;domínio&gt;/apps/${esc(slug)}/…</code>), para receber pedidos de fora (uma automação, um webhook). Fica no ar até você tirar ou a ponte reiniciar.</p>
       <div class="pj-net-acoes"><button type="button" class="btn pri" data-pj="tunel-ligar"${pedindo ? ' disabled' : ''}>${pedindo === 'tunel' ? svg('giro', 'st gira') : svg('globe')}${e === 'erro' ? 'Tentar de novo' : 'Ligar o túnel'}</button></div></div></div>`;
   }
 
@@ -346,7 +346,7 @@ export function montarProjeto(raiz, op) {
     const x = processos(p).find((y) => y.nome === botao.dataset.pjProc); if (!x) return;
     const e = estadoDe(x), u = urlLocal(x.url);
     const menu = app.menu(botao, `<h4>${ponto(e)} ${esc(x.nome)}${x.principal ? ' <span class="rotulo">a tela</span>' : ''}</h4>
-      <p class="pj-menu-info p suave">${esc(ESTADOS[e].nome)}${x.porta ? ` · porta ${esc(String(x.porta))}` : ''}${e === 'ligado' && x.desde ? ` · ${esc(desdeTexto(x.desde))}` : ''}${x.pid ? ` · pid ${esc(String(x.pid))}` : ''}</p>
+      <p class="pj-menu-info p suave">${esc(ESTADOS[e].nome)}${e === 'ligado' && x.desde ? ` · ${esc(desdeTexto(x.desde))}` : ''}${x.pid ? ` · pid ${esc(String(x.pid))}` : ''}</p>
       ${x.erro ? `<p class="pj-menu-info pj-erro-msg p">${esc(String(x.erro))}</p>` : ''}
       ${e === 'desligado' || e === 'erro' ? `<button data-pj-m="ligar">${svg('play')}Ligar ${esc(x.nome)}</button>` : `<button data-pj-m="desligar">${svg('pausa')}Desligar ${esc(x.nome)}</button>`}
       ${e !== 'desligado' ? `<button data-pj-m="reiniciar">${svg('refresh')}Reiniciar ${esc(x.nome)}</button>` : ''}
@@ -428,7 +428,7 @@ export function widgetDeProjeto(a) {
     el.innerHTML = `<div class="wd-pj" data-pj-widget="${g}">
       <div class="wd-pj-estado e-${g}">${ponto(g)}<b>${E.nome}</b>${tun ? `<span class="wd-pj-net" title="Na internet: ${atr(tun)}">${svg('globe')}na internet</span>` : ''}</div>
       ${ctx.t === 'p' ? '' : `<p class="p suave wd-pj-desc">${esc(a.desc || '')}</p>`}
-      ${ctx.h >= 3 && ps.length ? `<ul class="wd-pj-procs">${ps.slice(0, ctx.h >= 4 ? 6 : 3).map((x) => `<li title="${atr(tituloDoProcesso(x))}">${ponto(estadoDe(x))}<span>${esc(x.nome)}</span>${x.porta ? `<small>:${esc(String(x.porta))}</small>` : ''}</li>`).join('')}</ul>` : ''}
+      ${ctx.h >= 3 && ps.length ? `<ul class="wd-pj-procs">${ps.slice(0, ctx.h >= 4 ? 6 : 3).map((x) => `<li title="${atr(tituloDoProcesso(x))}">${ponto(estadoDe(x))}<span>${esc(x.nome)}</span></li>`).join('')}</ul>` : ''}
       <div class="wd-pj-acoes">
         <a class="btn p pri" href="#/apps/${atr(a.id)}">${svg('apps')}Abrir</a>
         ${g === 'desligado' || (g === 'erro' && !ps.some((x) => ['ligado', 'ligando'].includes(estadoDe(x)))) ? `<button type="button" class="btn p" data-pj-w="ligar">${svg('play')}Ligar</button>`

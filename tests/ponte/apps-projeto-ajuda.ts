@@ -1,4 +1,5 @@
 import { mkdirSync, writeFileSync } from "node:fs";
+import { request, type IncomingHttpHeaders } from "node:http";
 import { join } from "node:path";
 
 /**
@@ -7,15 +8,21 @@ import { join } from "node:path";
  * 8765, 8791 nem 5173).
  */
 
-/** O servidor do app: responde o ambiente em JSON; `/morrer` sai com 1; `/saude` responde `SAUDE` (padrão 200). */
+/**
+ * O servidor do app: responde o ambiente em JSON; `/morrer` sai com 1; `/saude` responde `SAUDE` (padrão 200). Como um
+ * app de verdade montado sob o prefixo do portão, tira o `LIFEOS_BASE` do começo do caminho (e responde também sem ele).
+ */
 export const SERVIDOR = `
 const http = require("node:http");
 const status = Number(process.env.SAUDE || 200);
+const base = (process.env.LIFEOS_BASE || "/").replace(/\\/$/, "");
 const s = http.createServer((req, res) => {
+  const bruto = req.url;
+  if (base && (req.url === base || req.url.startsWith(base + "/"))) req.url = req.url.slice(base.length) || "/";
   if (req.url === "/morrer") { res.end("tchau"); setTimeout(() => process.exit(1), 10); return; }
   if (req.url === "/saude") { res.statusCode = status; res.end("ok"); return; }
   res.setHeader("content-type", "application/json");
-  res.end(JSON.stringify({ url: req.url, env: Object.fromEntries(Object.entries(process.env).filter(([k]) => /^(PORT|HOST|LIFEOS_APP|LIFEOS_COFRE|PORTA_.*)$/.test(k))) }));
+  res.end(JSON.stringify({ url: req.url, bruto, host: req.headers.host, encaminhado: req.headers["x-forwarded-host"] || null, env: Object.fromEntries(Object.entries(process.env).filter(([k]) => /^(PORT|HOST|LIFEOS_APP|LIFEOS_COFRE|LIFEOS_BASE.*|LIFEOS_URL|PORTA_.*)$/.test(k))) }));
 });
 s.listen(Number(process.env.PORT), process.env.HOST, () => { console.log("ouvindo na " + process.env.PORT); console.error("um aviso no stderr"); });
 process.on("SIGTERM", () => process.exit(0));
@@ -97,4 +104,18 @@ export function vivo(pid: number): boolean {
   } catch {
     return false;
   }
+}
+
+/** Um pedido HTTP cru (o `fetch` não deixa trocar o `Host`): para simular o túnel e o DNS rebinding no portão. */
+export function pedirCru(url: string, cabecalhos: Record<string, string> = {}, op: { metodo?: string; corpo?: Buffer | string } = {}): Promise<{ status: number; corpo: string; cab: IncomingHttpHeaders }> {
+  const u = new URL(url);
+  return new Promise((ok, falha) => {
+    const r = request({ host: u.hostname, port: u.port, path: u.pathname + u.search, method: op.metodo ?? "GET", headers: cabecalhos }, (res) => {
+      const partes: Buffer[] = [];
+      res.on("data", (c: Buffer) => partes.push(c));
+      res.on("end", () => ok({ status: res.statusCode ?? 0, corpo: Buffer.concat(partes).toString("utf8"), cab: res.headers }));
+    });
+    r.on("error", falha);
+    r.end(op.corpo);
+  });
 }

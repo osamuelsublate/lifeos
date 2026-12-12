@@ -33,7 +33,7 @@ import { talvez, type ServicoTarefas } from "./servicos.ts";
 import { caminhoDaTela, claudeMdDoAjuste, gravarNoCofre, motivoDoHtmlDaTela } from "../../apps/vista.ts";
 import { verApp, verProjeto } from "../../apps/ver.ts";
 import { motivosDoProjeto, type ServicoProjetos } from "../../apps/projetos.ts";
-import type { LinhaDeLog } from "../../apps/processos.ts";
+import { baseDoProcesso, type LinhaDeLog } from "../../apps/processos.ts";
 import { homedir } from "node:os";
 import { mesesDasConsultas, montarEspelho, paginasQueFaltam, respostasDaTranscricao, transcricaoDaSessao, type ArquivoDoMes } from "../../integracoes/espelho-agenda.ts";
 import { real as realDoCofre } from "./trava.ts";
@@ -352,7 +352,9 @@ export function criarFerramentas(d: DependenciasDasFerramentas): SdkMcpToolDefin
               `O processo principal (${principal?.nome ?? "?"}) não está ligado (${principal?.estado ?? "?"}${principal?.erro ? `: ${principal.erro}` : ""}). Ligue com mcp__lifeos__app_projeto (acao: ligar) e veja os logs (acao: logs).`,
             );
           }
-          const url = `http://127.0.0.1:${principal.porta}${a.caminho ?? principal.caminho}`;
+          // pelo portão (o mesmo endereço que a pessoa abre): `caminho` é relativo ao prefixo do app
+          const noPortao = principal.url ?? `${d.origemDosArtefatos ?? "http://127.0.0.1:7731"}${baseDoProcesso(a.slug, principal)}`;
+          const url = a.caminho ? `${new URL(noPortao).origin}${baseDoProcesso(a.slug, principal).replace(/\/$/, "")}${a.caminho.startsWith("/") ? "" : "/"}${a.caminho}` : noPortao;
           return await verProjeto({ url, nome: a.slug, ...(d.navegador ? { carregar: d.navegador } : {}) });
         }
         return await verApp({ origem: d.origemDosArtefatos, raiz: d.raiz, slug: a.slug, tela: a.tela as "vista" | "widget", ...(a.tema ? { tema: a.tema } : {}), ...(d.navegador ? { carregar: d.navegador } : {}) });
@@ -396,7 +398,7 @@ export function criarFerramentas(d: DependenciasDasFerramentas): SdkMcpToolDefin
   // o túnel: põe um processo do app na internet (NUNCA_LIVRES: numa rotina, para em Aprovações)
   const appTunel = tool(
     "app_tunel",
-    "Liga ou desliga o túnel do ngrok de um app de projeto (o processo de tunel.processo no manifesto) e devolve a URL pública. O endpoint exposto precisa da proteção do próprio app (uma chave no cabeçalho, guardada no .env do projeto). Sem o ngrok instalado e autenticado, diz como a pessoa faz.",
+    "Põe na internet (ou tira) o processo de tunel.processo de um app de projeto, pelo túnel único do ngrok que aponta para o portão dos apps, e devolve a URL pública (https://<dominio>/apps/<slug>/…). Pela internet só passa o processo declarado em tunel. O endpoint exposto precisa da proteção do próprio app (uma chave no cabeçalho, guardada no .env do projeto). Sem o ngrok instalado e autenticado, diz como a pessoa faz.",
     {
       slug: z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, "slug: só minúsculas, números e hífens"),
       ligar: z.boolean(),
@@ -407,7 +409,7 @@ export function criarFerramentas(d: DependenciasDasFerramentas): SdkMcpToolDefin
         if (!projetos) return semServico("projetos");
         const e = await projetos.tunel(a.slug, a.ligar);
         const t = e.tunel!;
-        if (!a.ligar) return ok(`Túnel de ${a.slug} desligado.`);
+        if (!a.ligar) return ok(`${a.slug} saiu da internet (túnel desligado para este app).`);
         if (t.estado === "ligado") return ok(`Túnel ligado: ${t.url} → processo ${t.processo}. Proteja o endpoint com a chave do app (cabeçalho), e diga a URL na entrega.`);
         return falha(`O túnel não ligou (${t.estado}): ${t.erro ?? "sem motivo"}`);
       }),
@@ -721,7 +723,7 @@ export const PRAZO_DA_FERRAMENTA_MS = 45_000;
 export function resumoDoProjeto(e: NonNullable<Awaited<ReturnType<ServicoProjetos["estado"]>>>): string {
   const linhas = [`Pasta: ${e.pasta}`];
   for (const p of e.processos) {
-    linhas.push(`- ${p.nome}${p.principal ? " (principal)" : ""}: ${p.estado}${p.porta ? `, porta ${p.porta}` : ""}${p.url ? `, ${p.url}` : ""}${p.erro ? ` — ${p.erro}` : ""}`);
+    linhas.push(`- ${p.nome}${p.principal ? " (principal)" : ""}: ${p.estado}${p.url ? `, ${p.url}` : ""}${p.porta ? ` (porta interna ${p.porta})` : ""}${p.erro ? ` — ${p.erro}` : ""}`);
   }
   if (e.tunel) linhas.push(`Túnel (${e.tunel.processo}): ${e.tunel.estado}${e.tunel.url ? `, ${e.tunel.url}` : ""}${e.tunel.erro ? ` — ${e.tunel.erro}` : ""}`);
   return linhas.join("\n");
