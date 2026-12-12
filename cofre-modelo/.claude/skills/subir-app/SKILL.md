@@ -73,8 +73,8 @@ Para trazer um projeto de outra pasta (ex.: um app em Python com FastAPI, uma te
 
 1. **Escolha o slug** (minúsculas, números e hífens, do nome do projeto) e confira que `<pasta dos apps>/<slug>/` não
    existe e que nenhum app da lista de Apps usa o slug (um app plugin com o slug de um app que já existe fica de fora
-   da lista, como inválido). Se existe, pergunte outro nome; se é a versão nova de um app antigo que vai sair (o
-   mesmo nome), siga "Trocar um app antigo pelo novo, com o mesmo slug", abaixo.
+   da lista, como inválido). Se existe, pergunte outro nome (ou, se é a versão nova do mesmo app, suba como
+   `<slug>-novo`, confira e só então a pessoa desliga e tira o antigo).
 2. **Copie** para `<pasta dos apps>/<slug>/`, sem o que se refaz, é dado ou é segredo. Antes, veja o tamanho das
    pastas da origem (`du -sh <origem>/* <origem>/*/*`): banco, vídeos, uploads e logs não vêm na cópia (ficam para
    "Trazer os dados"), mesmo quando o nome da pasta não está na lista abaixo (ex.: `storage/`, `data/`, `media/`).
@@ -147,23 +147,15 @@ que você escreve nessa pasta, e só nela vazia: se `dados/app.db` já existe, p
 4. Suba (o LifeOS aplica as migrações do app por cima, uma vez cada: escreva-as com `IF NOT EXISTS`) e confira na
    tela e com `mcp__lifeos__app_consultar` que os registros estão lá.
 
-### Trocar um app antigo pelo novo, com o mesmo slug
+### Um app de notas antigo (o jeito de antes da onda 6.2)
 
-Quando o projeto já roda no LifeOS do jeito antigo (um app de projeto, com processos soltos) com o slug que o novo
-vai usar, troque sem a pessoa ficar sem o app:
-
-1. Suba o novo como `<slug>-novo` (a pasta e o `slug` do contrato), com uma cópia dos dados, e confira tudo (a tela
-   pelo portão, a contagem, a rota pública com a chave).
-2. Tire o antigo da lista pela lixeira (`mcp__lifeos__lixeira`, `tipo: app`): os processos dele param, o manifesto
-   vai para a lixeira (dá para restaurar em Memória › Lixeira) e o portão esquece o antigo; a pasta de código dele
-   fica. Mover o manifesto à mão não basta: a ponte continua levando `/apps/<slug>/` ao antigo, desligado, até
-   reler (`mcp__lifeos__app_projeto`, `acao: estado`, que vê que o manifesto saiu e o esquece). Desligue o
-   `<slug>-novo`.
-3. Renomeie a pasta para `<slug>` e troque o `slug` no contrato; construa a tela de novo com
-   `LIFEOS_BASE=/apps/<slug>/`; traga os dados de novo, agora do original parado, para a pasta do slug final
-   (`~/.local/share/lifeos/apps/<slug>/`), conferindo a contagem.
-4. Suba e confira. A chave pública é por slug: o app final tem a dele (a pessoa copia em Internet). A pasta de dados
-   do `<slug>-novo` fica como estava, para a pessoa decidir.
+O LifeOS não abre mais app de notas (`.lifeos/apps/<slug>/app.yaml` com blocos sobre uma pasta do cofre) nem app de
+projeto (processos soltos). Se a pessoa tem um app de notas antigo, ele vira app plugin pelo conversor, que roda no
+repositório do LifeOS (não é ferramenta sua): `npm run converter-app -w ponte -- <slug>`. Ele gera
+`~/lifeos-apps/<slug>/` a partir do modelo React, com uma tabela no banco do app (as colunas saem das propriedades das
+notas) e uma linha por nota; as notas ficam no cofre como estão, e o manifesto antigo vai para `~/lifeos-backups/`.
+Depois disso o app é um app plugin como qualquer outro: suba por esta skill (siga os passos abaixo) e confira com
+`mcp__lifeos__app_consultar` que a contagem de linhas bate com a de notas.
 
 ## Passos
 

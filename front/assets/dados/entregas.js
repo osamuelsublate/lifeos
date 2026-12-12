@@ -34,12 +34,12 @@ const E = {
   '/check-financas': () => ({
     tipo: 'relatorio', titulo: 'Fechamento da semana 48: dentro do orçamento', resumo: 'R$ 1.214 na semana; Restaurantes foi o que mais caiu',
     md: `## A semana em números\n| Categoria | Gasto | Contra a média |\n|---|---|---|\n| Mercado | R$ 412 | igual |\n| Restaurantes | R$ 186 | −31% |\n| Transporte | R$ 143 | +8% |\n| Lazer | R$ 220 | +12% |\n| Outros | R$ 253 | igual |\n\n**Total: R$ 1.214.** No mês você está em 62% do orçamento, com 83% do mês passado.\n\n## Para decidir\n- 4 lançamentos ficaram sem categoria: sugeri uma para cada em Finanças.\n- A reserva de Lisboa recebeu R$ 600 e chegou a 58% da meta.`,
-    onde: [['Abrir Finanças', 'apps/financas'], ['financas/2026-11.md', 'memoria/financas/2026-11.md']],
+    onde: [['Abrir as notas de Finanças', 'memoria/financas'], ['financas/2026-11.md', 'memoria/financas/2026-11.md']],
   }),
   '/pagar-contas': () => ({
     tipo: 'achado', titulo: 'Boleto do condomínio conferido: R$ 742,00', resumo: 'Igual a outubro, vence dia 30; a internet já estava paga',
     md: `## O que encontrei\n| Conta | Valor | Vence | Situação |\n|---|---|---|---|\n| Condomínio Ed. Aurora | R$ 742,00 | 30/11 | pronto para pagar |\n| Internet | R$ 119,90 | 20/11 | paga em 18/11 |\n\nO valor do condomínio é igual ao de outubro, sem taxa extra.\n\n## O que eu faria\nPagar em 27/11, da conta corrente ····4821. **Pagar sempre passa pelo seu ok.**`,
-    onde: [['Abrir Finanças', 'apps/financas']],
+    onde: [['Abrir as notas de Finanças', 'memoria/financas']],
   }),
   '/agendar': () => ({
     tipo: 'achado', titulo: 'Achei horário para o dentista: terça, 1 dez, 10:00', resumo: 'Dra. Helena, Clínica Sorriso; quinta 09:30 fica de reserva',
@@ -79,10 +79,10 @@ const E = {
   '/treino': () => ({
     tipo: 'plano', titulo: 'Plano de treino ajustado', resumo: 'Volume de hoje reduzido; cargas iguais',
     md: `## O que mudou\n- **Hoje (Força C)**: uma série a menos no agachamento e no terra. Cargas iguais.\n- **Sábado**: corrida longa mantida em 10 km.\n\n## Por quê\nVocê dormiu 5 h 40 na quarta e 6 h 05 na terça. A meta é 7 h 30.`,
-    onde: [['Abrir o Treino', 'apps/treino']],
+    onde: [['Abrir as notas do Treino', 'memoria/treino']],
   }),
 };
-const CRIADO = { '/criar-skill': ['Skill nova pronta', 'skills'], '/criar-rotina': ['Rotina nova pronta', 'rotinas'], '/criar-app': ['App novo pronto', 'apps'] };
+const CRIADO = { '/criar-skill': ['Skill nova pronta', 'skills'], '/criar-rotina': ['Rotina nova pronta', 'rotinas'] };
 
 // pedido livre, sem skill: uma resposta de exemplo coerente com o que foi pedido
 function avulso(r) {
@@ -100,7 +100,7 @@ function problema(r) {
   const e = r.etapas.find((x) => x.estado === 'erro');
   if (r.fluxo === '/check-financas') return { tipo: 'problema', titulo: 'O fechamento financeiro não saiu', resumo: 'O Banco desconectou: o token expirou',
     md: `## O que aconteceu\nNão consegui ler o extrato: a conexão com o **Banco** expirou. Sem o extrato não dá para fechar a semana, então não escrevi nada pela metade.\n\n## O que fazer\n1. Reconecte o Banco em Configurações.\n2. Rode o fechamento de novo (botão ao lado). Leva menos de um minuto.\n\nOs números de Finanças vão até 25 de novembro.`,
-    onde: [['Reconectar o Banco', 'config/conectores'], ['Abrir Finanças', 'apps/financas']] };
+    onde: [['Reconectar o Banco', 'config/conectores'], ['Abrir as notas de Finanças', 'memoria/financas']] };
   return { tipo: 'problema', titulo: `Não consegui terminar: ${r.titulo}`, resumo: `Parou em “${e?.nome || 'uma etapa'}”`,
     md: `## O que aconteceu\nO trabalho parou em **${e?.nome || 'uma etapa'}**. Nada foi feito fora do LifeOS.\n\n## O que fazer\nTente de novo. Se repetir, os registros da execução mostram o motivo.`, onde: [] };
 }

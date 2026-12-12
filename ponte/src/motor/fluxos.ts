@@ -2,7 +2,7 @@
 // São as etapas (o pipeline) de cada skill ou rotina no MotorSimulado: `dur` em segundos simulados (um tique cada),
 // `deps` desenha o grafo, `log` são as linhas dos registros, `aprova` para e espera o seu ok antes de agir fora do
 // LifeOS, `falha` faz a etapa dar erro, e `revisar` (no fluxo) faz a etapa `aprova` parar até num pedido seu.
-// O que é só da ponte (a ferramenta de cada etapa `aprova`, a pergunta de /criar-app) fica em FERRAMENTAS e PERGUNTAS.
+// O que é só da ponte (a ferramenta de cada etapa `aprova`, a pergunta do /spec-plan) fica em FERRAMENTAS e PERGUNTAS.
 
 export interface EtapaDoFluxo {
   id: string;
@@ -148,12 +148,12 @@ export const FLUXOS: Record<string, Fluxo> = {
   { id: 'aprova', nome: 'Aguardar você', dur: 0, deps: ['retrato'], aprova: 'Publicar por link', log: ['parado: compartilhar sempre exige aprovação'] },
   { id: 'publica', nome: 'Publicar o link', dur: 2, deps: ['aprova'], log: ['link só de leitura criado', 'você pode revogar quando quiser'] },
 ] },
-  // ---- só da ponte: um fluxo que pergunta (a entrevista do "Novo app", §6.7), para o simulado exercitar as perguntas
-  '/criar-app': { modelo: 'Opus', esforco: 'alto', custo: 0.18, etapas: [
-    e('ctx', 'Ler contexto', 2, [], ['$ claude -p "/criar-app …" --model opus', 'apps/ · os manifestos existentes']),
-    e('pergunta', 'Aguardar você', 0, ['ctx'], ['uma pergunta antes de montar o app']),
-    e('monta', 'Montar o app', 4, ['pergunta'], ['manifesto e telas a partir das suas respostas']),
-    e('escreve', 'Registrar o app', 2, ['monta'], ['+ apps/novo-app/manifesto.yaml']),
+  // ---- só da ponte: um fluxo que pergunta (a entrevista do "Novo app", o /spec-plan), para o simulado exercitar as perguntas
+  '/spec-plan': { modelo: 'Opus', esforco: 'alto', custo: 0.18, etapas: [
+    e('ctx', 'Ler contexto', 2, [], ['$ claude -p "/spec-plan …" --model opus', '~/lifeos-apps/ · os apps que já existem']),
+    e('pergunta', 'Aguardar você', 0, ['ctx'], ['uma pergunta antes de escrever a especificação']),
+    e('monta', 'Escrever a especificação', 4, ['pergunta'], ['spec/ a partir das suas respostas']),
+    e('escreve', 'Escrever o plano', 2, ['monta'], ['+ plan/indice.md']),
   ] },
 };
 
@@ -190,7 +190,7 @@ export const RASCUNHOS: Record<string, Record<string, string>> = {
 
 /** As perguntas que o simulado faz numa etapa (no formato do AskUserQuestion do SDK). */
 export const PERGUNTAS: Record<string, Record<string, unknown>> = {
-  '/criar-app': {
+  '/spec-plan': {
     questions: [
       {
         question: 'Para que você quer o app?',

@@ -2,10 +2,9 @@ import { request, type IncomingHttpHeaders, type IncomingMessage, type ServerRes
 import { connect } from "node:net";
 import type { Duplex } from "node:stream";
 import { HOST } from "../nucleo/config.ts";
-import type { EstadoDoProcesso } from "./processos.ts";
 
 /**
- * O portão dos apps (docs/apps-projeto.md, "O portão"; os apps plugin, docs/reestruturacao/spec.md §3.3): um proxy reverso só, na origem dos artefatos
+ * O portão dos apps plugin (docs/08-apps.md; docs/reestruturacao/spec.md §3.3): um proxy reverso só, na origem dos artefatos
  * (`127.0.0.1:<portaArtefatos>`, 7731), em `/apps/<slug>/…`. Nenhum app fica na origem do LifeOS (7730): lá o
  * `index.html` tem o token e a API inteira responde.
  *
@@ -13,8 +12,6 @@ import type { EstadoDoProcesso } from "./processos.ts";
  *   publicou em `127.0.0.1` (só os que declararam `rota` no contrato publicam); `/apps/<slug>/…` (o resto, incluindo
  *   `/apps/<slug>/api/`) → o serviço principal (`app`, a tela e o servidor). O segmento com o nome de um serviço sem
  *   rota (banco, fila, worker) dá 404: ele nunca recebe pedido de fora da rede do app.
- * - `/apps/<slug>/<nome>/…` → o processo `<nome>` (quando o app tem um processo com esse nome);
- *   `/apps/<slug>/…` (o resto) → o processo principal. `/apps/<slug>/<principal>/x` vira `/apps/<slug>/x`.
  * - O prefixo é **repassado**: o processo recebe o caminho inteiro (`/apps/<slug>/x`) e monta as rotas e os assets
  *   embaixo de `LIFEOS_BASE` (o Vite com `base`, o Express montado no prefixo). `Host` vai como `127.0.0.1:<porta>`
  *   (servidores de desenvolvimento recusam outro), com `X-Forwarded-Host`, `X-Forwarded-Proto`, `X-Forwarded-For` e
@@ -22,7 +19,7 @@ import type { EstadoDoProcesso } from "./processos.ts";
  * - HTTP com o corpo e a resposta em fluxo (upload grande, SSE, download), e WebSocket (`upgrade`: o HMR do Vite).
  * - Pela internet (o túnel único do ngrok aponta para esta origem inteira; onda 3.3): só o `Host` do túnel (outro `Host`
  *   que não é o local dá 421), e só o que a fonte marcar `naInternet`: as `rotas.publicas` dos apps plugin com a
- *   internet ligada e os processos que o manifesto de um app de projeto declarou em `tunel`, com o túnel do app ligado.
+ *   internet ligada.
  *   O resto dá 404.
  * - App que não existe → 404; desligado, ligando ou com erro → 503 com uma página que diz o que fazer; o processo não
  *   respondeu → 502.
@@ -30,25 +27,12 @@ import type { EstadoDoProcesso } from "./processos.ts";
 
 export const PREFIXO_DOS_APPS = "/apps/";
 
-/** Para onde vai um pedido do portão, segundo o serviço de projetos. */
+/** O estado de um app plugin (o do serviço que o portão chama). */
+export type EstadoDoProcesso = "desligado" | "ligando" | "ligado" | "erro";
+
+/** Para onde vai um pedido do portão, segundo os apps plugin. */
 export type RotaDoPortao =
   | { tipo: "nenhum" }
-  | {
-      tipo: "processo";
-      nome: string;
-      app: string;
-      processo: string;
-      principal: boolean;
-      porta: number | null;
-      estado: EstadoDoProcesso;
-      /** O prefixo do processo (`/apps/<slug>/` ou `/apps/<slug>/<nome>/`). */
-      base: string;
-      /** O primeiro segmento depois do slug era o nome do processo (e já faz parte do prefixo). */
-      peloNome: boolean;
-      /** Este processo pode ser alcançado pela internet agora (declarou `tunel` e o túnel do app está ligado). */
-      naInternet: boolean;
-      erro: string | null;
-    }
   | {
       /** Um app plugin (docs/reestruturacao/spec.md §3.3): a porta que o container publicou em `127.0.0.1`. */
       tipo: "container";
@@ -75,7 +59,7 @@ export interface FonteDoPortao {
 }
 
 /**
- * Junta várias fontes (os apps plugin e os apps de projeto): a primeira que conhece o slug decide; o `Host` do túnel é
+ * Junta várias fontes: a primeira que conhece o slug decide; o `Host` do túnel é
  * o da primeira que tem um.
  */
 export function juntarFontes(...fontes: Array<FonteDoPortao | undefined>): FonteDoPortao | undefined {
@@ -216,7 +200,7 @@ export async function tratarNoPortao(req: IncomingMessage, res: ServerResponse, 
   req.pipe(ida);
 }
 
-/** Trata um `upgrade` (WebSocket) em `/apps/…`: liga o socket do navegador ao do processo, byte a byte. */
+/** Trata um `upgrade` (WebSocket) em `/apps/…`: liga o socket do navegador ao do app, byte a byte. */
 export async function upgradeNoPortao(req: IncomingMessage, socket: Duplex, cabeca: Buffer, o: OpcoesDoPortao): Promise<void> {
   socket.on("error", () => socket.destroy());
   let d: Decisao;

@@ -314,7 +314,7 @@ export function artefatosDoCofre(ctx) {
         <button data-m="editar">${svg('pencil')}Editar a nota companheira<kbd>Ctrl E</kbd></button><a href="#/memoria/historico/${atr(a.nota)}">${svg('clock')}Histórico</a><a href="#/memoria/artefatos">${svg('board')}A galeria</a>`);
       m?.addEventListener('click', (ev) => { const b = ev.target.closest('[data-m]'); if (!b) return;
         if (b.dataset.m === 'incorporar') escolherNota(app, 'Incorporar em qual nota?', (c) => { if (incorporar(a, c)) { app.toast(`Incorporado em <a href="#/memoria/${atr(c)}">${esc(curto(c))}</a>: o artefato aparece dentro da nota.`); redesenhar.tudo(); } else app.toast('Essa nota já mostra este artefato.'); }, (n) => !n.c.startsWith('artefatos/') && !n.c.endsWith('CLAUDE.md'));
-        else if (b.dataset.m === 'app') import('./apps.js').then((mod) => mod.novoApp(app, pedidoDeApp(a)));
+        else if (b.dataset.m === 'app') import('./apps-novos.js').then((mod) => mod.novoAppPeloChat(app, pedidoDeApp(a))); // a entrevista do /spec-plan, a partir do artefato
         else if (b.dataset.m === 'fixar') { app.toast(fixar(a) ? 'Fixado no topo da galeria.' : 'Saiu dos fixados.'); }
         else if (b.dataset.m === 'widget') alternarWidget(a).then((fica) => app.toast(fica ? 'Virou widget no <a href="#/">Início</a>: ele aparece rodando lá.' : 'Saiu do Início.'));
         else ctx.editar(); });

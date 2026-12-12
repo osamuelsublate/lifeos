@@ -1,7 +1,7 @@
 # O cofre
 
 O cofre é uma pasta comum de Markdown com git (padrão `~/lifeos`). É a memória e a **fonte da verdade do conteúdo**:
-notas, diário, entregas, artefatos, apps, skills, rotinas e regras. A pessoa e o Claude leem
+notas, diário, entregas, artefatos, skills, rotinas e regras (os apps moram fora, em `~/lifeos-apps/`). A pessoa e o Claude leem
 e editam os mesmos arquivos; o app é a vista. O cofre sobrevive ao app: dá para abrir no Obsidian, num editor ou no
 terminal.
 
@@ -29,7 +29,6 @@ sobrescrever nada; numa pasta que já tem notas, acrescenta só o que falta (`CL
 ├── .mcp.json                     conectores extras seus (o servidor "lifeos" não mora aqui: é da ponte)
 ├── .lifeos/
 │   ├── rotinas/<id>.yaml         uma rotina por arquivo
-│   ├── apps/<slug>/app.yaml      o manifesto de cada app
 │   ├── config.json               Configurações que viajam com o cofre (geral, notificações, modelos, uso)
 │   ├── preferencias.json         preferências da tela (favoritos, arranjo do Início, widgets, silêncio…)
 │   └── versao                    a versão do formato do cofre
@@ -55,7 +54,7 @@ A Memória mostra o cofre em três gavetas (`docs/07-memoria.md` §4.3):
 |---|---|---|
 | **Notas** | As suas: `entrada/`, `ideias/`, `leituras/`, `pessoas/`, `casa/`, `trabalho/`, `viagens/` e qualquer pasta que você criar. | Você. O Claude **propõe** (destino de uma captura, uma ligação, uma nota nova) por `mcp__lifeos__propor`, e a proposta espera o seu aceite na Triagem. |
 | **Artefatos** | `artefatos/<slug>/`: a nota companheira e as versões em HTML. O único objeto que pode sair do LifeOS. | As skills `/artefato` e `/ajustar-artefato`; publicar é da ponte, depois da revisão. |
-| **Registros** | O dado dos apps: `agenda/`, `diario/`, `email/`, `entregas/`, `habitos/`, `foco/`, `tarefas/`, `hoje/`, `financas/`, `treino/` e as pastas dos apps que você criar. | A tela (tipo A) e a skill dona, escrita no `CLAUDE.md` da pasta. Na Memória, essas notas abrem só para leitura. |
+| **Registros** | O dado dos apps: `agenda/`, `diario/`, `email/`, `entregas/`, `habitos/`, `foco/`, `tarefas/`, `hoje/`, `financas/` e `treino/`. | A tela (tipo A) e a skill dona, escrita no `CLAUDE.md` da pasta. Na Memória, essas notas abrem só para leitura. |
 
 `entrada/` e `ideias/` são pastas fixas: a API não as move, renomeia nem exclui.
 
@@ -82,8 +81,8 @@ Todos os tipos têm os campos comuns `tipo`, `titulo`, `tags` (lista, padrão va
 | `artefato` | `artefatos/<slug>/artefato.md` + `v1.html`, `v2.html`… | `titulo`, `formato` (`pagina` \| `grafico` \| `calculadora` \| `linha-do-tempo` \| `3d` \| `imagem`), `vivo`, `retrato_de`, `versao`, `de` (as notas de origem), `publicado` (`false` ou o link), `publicado_versao`, `feito_por`, `dominio`. |
 | `evento` | `agenda/eventos/<id>.md` (agenda `local`) | `id`, `agenda`, `titulo`, `inicio`, `fim`, `dia_todo`, `repete` ou `rrule`, `pessoas`, `link`, `local`, `anexos`, `origem`: `local` \| `google` \| `demonstracao`, `externo_id`, `proposto`. |
 
-Os registros dos apps de exemplo têm o formato no `CLAUDE.md` da pasta: Finanças em CSV (`financas/lancamentos/AAAA-MM.csv`)
-e notas (`financas/AAAA-MM.md`, `financas/contas/`, `financas/metas/`); Treino em notas (`treino/plano.md`,
+Os registros de exemplo da demonstração (apps de notas até a onda 6.2; hoje, notas comuns: docs/08-apps.md, seção
+9) têm o formato no `CLAUDE.md` da pasta: Finanças em CSV (`financas/lancamentos/AAAA-MM.csv`) e notas (`financas/AAAA-MM.md`, `financas/contas/`, `financas/metas/`); Treino em notas (`treino/plano.md`,
 `treino/AAAA-MM-DD.md`) e CSV (`treino/registro.csv`, `treino/sessoes.csv`).
 
 ## 4. Convenções

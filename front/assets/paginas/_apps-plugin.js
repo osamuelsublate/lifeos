@@ -8,15 +8,14 @@
 // serviço fora do ar, o estado geral é "Ligado em parte".
 //
 // O estado chega da ponte (`GET /api/apps`, a resposta de cada botão e o SSE `app` `{ slug, app }`, que vem dos eventos
-// do Docker: o container caiu e voltou, alguém ligou) e fica em `APPS` (`clientes/apps.js`). Reaproveita do app de
-// projeto o sandbox do iframe, a regra do endereço local, a gaveta dos logs e o visual.
+// do Docker: o container caiu e voltou, alguém ligou) e fica em `APPS` (`clientes/apps.js`). O iframe vem do portão,
+// na origem dos artefatos (outra origem que a do LifeOS): o app não vê o token nem os cookies do LifeOS.
 //
 // A internet (onda 3.3): o botão Internet abre o painel do app (`GET|POST /api/apps/:slug/internet`): ligar e
 // desligar, os endereços públicos das rotas públicas e a chave (`X-API-Key`), cada um com "Copiar". O túnel do ngrok é
 // um só para todos os apps (o domínio fixo fica em Configurações › Servidor local).
 import { acaoNoPlugin, DOCKER, logsDoPlugin } from '../clientes/apps.js';
 import { ponte } from '../ponte.js';
-import { ESTADOS, SANDBOX, ponto, urlLocal } from './_apps-projeto.js';
 import { abrirPermissoes } from './_apps-permissoes.js';
 import { abrirExportar } from './_apps-importar.js';
 import { abrirSegredos } from './_apps-segredo.js';
@@ -25,6 +24,26 @@ import { abrirSegredos } from './_apps-segredo.js';
 const tema = () => (document.documentElement.dataset.tema === 'claro' ? 'claro' : 'escuro');
 const comTema = (u) => { try { const x = new URL(u); x.searchParams.set('tema', tema()); return x.href; } catch { return u; } };
 const atr = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+/** O sandbox do iframe do app (o portão é outra origem: `allow-same-origin` é a do próprio app, nunca a do LifeOS). */
+export const SANDBOX = 'allow-scripts allow-same-origin allow-forms allow-popups allow-downloads allow-modals';
+
+/** Só um endereço do portão dos apps, no próprio computador, entra no iframe. */
+export function urlLocal(u) {
+  if (typeof u !== 'string') return null;
+  try { const x = new URL(u); return x.protocol === 'http:' && x.hostname === '127.0.0.1' && x.port && x.pathname.startsWith('/apps/') ? x.href : null; } catch { return null; }
+}
+
+export const ESTADOS = {
+  ligado: { nome: 'Ligado', cls: 'sucesso' },
+  ligando: { nome: 'Ligando', cls: 'atencao' },
+  parcial: { nome: 'Ligado em parte', cls: 'atencao' },
+  desligado: { nome: 'Desligado', cls: 'neutro' },
+  erro: { nome: 'Com erro', cls: 'perigo' },
+};
+
+/** O pontinho de estado (o de "ligando" pulsa). */
+export const ponto = (estado, titulo = '') => `<i class="pj-ponto e-${atr(estado)}"${titulo ? ` title="${atr(titulo)}"` : ''} aria-hidden="true"></i>`;
 const POLL_LOGS = 2000;
 const LINHAS_DA_GAVETA = 2000;
 const LINHAS_DO_ERRO = 15;
@@ -194,7 +213,7 @@ export function montarPlugin(raiz, op) {
   moTema.observe(document.documentElement, { attributes: true, attributeFilter: ['data-tema'] });
 
 
-  // ---------------------------------------------------------------- a gaveta dos logs (a do app de projeto, por serviço)
+  // ---------------------------------------------------------------- a gaveta dos logs (por serviço)
   function desenharGaveta() {
     const g = $('#pg-logs'); g.hidden = !logs.aberto;
     palco.classList.toggle('com-logs', logs.aberto);

@@ -7,9 +7,9 @@ import type { Contexto } from "../../ponte/src/nucleo/contexto.ts";
 import { pedirCru } from "./apps-projeto-ajuda.ts";
 
 /**
- * O portão dos apps de projeto (docs/apps-projeto.md, "O portão"): o proxy reverso em `/apps/<slug>/…` da origem
- * isolada, com HTTP (fluxo, corpo grande) e WebSocket, as páginas de app desconhecido e desligado, e o filtro do túnel
- * único. Os processos são servidores de mentira em portas efêmeras; o portão na 9411. Nunca chama o modelo.
+ * O portão dos apps (docs/08-apps.md): o proxy reverso em `/apps/<slug>/…` da origem isolada, com HTTP (fluxo, corpo
+ * grande) e WebSocket, as páginas de app desconhecido e desligado, e o filtro do túnel único. Os serviços dos apps são
+ * servidores de mentira em portas efêmeras (a fonte faz o papel dos apps plugin); o portão na 9411. Nunca chama o modelo.
  */
 
 const PORTA_DO_PORTAO = 9411;
@@ -52,7 +52,7 @@ function processo(nome: string): Server {
 
 const ouvir = (s: Server) => new Promise<number>((ok) => s.listen(0, "127.0.0.1", () => ok((s.address() as AddressInfo).port)));
 
-/** A fonte de mentira: o app `demo` (web principal, api com túnel), `parado` desligado, `quebrado` ligado sem ninguém na porta. */
+/** A fonte de mentira: o app `demo` (web principal, o serviço api com rota e pública), `parado` desligado, `quebrado` ligado sem ninguém na porta. */
 const internet = { ligado: false };
 const fonte: FonteDoPortao = {
   async rota(slug, segmento): Promise<RotaDoPortao> {
@@ -66,14 +66,12 @@ const fonte: FonteDoPortao = {
     };
     const lista = procs[slug];
     if (!lista) return { tipo: "nenhum" };
-    const pelo = lista.find((x) => x.nome === segmento);
+    const pelo = lista.find((x) => x.nome === segmento && !x.principal);
     const alvo = pelo ?? lista.find((x) => x.principal)!;
     return {
-      tipo: "processo",
+      tipo: "container",
       nome: slug === "parado" ? "Parado" : slug,
       app: slug,
-      processo: alvo.nome,
-      principal: alvo.principal,
       porta: alvo.porta,
       estado: alvo.estado,
       base: alvo.principal ? `/apps/${slug}/` : `/apps/${slug}/${alvo.nome}/`,
@@ -109,7 +107,7 @@ beforeAll(async () => {
   await new Promise((r) => morto.close(r));
   const ctx = {
     config: { porta: 9410, portaArtefatos: PORTA_DO_PORTAO, pastaDoCofre: "/nao/existe" },
-    servicos: new Map<string, unknown>([["projetos", { portao: fonte }]]),
+    servicos: new Map<string, unknown>([["apps-plugin", { portao: fonte }]]),
     aoFechar: [] as Array<() => Promise<void>>,
   } as unknown as Contexto;
   await subirOrigemIsolada(ctx);
@@ -134,7 +132,7 @@ describe("o portão dos apps: o caminho", () => {
 });
 
 describe("o portão dos apps: HTTP", () => {
-  it("o principal em /apps/<slug>/ e cada processo em /apps/<slug>/<nome>/, com o prefixo repassado", async () => {
+  it("o principal em /apps/<slug>/ e cada serviço com rota em /apps/<slug>/<nome>/, com o prefixo repassado", async () => {
     const r = await pedirCru(`${PORTAO}/apps/demo/pagina?x=1`, { host: `127.0.0.1:${PORTA_DO_PORTAO}` });
     expect(r.status).toBe(200);
     expect(JSON.parse(r.corpo)).toEqual({ nome: "web", url: "/apps/demo/pagina?x=1", host: `127.0.0.1:${portaWeb}`, prefixo: "/apps/demo", encaminhado: `127.0.0.1:${PORTA_DO_PORTAO}` });
@@ -142,8 +140,8 @@ describe("o portão dos apps: HTTP", () => {
     expect(r.cab["set-cookie"]).toEqual(["a=1; Path=/apps/demo/", "b=2; Path=/apps/demo/"]);
     const a = JSON.parse((await pedirCru(`${PORTAO}/apps/demo/api/v1/itens`, { host: `127.0.0.1:${PORTA_DO_PORTAO}` })).corpo);
     expect(a).toMatchObject({ nome: "api", url: "/apps/demo/api/v1/itens", prefixo: "/apps/demo/api" });
-    // o principal também pelo nome: o nome sai do caminho
-    expect(JSON.parse((await pedirCru(`${PORTAO}/apps/demo/web/z`, { host: `127.0.0.1:${PORTA_DO_PORTAO}` })).corpo)).toMatchObject({ nome: "web", url: "/apps/demo/z" });
+    // um segmento que não é serviço com rota vai para o principal, com o caminho inteiro
+    expect(JSON.parse((await pedirCru(`${PORTAO}/apps/demo/web/z`, { host: `127.0.0.1:${PORTA_DO_PORTAO}` })).corpo)).toMatchObject({ nome: "web", url: "/apps/demo/web/z" });
   });
 
   it("sem a barra do fim, redireciona (os caminhos relativos do app dependem dela)", async () => {
@@ -197,7 +195,7 @@ describe("o portão dos apps: HTTP", () => {
 });
 
 describe("o portão dos apps: WebSocket", () => {
-  it("o upgrade vai para o processo certo, com o prefixo, e os bytes passam nos dois sentidos", async () => {
+  it("o upgrade vai para o serviço certo, com o prefixo, e os bytes passam nos dois sentidos", async () => {
     const r = await upgrade("/apps/demo/api/ws");
     expect(r.status).toBe(101);
     expect(r.cab["x-nome"]).toBe("api");
@@ -229,7 +227,7 @@ describe("o portão dos apps: o túnel único", () => {
     expect((await daInternet("/apps/demo/api/gancho")).status).toBe(421);
   });
 
-  it("com o túnel ligado, só o processo que declarou tunel passa; o resto dá 404", async () => {
+  it("com o túnel ligado, só a rota pública passa; o resto dá 404", async () => {
     internet.ligado = true;
     try {
       const ok = await daInternet("/apps/demo/api/gancho");

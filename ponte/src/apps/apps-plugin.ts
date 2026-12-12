@@ -13,8 +13,7 @@ import { arquivoDaInternet, ehRotaPublica, gravarMarcasDaInternet, lerMarcasDaIn
 import { chavePublicaDoApp, envDaApi } from "./permissoes-app.ts";
 import { erroDeFalta, mensagemDeFalta, prepararSegredos, segredosFaltando } from "./segredo-app.ts";
 import { ARQUIVO_COMPOSE, motivoDaInfra, nomesDosServicos, prepararInfra, servicosComRota, servicosDaInfra, variavelDaPorta } from "./infra.ts";
-import { PREFIXO_DOS_APPS, type FonteDoPortao, type RotaDoPortao } from "./portao.ts";
-import type { EstadoDoProcesso } from "./processos.ts";
+import { PREFIXO_DOS_APPS, type EstadoDoProcesso, type FonteDoPortao, type RotaDoPortao } from "./portao.ts";
 import type { SituacaoDoNgrok, SituacaoDoTunel, TunelUnico } from "./tunel.ts";
 
 /**
@@ -239,7 +238,7 @@ export function criarServicoAppsPlugin(
   o: { docker?: Docker; agora?: () => number; intervaloDeVigiaMs?: number; intervaloDeConferenciaMs?: number; esperaDoDockerMs?: number; tunel?: TunelUnico } = {},
 ) {
   const docker = o.docker ?? criarDocker();
-  /** O túnel único, dividido com os apps de projeto (`internet.ts`). */
+  /** O túnel único, dividido pelos apps plugin (`internet.ts`). */
   const tunel = o.tunel ?? tunelUnicoDe(ctx);
   const arquivoDeInternet = arquivoDaInternet(ctx.config.pastaDeDados);
   /** Os apps que a pessoa pôs na internet. */
@@ -780,8 +779,8 @@ export function criarServicoAppsPlugin(
 
   /**
    * Põe o app na internet (ou tira). Ligar exige rotas públicas no contrato, segura o túnel único e espera a URL (ou o
-   * erro do ngrok: aí o app sai da internet de novo, com o motivo). Tirar solta o túnel; sem nenhum app (plugin ou de
-   * projeto) segurando, o ngrok desliga.
+   * erro do ngrok: aí o app sai da internet de novo, com o motivo). Tirar solta o túnel; sem nenhum app segurando, o
+   * ngrok desliga.
    */
   async function mudarInternet(slug: string, ligar: boolean): Promise<InternetDoApp> {
     const l = await exigir(slug);

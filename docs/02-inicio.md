@@ -1,10 +1,10 @@
 # Início (a tela de widgets) e os componentes 3D
 
-> Fonte: `assets/paginas/inicio.js` (a tela, a grade, os gestos, o tour), `assets/paginas/_widgets.js` (o catálogo de widgets, o arranjo e a galáxia), `assets/paginas/inicio.css` (estilos), `assets/tres.js` (os componentes 3D `esfera`, `skyline`, `pipeline`, `galaxia`) e `assets/tres-vida.js` (os anéis do app Treino). Os números vêm de `assets/loja.js` e de `assets/dados/*.js`.
+> Fonte: `assets/paginas/inicio.js` (a tela, a grade, os gestos, o tour), `assets/paginas/_widgets.js` (o catálogo de widgets, o arranjo e a galáxia), `assets/paginas/inicio.css` (estilos), `assets/tres.js` (os componentes 3D `esfera`, `skyline`, `pipeline`, `galaxia`). Os números vêm de `assets/loja.js` e de `assets/dados/*.js`.
 
 ## 1. O que é e para que serve
 
-O Início é a primeira tela do LifeOS: uma grade de **widgets**. Cada parte nativa do LifeOS (Entregas, Aprovações, Agenda, E-mail, Diário, Hábitos, Memória, Rotinas, Uso do plano), cada app seu (Finanças, Treino e os que você criar) e qualquer artefato pode ter um widget, que mostra o que importa agora e leva à tela completa.
+O Início é a primeira tela do LifeOS: uma grade de **widgets**. Cada parte nativa do LifeOS (Entregas, Aprovações, Agenda, E-mail, Diário, Hábitos, Memória, Rotinas, Uso do plano), cada app seu (os apps plugin e os em planejamento) e qualquer artefato pode ter um widget, que mostra o que importa agora e leva à tela completa.
 
 O arranjo é seu: você arrasta cada widget para onde quiser, muda o tamanho pelas bordas e escolhe quais ficam. Nada disso passa pelo Claude. O arranjo fica guardado no navegador.
 
@@ -22,7 +22,6 @@ Tipo predominante: **A** (só o front). Os widgets *mostram* o que o Claude fez 
 | Trilha | o item **LifeOS** da trilha do cabeçalho |
 | Teclado | `g` e depois `i` (fora de campos de texto; a segunda tecla vale por 1,2 s) |
 | Página não encontrada | o botão **Voltar ao Início** |
-| Entrega de um app novo | o link **Ver no Início** na entrega do `/criar-app` |
 | Endereço para conferir | `index.html?semtour#/` (sem boas-vindas) · `index.html?tour#/` (abre o tour da página) |
 
 A página usa a classe `tela-cheia`: ocupa a largura toda da janela, com 24 px de margem de cada lado (16 px em telas de até 760 px).
@@ -39,7 +38,7 @@ De cima para baixo:
 |---|---|
 | 0 | Entregas (0, 6 × 4) · Agenda (6, 3 × 4) · Aprovações (9, 3 × 2) e, embaixo dela, E-mail (9, 3 × 2, y = 2) |
 | 4 | Memória, a galáxia (0, 12 × 5) |
-| 9 | Primeiros passos (0, 6 × 3) · Finanças (6, 3 × 3) · Treino (9, 3 × 3) |
+| 9 | Primeiros passos (0, 6 × 3) |
 | 12 | Hábitos (0, 8 × 3) · Diário (8, 4 × 3) |
 | 15 | Próximas rotinas (0, 4 × 2) e, embaixo, Uso do plano (0, 4 × 4, y = 17) · artefato "guardar-lisboa" (4, 8 × 6) |
 
@@ -246,7 +245,7 @@ A coluna única entra no mesmo ponto em que o estilo do celular tira as alças e
 
 ### 5.7 O que muda sozinho
 
-- **Dados:** a cada mudança da loja os widgets que têm atualização (Entregas, Aprovações, Agenda, E-mail, Diário, Memória (os dois atalhos), Uso do plano, Primeiros passos, Finanças, Treino) refazem o conteúdo, e as contagens do topo são recalculadas. Hábitos, Rotinas, o widget genérico de app e o de artefato só são redesenhados quando mudam de tamanho ou quando a tela é aberta de novo.
+- **Dados:** a cada mudança da loja os widgets que têm atualização (Entregas, Aprovações, Agenda, E-mail, Diário, Memória (os dois atalhos), Uso do plano, Primeiros passos, os widgets de app) refazem o conteúdo, e as contagens do topo são recalculadas. Hábitos, Rotinas e o de artefato só são redesenhados quando mudam de tamanho ou quando a tela é aberta de novo.
 - **Widgets novos:** tudo que existe no catálogo e você não tirou entra no Início sozinho (`completar`). Um **app novo** entra no topo (coluna 0, linha 0), com a marca **novo**, empurrando os outros para baixo. Um widget nativo que faltar entra no fim.
 - **Artefatos não entram sozinhos:** só quando você marca na janela Widgets.
 - **Widgets que deixaram de existir** (um artefato apagado, por exemplo) saem do arranjo.
@@ -372,23 +371,17 @@ O corpo inteiro é a galáxia, sobre um fundo de espaço que é o mesmo nos dois
 
 Todo app tem um widget, com a marca **app** no topo. O nome abre o app (`#/apps/<id>`).
 
-**Finanças**
+**App plugin**
 
-- **Mostra:** o gasto do mês em número grande, "de R$ <orçamento>"; uma barra do quanto do orçamento já foi; "X% do orçamento de <mês>"; as categorias mais perto do teto, cada uma com barra e percentual (a barra fica amarela acima de 90%); e um aviso no pé quando uma conta espera o seu ok (link para a aprovação) ou já foi paga.
-- **De onde vem:** `dados/apps-vida.js` (`fin`) e o estado da execução que paga a conta, na loja.
-- **Conforme o tamanho:** nenhuma categoria no **pequeno**, 2 no **médio**, 4 no **grande**.
+- **Mostra:** o cartão do próprio app (a rota `widget` do contrato, num `iframe` do portão, com o tema do LifeOS); sem
+  ela, ou com o app desligado, ligando ou com erro, um cartão com o estado do container, a descrição e os botões
+  **Abrir** e **Ligar** (ou **Reiniciar**).
+- **De onde vem:** `GET /api/apps` (o estado vindo do Docker), atualizado pelo SSE `app`.
 
-**Treino**
+**App em planejamento**
 
-- **Mostra:** o treino de hoje em destaque, com o horário; o detalhe e "N de M exercícios"; a semana em sete barras (verde = feito, laranja = hoje, tracejado = descanso), com a inicial do dia; "N de M sessões na semana"; e a primeira frase da nota do Claude sobre o treino.
-- **De onde vem:** `dados/apps-vida.js` (`treino`).
-- **Conforme o tamanho:** a nota some no **pequeno**.
-
-**App novo (widget genérico)**
-
-- **Mostra:** "N notas em <pasta>/" (arquivos da pasta do app, sem o `CLAUDE.md`), a descrição do app e as skills dele.
-- **Como aparece:** quando o Claude termina um `/criar-app`, o app entra em Apps e o widget entra **sozinho no topo** do Início, com a marca **novo**. A marca some quando você arrasta ou redimensiona esse widget. No protótipo isto é simulado: o app é criado em memória a partir do pedido.
-- **O Claude por trás (B):** cria a pasta, a tela e a skill do app. A entrega dele traz o link "Ver no Início".
+- **Mostra:** "Etapa N de 7 · em planejamento" (ou "Plano pronto") e a descrição do app.
+- **O Claude por trás (B):** a entrevista do `/spec-plan`; a construção é a `/construir-app` (docs/08-apps.md).
 
 ### 6.12 Widgets de artefato (tipo A; o artefato foi feito por B)
 
@@ -449,7 +442,7 @@ Componente `galaxia` de `assets/tres.js`; os dados vêm de `corposDaGalaxia()` e
 | **Ponto central** | o **Claude**: um núcleo branco quente com dois halos laranja que "respiram". Fica fixo. | laranja `#ff6a2b` | centro | `#/claude` |
 | **Skills** | uma por skill (`loja.skills`) | azul `#4f9bff` | 1ª órbita (raio 1,25; uma volta a cada 90 s) | a skill (`#/skills/<nome>`) |
 | **Rotinas** | uma por rotina (`loja.rotinas`) | amarelo `#e6a817` | 2ª órbita (raio 1,95; 130 s) | a rotina, ou `#/rotinas` |
-| **Apps** | as partes nativas com pasta de registros (Agenda, E-mail, Diário, Entregas) e os seus apps (Finanças, Treino, os criados). Pontos maiores. | verde `#1fc28a` | 3ª órbita (raio 2,85; 200 s) | o app ou a área |
+| **Apps** | as partes nativas com pasta de registros (Agenda, E-mail, Diário, Entregas) e os seus apps. Pontos maiores. | verde `#1fc28a` | 3ª órbita (raio 2,85; 200 s) | o app ou a área |
 | **Notas dos apps** | as notas da pasta de cada app, como **luas** numa nuvem em volta dele (as 600 mais recentes por app) | verde-claro `#7fe0bd` | em volta de cada app (uma volta a cada 40 a 90 s) | a nota na Memória |
 | **Artefatos** | um por artefato | rosa `#ef6fa3` | 4ª órbita (raio 3,75; 260 s) | a nota do artefato na Memória |
 | **Notas** | as suas notas (as pastas da gaveta Notas), em **braços** espirais, **um por pasta** | branco-azulado `#dfe4ff` | disco de fora (raio de 4,5 a 6,7; 380 s) | a nota na Memória |
@@ -554,8 +547,7 @@ Todos vêm de `assets/tres.js`, carregado sob demanda (`app.tres()`), e seguem o
 
 - **O que é:** um gráfico de contribuições em 3D, no estilo GitHub Skyline. Uma barra por dia sobre uma placa; as semanas no comprimento e os 7 dias na profundidade. A altura e a cor (do fundo até a cor da marca) crescem com o valor (0 a 1). Dia zerado é uma lajota baixa e cinza.
 - **Onde aparece:**
-  - **Início → Hábitos**, no seletor **Skyline 3D** (52 semanas de hábitos);
-  - **Apps → Treino**, no seletor do gráfico de volume (52 semanas de volume de treino).
+  - **Início → Hábitos**, no seletor **Skyline 3D** (52 semanas de hábitos).
 - **Como se interage:**
   - **Arrastar para os lados** gira a cena; ela se reenquadra para caber.
   - **Passar o cursor** numa barra a levanta e destaca, e mostra a dica (no Início: "N de 6 hábitos · dia").
@@ -575,15 +567,9 @@ Todos vêm de `assets/tres.js`, carregado sob demanda (`app.tres()`), e seguem o
   - **Clicar** numa laje: na execução, abre o registro daquela etapa e rola até ele; na skill, rola até o passo correspondente do texto.
   - Em telas com menos de 640 px as duas páginas abrem em **Lista**. Se o 3D falhar, fica só a lista.
 
-### 9.4 `aneis` (de `assets/tres-vida.js`)
+### 9.4 Ligar e desligar o movimento
 
-- **O que é:** os anéis de recuperação do app Treino: três arcos concêntricos com volume, cada um preenchido conforme o seu valor (0 a 100%).
-- **Onde aparece:** **Apps → Treino** (`#/apps/treino`).
-- **Como se interage:** arrastar gira; solta e, depois de 2 s, a cena volta devagar à posição de repouso; passar o cursor num anel o destaca e acende o item correspondente da legenda ao lado.
-
-### 9.5 Ligar e desligar o movimento
-
-Em **Configurações**, o campo **Movimento** para as cenas 3D: elas deixam de girar sozinhas, mas ainda dá para girar arrastando. Se o sistema já pede menos movimento (`prefers-reduced-motion`), as cenas nascem paradas. As cenas de `tres.js` (galáxia, skyline, pipeline, esfera) acompanham a troca na hora, sem recarregar. Os anéis do Treino (`tres-vida.js`) também respeitam o campo, mas leem a escolha uma vez, ao abrir a tela do Treino.
+Em **Configurações**, o campo **Movimento** para as cenas 3D: elas deixam de girar sozinhas, mas ainda dá para girar arrastando. Se o sistema já pede menos movimento (`prefers-reduced-motion`), as cenas nascem paradas. As cenas de `tres.js` (galáxia, skyline, pipeline, esfera) acompanham a troca na hora, sem recarregar.
 
 ## 10. Tabela-resumo
 
@@ -648,7 +634,7 @@ Aba Início, logo, trilha "LifeOS", `g` `i`, "Voltar ao Início" da página não
 | Widget Rotinas | `#/rotinas` |
 | Widget Uso do plano | `#/insights` |
 | Primeiros passos | o chat, `#/atividade/<id>`, `#/aprovacoes[/<id>]`, o botão de tema, o tour |
-| Widget de app | `#/apps/<id>` (e, em Finanças, a aprovação da conta) |
+| Widget de app | `#/apps/<id>` |
 | Widget de artefato | `#/memoria/<nota do artefato>` |
 
 ### Contexto no chat flutuante

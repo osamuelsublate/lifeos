@@ -101,17 +101,17 @@ A ponte decide antes do Claude Code (o gancho `PreToolUse` e o `canUseTool`, em
 
 1. **A trava de caminho:** escrever em `.git/`, `.lixeira/`, `.lifeos/`, `.claude/`, `.mcp.json` ou num `CLAUDE.md`
    do cofre é negado, e ler `.env*` do cofre é negado, para qualquer origem. Fora do cofre: num pedido seu, as
-   ferramentas de arquivo valem em qualquer pasta (é como o Claude constrói os apps de projeto); numa sugestão, rotina
+   ferramentas de arquivo valem em qualquer pasta (é como o Claude constrói e sobe os apps, na pasta deles); numa sugestão, rotina
    ou tarefa, são negadas como antes.
 2. **O terminal** (`Bash`, `BashOutput`, `KillShell`): num pedido seu, roda sem perguntar; numa sugestão, rotina ou
    tarefa, para em Aprovações. Depois que a execução leu algo de um conector (e-mail, agenda), o terminal e a escrita
    fora do cofre param em Aprovações mesmo num pedido seu (a web não conta). Ver
-   [apps-projeto.md](apps-projeto.md).
+   [08-apps.md](08-apps.md).
 3. A coluna **nunca**.
 4. **Publicar um artefato** sempre para em Aprovações, mesmo pedido por você (a revisão de privacidade).
 5. As ferramentas do LifeOS que só gravam dentro do LifeOS (`entregar`, `notificar`, `propor`, `acao_resultado`,
    `rotina_criar`) e a leitura (`Read`, `Grep`, `Glob`) são livres.
-6. `regra_ensinar`, `app_registrar` e `skill_gravar` **nunca ficam livres** por coluna: mudam o próprio LifeOS.
+6. `regra_ensinar` e `skill_gravar` **nunca ficam livres** por coluna: mudam o próprio LifeOS.
 7. A coluna **livre**.
 8. O resto é **pede aprovação** (o padrão seguro).
 
@@ -149,11 +149,12 @@ Skills a mostra. Numa rotina ou tarefa, `skill_gravar` sempre para em Aprovaçõ
 Você pode editar o arquivo à mão (no editor, ou na tela de Skills, tipo A), e aí a lista branca não se aplica: ela
 existe para que uma execução que leu um e-mail não consiga escrever uma skill que libere enviar sem aprovação.
 
-A `/criar-app` do `cofre-modelo` é a exceção que vem pronta: o `allowed-tools` dela traz o terminal (`Bash`,
-`BashOutput`, `KillShell`), a escrita sem caminho (`Write`, `Edit`, `MultiEdit`), a web e as ferramentas dos apps de
-projeto (`app_registrar`, `app_projeto`, `app_tunel`, `skill_gravar`), porque ela constrói código fora do cofre. Isso
-só pré-aprova: o gancho `PreToolUse` da ponte roda antes e continua parando em Aprovações o que deve parar (numa
-rotina, ou depois de ler um conector). Pela `skill_gravar` ela não seria aceita; ajuste-a à mão, se precisar.
+A `/construir-app` e a `/subir-app` do `cofre-modelo` são a exceção que vem pronta: o `allowed-tools` delas traz o
+terminal (`Bash`, `BashOutput`, `KillShell`), a escrita sem caminho (`Write`, `Edit`, `MultiEdit`), a web e as
+ferramentas dos apps plugin (`app_subir`, `app_logs`, `app_ver`, `app_esquema`, `app_consultar`), porque elas
+constroem e sobem código fora do cofre; a `/spec-plan` escreve só em `spec/` e `plan/` da pasta do app e cria a pasta
+por `app_novo`. Isso só pré-aprova: o gancho `PreToolUse` da ponte roda antes e continua parando em Aprovações o que deve parar (numa
+rotina, ou depois de ler um conector). Pela `skill_gravar` elas não seriam aceitas; ajuste à mão, se precisar.
 
 ## 6. As skills de manutenção
 

@@ -3,7 +3,6 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { stringify } from "yaml";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { criarServicoAppsPlugin, type ServicoAppsPlugin } from "../../ponte/src/apps/apps-plugin.ts";
 import type { ContainerDoApp, Docker } from "../../ponte/src/apps/docker.ts";
@@ -21,11 +20,11 @@ import { lerConfig } from "../../ponte/src/nucleo/config.ts";
 import type { Contexto } from "../../ponte/src/nucleo/contexto.ts";
 import { criarBarramento } from "../../ponte/src/nucleo/eventos.ts";
 import { criarServidor } from "../../ponte/src/servidor.ts";
-import { comandoDoServidor, esperar, ngrokFalso, pedirCru, projetoDeTeste } from "./apps-projeto-ajuda.ts";
+import { esperar, ngrokFalso, pedirCru } from "./apps-projeto-ajuda.ts";
 
 /**
  * A internet pelo túnel único (docs/reestruturacao/plan/fase3_guarda-chuva-e-internet.md, onda 3.3): um ngrok só para o
- * portão, dividido pelos apps plugin e pelos apps de projeto; pela internet só passam as `rotas.publicas` dos apps
+ * portão, dividido pelos apps plugin; pela internet só passam as `rotas.publicas` dos apps
  * plugin com a internet ligada (o resto 404, outro Host 421); a chave pública gerada pelo LifeOS vai ao compose; o
  * domínio fixo vem de Configurações. Sempre com o ngrok de mentira (`ngrokFalso`), nunca o de verdade; Docker falso;
  * a ponte inteira só por `inject` nas portas 9660–9661 (o portão escuta na 9661). Nunca chama o modelo.
@@ -62,30 +61,30 @@ const vivos = (pids: string) => (existsSync(pids) ? readFileSync(pids, "utf8").t
 });
 
 describe("o túnel único", () => {
-  it("um ngrok só para os dois tipos de app; desliga quando o último solta", async () => {
+  it("um ngrok só para todos os apps; desliga quando o último solta", async () => {
     const { t, f } = tunelFalso("unico");
     const mudou = vi.fn();
     t.aoMudar(mudou);
     expect((await t.segurar("plugin:net")).estado).toBe("ligado");
     expect(JSON.parse(readFileSync(f.args, "utf8"))).toEqual(["http", "127.0.0.1:9661", "--log", "stdout", "--log-format", "json"]);
     expect(t.host()).toBe("abc123.ngrok-free.app");
-    // o app de projeto segura o mesmo túnel: nenhum ngrok novo (o grátis tem uma sessão só)
-    expect((await t.segurar("projeto:criativos")).estado).toBe("ligado");
+    // outro app segura o mesmo túnel: nenhum ngrok novo (o grátis tem uma sessão só)
+    expect((await t.segurar("plugin:outro")).estado).toBe("ligado");
     expect(readFileSync(f.pids, "utf8").trim().split("\n")).toHaveLength(1);
     await t.soltar("plugin:net");
     expect(t.estado().estado).toBe("ligado");
-    await t.soltar("projeto:criativos");
+    await t.soltar("plugin:outro");
     expect(t.estado()).toEqual({ estado: "desligado", url: null, erro: null });
     expect(t.host()).toBeNull();
     await esperar(() => vivos(f.pids).length === 0, 5000);
     expect(mudou).toHaveBeenCalled();
   });
 
-  it("o domínio de Configurações vence o do manifesto; trocar com o túnel ligado religa com o novo", async () => {
+  it("o domínio de Configurações vence o que um dono pediu; trocar com o túnel ligado religa com o novo", async () => {
     let dominio: string | null = null;
     const { t, f } = tunelFalso("dominio", () => dominio);
-    await t.segurar("projeto:criativos", "do-manifesto.ngrok-free.app");
-    expect(t.host()).toBe("do-manifesto.ngrok-free.app");
+    await t.segurar("plugin:outro", "do-dono.ngrok-free.app");
+    expect(t.host()).toBe("do-dono.ngrok-free.app");
     dominio = "meu-nome.ngrok-free.app";
     await t.reaplicar();
     expect(t.host()).toBe("meu-nome.ngrok-free.app");
@@ -249,7 +248,7 @@ describe("o portão pela internet (apps plugin)", () => {
   });
 });
 
-describe("pela ponte: a API, a ferramenta e a convivência com o túnel dos apps de projeto", () => {
+describe("pela ponte: a API e a ferramenta", () => {
   const PORTA = 9660;
   const PORTAO = `http://127.0.0.1:${PORTA + 1}`;
   const TOKEN = "c".repeat(64);
@@ -269,7 +268,7 @@ describe("pela ponte: a API, a ferramenta e a convivência com o túnel dos apps
       pedido: { pedido: "x", modelo: "sonnet", contexto: [], anexos: [], origem: "voce" },
       colunas: { livre: [], aprovacao: [], nunca: [] },
     } as unknown as ExecucaoEmCurso;
-    const lista = criarFerramentas({ ctx: { servicos: p.ctx.servicos, eventos: p.ctx.eventos }, ex, raiz: cofre, emitir: () => {}, licencas: new Licencas(), exec: vi.fn(), pastaDosApps: apps, portasDaPonte: [PORTA, PORTA + 1] });
+    const lista = criarFerramentas({ ctx: { servicos: p.ctx.servicos, eventos: p.ctx.eventos }, ex, raiz: cofre, emitir: () => {}, licencas: new Licencas(), exec: vi.fn(), pastaDosApps: apps });
     const r = (await lista.find((x) => x.name === "app_tunel")!.handler(args as never, {})) as { content: Array<{ text?: string }>; isError?: boolean };
     return { texto: r.content.map((c) => c.text ?? "").join(""), erro: !!r.isError };
   };
@@ -282,13 +281,6 @@ describe("pela ponte: a API, a ferramenta e a convivência com o túnel dos apps
     process.env.LIFEOS_NGROK = f.bin;
     mkdirSync(join(apps, "net"), { recursive: true });
     writeFileSync(join(apps, "net/lifeos-app.json"), JSON.stringify(PUBLICA));
-    // o app de projeto antigo (Criativos), com o túnel dele
-    projetoDeTeste(join(apps, "criativos"));
-    mkdirSync(join(cofre, ".lifeos/apps/criativos"), { recursive: true });
-    writeFileSync(
-      join(cofre, ".lifeos/apps/criativos/app.yaml"),
-      stringify({ nome: "Criativos", slug: "criativos", icone: "film", categoria: "Trabalho", descricao: "x", projeto: { processos: [{ nome: "api", comando: comandoDoServidor() }], tunel: { processo: "api" } } }),
-    );
     process.env.LIFEOS_GIT_ESPERA_MS = "60000";
     p = await criarServidor({
       config: lerConfig({
@@ -299,7 +291,6 @@ describe("pela ponte: a API, a ferramenta e a convivência com o túnel dos apps
         LIFEOS_COFRE: cofre,
         LIFEOS_MOTOR: "simulado",
         LIFEOS_APPS_PASTA: apps,
-        LIFEOS_APPS_PORTAS: "9664-9665",
         LIFEOS_APPS_PORTAS_INTERNAS: "9666-9669",
         LIFEOS_APPS_PREFIXO: "lifeos-teste-",
       }),
@@ -317,7 +308,7 @@ describe("pela ponte: a API, a ferramenta e a convivência com o túnel dos apps
     else process.env.LIFEOS_NGROK = ngrokAntes;
   });
 
-  it("os dois tipos de app na internet ao mesmo tempo dividem um ngrok e o domínio de Configurações", async () => {
+  it("o app na internet usa o domínio de Configurações; a rota pública chega ao portão e o resto dá 404", async () => {
     expect((await pedir("POST", "/api/servidor/dominio", { dominio: "https://teste-lifeos.ngrok-free.app/" })).corpo).toEqual({ dominio: "teste-lifeos.ngrok-free.app", aviso: null });
     expect((await pedir("GET", "/api/servidor?claude=0")).corpo.dominioDoTunel).toBe("teste-lifeos.ngrok-free.app");
     expect((await pedir("POST", "/api/apps/net/internet", { ligar: "sim" })).status).toBe(400);
@@ -325,29 +316,23 @@ describe("pela ponte: a API, a ferramenta e a convivência com o túnel dos apps
     expect(n.status).toBe(200);
     expect(n.corpo).toMatchObject({ ligada: true, dominio: "teste-lifeos.ngrok-free.app", enderecos: ["https://teste-lifeos.ngrok-free.app/apps/net/api/publica"] });
     expect(n.corpo.chave).toMatch(/^[a-f0-9]{64}$/);
-    const c = await pedir("POST", "/api/apps/criativos/projeto/tunel", { ligar: true });
-    expect(c.corpo.tunel).toMatchObject({ estado: "ligado", url: "https://teste-lifeos.ngrok-free.app/apps/criativos/" });
     expect(readFileSync(f.pids, "utf8").trim().split("\n")).toHaveLength(1);
-    // pela internet: o processo do projeto passa; a rota pública do plugin chega ao portão (o app está desligado: 503)
+    // pela internet: a rota pública do plugin chega ao portão (o app está desligado: 503); o resto, 404
     const fora = { host: "teste-lifeos.ngrok-free.app", "x-forwarded-for": "203.0.113.9" };
-    await esperar(async () => (await pedirCru(`${PORTAO}/apps/criativos/x`, fora)).status === 200, 10_000);
-    expect((await pedirCru(`${PORTAO}/apps/net/api/publica`, fora)).status).toBe(503);
+    await esperar(async () => (await pedirCru(`${PORTAO}/apps/net/api/publica`, fora)).status === 503, 10_000);
     expect((await pedirCru(`${PORTAO}/apps/net/api/itens`, fora)).status).toBe(404);
-    // tirar o projeto não derruba o túnel do plugin
-    await pedir("POST", "/api/apps/criativos/projeto/tunel", { ligar: false });
-    expect((await pedir("GET", "/api/apps/net/internet")).corpo).toMatchObject({ ligada: true, tunel: { estado: "ligado" } });
     expect((await pedirCru(`${PORTAO}/apps/criativos/x`, fora)).status).toBe(404);
+    expect((await pedir("GET", "/api/apps/net/internet")).corpo).toMatchObject({ ligada: true, tunel: { estado: "ligado" } });
   });
 
-  it("a ferramenta app_tunel vale para apps plugin (e segue valendo para os de projeto)", async () => {
+  it("a ferramenta app_tunel põe um app plugin na internet (e diz que um slug sem app plugin não existe)", async () => {
     const fora = await ferramenta({ slug: "net", ligar: false });
     expect(fora).toEqual({ texto: "Net saiu da internet.", erro: false });
     const dentro = await ferramenta({ slug: "net", ligar: true });
     expect(dentro.erro).toBe(false);
     expect(dentro.texto).toMatch(/https:\/\/teste-lifeos\.ngrok-free\.app\/apps\/net\/api\/publica/);
     expect(dentro.texto).toMatch(/X-API-Key\): [a-f0-9]{64}/);
-    expect((await ferramenta({ slug: "criativos", ligar: true })).texto).toMatch(/Túnel ligado: https:\/\/teste-lifeos\.ngrok-free\.app\/apps\/criativos\//);
-    await ferramenta({ slug: "criativos", ligar: false });
+    expect((await ferramenta({ slug: "criativos", ligar: true })).erro).toBe(true);
     await ferramenta({ slug: "net", ligar: false });
     expect((await pedir("GET", "/api/apps/net/internet")).corpo.tunel.estado).toBe("desligado");
   });

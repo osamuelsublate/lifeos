@@ -8,7 +8,6 @@ import { escritaForaDoPermitido, travaDeCaminho } from "../../contrato/aprovacao
 import type { EventoDoMotor, ExecucaoEmCurso } from "../../contrato/execucao.ts";
 import { validarFrontmatter } from "../../contrato/notas.ts";
 import type { ServicoGit } from "../../contrato/servicos.ts";
-import { lerDonos, type DonoDeApp } from "./manifesto.ts";
 import { talvez } from "./servicos.ts";
 import type { PedirAprovacaoDaChamada } from "./aprovador.ts";
 import { ambienteDaExecucao, caminhoReal, comCaminhoReal, decidirNaExecucao, leConteudoDeConector, real, restricaoDaExecucao, terminalLivre, trazConteudoDeFora } from "./trava.ts";
@@ -36,9 +35,9 @@ import { ambienteDaExecucao, caminhoReal, comCaminhoReal, decidirNaExecucao, leC
  *   gancho roda para toda ferramenta (é assim o `PreToolUse`, segunda camada da trava de docs/contrato.md §5);
  * - os ganchos em código também disparam dentro de subagentes.
  *
- * O terminal (`Bash`), desde 11/12/2026 (docs/apps-projeto.md): num pedido seu, roda; numa sugestão, rotina ou
+ * O terminal (`Bash`), desde 11/12/2026: num pedido seu, roda; numa sugestão, rotina ou
  * tarefa, para em Aprovações (aprovado aqui dentro, como o resto); depois de a execução ler um conector, para também
- * num pedido seu. Num pedido seu, a escrita fora do cofre vale (a pasta de código de um app de projeto).
+ * num pedido seu. Num pedido seu, a escrita fora do cofre vale (a pasta de um app plugin, em ~/lifeos-apps).
  */
 
 export const FERRAMENTAS_DE_ARQUIVO = "Write|Edit|MultiEdit|NotebookEdit";
@@ -83,14 +82,11 @@ export const PASTAS_DA_PONTE = [
   { pasta: "entregas/", motivo: "A ponte grava as entregas: use mcp__lifeos__entregar." },
 ];
 
-const normalSkill =(s: string) => s.trim().replace(/^\//, "").toLowerCase();
-
 /**
  * Pode esta execução escrever aqui? Devolve o motivo da recusa (em português, para o Claude ler) ou `null`.
- * Recusa: fora do cofre; dentro de `.git/` (em qualquer nível); em `.lixeira/`; numa nota de app quando a execução
- * não é a skill dona do app.
+ * Recusa: fora do cofre; dentro de `.git/` (em qualquer nível); em `.lixeira/`; nas pastas que só a ponte grava.
  */
-export function motivoParaRecusar(raiz: string, caminho: string, fluxo: string, donos: DonoDeApp[]): string | null {
+export function motivoParaRecusar(raiz: string, caminho: string): string | null {
   const alvo = dentroDoCofre(raiz, caminho);
   if (!alvo) return `Escrita fora do cofre recusada: só se escreve dentro de ${resolve(raiz)}.`;
   // sem diferença de maiúsculas: no macOS e no Windows `Leituras/` e `leituras/` são a mesma pasta
@@ -100,13 +96,6 @@ export function motivoParaRecusar(raiz: string, caminho: string, fluxo: string, 
   if (partes[0] === ".lixeira") return "A lixeira não se edita: nada se apaga de verdade, e o que está lá só volta por Restaurar.";
   const daPonte = PASTAS_DA_PONTE.find((p) => rel.startsWith(p.pasta));
   if (daPonte) return daPonte.motivo;
-  const dono = donos.find((d) => {
-    const p = d.pasta.toLowerCase();
-    return rel === p.replace(/\/$/, "") || rel.startsWith(p);
-  });
-  if (dono && normalSkill(fluxo) !== normalSkill(dono.skill)) {
-    return `Esta nota é do app ${dono.nome}: só a skill ${dono.skill} escreve em ${dono.pasta}. Proponha a mudança com mcp__lifeos__propor.`;
-  }
   return null;
 }
 
@@ -119,12 +108,9 @@ export interface DependenciasDosGanchos {
   aprovar?: PedirAprovacaoDaChamada;
   /** A sessão do Claude Code desta execução, quando o `system/init` já chegou. */
   sessao?: () => string | null | undefined;
-  /** Para testes: os donos das pastas de app (o padrão lê `.lifeos/apps/*\/app.yaml`). */
-  donos?: () => Promise<DonoDeApp[]>;
 }
 
 export function criarGanchos(d: DependenciasDosGanchos): Partial<Record<HookEvent, HookCallbackMatcher[]>> {
-  const donos = d.donos ?? (() => lerDonos(d.raiz));
   /** `tool_use_id` → o arquivo existia antes (para "criou" × "mudou"). */
   const existia = new Map<string, boolean>();
   /** As pastas de apps em planejamento em que esta execução escreveu (`spec/`, `plan/`): commit no git do app no fim. */
@@ -160,7 +146,7 @@ export function criarGanchos(d: DependenciasDosGanchos): Partial<Record<HookEven
         // fora do cofre, num pedido seu com o terminal livre: a pasta de código de um app (a decisão abaixo ainda confere);
         // sem ele, só `spec/` e `plan/` de um app em planejamento (a entrevista do /spec-plan)
         if (alvo || (!terminalLivre(d.ex) && !planejamento(caminho))) {
-          const motivo = motivoParaRecusar(d.raiz, caminho, d.ex.execucao.fluxo, await donos());
+          const motivo = motivoParaRecusar(d.raiz, caminho);
           if (motivo) return negar(motivo);
         }
         if (alvo) existia.set(input.tool_use_id, existsSync(alvo.absoluto));

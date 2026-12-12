@@ -72,7 +72,6 @@ const DO_LIFEOS = new Set([
   ...[...SEMPRE_LIVRES].filter((f) => f.startsWith("mcp__lifeos__")),
   "mcp__lifeos__tarefas_criar",
   "mcp__lifeos__tarefas_atualizar",
-  "mcp__lifeos__app_registrar",
   "mcp__lifeos__regra_ensinar",
   "mcp__lifeos__skill_gravar",
   "mcp__lifeos__publicar_artefato",
@@ -83,7 +82,7 @@ const SEM_ENTREGA = new Set([...SKILLS_DE_MANUTENCAO].map((s) => s.slice(1)));
 
 const SKILLS_ESPERADAS = [
   "diario", "revisar-habitos", "triar-entrada", "triagem", "perguntar-memoria", "artefato", "ajustar-artefato",
-  "criar-app", "criar-skill", "criar-rotina", "treino", "check-financas",
+  "criar-skill", "criar-rotina", "treino", "check-financas",
   "planejar-semana", "resumo-do-dia", "triagem-email", "rascunho", "agendar", "pagar-contas", "compras",
   "publicar-artefato", "aplicar-acoes", "espelhar-agenda", "espelhar-email", "spec-plan", "construir-app", "subir-app",
 ];
@@ -126,17 +125,6 @@ function primeiraColuna(texto: string, cabecalho: RegExp): string[] {
 }
 
 const casa = (regra: string, ferramenta: string) => regra === ferramenta || regra.startsWith(`${ferramenta}(`);
-
-/**
- * A exceção que vem pronta (docs/apps-projeto.md): a `/criar-app` constrói apps de projeto, com terminal e código fora
- * do cofre. O `allowed-tools` dela só pré-aprova; o gancho `PreToolUse` da ponte roda antes e para em Aprovações o
- * que deve parar (rotina, sugestão, depois de ler um conector).
- */
-const DO_CRIAR_APP = new Set([
-  "Bash", "BashOutput", "KillShell", "Read", "Write", "Edit", "MultiEdit", "Grep", "Glob", "WebFetch", "WebSearch", "TodoWrite",
-  "mcp__lifeos__app_registrar", "mcp__lifeos__app_projeto", "mcp__lifeos__app_tunel", "mcp__lifeos__app_ver",
-  "mcp__lifeos__skill_gravar", "mcp__lifeos__rotina_criar", "mcp__lifeos__entregar",
-]);
 
 /**
  * A `/spec-plan` (onda 4.1): a entrevista do app novo escreve `spec/` e `plan/` na pasta do app, fora do cofre
@@ -213,7 +201,7 @@ describe("skills do cofre-modelo", () => {
       expect(ultimo).not.toMatch(/tipo: artefato/);
     });
 
-    it(nome === "criar-app" ? "allowed-tools: o terminal e as ferramentas dos apps de projeto" : nome === "spec-plan" ? "allowed-tools: spec/ e plan/ da pasta do app e app_novo" : nome === "construir-app" || nome === "subir-app" ? "allowed-tools: o terminal, app_subir, app_logs, app_ver e a leitura dos dados" : "allowed-tools só tem o que é livre", () => {
+    it(nome === "spec-plan" ? "allowed-tools: spec/ e plan/ da pasta do app e app_novo" : nome === "construir-app" || nome === "subir-app" ? "allowed-tools: o terminal, app_subir, app_logs, app_ver e a leitura dos dados" : "allowed-tools só tem o que é livre", () => {
       if (nome === "construir-app" || nome === "subir-app") {
         expect([...ferramentas].sort()).toEqual([...DO_CONSTRUIR_APP].sort());
         for (const proibida of ["mcp__lifeos__publicar_artefato", "mcp__lifeos__regra_ensinar", "mcp__lifeos__skill_gravar", "mcp__lifeos__app_alterar", "mcp__lifeos__app_novo", "mcp__lifeos__app_instalar"]) expect(ferramentas, proibida).not.toContain(proibida);
@@ -222,12 +210,6 @@ describe("skills do cofre-modelo", () => {
       if (nome === "spec-plan") {
         expect([...ferramentas].sort()).toEqual([...DO_SPEC_PLAN].sort());
         for (const proibida of PEDE_APROVACAO_OU_NUNCA) expect(ferramentas.some((f) => casa(f, proibida)), proibida).toBe(false);
-        return;
-      }
-      if (nome === "criar-app") {
-        expect([...ferramentas].sort()).toEqual([...DO_CRIAR_APP].sort());
-        expect(ferramentas).not.toContain("mcp__lifeos__publicar_artefato");
-        expect(ferramentas).not.toContain("mcp__lifeos__regra_ensinar");
         return;
       }
       for (const f of ferramentas) {
@@ -289,17 +271,15 @@ describe("skills do cofre-modelo", () => {
   });
 
   it("rotina nova só por rotina_criar; regra ensinada só por regra_ensinar (fora de allowed-tools)", () => {
-    for (const nome of ["criar-rotina", "criar-app"]) {
-      const { dados, corpo } = frontmatter(ler(SKILLS, nome, "SKILL.md"));
-      expect(listaDeFerramentas(dados["allowed-tools"]), nome).toContain("mcp__lifeos__rotina_criar");
-      expect(corpo, nome).toContain("mcp__lifeos__rotina_criar");
+    {
+      const { dados, corpo } = frontmatter(ler(SKILLS, "criar-rotina", "SKILL.md"));
+      expect(listaDeFerramentas(dados["allowed-tools"])).toContain("mcp__lifeos__rotina_criar");
+      expect(corpo).toContain("mcp__lifeos__rotina_criar");
     }
     const criarRotina = ler(SKILLS, "criar-rotina", "SKILL.md");
     for (const f of FREQUENCIAS) expect(criarRotina, `frequência ${f}`).toContain(`\`${f}\``);
     expect(criarRotina).toContain("`dia_do_mes`");
     expect(criarRotina).toMatch(/frequencia: manual/);
-    expect(ler(SKILLS, "criar-app", "SKILL.md")).toMatch(/"Só quando eu pedir" → .*frequencia: manual/);
-    expect(ler(SKILLS, "criar-app", "SKILL.md")).toMatch(/`claude_md`/);
 
     const triagem = frontmatter(ler(SKILLS, "triagem-email", "SKILL.md"));
     expect(listaDeFerramentas(triagem.dados["allowed-tools"])).not.toContain("mcp__lifeos__regra_ensinar");
@@ -331,7 +311,6 @@ describe("skills do cofre-modelo", () => {
       expect(corpo, nome).toMatch(/só quando a pessoa\s+pediu/);
       expect(corpo, nome).toMatch(/`tipo: nota_nova`/);
     }
-    expect(ler(SKILLS, "criar-app", "SKILL.md")).toMatch(/Pasta que já tem notas da pessoa/);
   });
 });
 
@@ -493,8 +472,10 @@ describe("estrutura do cofre-modelo", () => {
   it("as três skills de manutenção são a exceção à entrega, e CLAUDE.md e .lifeos/ entram pelas ferramentas da ponte", () => {
     for (const s of SKILLS_DE_MANUTENCAO) expect(raiz).toContain(`\`${s}\``);
     expect(raiz).toMatch(/menos as três skills de\s+manutenção/);
-    for (const f of ["mcp__lifeos__regra_ensinar", "mcp__lifeos__rotina_criar", "mcp__lifeos__app_registrar"]) expect(raiz).toContain(f);
-    expect(raiz).toContain("`claude_md`");
+    for (const f of ["mcp__lifeos__regra_ensinar", "mcp__lifeos__rotina_criar", "mcp__lifeos__app_novo"]) expect(raiz).toContain(f);
+    // o jeito antigo de fazer app saiu (onda 6.2): um jeito só, /spec-plan → /construir-app → /subir-app
+    expect(raiz).not.toMatch(/criar-app|app_registrar|app_projeto/);
+    expect(existsSync(join(SKILLS, "criar-app")), "a skill /criar-app saiu").toBe(false);
     expect(raiz).toMatch(/não grava nenhum `CLAUDE\.md` nem nada em `\.lifeos\/`/);
   });
 

@@ -80,7 +80,7 @@ test("um pedido vira execução e o aviso Pronto leva à entrega", async ({ page
 
 test("uma pergunta do Claude vira botões e a resposta segue pela ponte", async ({ page }) => {
   await abrir(page, ponte);
-  await enviar(page, "/criar-app leituras");
+  await enviar(page, "/spec-plan leituras");
   const perg = page.locator(".chat-pergunta");
   await expect(perg).toContainText("Para que você quer o app?");
   await perg.getByRole("button", { name: "Organizar uma coleção" }).click();

@@ -95,7 +95,7 @@ O cabeçalho não tem mais o botão **+** (Criar) nem o **?**. Onde cada coisa f
 | **+** → Capturar algo | tecla `c`, ou o campo de captura da Memória → Caixa de entrada |
 | **+** → Nova skill / Nova rotina / Nova tarefa / Nova nota | a própria tela: Skills, Rotinas, Agenda (Tarefas), Memória |
 | **+** → Novo artefato | Memória → Artefatos (o botão da galeria), ou o **+** do chat → Artefato |
-| **+** → Novo app | a tela Apps ("Novo app"), ou pedir no chat |
+| **+** → Novo app | Apps → "Novo app" (abre o chat com `/spec-plan`), ou pedir no chat |
 | **?** (tour da página) | tecla `?`, ou perfil → "Boas-vindas e tour" → "Só o tour desta página" |
 
 ### 4.4 O sino (Notificações)
@@ -462,7 +462,7 @@ Uma janela abre sobre um véu escuro, a 10% do topo, com 640 px de largura (760 
 
 Outras regras: mais de uma janela pode ficar aberta ao mesmo tempo (uma sobre a outra); trocar de tela não fecha a janela; o chat continua visível e clicável por cima do véu; **com uma janela aberta os atalhos globais ficam quietos** (`/`, `Ctrl`+`K`, `?`, `c` e `g`+letra não fazem nada; só o `Esc` vale).
 
-Janelas da casca: Capturar, Anexar uma nota da Memória, Novo artefato (vem da Memória), Novo app (vem de Apps), Boas-vindas, Mapa do tour completo, Fim do tour completo.
+Janelas da casca: Capturar, Anexar uma nota da Memória, Novo artefato (vem da Memória), Boas-vindas, Mapa do tour completo, Fim do tour completo.
 
 ---
 
@@ -637,7 +637,7 @@ Um roteiro por **42 telas**, na ordem do menu. A primeira é "O que aparece em t
 | Anexar arquivos ou imagens | **+** do chat → Arquivos / Imagens; colar; arrastar | cartões na faixa de anexos |
 | Anexar uma nota | **+** do chat → Memória → nome → Anexar (ou `Enter`) | nota na faixa de anexos |
 | Pedir um artefato | **+** do chat → Artefato (ou Memória → Artefatos → Novo artefato) | janela Novo artefato |
-| Criar um app | Apps → Novo app | a entrevista do Novo app |
+| Criar um app | Apps → Novo app | a entrevista do `/spec-plan`, no chat |
 | Mandar um áudio | microfone → falar → `Enter` | mensagem com o áudio |
 | Parar o áudio sem enviar | microfone de novo | áudio vira anexo; o campo volta |
 | Resolver uma sugestão | botão da tela (ex.: "Resolver com o Claude") → botão no chat | ação aplicada na hora; confirmação na conversa |

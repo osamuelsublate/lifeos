@@ -3,10 +3,10 @@
 O plano da semana, o treino de cada dia e a evolução das cargas. O Claude ajusta o volume pelo sono e pela agenda; a
 pessoa treina e marca.
 
-- **Dona:** a skill `/treino` (o plano, o treino do dia, os recordes). Marcar um exercício como feito é da tela do Treino
-  (tipo A), que também acrescenta a linha em `registro.csv`.
-- **Gaveta:** Registros (é o dado do app Treino). Na Memória, as notas abrem só para leitura.
-- O app é o manifesto `.lifeos/apps/treino/app.yaml`.
+- **Dona:** a skill `/treino` (o plano, o treino do dia, os recordes). Marcar um exercício como feito é da pessoa (na
+  nota, ou pedindo no chat), e a linha entra em `registro.csv`.
+- **Gaveta:** Registros. São notas comuns (não há app de Treino); quem quiser uma tela converte esta pasta num app
+  plugin com `npm run converter-app -w ponte` (docs/08-apps.md).
 
 ## O plano (exemplo do cofre de demonstração)
 
@@ -18,8 +18,8 @@ pessoa treina e marca.
 | Arquivo | O que é | Quem escreve |
 |---|---|---|
 | `treino/plano.md` | o plano da semana | `/treino` |
-| `treino/AAAA-MM-DD.md` | o treino de um dia | `/treino` monta; a tela marca `feito` |
-| `treino/registro.csv` | cada série feita | a tela (tipo A) |
+| `treino/AAAA-MM-DD.md` | o treino de um dia | `/treino` monta; a pessoa marca `feito` |
+| `treino/registro.csv` | cada série feita | a pessoa (ou o `/treino`, a pedido) |
 | `treino/recordes.md` | as marcas pessoais (a tabela e a lista `marcas` no frontmatter) | `/treino` |
 | `treino/recuperacao.md` | a recuperação e o sono dos últimos 7 dias, lidos do diário | `/treino` |
 | `treino/sessoes.csv` | o volume de cada dia treinado (0–100), para o gráfico do ano | `/treino` |
@@ -92,7 +92,7 @@ noites:
 ---
 ```
 
-A tela do Treino só lê a pasta `treino/`: o sono vem do diário por aqui, e não direto de `diario/`.
+O sono vem do diário por aqui: quem lê `treino/` acha tudo nesta pasta.
 
 ## Formato das sessões (`sessoes.csv`)
 

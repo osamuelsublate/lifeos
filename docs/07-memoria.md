@@ -758,7 +758,7 @@ O arquivo é seu e abre em qualquer navegador.
 | Item | O que faz | Tipo |
 |---|---|---|
 | **Incorporar numa nota** | Abre a janela "Incorporar em qual nota?". Escolhida a nota, o LifeOS escreve `![[artefatos/<Título>.md]]` no fim dela: o artefato passa a aparecer rodando dentro da nota. Se já estava lá: "Essa nota já mostra este artefato." | A |
-| **Promover a app** ("virar app") | Abre a janela **Novo app** (da área Apps) já preenchida: uma tela permanente a partir do artefato, lendo as mesmas pastas e atualizada por uma skill. | B |
+| **Promover a app** ("virar app") | Abre o chat com `/spec-plan` e o artefato como ponto de partida: a entrevista do app novo começa do que o artefato já mostra (docs/08-apps.md). | B |
 | **Fixar na galeria** / **Tirar dos fixados** | O mesmo alfinete da galeria. | A |
 | **Editar a nota companheira** (Ctrl+E) | Abre a nota companheira em edição. | A |
 | **Histórico** | O histórico filtrado pela nota companheira. | A |
@@ -1134,7 +1134,7 @@ Todo menu fecha ao escolher um item, ao clicar fora, com Esc ou ao clicar de nov
 | Revogar o link | Compartilhado → Revogar o link | Link fora do ar na hora | A |
 | Exportar | Botão exportar → opção | Arquivo `.html` | A |
 | Incorporar numa nota | `⋯` → Incorporar numa nota | `![[…]]` no fim da nota | A |
-| Virar app | `⋯` → Promover a app | Janela Novo app preenchida | B |
+| Virar app | `⋯` → Promover a app | O chat com `/spec-plan`, a partir do artefato | B |
 | Virar widget | Início → Arrumar os widgets (ícone de grade do topo) → Artefatos | Artefato no Início | A |
 | Girar o grafo | Arrastar | Gira | A |
 | Filtrar o grafo | Ajustes do grafo; legenda | Recorte novo | A |

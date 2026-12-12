@@ -2,9 +2,9 @@
  * Os testes de navegador (porte dos scripts Python de `tests/` do protótipo).
  *
  * O `webServer` sobe a ponte isolada: pastas temporárias para config, dados e cofre, motor simulado, porta de
- * `LIFEOS_PORTA_TESTE` (padrão 8200; os artefatos na seguinte e os processos dos apps de projeto nas oito depois). Nunca as
- * pastas reais do usuário (nem `~/lifeos-apps` nem o `~/.claude.json`), nunca a porta 7730 nem a faixa 7740–7799 dos apps
- * da ponte de verdade, nunca `localhost`.
+ * `LIFEOS_PORTA_TESTE` (padrão 8200; os artefatos na seguinte). A pasta dos apps é temporária (`<tmp>/apps`, vazia; um
+ * teste que precisa de apps semeia nela e apaga no fim). Nunca as pastas reais do usuário (nem `~/lifeos-apps` nem o
+ * `~/.claude.json`), nunca a porta 7730, nunca `localhost`.
  *
  *   npm run test:e2e                     # na raiz: os 15
  *   npm run test:e2e -- calendario       # só um (ou alguns: filtro pelo nome do arquivo)
@@ -99,10 +99,8 @@ export default defineConfig({
       LIFEOS_DADOS: pasta("dados"),
       LIFEOS_COFRE: existsSync(COFRE) ? COFRE : pasta("cofre"),
       LIFEOS_MOTOR: "simulado",
-      // os apps de projeto: o código numa pasta temporária, os processos numa faixa de teste, e o aceite de confiança
-      // do Claude Code num .claude.json de mentira
+      // os apps numa pasta temporária, e o aceite de confiança do Claude Code num .claude.json de mentira
       LIFEOS_APPS_PASTA: pasta("apps"),
-      LIFEOS_APPS_PORTAS: `${PORTA + 2}-${PORTA + 9}`,
       LIFEOS_CLAUDE_JSON: join(TMP, "claude.json"),
       LIFEOS_RELOGIO: RELOGIO,
       LIFEOS_LOG: "warn",

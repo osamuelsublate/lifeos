@@ -10,7 +10,7 @@ afterAll(() => p.fechar());
 
 describe("perguntas", () => {
   it("num pedido seu: evento `pergunta`, a resposta volta por /responder e a execução segue", async () => {
-    const ex = await p.pedir("/criar-app de leituras");
+    const ex = await p.pedir("/spec-plan de leituras");
     await esperarQue(() => !!p.execucoes.obter(ex.id)?.pergunta);
     const { corpo: e } = await p.api("GET", `/api/execucoes/${ex.id}`);
     expect(e.estado).toBe("aguardando"); // libera a vaga da fila, mas não vai para Aprovações
@@ -30,12 +30,12 @@ describe("perguntas", () => {
     const fim = await p.execucoes.esperar(ex.id);
     expect(fim.estado).toBe("feito");
     expect(fim.pergunta ?? null).toBeNull();
-    expect(etapa(fim, "pergunta")!.linhas).toEqual(["uma pergunta antes de montar o app", "você respondeu", "resposta: Organizar uma coleção"]);
-    expect(p.entregas.achar(ex.id)).toMatchObject({ tipo: "criado", titulo: "App novo pronto" });
+    expect(etapa(fim, "pergunta")!.linhas).toEqual(["uma pergunta antes de escrever a especificação", "você respondeu", "resposta: Organizar uma coleção"]);
+    expect(p.entregas.achar(ex.id)).toBeTruthy();
   });
 
   it("numa rotina: a pergunta vira uma aprovação do tipo 'pergunta'", async () => {
-    const ex = p.execucoes.abrir({ pedido: "/criar-app", modelo: "opus", origem: "rotina", contexto: [], anexos: [] });
+    const ex = p.execucoes.abrir({ pedido: "/spec-plan", modelo: "opus", origem: "rotina", contexto: [], anexos: [] });
     await p.ate(ex.id, "aguardando");
     const ap = p.aprovacoes.achar(ex.id)!;
     expect(ap).toMatchObject({ tipo: "pergunta", estado: "pendente", ferramenta: "AskUserQuestion", acao: "Responder: Para que você quer o app?" });

@@ -107,14 +107,13 @@ describe("app_novo", () => {
     expect(git(join(apps, "plantas"), "rev-list", "--count", "HEAD")).toBe("1");
   });
 
-  it("recusa o slug de um app de notas do cofre e uma pasta que já existe", async () => {
+  it("recusa uma pasta que já existe; um manifesto antigo de app de notas no cofre não ocupa mais o nome", async () => {
     mkdirSync(join(cofre, ".lifeos/apps/financas"), { recursive: true });
     writeFileSync(join(cofre, ".lifeos/apps/financas/app.yaml"), "slug: financas\nnome: Finanças\n");
     const { chamar } = ferramentas();
     const r = await chamar("app_novo", { nome: "Finanças" });
-    expect(r.isError).toBe(true);
-    expect(texto(r)).toMatch(/^Já existe um app Finanças/);
-    expect(existsSync(join(apps, "financas"))).toBe(false);
+    expect(r.isError).toBeFalsy();
+    expect(existsSync(join(apps, "financas", "lifeos-app.json"))).toBe(true);
     mkdirSync(join(apps, "estudio"), { recursive: true });
     const r2 = await chamar("app_novo", { nome: "Estúdio" });
     expect(r2.isError).toBe(true);

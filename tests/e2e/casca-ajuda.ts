@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Page } from "@playwright/test";
+import { semearAppsEmPlanejamento, type AppDeTeste } from "./apps-planejamento.ts";
 
 /** Ajuda dos testes de navegador da frente casca (portas 7850–7859): uma ponte isolada com o cofre de demonstração. */
 
@@ -41,15 +42,18 @@ async function esperar(url: string, ms = 30000) {
 /**
  * `comeco`: o cofre de demonstração (padrão) ou o vazio (o `cofre-modelo/`, como na instalação com "cofre vazio").
  * `servidor`: o script da ponte (padrão `casca-servidor.ts`; `uso-servidor.ts` tem um motor do Claude de teste).
+ * `apps`: apps em planejamento na pasta dos apps desta ponte (temporária, nunca `~/lifeos-apps`).
  */
 export async function subirPonte(
   porta: number,
-  { comeco = "demonstracao", servidor = "casca-servidor.ts" }: { comeco?: "demonstracao" | "vazio"; servidor?: string } = {},
+  { comeco = "demonstracao", servidor = "casca-servidor.ts", apps = [] }: { comeco?: "demonstracao" | "vazio"; servidor?: string; apps?: AppDeTeste[] } = {},
 ): Promise<PonteDeTeste> {
   const raiz = mkdtempSync(join(tmpdir(), "lifeos-casca-"));
   const config = join(raiz, "config");
   const dados = join(raiz, "dados");
   const cofre = join(raiz, "cofre");
+  const pastaDosApps = join(raiz, "apps");
+  semearAppsEmPlanejamento(pastaDosApps, apps);
   const url = `http://127.0.0.1:${porta}`;
   let proc: ChildProcess | null = null;
 
@@ -59,7 +63,7 @@ export async function subirPonte(
     // trocar (achado em 29/11/2026, quando a pessoa já tinha o cofre dela)
     proc = spawn(process.execPath, ["--import", "tsx", "--disable-warning=ExperimentalWarning", join(AQUI, servidor)], {
       cwd: AQUI,
-      env: { ...process.env, LIFEOS_PORTA: String(porta), LIFEOS_PORTA_ARTEFATOS: String(porta + 1000), LIFEOS_COFRE: cofre, LIFEOS_CONFIG: config, LIFEOS_DADOS: dados, LIFEOS_CLAUDE_JSON: join(config, "claude.json"), LIFEOS_MOTOR: "simulado", LIFEOS_TIQUE_MS: "150", LIFEOS_LOG: "warn" },
+      env: { ...process.env, LIFEOS_PORTA: String(porta), LIFEOS_PORTA_ARTEFATOS: String(porta + 1000), LIFEOS_COFRE: cofre, LIFEOS_APPS_PASTA: pastaDosApps, LIFEOS_CONFIG: config, LIFEOS_DADOS: dados, LIFEOS_CLAUDE_JSON: join(config, "claude.json"), LIFEOS_MOTOR: "simulado", LIFEOS_TIQUE_MS: "150", LIFEOS_LOG: "warn" },
       stdio: ["ignore", "ignore", "inherit"],
     });
     const morreu = new Promise<never>((_, nao) => proc!.once("exit", (c) => nao(new Error(`a ponte de teste saiu (código ${c}); a porta ${porta} está ocupada?`))));

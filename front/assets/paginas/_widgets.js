@@ -1,5 +1,5 @@
 // Os widgets do Início. Cada parte nativa do LifeOS (Agenda, Diário, E-mail, Entregas, Aprovações, Memória…) e cada app
-// (Finanças, Treino e os que você criar) tem um widget; um artefato também pode virar widget. O arranjo (onde fica cada um,
+// (os apps plugin que você instalar ou criar) tem um widget; um artefato também pode virar widget. O arranjo (onde fica cada um,
 // e de que tamanho) é seu: arraste pelo topo, puxe as bordas. Fica guardado neste navegador e, com a ponte, também em
 // `.lifeos/preferencias.json` (a chave `lifeos-inicio-v2`), para aparecer igual em outro navegador.
 // Com a ponte, cada widget lê o dado real por `clientes/inicio.js`; sem ela, os dados de exemplo do protótipo.
@@ -9,15 +9,12 @@ import { entradaPendente, jardimPendente, ressurgir, notaDoDia } from '../dados/
 import { itensDoDia, hh } from '../dados/agenda.js';
 import { emails, precisamDeVoce, naCaixa } from '../dados/email.js';
 import { diarioHoje, PERGUNTA, carinha } from '../dados/diario.js';
-import { fin, treino, brl0 } from '../dados/apps-vida.js';
 import { APPS } from './_apps.js';
-import { INSTALADOS } from '../dados/apps.js';
 import { arquivo, ARQUIVOS, APP_DA_PASTA, gavetaDe } from '../dados/memoria.js';
 import { ARTEFATOS, artefato, TIPOS_ART } from '../dados/artefatos.js';
 import { loja } from '../loja.js';
 import * as I from '../clientes/inicio.js';
-import { iframeDaVista, ligarVista, origemIsolada } from './_apps-vista.js';
-import { ESTADOS, SANDBOX, ponto, urlLocal, widgetDeProjeto } from './_apps-projeto.js';
+import { ESTADOS, SANDBOX, ponto, urlLocal } from './_apps-plugin.js';
 import { acaoNoPlugin } from '../clientes/apps.js';
 import '../clientes/diario.js'; // o diário de hoje (o widget "Diário de hoje") vem do cliente do Diário
 
@@ -265,31 +262,6 @@ const NATIVOS = [
     } },
 ];
 
-// os apps: Finanças e Treino têm widget próprio; um app novo ganha o widget genérico (a pasta, as notas, as skills)
-const WAPP = {
-  financas: {
-    html: () => '<div id="ini-fin"></div>',
-    atualizar(el, { app, t }) {
-      const { svg, esc } = app, gasto = fin.categorias.reduce((s, c) => s + c[1], 0), pc = gasto / fin.orcamento, boleto = loja.exec('1044')?.estado;
-      const top = [...fin.categorias].sort((a, b) => b[1] / b[2] - a[1] / a[2]).slice(0, t === 'g' ? 4 : 2);
-      el.querySelector('#ini-fin').innerHTML = `<p class="wd-grande">${brl0(gasto)}<small> de ${brl0(fin.orcamento)}</small></p>
-        <div class="wd-medidor" role="img" aria-label="${Math.round(pc * 100)}% do orçamento"><i style="width:${Math.min(100, pc * 100)}%"></i></div>
-        <p class="p suave">${Math.round(pc * 100)}% do orçamento de ${esc(fin.mes.split(' ')[0])}</p>
-        ${t === 'p' ? '' : `<ul class="wd-cats">${top.map(([n, g, o]) => `<li><span>${esc(n)}</span><span class="wd-mini"><i style="width:${Math.min(100, (g / o) * 100)}%" class="${g > o * 0.9 ? 'alto' : ''}"></i></span><small>${Math.round((g / o) * 100)}%</small></li>`).join('')}</ul>`}
-        ${boleto === 'aguardando' ? `<a class="wd-alerta" href="#/aprovacoes/1044">${svg('relc', 'st feito')}Condomínio R$ 742 espera o seu ok</a>` : boleto === 'feito' ? `<p class="wd-alerta ok">${svg('okc', 'st sucesso')}Condomínio pago</p>` : ''}`;
-    } },
-  treino: {
-    html: () => '<div id="ini-treino"></div>',
-    atualizar(el, { app, t }) {
-      const { esc } = app, hoje = treino.semana.find((d) => d.estado === 'hoje'), feitas = treino.semana.filter((d) => d.estado === 'feito').length;
-      const total = treino.semana.filter((d) => d.estado !== 'descanso').length, ex = treino.hoje.filter((x) => x.feito).length;
-      el.querySelector('#ini-treino').innerHTML = `<p class="wd-grande">${esc(hoje?.nome || 'Descanso')}<small> · hoje, 19:00</small></p>
-        <p class="p suave">${esc(hoje?.det || '')} · ${ex} de ${treino.hoje.length} exercícios</p>
-        <div class="wd-semana">${treino.semana.map((d) => `<span class="${d.estado}" title="${esc(d.d)}: ${esc(d.nome)}"><i></i><small>${d.d[0]}</small></span>`).join('')}</div>
-        <p class="p suave">${feitas} de ${total} sessões na semana</p>
-        ${t === 'p' ? '' : `<p class="wd-citacao">${esc(treino.nota.split('.')[0])}.</p>`}`;
-    } },
-};
 /** O tema do LifeOS agora: o cartão do app recebe `?tema=` ao abrir e `{ tipo: "tema", tema }` a cada troca (spec §8). */
 const temaAgora = () => (document.documentElement.dataset.tema === 'claro' ? 'claro' : 'escuro');
 const comTema = (u) => { const x = new URL(u); x.searchParams.set('tema', temaAgora()); return x.href; };
@@ -347,31 +319,13 @@ function widgetDePlugin(a) {
   };
 }
 const widgetDeApp = (a) => {
-  const d = INSTALADOS[a.id] || {}, w = WAPP[a.id];
-  // o app de projeto (docs/apps-projeto.md): a rota `widget` do próprio app, ou um cartão com o estado
-  if (a.projeto && I.LIGADA) return widgetDeProjeto(a);
   // o app em planejamento (onda 4.1): a entrevista do /spec-plan ou o plano pronto, sem container ainda
   if (a.planejamento) {
     return { id: 'app:' + a.id, nome: a.nome, ic: a.ic, de: 'app', rota: 'apps/' + a.id, tam: [3, 2], min: [3, 2], tour: 'inicio.app',
       html: ({ app }) => `<p class="wd-grande">${a.planejamento.plano ? 'Plano pronto' : `Etapa ${a.planejamento.etapa} de 7`}<small> · em planejamento</small></p><p class="p suave">${app.esc(a.desc)}</p>` };
   }
   // o app plugin (docs/reestruturacao/spec.md §3): o cartão do próprio app (`widget`), ou o estado do container
-  if (a.plugin) return widgetDePlugin(a);
-  // o widget desenhado pelo Claude (`widget.html`, docs/apps-vista.md): o iframe da origem isolada preenche o cartão
-  if (a.widgetVista && I.LIGADA && origemIsolada()) {
-    return { id: 'app:' + a.id, nome: a.nome, ic: a.ic, de: 'app', rota: 'apps/' + a.id, tam: [3, 3], min: [3, 2], tour: 'inicio.app',
-      html: () => iframeDaVista({ nome: a.nome, classe: 'wd-app-vista', widget: true }),
-      ligar(el, ctx) {
-        const m = { slug: a.id, nome: a.nome, pasta: a.pasta, skill: a.skill, skills: a.skills, ...(a.manifesto || {}) };
-        const l = ligarVista(el.querySelector('iframe.wd-app-vista'), { app: ctx.app, manifesto: m, tela: 'widget', largura: ctx.w, altura: ctx.h });
-        return () => l.parar();
-      } };
-  }
-  return { id: 'app:' + a.id, nome: a.nome, ic: a.ic, de: 'app', rota: 'apps/' + a.id, tam: [3, 3], min: [3, 2], tour: 'inicio.app',
-    html: w?.html || (({ app }) => { const pasta = (d.pasta || a.pasta || a.id + '/').replace(/\/$/, ''), n = (I.LIGADA ? I.notasNaPasta(pasta) : null) ?? ARQUIVOS.filter((x) => x.c.startsWith(pasta + '/') && !x.c.endsWith('CLAUDE.md')).length;
-      return `<p class="wd-grande">${n}<small> ${n === 1 ? 'nota' : 'notas'} em ${app.esc(pasta)}/</small></p><p class="p suave">${app.esc(a.desc)}</p>
-        <div class="wd-pares">${(d.skills || a.skills || []).map((s) => `<span>${app.svg('zap')}<code>${app.esc(s)}</code></span>`).join('')}</div>`; }),
-    atualizar: w?.atualizar };
+  return widgetDePlugin(a);
 };
 // um artefato no Início: a caixa isolada com ele rodando (vivo: lê as notas)
 const widgetDeArtefato = (a) => ({ id: 'artefato:' + a.id, nome: a.titulo, ic: TIPOS_ART[a.tipo]?.[1] || 'board', de: 'artefato', rota: 'memoria/' + a.nota, tam: [6, 5], min: [4, 3], tour: 'inicio.artefato',
@@ -389,10 +343,9 @@ export const COLS = 12;
 export const PADRAO = [
   { id: 'entregas', x: 0, y: 0, w: 6, h: 4 }, { id: 'agenda', x: 6, y: 0, w: 3, h: 4 }, { id: 'aprovacoes', x: 9, y: 0, w: 3, h: 2 }, { id: 'email', x: 9, y: 2, w: 3, h: 2 },
   { id: 'memoria', x: 0, y: 4, w: 12, h: 5 },
-  { id: 'passos', x: 0, y: 9, w: 6, h: 3 }, { id: 'app:financas', x: 6, y: 9, w: 3, h: 3 }, { id: 'app:treino', x: 9, y: 9, w: 3, h: 3 },
-  { id: 'habitos', x: 0, y: 12, w: 8, h: 3 }, { id: 'diario', x: 8, y: 12, w: 4, h: 3 },
-  { id: 'rotinas', x: 0, y: 15, w: 4, h: 2 }, { id: 'uso', x: 0, y: 17, w: 4, h: 4 },
-  { id: 'artefato:guardar-lisboa', x: 4, y: 15, w: 8, h: 6 },
+  { id: 'passos', x: 0, y: 9, w: 6, h: 3 }, { id: 'uso', x: 6, y: 9, w: 3, h: 3 }, { id: 'diario', x: 9, y: 9, w: 3, h: 3 },
+  { id: 'habitos', x: 0, y: 12, w: 8, h: 3 },
+  { id: 'rotinas', x: 0, y: 15, w: 4, h: 2 }, { id: 'artefato:guardar-lisboa', x: 4, y: 15, w: 8, h: 6 },
 ];
 const CHAVE = 'lifeos-inicio-v2';
 export const colide = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
@@ -471,22 +424,4 @@ export function por(id) {
 }
 export function restaurar() { arranjo.itens = PADRAO.map((x) => ({ ...x })); arranjo.fora = []; completar(); arrumar(arranjo.itens); salvar(); }
 
-// ------------------------------------------------------------------ um app novo (o /criar-app terminou): entra em Apps e ganha widget
-loja.registrarEntrega('/criar-app', (r) => {
-  const e = r.app || null; // o que ficou combinado na entrevista do "Novo app" (sem ela, sai tudo da frase do pedido)
-  const desc = r.titulo.replace(/^\/criar-app\s*/, '').trim() || 'App novo';
-  const nome = e?.nome || desc.split(':')[0].trim().replace(/^./, (m) => m.toUpperCase()).slice(0, 28);
-  let id = nome.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'novo', k = 2;
-  while (APPS.some((a) => a.id === id)) id = id.replace(/-\d+$/, '') + '-' + k++;
-  const skills = e?.skills?.length ? e.skills.map((x) => (x === '/' + e.id ? '/' + id : x)) : ['/' + id];
-  APPS.push({ id, nome, ic: e?.ic || (/leitur|livro/i.test(desc) ? 'book' : /viage/i.test(desc) ? 'plane' : /casa/i.test(desc) ? 'home' : /imag|v[ií]deo|est[uú]dio/i.test(desc) ? 'image' : 'apps'),
-    desc: (e?.ideia ? e.ideia.replace(/^[^:]{1,30}:\s*/, '') : desc.includes(':') ? desc.split(':').slice(1).join(':').trim() : desc).replace(/^./, (m) => m.toUpperCase()), skill: skills[0], novo: true }); // a ideia inteira, e não o título cortado da execução
-  INSTALADOS[id] = { criado: 'hoje', pasta: id + '/', usoSemana: 0, vivo: 'acabou de ser criado', sub: 'o Claude ainda não trabalhou aqui', skills, dominio: null, entrevista: e };
-  r.appId = id;
-  completar();
-  const combinado = e ? `\n\n## O que ficou combinado\n- **Cada nota** é ${e.item}, com: ${e.props.join(', ')}.\n- **De onde vem:** ${e.fontes.join('; ')}.\n- **A tela** abre em: ${e.tela.toLowerCase()}.\n- **O que eu faço sozinho:** ${e.autos.length ? e.autos.join('; ').toLowerCase() : 'nada por enquanto'}.\n- **Quando roda:** ${e.quando.toLowerCase()}.\n- **Peço o seu ok:** ${e.aprova.charAt(0).toLowerCase() + e.aprova.slice(1)}.` : '';
-  return { tipo: 'criado', titulo: `App novo pronto: ${nome}`, resumo: 'a pasta, a tela e a skill · ganhou um widget no Início',
-    md: `## O que eu criei\n- **A pasta** \`${id}/\`, com o CLAUDE.md dela: o que guardar e como.\n- **A tela**, em Apps.\n- **${skills.length > 1 ? 'As skills' : 'A skill'}** ${skills.map((x) => '`' + x + '`').join(' e ')}, que ${skills.length > 1 ? 'mantêm' : 'mantém'} as notas em dia.${combinado}\n\n## No Início\nO app ganhou um **widget** no topo do Início. Arraste para onde quiser e puxe as bordas para mudar o tamanho.`,
-    onde: [['Abrir o app', 'apps/' + id], ['Ver no Início', '']] };
-});
 export { artefato };

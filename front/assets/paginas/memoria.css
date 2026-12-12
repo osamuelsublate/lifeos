@@ -854,3 +854,6 @@ body.mem-puxando iframe, body.mem-puxando canvas { pointer-events: none; }
 .mem-obj { font-family: var(--mono, monospace); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; display: block; color: var(--fg-suave); }
 .mem-triar { display: inline-flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
 .mem-cap-sug.sem { color: var(--fg-suave); font-style: italic; }
+
+/* links longos numa lista da lateral */
+.lateral .mini-lista li a { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }

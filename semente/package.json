@@ -6,8 +6,7 @@
   "description": "O gerador do cofre de demonstração: os dados de exemplo do protótipo convertidos em arquivos.",
   "main": "gerar.ts",
   "scripts": {
-    "gerar": "tsx --disable-warning=ExperimentalWarning gerar.ts",
-    "apps-exemplo": "tsx --disable-warning=ExperimentalWarning apps-exemplo.ts"
+    "gerar": "tsx --disable-warning=ExperimentalWarning gerar.ts"
   },
   "dependencies": {
     "gray-matter": "^4.0.3",

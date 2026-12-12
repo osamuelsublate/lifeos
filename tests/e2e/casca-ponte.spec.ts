@@ -6,7 +6,7 @@ import { abrir, contador, subirPonte, type PonteDeTeste } from "./casca-ajuda.ts
 test.describe.configure({ mode: "serial" });
 let ponte: PonteDeTeste;
 test.beforeAll(async () => {
-  ponte = await subirPonte(7853);
+  ponte = await subirPonte(7853, { apps: [{ slug: "plantas", nome: "Plantas", descricao: "Quando regar cada planta." }] });
 });
 test.afterAll(async () => {
   await ponte?.fechar();
@@ -130,10 +130,10 @@ test("a captura rápida grava na caixa de entrada pela ponte", async ({ page }) 
 });
 
 test("os apps fixados vêm das preferências da ponte", async ({ page }) => {
-  await ponte.api("PUT", "/api/preferencias", { apps_fixados: ["financas"] });
+  await ponte.api("PUT", "/api/preferencias", { apps_fixados: ["plantas"] });
   await abrir(page, ponte);
   await expect(page.locator("#abas a[data-fixado]")).toHaveCount(1);
-  await expect(page.locator("#abas a[data-fixado]")).toHaveAttribute("href", "#/apps/financas");
+  await expect(page.locator("#abas a[data-fixado]")).toHaveAttribute("href", "#/apps/plantas");
   await ponte.api("PUT", "/api/preferencias", { apps_fixados: null });
 });
 

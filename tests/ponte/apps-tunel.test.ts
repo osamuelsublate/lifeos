@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { binarioDoNgrok, COMO_AUTENTICAR, COMO_INSTALAR, GerenteDeTuneis, lerLinhaDoNgrok } from "../../ponte/src/apps/tunel.ts";
 import { ngrokFalso } from "./apps-projeto-ajuda.ts";
 
-/** O túnel pelo ngrok (docs/apps-projeto.md, "O túnel"), com um ngrok de mentira. Nunca o de verdade. */
+/** O túnel pelo ngrok (docs/08-apps.md, "Internet"), com um ngrok de mentira. Nunca o de verdade. */
 
 let raiz: string;
 const gerentes: GerenteDeTuneis[] = [];
@@ -23,7 +23,7 @@ afterAll(async () => {
   rmSync(raiz, { recursive: true, force: true });
 });
 
-describe("apps de projeto: o túnel (ngrok)", () => {
+describe("o túnel (ngrok)", () => {
   it("lê o log JSON do ngrok: a URL pública e os erros", () => {
     expect(lerLinhaDoNgrok('{"lvl":"info","msg":"started tunnel","url":"https://x.ngrok-free.app"}')).toEqual({ url: "https://x.ngrok-free.app" });
     expect(lerLinhaDoNgrok('{"lvl":"info","msg":"started tunnel","url":"http://x"}')).toEqual({});

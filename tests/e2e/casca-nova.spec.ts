@@ -176,7 +176,7 @@ test("o chat novo: skills com /, a pergunta com botões, o Pronto e o Parar", as
   await page.locator("#chat-in").press("Tab");
   await expect(page.locator("#chat-in")).toHaveValue("/agendar ");
 
-  await enviar(page, "/criar-app leituras");
+  await enviar(page, "/spec-plan leituras");
   const perg = page.locator(".chat-pergunta");
   await expect(perg).toContainText("Para que você quer o app?");
   await perg.getByRole("button", { name: "Organizar uma coleção" }).click();

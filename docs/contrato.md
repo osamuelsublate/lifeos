@@ -24,25 +24,29 @@ do protótipo (lido pelo `gh api`, nunca clonado), com as decisões abaixo valen
 ## 2. Peças e portas
 
 - Ponte: `ponte/src/`. Fastify em `127.0.0.1:7730` (`LIFEOS_PORTA`); artefatos isolados em `127.0.0.1:7731`
-  (`LIFEOS_PORTA_ARTEFATOS`), que é também o **portão dos apps de projeto** (`/apps/<slug>/`, proxy reverso HTTP e
-  WebSocket; [apps-projeto.md](apps-projeto.md)) e o alvo do túnel único do ngrok.
-- Apps de projeto: os processos ouvem em portas **internas** da faixa 7740–7799 (`LIFEOS_APPS_PORTAS`), só em
-  `127.0.0.1`. Ninguém usa essas portas direto: a tela, o widget, "Abrir em nova aba", o `app_ver` e o túnel passam
-  pelo portão.
+  (`LIFEOS_PORTA_ARTEFATOS`), que é também o **portão dos apps plugin** (`/apps/<slug>/`, proxy reverso HTTP e
+  WebSocket; [08-apps.md](08-apps.md)) e o alvo do túnel único do ngrok.
+- Apps plugin: cada container publica a porta em `127.0.0.1`, numa porta **interna** da faixa 7800–7899
+  (`LIFEOS_APPS_PORTAS_INTERNAS`), escolhida pelo LifeOS. Ninguém usa essas portas direto: a tela, o widget, "Abrir em
+  nova aba", o `app_ver` e o túnel passam pelo portão. A API do LifeOS para os apps (`/_lifeos/v1/`) escuta na 7732
+  (`LIFEOS_APPS_API_PORTA`), só no endereço do host na rede do Docker. A faixa 7740–7799 (`LIFEOS_APPS_PORTAS`, dos
+  processos dos apps de projeto) saiu na onda 6.2.
 
 | Porta | O quê |
 |---|---|
 | 7730 | a ponte (o app, a API, o SSE) |
-| 7731 | os artefatos, as vistas dos apps de notas e o portão dos apps de projeto (`/apps/<slug>/…`) |
-| 7740–7799 | internas: um processo de app de projeto em cada (atrás do portão) |
+| 7731 | os artefatos e o portão dos apps plugin (`/apps/<slug>/…`, e o kit em `/apps/_kit/`) |
+| 7732 | a API do LifeOS para os apps (`/_lifeos/v1/`), só na rede do Docker |
+| 7800–7899 | internas: a porta publicada de cada container de app plugin (atrás do portão) |
 
-- **Portas de teste por frente** (nunca 7730, que é a do usuário; 8730, 8765 e 8791 são de outros serviços; nunca a
-  faixa 7740–7799, que é a dos processos dos apps de projeto da ponte de verdade: as frentes que usavam 7740–7799 foram
-  para 9340–9399 em 11/12/2026; os testes dos apps de projeto usam 8840–8869):
+- **Portas de teste por frente** (nunca 7730, 7731 e 7732, que são as do usuário; 8730, 8765 e 8791 são de outros
+  serviços; a faixa 7740–7799, dos apps de projeto que saíram na onda 6.2, continua fora dos testes; um teste que sobe
+  container passa a sua própria `LIFEOS_APPS_PORTAS_INTERNAS`, fora de 7800–7899, a faixa dos containers da ponte de
+  verdade):
 
 | Frente | Portas |
 |---|---|
-| testes (e2e) | 8200–8209 (a ponte, os artefatos e os processos dos apps; 7740–7799 é a faixa dos apps de projeto da ponte de verdade) |
+| testes (e2e) | 8200–8209 (a ponte e os artefatos) |
 | cofre | 9350–9359 |
 | índice | 9360–9369 |
 | execuções | 9370–9379 |
@@ -98,32 +102,29 @@ Detalhe em `ponte/src/contrato/acoes.ts`. Em resumo:
 ## 5. Segurança do Claude (revisão de 28/11)
 
 - **Trava de caminho** em `contrato/aprovacao.ts` (`decidirCom`): ferramenta de arquivo fora do cofre é negada numa
-  sugestão, rotina ou tarefa (num pedido seu, vale em qualquer pasta desde 11/12/2026: [apps-projeto.md](apps-projeto.md)); escrita em `.git/`, `.lixeira/`, `.lifeos/`, `.claude/settings*.json`, `.mcp.json` e em qualquer
+  sugestão, rotina ou tarefa (num pedido seu, vale em qualquer pasta desde 11/12/2026, para construir apps); escrita em `.git/`, `.lixeira/`, `.lifeos/`, `.claude/settings*.json`, `.mcp.json` e em qualquer
   `CLAUDE.md` é negada; leitura de `.env*` é negada. O motor passa `entrada` e `{ raizDoCofre }`, e resolve links
   simbólicos (`realpath`) antes de chamar.
-- **O terminal** (desde 11/12/2026, [apps-projeto.md](apps-projeto.md)): `Bash` roda sem perguntar num pedido seu e para
+- **O terminal** (desde 11/12/2026; é com ele que o `/construir-app` e o `/subir-app` trabalham na pasta do app): `Bash` roda sem perguntar num pedido seu e para
   em Aprovações numa sugestão, rotina ou tarefa; depois de a conversa ler um conector (a web não conta; o espelho dele
-  no cofre conta), o `Bash`, a leitura e a escrita fora do cofre, `app_registrar` e `app_tunel` param em Aprovações
+  no cofre conta), o `Bash`, a leitura e a escrita fora do cofre, `app_subir`, `app_alterar` e `app_tunel` param em Aprovações
   mesmo num pedido seu (`leuDeConector`, guardada por sessão). O
   que o próprio LifeOS faz por comando (git do cofre, gist) continua ferramenta da ponte, por `execFile`.
 - Regras com argumento (`Edit(/diario/**)`) casam pelo argumento.
 - Rotinas novas só por `mcp__lifeos__rotina_criar` (a ponte força `ligada: false` e confere as colunas). Regras
-  ensinadas (`email/CLAUDE.md` e afins) só por `mcp__lifeos__regra_ensinar` (pede aprovação numa rotina). O
-  `CLAUDE.md` da pasta de um app novo vai no `mcp__lifeos__app_registrar`. Skills (o `.claude/` é protegido inteiro)
+  ensinadas (`email/CLAUDE.md` e afins) só por `mcp__lifeos__regra_ensinar` (pede aprovação numa rotina). Um app
+  novo nasce fora do cofre, por `mcp__lifeos__app_novo` (a entrevista do `/spec-plan`). Skills (o `.claude/` é protegido inteiro)
   só por `mcp__lifeos__skill_gravar`, que confere o cabeçalho (`name`, `description`, sem `model`/`effort`/`hooks`) e
-  aceita em `allowed-tools` só a lista branca (`motor/claude/lista-branca.ts`). `regra_ensinar`, `app_registrar` e
+  aceita em `allowed-tools` só a lista branca (`motor/claude/lista-branca.ts`). `regra_ensinar` e
   `skill_gravar` nunca ficam livres por coluna (`NUNCA_LIVRES`): numa rotina ou tarefa, param em Aprovações.
 - Ferramentas de apagar dos conectores (`ehFerramentaDeApagar`) vão em `disallowedTools` das execuções de rotina,
   tarefa e espelho. Num pedido da pessoa (`voce`), ficam, e `decidirNaExecucao` as manda para Aprovações (veredito
   `esperar`, mesmo em Livre); só o lote `/aplicar-acoes` que leva uma ação de apagar da pessoa libera.
-- `mcp__lifeos__lixeira` com `tipo: app` ou `pasta` espera aprovação depois que a execução usou uma ferramenta que traz
+- `mcp__lifeos__lixeira` com `tipo: pasta` espera aprovação depois que a execução usou uma ferramenta que traz
   conteúdo de fora (`trazConteudoDeFora`: um MCP que não é o `lifeos`, `WebFetch`, `WebSearch`; o gancho `PreToolUse`
   marca `ExecucaoEmCurso.leuDeFora`). Numa `sugestao`, as `NUNCA_LIVRES` esperam.
 - A ferramenta `lixeira` (nota, pasta) passa pela mesma conferência da rota `/api/excluir` (`conferirMexer`, em
-  `cofre/cofre.ts`): `entrada/`, `ideias/` e todo `CLAUDE.md` não saem; a nota de um app sai num pedido da pessoa.
-- Um app não mora numa pasta do sistema (`PASTAS_DO_SISTEMA` em `manifesto.ts`) nem tem skill de manutenção. A ponte
-  marca `pasta_criada` no registro, e excluir o app (`DELETE /api/apps/:slug`) só leva a pasta marcada; a resposta diz
-  `notas` (quantas foram junto) e `ficaram` (o que ficou, com o motivo).
+  `cofre/cofre.ts`): `entrada/`, `ideias/` e todo `CLAUDE.md` não saem.
 - O lote `/aplicar-acoes` restringe com `extra.ferramentas` (a opção `tools`), e não com `allowedTools`.
 - Skills de manutenção (`SKILLS_DE_MANUTENCAO`) não viram entrega.
 - Publicar exige o `html` revisado na entrada; a licença é do hash dele (com o slug). Despublicar não é do Claude: é

@@ -21,36 +21,36 @@ test("widgets_troca_70", async ({ browser: b }) => {
     await pg.evaluate(`document.querySelector('.wd[data-w="${id}"]').scrollIntoView({block: 'center'})`);
     await pg.waitForTimeout(400);
   };
-  // --- para o lado: Treino (9,9) sobre Finanças (6,9), mesma largura
-  await centro("app:treino");
-  const tr = await cx("app:treino");
-  const f = await cx("app:financas");
+  // --- para o lado: Diário (9,9) sobre Uso do plano (6,9), mesma largura (pega pela alça: o título é um link)
+  await centro("diario");
+  const tr = await cx("diario");
+  const f = await cx("uso");
   const passo = tr.x - f.x;
-  await pg.mouse.move(tr.x + 150, tr.y + 18);
+  await pg.mouse.move(tr.x + 16, tr.y + 18);
   await pg.mouse.down();
-  await pg.mouse.move(tr.x + 140, tr.y + 18, { steps: 3 });
-  await pg.mouse.move(tr.x + 150 - passo * 0.5, tr.y + 18, { steps: 12 });
+  await pg.mouse.move(tr.x + 8, tr.y + 18, { steps: 3 });
+  await pg.mouse.move(tr.x + 16 - passo * 0.5, tr.y + 18, { steps: 12 });
   await pg.waitForTimeout(400);
-  const f2 = await cx("app:financas");
+  const f2 = await cx("uso");
   let s = await sombra();
-  t.checa("lado, 50% coberto: Finanças não sai do lugar", Math.abs(f2.x - f.x) < 2 && Math.abs(s.x - tr.x) < 2);
-  await pg.mouse.move(tr.x + 150 - passo * 0.62, tr.y + 18, { steps: 6 });
+  t.checa("lado, 50% coberto: Uso do plano não sai do lugar", Math.abs(f2.x - f.x) < 2 && Math.abs(s.x - tr.x) < 2);
+  await pg.mouse.move(tr.x + 16 - passo * 0.62, tr.y + 18, { steps: 6 });
   await pg.waitForTimeout(400);
-  t.checa("lado, 62% coberto: ainda não", Math.abs((await cx("app:financas")).x - f.x) < 2);
-  await pg.mouse.move(tr.x + 150 - passo * 0.8, tr.y + 18, { steps: 6 });
+  t.checa("lado, 62% coberto: ainda não", Math.abs((await cx("uso")).x - f.x) < 2);
+  await pg.mouse.move(tr.x + 16 - passo * 0.8, tr.y + 18, { steps: 6 });
   await pg.waitForTimeout(500);
-  const f3 = await cx("app:financas");
+  const f3 = await cx("uso");
   s = await sombra();
   t.checa(
-    "lado, 80% coberto: Treino toma o lugar e Finanças vai para o lugar dele",
+    "lado, 80% coberto: Diário toma o lugar e Uso do plano vai para o lugar dele",
     Math.abs(s.x - f.x) < 2 && Math.abs(f3.x - tr.x) < 2 && Math.abs(f3.y - tr.y) < 2,
   );
   await pg.mouse.up();
   await pg.waitForTimeout(600);
   let a = await arr();
   t.checa(
-    `lado: ficou gravado trocado (${JSON.stringify(a["app:treino"])}, ${JSON.stringify(a["app:financas"])})`,
-    igual(a["app:treino"], [6, 9]) && igual(a["app:financas"], [9, 9]),
+    `lado: ficou gravado trocado (${JSON.stringify(a["diario"])}, ${JSON.stringify(a["uso"])})`,
+    igual(a["diario"], [6, 9]) && igual(a["uso"], [9, 9]),
   );
   // --- para cima: Rotinas (0,15) sobre Hábitos (0,12)
   await centro("habitos");

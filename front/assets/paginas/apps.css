@@ -149,46 +149,11 @@ a.rotulo.feito:hover { text-decoration: none; filter: brightness(1.1); }
   .em-end { display: block; }
 }
 
-/* ------------------------------------------------------------------ novo app: a entrevista com o Claude */
-.janela.ent { width: min(720px, 100%); display: flex; flex-direction: column; max-height: calc(100vh - 10vh - 104px); } /* sobra o espaço do chat flutuante embaixo */
-.ent-corpo > * { flex: none; }
-.ent-passo { font-weight: 400; margin-left: 4px; }
-.ent-corpo { flex: 1; min-height: 160px; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding: 16px; scrollbar-width: thin; }
-.ent-msg { display: flex; gap: 10px; align-items: flex-start; max-width: 88%; }
-.ent-msg.eu { align-self: flex-end; }
-.ent-av { flex: none; width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; color: var(--marca); background: var(--marca-sutil); border: 1px solid var(--marca-borda); }
-.ent-av .ic { width: 14px; height: 14px; }
-.ent-txt { padding: 9px 12px; border: 1px solid var(--borda-sutil); border-radius: 4px 12px 12px 12px; background: var(--bg-sutil); font-size: 14px; line-height: 1.5; }
-.ent-msg.eu .ent-txt { border-radius: 12px 4px 12px 12px; background: var(--marca-sutil); border-color: var(--marca-borda); }
+/* ------------------------------------------------------------------ "pensando" (os três pontinhos) */
 .ent-pensa { display: inline-flex; gap: 4px; padding: 4px 0; }
 .ent-pensa i { width: 6px; height: 6px; border-radius: 50%; background: var(--fg-fraco); animation: ent-pensa 1s infinite; }
 .ent-pensa i:nth-child(2) { animation-delay: .15s; } .ent-pensa i:nth-child(3) { animation-delay: .3s; }
 @keyframes ent-pensa { 0%, 60%, 100% { opacity: .3; } 30% { opacity: 1; } }
-.ent-resposta { display: grid; gap: 10px; padding: 12px 16px; border-top: 1px solid var(--borda-sutil); }
-.ent-resposta:empty { display: none; }
-.ent-ops { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.ent-op { display: inline-flex; align-items: center; gap: 6px; min-height: 30px; padding: 4px 11px; border: 1px solid var(--borda); border-radius: 15px; background: var(--bg); color: var(--fg); font: inherit; font-size: 13px; cursor: pointer; text-align: left; }
-.ent-op:hover { background: var(--bg-hover); }
-.ent-op .ic { width: 13px; height: 13px; color: var(--fg-suave); }
-.ent-ops[data-tipo="varios"] .ent-op:not(.decide) .ic { display: none; }
-.ent-ops[data-tipo="varios"] .ent-op.on { border-color: var(--marca-borda); background: var(--marca-sutil); }
-.ent-ops[data-tipo="varios"] .ent-op.on .ic { display: block; color: var(--marca); }
-.ent-op.decide { border-style: dashed; color: var(--fg-suave); }
-.ent-op.decide .ic { color: var(--marca); }
-.ent-linha { display: flex; gap: 8px; align-items: flex-end; }
-.ent-linha textarea { flex: 1; min-height: 36px; max-height: 120px; resize: none; }
-.janela.ent .janela-pe { align-items: center; }
-.janela.ent .janela-pe .direita { margin-left: auto; }
-.ent-resumo { margin-left: 36px; border: 1px solid var(--borda); border-radius: var(--r-g); background: var(--bg); overflow: hidden; }
-.ent-res-cab { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-bottom: 1px solid var(--borda-sutil); background: var(--bg-sutil); }
-.ent-res-cab .ic { color: var(--marca); flex: none; }
-.ent-res-cab span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ent-resumo dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 8px 14px; margin: 0; padding: 12px 14px; font-size: 13.5px; line-height: 1.45; }
-.ent-resumo dt { display: flex; align-items: center; gap: 6px; color: var(--fg-suave); white-space: nowrap; }
-.ent-resumo dt .ic { width: 14px; height: 14px; }
-.ent-resumo dd { margin: 0; }
-.ent-combinado li { align-items: flex-start; }
-@media (max-width: 640px) { .ent-msg { max-width: 100%; } .ent-resumo { margin-left: 0; } .ent-resumo dl { grid-template-columns: 1fr; gap: 2px 0; } .ent-resumo dd { margin-bottom: 8px; } }
 
 /* ------------------------------------------------------------------ a lista dos apps em três formatos (ícones, lista, cartões) e o alfinete do menu */
 #ap-vista button { padding: 0 9px; }
@@ -244,19 +209,11 @@ a.rotulo.feito:hover { text-decoration: none; filter: brightness(1.1); }
 .ent-feito li::before { content: '· '; }
 .ent-fim { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
 
-/* ------------------------------------------------------------------ a tela desenhada pelo Claude (vista, docs/apps-vista.md) */
-.ap-vista { display: block; width: 100%; height: 480px; border: 0; background: transparent; }
+/* ------------------------------------------------------------------ o título da tela de um app plugin */
 .ap-vista-titulo .acoes { align-items: center; flex-wrap: wrap; justify-content: flex-end; }
 .ap-vista-titulo .btn-ic.on { color: var(--marca); border-color: var(--marca-borda); background: var(--marca-sutil); }
-.ap-vista-info { margin-bottom: 16px; animation: entra .2s ease both; }
-.ap-vista-info-corpo { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 0 24px; padding: 0 16px; }
-.ap-vista-info-corpo.lateral > section, .ap-vista-info-corpo.lateral > section:first-child { padding: 14px 0; border-bottom: 0; }
 @media (max-width: 760px) { .ap-vista-titulo { flex-wrap: wrap; } .ap-vista-titulo .acoes { margin-left: 0; justify-content: flex-start; } }
-/* o widget desenhado pelo Claude: o iframe preenche o cartão do Início (o cabeçalho do widget fica) */
-.wd-corpo:has(.wd-app-vista) { padding: 0; overflow: hidden; }
-.wd-app-vista { display: block; width: 100%; height: 100%; border: 0; background: transparent; }
-
-/* ------------------------------------------------------------------ o app de projeto (docs/apps-projeto.md) */
+/* ------------------------------------------------------------------ o app plugin: o ponto de estado, a barra, a gaveta dos logs */
 /* o ponto de estado: verde ligado, amarelo ligando (pulsa), cinza desligado, vermelho com erro */
 .pj-ponto { position: relative; display: inline-block; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--neutro); font-style: normal; }
 .pj-ponto.e-ligado { background: var(--sucesso); box-shadow: 0 0 0 3px var(--sucesso-sutil); }

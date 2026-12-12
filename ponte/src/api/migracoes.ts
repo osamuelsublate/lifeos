@@ -6,7 +6,7 @@ const rotas: ModuloDeRotas = (app, ctx) => {
   app.addHook("onReady", async () => {
     try {
       const mudou = await migrarCofre(ctx);
-      if (mudou.length) app.log.info({ arquivos: mudou }, "cofre migrado (o terminal dos apps de projeto)");
+      if (mudou.length) app.log.info({ arquivos: mudou }, "cofre migrado (o terminal livre num pedido seu)");
     } catch (e) {
       app.log.error(e, "migração do cofre");
     }

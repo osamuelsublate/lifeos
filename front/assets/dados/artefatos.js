@@ -412,8 +412,14 @@ export function incorporar(art, c) {
   registrar(c, `incorporei o artefato ${art.titulo}`, diffLinhas(ant, a.txt)); loja.avisar();
   return true;
 }
-/** O texto que abre o "Novo app" já preenchido, quando o artefato vira app. */
-export const pedidoDeApp = (art) => `${art.titulo}: uma tela permanente a partir do artefato, lendo ${[...new Set(art.fontes.map((c) => c.split('/')[0]))].slice(0, 3).join(', ')}/ e atualizada por uma skill`;
+/**
+ * O "Promover a app": o pedido que abre a entrevista do /spec-plan com o artefato como ponto de partida (o Claude lê o
+ * artefato e as notas de onde ele saiu antes de perguntar).
+ */
+export const pedidoDeApp = (art) => {
+  const fontes = [...new Set((art.fontes || []).map((c) => c.split('/')[0]))].slice(0, 3);
+  return `${art.titulo}: um app a partir do artefato "${art.titulo}" (artefatos/${art.id}/)${fontes.length ? `, que hoje lê ${fontes.join(', ')}/` : ''}`;
+};
 
 // ------------------------------------------------------------------ sementes: uma publicação esperando você e uma já aprovada
 // (só sem a ponte: com ela, nada chama `loja.criar` na hora do import)

@@ -3,13 +3,13 @@
 O mês em notas: quanto saiu, em quê, o que falta pagar e o que ainda não tem categoria. O Claude lê e organiza;
 **pagar sempre passa pela pessoa**.
 
-- **Dona:** a skill `/check-financas` (categorias sugeridas, o mês e os fechamentos). A importação do extrato (CSV/OFX)
-  e aceitar uma categoria são da tela de Finanças (tipo A).
+- **Dona:** a skill `/check-financas` (categorias sugeridas, o mês e os fechamentos). A pessoa pode corrigir uma categoria direto
+  na nota ou pedir no chat.
 - **Co-dona de `financas/contas/`:** a skill `/pagar-contas`, que confere os boletos e prepara os pagamentos (sempre
   com o ok da pessoa). Ela cria uma conta nova e corrige `valor`, `vence` e `nota`; nunca muda o `estado` para
   `pagando` ou `paga`. Fora de `contas/`, ela só lê.
-- **Gaveta:** Registros (é o dado do app Finanças). Na Memória, as notas abrem só para leitura.
-- O app é o manifesto `.lifeos/apps/financas/app.yaml`.
+- **Gaveta:** Registros. São notas comuns (não há app de Finanças); quem quiser uma tela converte esta pasta num app
+  plugin com `npm run converter-app -w ponte` (docs/08-apps.md).
 
 ## Orçamento do mês
 

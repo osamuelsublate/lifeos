@@ -3,7 +3,7 @@ import { request, type IncomingHttpHeaders } from "node:http";
 import { join } from "node:path";
 
 /**
- * Ajuda dos testes dos apps de projeto (docs/apps-projeto.md): um servidor node minúsculo de verdade e um ngrok de
+ * Ajuda dos testes dos apps (o nome é da época dos apps de projeto): um servidor node minúsculo de verdade e um ngrok de
  * mentira. Portas: o supervisor usa 8840–8849, a API 8850–8859, as correções da revisão 8860–8869 (nunca 7730, 8730,
  * 8765, 8791 nem 5173).
  */

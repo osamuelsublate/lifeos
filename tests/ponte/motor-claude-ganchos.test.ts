@@ -5,7 +5,6 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { EventoDoMotor, ExecucaoEmCurso } from "../../ponte/src/contrato/execucao.ts";
 import { criarGanchos, motivoParaRecusar } from "../../ponte/src/motor/claude/ganchos.ts";
-import { lerDonos } from "../../ponte/src/motor/claude/manifesto.ts";
 
 let raiz: string;
 let fora: string;
@@ -13,14 +12,6 @@ let fora: string;
 beforeAll(() => {
   raiz = mkdtempSync(join(tmpdir(), "lifeos-ganchos-"));
   fora = mkdtempSync(join(tmpdir(), "lifeos-fora-"));
-  mkdirSync(join(raiz, ".lifeos/apps/leituras"), { recursive: true });
-  writeFileSync(
-    join(raiz, ".lifeos/apps/leituras/app.yaml"),
-    "nome: Leituras\nslug: leituras\nicone: book\ncategoria: Estudos\ndescricao: Os livros.\npasta: leituras/\nskill: /leituras\ntela:\n  - bloco: tabela-notas\n",
-  );
-  // manifesto quebrado (bloco fora da biblioteca, sem ícone): mesmo assim protege a pasta
-  mkdirSync(join(raiz, ".lifeos/apps/treino"), { recursive: true });
-  writeFileSync(join(raiz, ".lifeos/apps/treino/app.yaml"), "nome: Treino\npasta: treino\nskill: treino\ntela:\n  - bloco: grafico-pizza\n");
   mkdirSync(join(raiz, "leituras"), { recursive: true });
   mkdirSync(join(raiz, "ideias"), { recursive: true });
   writeFileSync(join(raiz, "ideias/existente.md"), "---\ntipo: nota\n---\noi\n");
@@ -44,32 +35,21 @@ describe("motor-claude: o gancho PreToolUse recusa os caminhos proibidos", () =>
     [".lixeira/2026/nota.md", "pedido avulso", true],
     ["tarefas/trabalho/t-1.md", "/planejar-semana", true],
     ["entregas/2026-11-28-plano.md", "/planejar-semana", true],
-    ["leituras/duna.md", "/rascunho", true],
-    ["leituras/duna.md", "/leituras", false],
-    ["leituras/duna.md", "leituras", false],
-    ["Leituras/duna.md", "/rascunho", true], // maiúsculas não escapam
-    ["leituras", "/rascunho", true],
-    ["leituras-velhas/duna.md", "/rascunho", false], // prefixo não é a pasta
-    ["treino/2026-11-28.md", "/diario", true], // manifesto inválido continua protegendo
-    ["treino/2026-11-28.md", "/treino", false],
+    ["Tarefas/trabalho/t-1.md", "/planejar-semana", true], // maiúsculas não escapam
+    // a pasta de um app de notas não tem mais dona (os apps de notas saíram na onda 6.2): qualquer skill escreve
+    ["leituras/duna.md", "/rascunho", false],
+    ["treino/2026-11-28.md", "/diario", false],
   ];
   for (const [caminho, skill, recusa] of casos) {
     it(`${caminho} por ${skill} → ${recusa ? "recusa" : "deixa"}`, async () => {
-      const donos = await lerDonos(raiz);
       const alvo = caminho.startsWith("/") ? caminho : join(raiz, caminho);
-      const motivo = motivoParaRecusar(raiz, alvo, skill, donos);
+      const motivo = motivoParaRecusar(raiz, alvo);
       if (recusa) expect(motivo).toEqual(expect.any(String));
       else expect(motivo).toBeNull();
       // caminho relativo ao cofre vale igual
-      if (!caminho.startsWith("/")) expect(motivoParaRecusar(raiz, caminho, skill, donos) === null).toBe(!recusa);
+      if (!caminho.startsWith("/")) expect(motivoParaRecusar(raiz, caminho) === null).toBe(!recusa);
     });
   }
-
-  it("a mensagem de recusa de nota de app aponta a skill dona e o propor", async () => {
-    const m = motivoParaRecusar(raiz, "leituras/duna.md", "/rascunho", await lerDonos(raiz));
-    expect(m).toContain("/leituras");
-    expect(m).toContain("mcp__lifeos__propor");
-  });
 });
 
 function execucao(fluxo: string): ExecucaoEmCurso {
@@ -102,7 +82,7 @@ describe("motor-claude: os ganchos em options.hooks", () => {
   it("PreToolUse é a segunda camada da trava: fora do cofre e Bash fora de um pedido seu, CLAUDE.md, .lifeos/, apagar", async () => {
     const { pre: h } = montar("/leituras");
     const negado = { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: expect.any(String) } };
-    // num pedido seu, o terminal e os arquivos fora do cofre valem (apps de projeto, docs/apps-projeto.md)
+    // num pedido seu, o terminal e os arquivos fora do cofre valem (construir um app)
     expect(await chamar(h, pre("Bash", { command: "ls" }))).toEqual({});
     expect(await chamar(h, pre("Read", { file_path: "/etc/hostname" }))).toEqual({});
     expect(await chamar(h, pre("Read", { file_path: join(raiz, "atalho/segredo.md") }))).toEqual({});
@@ -161,8 +141,8 @@ describe("motor-claude: os ganchos em options.hooks", () => {
 
   it("PreToolUse nega com permissionDecision deny e o motivo", async () => {
     const { pre: h } = montar("/rascunho");
-    const r = await chamar(h, pre("Edit", { file_path: join(raiz, "leituras/duna.md"), old_string: "a", new_string: "b" }));
-    expect(r).toEqual({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: expect.stringContaining("Leituras") } });
+    const r = await chamar(h, pre("Edit", { file_path: join(raiz, "tarefas/t-1.md"), old_string: "a", new_string: "b" }));
+    expect(r).toEqual({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: expect.stringContaining("tarefas_criar") } });
     const nb = await chamar(h, pre("NotebookEdit", { notebook_path: join(raiz, ".git/x.ipynb"), new_source: "" }));
     expect(nb).toMatchObject({ hookSpecificOutput: { permissionDecision: "deny" } });
     expect(await chamar(h, pre("Write", { file_path: join(raiz, "ideias/ok.md"), content: "" }))).toEqual({});
