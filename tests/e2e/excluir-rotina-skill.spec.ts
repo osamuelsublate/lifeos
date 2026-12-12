@@ -138,8 +138,10 @@ test("a ponte recusa: a skill volta para a lista, a página fica e o erro é o d
   await expect(page.locator(".toast.erro")).toContainText("/treino é uma skill de teste que a ponte não deixa sair.");
   await expect(page).toHaveURL(/#\/skills\/treino$/);
   await expect(page.locator(".janela")).toHaveCount(0);
-  expect(await page.evaluate<boolean>("import('./assets/loja.js').then((m) => m.loja.skills.some((s) => s.slug === 'treino'))")).toBe(true);
   expect(existsSync(join(ponte.cofre, ".claude/skills/treino/SKILL.md"))).toBe(true);
+  // a lista (em memória, sem recarregar) tem a skill de volta
+  await page.evaluate(() => (location.hash = "#/skills"));
+  await expect(page.locator('#sk-lista a[href="#/skills/treino"]')).toHaveCount(1);
   await page.unroute("**/api/skills/treino");
 });
 

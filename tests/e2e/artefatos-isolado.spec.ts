@@ -53,7 +53,8 @@ test("abrir um artefato: ele roda na origem isolada e o script dele funciona", a
   // a galeria: miniaturas também na origem isolada
   await page.goto(`${ORIGEM}/index.html?semtour#/memoria/artefatos`);
   await expect(page.locator(".art-card").first()).toBeVisible({ timeout: 20_000 });
-  expect(await page.locator(".art-card iframe").first().getAttribute("src")).toMatch(new RegExp(`^${ISOLADA}/v/`));
+  // a miniatura monta quando chega perto da tela e ganha o endereço logo depois
+  await expect(page.locator(".art-card iframe").first()).toHaveAttribute("src", new RegExp(`^${ISOLADA}/v/`));
   expect(erros).toEqual([]);
 });
 
@@ -102,7 +103,7 @@ test("exportar baixa o retrato com as notas embutidas", async ({ page }) => {
   // o revisado só existe depois de publicar: a ponte explica
   await page.locator("#art-exportar").click();
   await page.locator('[data-m="pub"]').first().click();
-  await expect(page.locator("#toasts .toast.erro")).toContainText("ainda não tem retrato revisado");
+  await expect(page.locator(".toasts .toast.erro")).toContainText("ainda não tem retrato revisado");
 });
 
 test("uma versão nova escrita no cofre (como o /ajustar-artefato faz) aparece sozinha", async ({ page }) => {
@@ -141,6 +142,6 @@ test("fixar que a ponte recusa volta atrás, com o aviso", async ({ page }) => {
   const id = await cartao.locator("[data-art-fixa]").getAttribute("data-art-fixa");
   await cartao.hover();
   await cartao.locator("[data-art-fixa]").click();
-  await expect(page.locator("#toasts .toast.erro")).toContainText("o disco está cheio");
+  await expect(page.locator(".toasts .toast.erro")).toContainText("o disco está cheio");
   await expect(page.locator(`[data-art-fixa="${id}"]`)).not.toHaveClass(/\bon\b/);
 });

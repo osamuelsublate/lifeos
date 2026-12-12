@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-// a parte pura do gravador do front (sem API do navegador)
-import { codificarWav, juntar, misturarMono, nivelDe, reamostrar, TAXA, wavDosPedacos } from "../../front/assets/clientes/voz-wav.js";
+// a parte pura do gravador da casca (sem API do navegador)
+import { codificarWav, juntar, misturarMono, nivelDe, reamostrar, TAXA, wavDosPedacos } from "../../casca/src/chat/voz-wav.ts";
 import { lerWav } from "../../ponte/src/voz/wav.ts";
 
 const tom = (hz: number, taxa: number, segundos: number, amp = 0.5) => {
@@ -14,7 +14,7 @@ const rms = (a: Float32Array, de = 0, ate = a.length) => {
   return Math.sqrt(s / (ate - de));
 };
 
-describe("codificador WAV do front", () => {
+describe("codificador WAV da casca", () => {
   it("escreve o cabeçalho PCM 16-bit mono 16 kHz de 44 bytes", () => {
     const b = Buffer.from(codificarWav(new Float32Array(16000)));
     expect(b.length).toBe(44 + 32000);
@@ -32,7 +32,7 @@ describe("codificador WAV do front", () => {
     expect([0, 1, 2, 3, 4, 5].map((i) => b.readInt16LE(44 + i * 2))).toEqual([0, 32767, -32768, 32767, -32768, 16384]);
   });
 
-  it("a ponte lê o que o front escreve (ida e volta)", () => {
+  it("a ponte lê o que a casca escreve (ida e volta)", () => {
     const a = tom(300, TAXA, 1);
     const lido = lerWav(Buffer.from(codificarWav(a)));
     expect(lido.amostras.length).toBe(a.length);

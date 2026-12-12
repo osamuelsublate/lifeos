@@ -1,11 +1,13 @@
 /**
- * Os tokens do kit (`ui/src/tokens.css`) e o espelho tipado (`ui/src/tokens.ts`) dizem o mesmo; o `ds.css` do LifeOS
- * importa os tokens em vez de repeti-los; o catálogo da página do guia cobre todos; e o contraste do texto nos dois temas.
+ * Os tokens do kit (`ui/src/tokens.css`) e o espelho tipado (`ui/src/tokens.ts`) dizem o mesmo; a casca (e o CSS do
+ * tutorial) importa os tokens em vez de repeti-los; o catálogo do Guia de estilo da casca cobre todos; e o contraste do
+ * texto nos dois temas.
  */
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { GRUPOS as CATALOGO_DA_CASCA, SOMBRAS as SOMBRAS_DA_CASCA } from "../../casca/src/paginas/config/guia-catalogo.ts";
 import { TEMAS, gruposDeTokens, tokensDosTemas, tokensFixos, type Tema, type TokenDeTema } from "../../ui/src/tokens.ts";
 
 const RAIZ = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
@@ -34,17 +36,27 @@ describe("tokens", () => {
     expect(CSS).toContain(':root[data-tema="claro"], [data-tema="claro"] {');
   });
 
-  it("o ds.css importa os tokens e não define mais nenhuma variável de cor", () => {
-    const ds = ler("front/assets/ds.css").replace(/\/\*[\s\S]*?\*\//g, "");
-    expect(ds.trimStart().startsWith('@import url("../../ui/src/tokens.css");')).toBe(true);
-    for (const nome of [...Object.keys(tokensDosTemas.escuro), ...Object.keys(tokensFixos)]) expect(ds).not.toMatch(new RegExp(`--${nome}\\s*:`));
+  it("a casca importa os tokens do kit, e nenhum CSS dela (nem o do tutorial) define uma variável de cor", () => {
+    expect(ler("casca/src/main.tsx")).toContain('import "../../ui/src/tokens.css";');
+    const tutorial = ler("casca/public/assets/tutorial.css").replace(/\/\*[\s\S]*?\*\//g, "");
+    expect(tutorial.trimStart().startsWith('@import url("../../ui/src/tokens.css");')).toBe(true);
+    const cssDe = (pasta: string): string[] =>
+      readdirSync(join(RAIZ, pasta)).flatMap((f) => {
+        const p = join(pasta, f);
+        return statSync(join(RAIZ, p)).isDirectory() ? cssDe(p) : f.endsWith(".css") ? [p] : [];
+      });
+    const arquivos = [...cssDe("casca/src"), "casca/public/assets/tutorial.css"];
+    expect(arquivos.length).toBeGreaterThan(3);
+    for (const f of arquivos) {
+      const css = ler(f).replace(/\/\*[\s\S]*?\*\//g, "");
+      for (const nome of [...Object.keys(tokensDosTemas.escuro), ...Object.keys(tokensFixos)]) expect(css, `--${nome} em ${f}`).not.toMatch(new RegExp(`--${nome}\\s*:`));
+    }
   });
 
-  it("o catálogo do guia (ui) e o da página do LifeOS cobrem todos os tokens de tema", () => {
+  it("o catálogo do guia (ui) e o do Guia de estilo da casca cobrem todos os tokens de tema", () => {
     const doCatalogo = gruposDeTokens.flatMap((g) => g.tokens.map((t) => t.nome)).sort();
     expect(doCatalogo).toEqual(Object.keys(tokensDosTemas.escuro).sort());
-    const pagina = ler("front/assets/paginas/guia.js");
-    for (const nome of doCatalogo) expect(pagina, `--${nome} na página do guia`).toContain(`['${nome}', '`);
+    expect([...CATALOGO_DA_CASCA.flatMap(([, lista]) => lista.map(([nome]) => nome)), ...SOMBRAS_DA_CASCA.map(([nome]) => nome)].sort()).toEqual(doCatalogo);
   });
 
   it("o kit.css só usa variáveis que existem", () => {

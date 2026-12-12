@@ -1,6 +1,6 @@
 # Início (a tela de widgets) e os componentes 3D
 
-> Fonte: `assets/paginas/inicio.js` (a tela, a grade, os gestos, o tour), `assets/paginas/_widgets.js` (o catálogo de widgets, o arranjo e a galáxia), `assets/paginas/inicio.css` (estilos), `assets/tres.js` (os componentes 3D `esfera`, `skyline`, `pipeline`, `galaxia`). Os números vêm de `assets/loja.js` e de `assets/dados/*.js`.
+> Fonte: `casca/src/paginas/inicio/` (`Inicio.tsx`, a tela, a grade e os gestos; `widgets.tsx`, o catálogo e a galáxia; `arranjo.ts`; `dados.ts`; `inicio.css`) e `casca/public/assets/tres.js` (os componentes 3D). Os nomes `assets/…` mais abaixo são os da casca antiga, que a onda 7.5 tirou; o comportamento é o mesmo.
 
 ## 1. O que é e para que serve
 

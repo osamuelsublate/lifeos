@@ -2,7 +2,7 @@
   "name": "@lifeos/casca",
   "private": true,
   "version": "0.1.0",
-  "description": "A casca do LifeOS em React (topo, abas, roteador, chat flutuante), servida pela ponte em /nova/ até a onda 7.5.",
+  "description": "A casca do LifeOS em React (topo, abas, roteador, chat flutuante e as páginas), servida pela ponte em 127.0.0.1:7730/.",
   "type": "module",
   "scripts": {
     "build": "vite build",

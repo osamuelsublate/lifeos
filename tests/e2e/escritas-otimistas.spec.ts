@@ -35,36 +35,25 @@ function trava() {
 const recusa = (r: Route) => r.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ erro: { codigo: "erro", mensagem: "Recusado no teste." } }) });
 
 // ------------------------------------------------------------------ tarefas
-interface NaTela { txt: string; prioridade: number; anexos: Array<{ nome: string; caminho: string | null }> }
-/** Muda a tarefa no cache da loja (como qualquer tela faz) e avisa: o cliente da Agenda leva a diferença à ponte. */
-async function mexer(page: Page, caminho: string, mudanca: Record<string, unknown>) {
-  await page.evaluate(async ([c, m]) => {
-    const { loja } = await import("/assets/loja.js");
-    const t = loja.tarefas.find((x: { caminho?: string }) => x.caminho === c);
-    Object.assign(t, m);
-    loja.avisar();
-  }, [caminho, mudanca] as const);
+interface NaTela { titulo: string; prioridade: number; anexos: string[] }
+/** Muda a tarefa como a tela da Agenda faz (`mudarTarefa`, casca/src/paginas/agenda/modelo.ts): vale na hora e vai à ponte. */
+async function mexer(page: Page, id: string, mudanca: Record<string, unknown>) {
+  await page.evaluate(([i, m]) => window.__lifeosAgenda!.mudarTarefa(i, m), [id, mudanca] as const);
 }
-async function anexar(page: Page, caminho: string, nome: string) {
-  await page.evaluate(async ([c, n]) => {
-    const { loja } = await import("/assets/loja.js");
-    const t = loja.tarefas.find((x: { caminho?: string }) => x.caminho === c);
-    t.anexos = [...(t.anexos || []), { nome: n, arquivo: new File(["conteúdo do anexo"], n, { type: "text/plain" }) }];
-    loja.avisar();
-  }, [caminho, nome] as const);
+async function anexar(page: Page, id: string, nome: string) {
+  await page.evaluate(([i, n]) => void window.__lifeosAgenda!.anexar("tarefa", i, [new File(["conteúdo do anexo"], n, { type: "text/plain" })]), [id, nome] as const);
 }
-async function naTela(page: Page, caminho: string): Promise<NaTela | null> {
-  return page.evaluate(async (c) => {
-    const { loja } = await import("/assets/loja.js");
-    const t = loja.tarefas.find((x: { caminho?: string }) => x.caminho === c);
-    return t ? { txt: t.txt, prioridade: t.prioridade, anexos: (t.anexos || []).map((a: { nome: string; caminho?: string }) => ({ nome: a.nome, caminho: a.caminho ?? null })) } : null;
-  }, caminho);
+async function naTela(page: Page, id: string): Promise<NaTela | null> {
+  return page.evaluate((i) => {
+    const t = window.__lifeosAgenda!.tarefa(i);
+    return t ? { titulo: t.titulo, prioridade: t.prioridade, anexos: [...t.anexos] } : null;
+  }, id);
 }
 /** Uma tarefa nova na ponte, já no cache da página aberta na Agenda. */
 async function tarefaNaTela(page: Page, titulo: string) {
   const api = await ponte.api("POST", "/api/tarefas", { titulo });
   await abrir(page, ponte, "agenda/hoje");
-  await expect.poll(async () => (await naTela(page, api.caminho))?.txt).toBe(titulo);
+  await expect.poll(async () => (await naTela(page, String(api.id)))?.titulo).toBe(titulo);
   return api as { id: string; caminho: string; titulo: string; prioridade: number };
 }
 const daPonte = async (id: string) => ponte.api("GET", `/api/tarefas/${encodeURIComponent(id)}`);
@@ -80,9 +69,9 @@ test("tarefa: a segunda edição recusada volta para a primeira (a que a ponte g
     return recusa(r);
   });
 
-  await mexer(page, t.caminho, { prioridade: 3 }); // A
+  await mexer(page, t.id, { prioridade: 3 }); // A
   await expect.poll(() => patches.length).toBe(1);
-  await mexer(page, t.caminho, { txt: "Título da edição B" }); // B, com A ainda em voo
+  await mexer(page, t.id, { titulo: "Título da edição B" }); // B, com A ainda em voo
   primeira.soltar();
   await expect(page.locator(".toast", { hasText: "Recusado no teste." })).toBeVisible();
   expect(patches).toHaveLength(2);
@@ -93,12 +82,12 @@ test("tarefa: a segunda edição recusada volta para a primeira (a que a ponte g
   const p = await daPonte(t.id);
   expect(p.prioridade).toBe(3);
   expect(p.titulo).toBe(t.titulo);
-  await expect.poll(async () => (await naTela(page, t.caminho))?.txt).toBe(t.titulo);
-  expect((await naTela(page, t.caminho))?.prioridade).toBe(3);
+  await expect.poll(async () => (await naTela(page, t.id))?.titulo).toBe(t.titulo);
+  expect((await naTela(page, t.id))?.prioridade).toBe(3);
 
   // e a próxima edição vai sozinha, sem levar o B junto
   await page.unroute(`**/api/tarefas/${t.id}`);
-  await mexer(page, t.caminho, { prioridade: 1 });
+  await mexer(page, t.id, { prioridade: 1 });
   await expect.poll(async () => (await daPonte(t.id)).prioridade).toBe(1);
   expect((await daPonte(t.id)).titulo).toBe(t.titulo);
 });
@@ -114,17 +103,17 @@ test("tarefa: a primeira edição recusada desfaz só os campos dela; a segunda 
     return r.continue();
   });
 
-  await mexer(page, t.caminho, { prioridade: 2 }); // A
+  await mexer(page, t.id, { prioridade: 2 }); // A
   await expect.poll(() => patches.length).toBe(1);
-  await mexer(page, t.caminho, { txt: "Título que ainda vai sair" }); // B, com A ainda em voo
+  await mexer(page, t.id, { titulo: "Título que ainda vai sair" }); // B, com A ainda em voo
   primeira.soltar();
   await expect(page.locator(".toast", { hasText: "Recusado no teste." })).toBeVisible();
 
   // A voltou; B não sumiu: foi para a ponte
   await expect.poll(async () => (await daPonte(t.id)).titulo).toBe("Título que ainda vai sair");
   expect((await daPonte(t.id)).prioridade).toBe(t.prioridade);
-  const tela = await naTela(page, t.caminho);
-  expect(tela?.txt).toBe("Título que ainda vai sair");
+  const tela = await naTela(page, t.id);
+  expect(tela?.titulo).toBe("Título que ainda vai sair");
   expect(tela?.prioridade).toBe(t.prioridade);
   expect(patches[1]).toMatchObject({ titulo: "Título que ainda vai sair" });
   expect(patches[1]).not.toHaveProperty("prioridade");
@@ -151,9 +140,9 @@ test("tarefa: a edição espera o anexo subir, e desfazê-la não tira o anexo",
     return recusa(r);
   });
 
-  await anexar(page, t.caminho, "pauta.txt");
+  await anexar(page, t.id, "pauta.txt");
   await expect.poll(() => subidas).toBe(1);
-  await mexer(page, t.caminho, { prioridade: 3 }); // com o anexo ainda subindo
+  await mexer(page, t.id, { prioridade: 3 }); // com o anexo ainda subindo
   await page.waitForTimeout(500);
   anexo.soltar();
   await expect(page.locator(".toast", { hasText: "Recusado no teste." })).toBeVisible();
@@ -163,8 +152,9 @@ test("tarefa: a edição espera o anexo subir, e desfazê-la não tira o anexo",
   await expect.poll(async () => (await daPonte(t.id)).anexos.length).toBe(1);
   const p = await daPonte(t.id);
   expect(p.prioridade).toBe(t.prioridade);
-  await expect.poll(async () => (await naTela(page, t.caminho))?.prioridade).toBe(t.prioridade);
-  expect((await naTela(page, t.caminho))?.anexos).toEqual([{ nome: "pauta.txt", caminho: p.anexos[0] }]);
+  await expect.poll(async () => (await naTela(page, t.id))?.prioridade).toBe(t.prioridade);
+  await expect.poll(async () => (await naTela(page, t.id))?.anexos).toEqual([p.anexos[0]]);
+  expect(String(p.anexos[0])).toContain("pauta.txt");
 });
 
 // ------------------------------------------------------------------ notas
@@ -232,7 +222,7 @@ test("aprovar o que outra aba já recusou: a ponte diz 409 e a pendência não v
     // a outra aba recusa primeiro, e o SSE dessa recusa chega a esta antes da resposta
     await ponte.api("POST", `/api/aprovacoes/${ap!.id}`, { decisao: "recusar", nota: "decidido na outra aba" });
     await expect
-      .poll(() => page.evaluate(async (x) => (await import("/assets/loja.js")).loja.exec(x)?.estado, id), { timeout: 10_000 })
+      .poll(() => page.evaluate((x) => window.__lifeos!.loja.exec(x)?.estado, id), { timeout: 10_000 })
       .toBe("cancelado");
     return r.continue();
   });
@@ -240,14 +230,17 @@ test("aprovar o que outra aba já recusou: a ponte diz 409 e a pendência não v
   await expect(page.locator(".toast", { hasText: "já foi decidida" })).toBeVisible();
 
   // o cache fica com o que a ponte tem: recusada, sem pendência fantasma
-  const estado = () =>
-    page.evaluate(async ([x, a]) => {
-      const { loja } = await import("/assets/loja.js");
-      const r = loja.exec(x);
-      return { estado: r?.estado, aprovacao: !!r?.aprovacao, aguardando: loja.aguardando().some((y: { id: string }) => y.id === x), ap: loja.aprovacoes.find((y: { id: string }) => y.id === a)?.estado };
-    }, [id, ap!.id] as const);
-  await expect.poll(estado).toEqual({ estado: "cancelado", aprovacao: false, aguardando: false, ap: "recusada" });
+  const estado = async () => {
+    const r = await page.evaluate((x) => {
+      const e = window.__lifeos!.loja.exec(x);
+      return { estado: e?.estado, aprovacao: !!e?.aprovacao };
+    }, id);
+    const a = ((await ponte.api("GET", "/api/aprovacoes")) as Array<{ id: string; estado: string }>).find((y) => y.id === ap!.id);
+    return { ...r, ap: a?.estado };
+  };
+  await expect.poll(estado).toEqual({ estado: "cancelado", aprovacao: false, ap: "recusada" });
   await page.waitForTimeout(800);
-  expect(await estado()).toEqual({ estado: "cancelado", aprovacao: false, aguardando: false, ap: "recusada" });
+  expect(await estado()).toEqual({ estado: "cancelado", aprovacao: false, ap: "recusada" });
+  await expect(page.locator('#ap-decisao [data-a="aprovar"]')).toHaveCount(0); // a pendência não volta na tela
   expect(await contador(page, "aprovacoes")).toBe(pendentes - 1);
 });

@@ -1,4 +1,4 @@
-// Apps (front/assets/paginas/apps.js, em React): só o que é personalizado. A lista em três formatos (ícones, lista,
+// Apps (paginas/apps.js, da casca antiga em React): só o que é personalizado. A lista em três formatos (ícones, lista,
 // cartões) com o estado de cada app, o alfinete do menu principal, Novo app (abre o `/spec-plan` no chat), Importar,
 // a ajuda "?" e os apps de exemplo. A tela de cada app fica em App.tsx.
 import { useAvisos } from "@lifeos/ui";

@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 
-/** Os ícones de linha do LifeOS (viewBox 24, traço 1.9, cantos redondos), os mesmos desenhos de front/assets/icons.js. */
+/** Os ícones de linha do LifeOS (viewBox 24, traço 1.9, cantos redondos), os mesmos desenhos de icons.js. da casca antiga */
 const DESENHOS = {
   giro: (
     <>

@@ -1,4 +1,4 @@
-// A caixa do E-mail na casca nova: a mesma lógica de front/assets/clientes/email.js, em TypeScript, sobre a ponte.
+// A caixa do E-mail na casca nova: a mesma lógica de clientes/email.js, da casca antiga em TypeScript, sobre a ponte.
 //
 // - O cache começa pela fatia `email` de `GET /api/estado` (os cabeçalhos da caixa de entrada; a loja da casca guarda o
 //   estado). As outras pastas, a busca e as páginas seguintes vêm de `GET /api/email?pasta=&grupo=&q=&pagina=`, sob

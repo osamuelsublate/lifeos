@@ -175,7 +175,9 @@ Teste da pessoa:
 2. Tudo deve funcionar como antes (e como em `127.0.0.1:7730/`).
 
 ## Onda 7.5: Memória, Configurações e o fim da casca antiga
-Status: pendente
+Status: concluída (12/12/2026)
+Nota: a troca da padrão só vale depois do merge e do reinício do serviço; até lá, o LifeOS em uso segue com a casca de
+antes. A fase 7 está completa.
 Objetivo: as últimas telas reescritas e a casca antiga removida.
 Depende de: 7.4.
 Ler antes: `docs/07-memoria.md`, `docs/10-configuracoes.md`, `docs/onboarding.md`.
@@ -191,6 +193,38 @@ Tarefas:
 Aceite técnico:
 * Nenhuma referência a `front/` no código; todos os testes de tela verdes.
 Entrega: o LifeOS inteiro em React.
+Como ficou:
+* `casca/src/paginas/memoria/`: notas (árvore com as gavetas Notas, Artefatos e Registros, abas, leitura e edição do
+  arquivo e das propriedades, criar, mover, renomear, favoritos, lixeira, "Pedir ao Claude"), a busca unificada com os
+  registros dos apps (5.2), o grafo 3D do cofre e o local (`/assets/tres-grafo.js`), os artefatos (galeria, versões,
+  ajuste, congelar, publicar, exportar, promover a app, virar widget), Perguntar, entrada e triagem, histórico, "Para
+  rever" e a nota do dia. Ficaram de fora o seletor de ícone de pasta (não gravava nada), a lente de domínio e o "Ver
+  como sai" do artefato.
+* `casca/src/paginas/config/`: as nove seções (Geral, Aparência com o link do Guia de estilo, Conectores, Permissões,
+  Modelos com o padrão do chat, Uso, Notificações, Servidor com o domínio fixo do ngrok, Zona de perigo) e o Guia de
+  estilo (`#/guia`, dentro de Configurações). A `loja` passou a guardar a seção que o SSE de `config` traz no lugar dela.
+* `casca/src/onboarding/`: as boas-vindas, o tour de cada tela (tecla `?`), o tour completo (40 telas) com o mapa, os
+  primeiros passos ("Faça o tour" abre o tour da tela) e o assistente da primeira vez. Os textos dos tours foram tirados
+  das páginas antigas para `tours.json` (as regiões sem repetir, o tour de cada molde de rota e o da casca);
+  `window.lifeosTour` serve os testes e o gerador do tutorial.
+* A casca ganhou o que era da antiga e ainda faltava: a captura rápida (`c`), os avisos fora da aba (com o horário de
+  silêncio) e "Avisar também fora da aba" no sino, os `data-tour` do topo.
+* A troca: a ponte serve `casca/dist` em `/` (com o token e a CSP do app, sem `frame-src 'self'`); `/nova/` leva a `/`;
+  saíram a compatibilidade (`Compat.tsx`, o espelho de sugestões no chat), o `?embutida=1`, o `embutida.css` e o
+  `front/` inteiro. `LIFEOS_FRONT`/`pastaDoFront` viraram `LIFEOS_CASCA`/`pastaDaCasca`. Foram para `casca/public/` o
+  3D (`tres.js`, `tres-grafo.js`), o worklet da voz, o tutorial (com o CSS e os ícones dele); o gravador da voz e o
+  codificador WAV viraram TypeScript (`casca/src/chat/gravador.ts`, `voz-wav.ts`).
+* Testes: os `casca-*` em `/` (`casca-telas.spec.ts` no lugar de `casca-nova.spec.ts`; `casca-memoria`,
+  `casca-config` e `casca-onboarding` novos); as portas de `casca.config.ts` e as do e-mail e da agenda saíram da faixa
+  interna dos containers (agora 8250–8267); `tests/ponte/casca-servida.test.ts` confere como a ponte serve a casca.
+  Os specs da bateria antiga passaram a abrir a casca nova (com `window.__lifeos` e `window.lifeosTour` no lugar dos
+  módulos da antiga, e `body[data-pronta]` para esperar a loja); `calendario.spec.ts` e `sugestoes_no_chat.spec.ts`
+  saíram (dados do protótipo e o "discutir" da antiga; o que cobriam está em `casca-agenda` e `agenda-ponte`). A rodada
+  final dos e2e fica para o fim da reestruturação, numa vez só.
+* Pendente: o "discutir" (a sugestão com Aplicar no chat, doc 03 §5.9) não veio para o chat novo; o conflito da agenda
+  se resolve pelo Aplicar do cartão ou escrevendo o pedido no chat.
+* Docs: `docs/arquitetura.md` (Parte 1 reescrita para a casca em React), o README e os cabeçalhos de código dos docs
+  de área.
 Teste da pessoa:
 1. Busque algo na Memória e mude uma configuração.
 2. Use o LifeOS por um dia normal: nada deve faltar.

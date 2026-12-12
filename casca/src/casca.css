@@ -1,5 +1,5 @@
-/* A casca nova (topo, abas, trilha, menus, chat flutuante). As classes são as mesmas do front/assets/ds.css, copiadas
-   daqui até a onda 7.5 tirar o front/; as do kit (botões, caixas, contadores, janela, avisos) vêm de @lifeos/ui. */
+/* A casca (topo, abas, trilha, menus, chat flutuante, fora do ar). As do kit (botões, caixas, contadores, janela,
+   avisos) vêm de @lifeos/ui. */
 kbd { display: inline-block; padding: 1px 5px; font-size: 11px; line-height: 16px; color: var(--fg-suave); background: var(--bg-sutil); border: 1px solid var(--borda); border-radius: 4px; }
 .topo { background: var(--bg-inset); border-bottom: 1px solid var(--borda-sutil); position: sticky; top: 0; z-index: 30; }
 :root[data-tema="claro"] .topo { background: var(--bg-sutil); }
@@ -202,15 +202,10 @@ body.sem-ponte .chat, body.sem-ponte .chat-bolinha { opacity: .5; pointer-events
 @keyframes onda { 0%, 100% { height: 4px; } 50% { height: 16px; } }
 @keyframes pisca { 50% { opacity: .3; } }
 
-/* ------------------------------------------------------------------ a casca nova */
+/* ------------------------------------------------------------------ o esqueleto: o topo fixo e o conteúdo rolando */
 html, body { height: 100%; }
 body { overflow: hidden; }
 #raiz { height: 100%; display: flex; flex-direction: column; }
 .topo { flex: none; }
 .conteudo { position: relative; flex: 1; min-height: 0; overflow: auto; }
-.conteudo.compat { overflow: hidden; }
-.compat-quadro { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; display: block; background: var(--bg); }
 .menu { position: fixed; }
-.topo-nova { display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 11px; font-size: 11px; color: var(--fg-suave); border: 1px solid var(--borda); white-space: nowrap; }
-.chat-espelho { display: grid; gap: 12px; }
-.chat-espelho .ic { width: 16px; height: 16px; flex: none; }

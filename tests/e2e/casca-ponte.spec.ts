@@ -1,20 +1,20 @@
 import { expect, test, type Page } from "@playwright/test";
-import { abrir, contador, subirPonte, type PonteDeTeste } from "./casca-ajuda.ts";
+import { abrir, contador, esperarCasca, subirPonte, type PonteDeTeste } from "./casca-ajuda.ts";
 
 /** A casca ligada à ponte: o cache, os contadores, as escritas otimistas, o sino, a captura e a ponte fora do ar. */
 
 test.describe.configure({ mode: "serial" });
 let ponte: PonteDeTeste;
 test.beforeAll(async () => {
-  ponte = await subirPonte(7853, { apps: [{ slug: "plantas", nome: "Plantas", descricao: "Quando regar cada planta." }] });
+  ponte = await subirPonte(8254, { apps: [{ slug: "plantas", nome: "Plantas", descricao: "Quando regar cada planta." }] });
 });
 test.afterAll(async () => {
   await ponte?.fechar();
 });
 
-/** Roda `fn(loja, arg)` na página (pela referência ao módulo: a CSP do app não deixa avaliar texto). */
+/** Roda `fn(loja, arg)` na página, com a loja da casca (`window.__lifeos.loja`, casca/src/loja.ts). */
 async function naLoja<T, A = undefined>(page: Page, fn: (loja: any, arg: A) => T | Promise<T>, arg?: A): Promise<T> {
-  const h = await page.evaluateHandle(async () => (await import("/assets/loja.js")).loja);
+  const h = await page.evaluateHandle(() => window.__lifeos!.loja);
   try { return (await h.evaluate(fn as any, arg)) as T; } finally { await h.dispose(); }
 }
 
@@ -31,7 +31,7 @@ test("modo de demonstração, data real e nada do protótipo no cache", async ({
   // a data é a de hoje, no fuso da ponte (nada de 26/11/2026 fixo)
   const hoje = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
   expect(await naLoja(page, (l) => l.hoje())).toBe(hoje);
-  const rotas = await page.evaluate(async () => (await import("/assets/onboarding.js")).roteiro().map((c: { rota: string }) => c.rota));
+  const rotas = await page.evaluate(() => window.lifeosTour!.roteiro().map((c) => c.rota));
   expect(rotas).toContain(`agenda/dia/${hoje}`);
   expect(rotas.join(" ")).not.toContain("2026-11-26");
 });
@@ -45,11 +45,12 @@ test("uma rotina para em Aprovações, o contador sobe, aprovar leva à entrega,
   // o sino recebe o "Falta o seu ok" na hora (SSE)
   await expect(page.locator("#n-notif")).toBeVisible();
 
-  // aprovar (otimista: a etapa muda na hora; a ponte confirma)
+  // aprovar pela tela (otimista: a pendência sai na hora; a ponte confirma)
   const novasAntes = await contador(page, "entregas");
-  await naLoja(page, (l, x) => l.aprovar(x), id);
-  expect(await naLoja(page, (l, x) => l.exec(x).decisao?.tipo, id)).toBe("aprovado");
+  await page.evaluate((x) => (location.hash = `#/aprovacoes/${x}`), id);
+  await page.locator('#ap-decisao [data-a="aprovar"]').click();
   await expect.poll(() => contador(page, "aprovacoes")).toBe(antes);
+  await expect.poll(() => naLoja(page, (l, x) => l.exec(x)?.decisao?.tipo, id)).toBe("aprovado");
   await expect.poll(async () => (await ponte.api("GET", `/api/execucoes/${id}`)).estado, { timeout: 30_000 }).toBe("feito");
   await expect.poll(() => naLoja(page, (l, x) => l.exec(x)?.estado, id)).toBe("feito");
   expect(await naLoja(page, (l, x) => !!l.exec(x).entrega, id)).toBe(true);
@@ -57,13 +58,13 @@ test("uma rotina para em Aprovações, o contador sobe, aprovar leva à entrega,
 
   // recarregar: tudo continua lá (vem da ponte)
   await page.reload();
-  await page.locator("#abas a").first().waitFor();
+  await esperarCasca(page);
   expect(await naLoja(page, (l, x) => l.exec(x)?.estado, id)).toBe("feito");
   expect(await naLoja(page, (l, x) => l.exec(x)?.decisao?.tipo, id)).toBe("aprovado");
 
-  // ler a entrega some com o contador (e fica lido na ponte)
+  // abrir a entrega a marca como lida: some do contador (e fica lida na ponte)
   const n = await contador(page, "entregas");
-  await naLoja(page, (l, x) => l.lerEntrega(x), id);
+  await page.evaluate((x) => (location.hash = `#/entregas/${x}`), id);
   await expect.poll(() => contador(page, "entregas")).toBe(n - 1);
   await expect.poll(async () => (await ponte.api("GET", `/api/entregas/${id}`)).lida).toBe(true);
 });
@@ -74,13 +75,17 @@ test("a escrita otimista é desfeita, com o aviso de erro, se a ponte recusar", 
   const id = String(execucao.id ?? execucao);
   await expect.poll(() => naLoja(page, (l, x) => l.exec(x)?.estado, id), { timeout: 30_000 }).toBe("aguardando");
   await page.route("**/api/aprovacoes/**", (r) => r.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ erro: { codigo: "x", mensagem: "Falhou de propósito." } }) }));
-  await naLoja(page, (l, x) => l.aprovar(x), id);
+  await page.evaluate((x) => (location.hash = `#/aprovacoes/${x}`), id);
+  await page.locator('#ap-decisao [data-a="aprovar"]').click();
   await expect(page.locator(".toast.erro")).toContainText("Falhou de propósito.");
+  // a pendência volta: o botão de aprovar continua lá e a execução segue esperando
+  await expect(page.locator('#ap-decisao [data-a="aprovar"]')).toBeVisible();
   expect(await naLoja(page, (l, x) => l.exec(x).estado, id)).toBe("aguardando");
   expect(await naLoja(page, (l, x) => l.exec(x).decisao, id)).toBeFalsy();
   await page.unroute("**/api/aprovacoes/**");
-  // cancelar pela loja: a ponte cancela de verdade
-  await naLoja(page, (l, x) => l.cancelar(x), id);
+  // cancelar pela página da execução: a ponte cancela de verdade
+  await page.evaluate((x) => (location.hash = `#/atividade/${x}`), id);
+  await page.locator('[data-a="cancelar"]').click();
   await expect.poll(async () => (await ponte.api("GET", `/api/execucoes/${id}`)).estado).toBe("cancelado");
 });
 
@@ -104,7 +109,7 @@ test("o sino mostra os avisos reais, marca como lidos e o aviso do sistema respe
   await expect.poll(() => page.evaluate(() => (window as any).__avisos.length), { timeout: 30_000 }).toBeGreaterThan(0);
   // com o dia inteiro em silêncio, nada vai ao sistema
   await ponte.api("PUT", "/api/preferencias", { "notificacoes.silencio": { inicio: "00:00", fim: "23:59" } });
-  await expect.poll(() => naLoja(page, (l) => l.estadoDaPonte.preferencias["notificacoes.silencio"])).toBeTruthy();
+  await expect.poll(() => naLoja(page, (l) => l.estado?.preferencias?.["notificacoes.silencio"])).toBeTruthy();
   const n = await page.evaluate(() => (window as any).__avisos.length);
   const pendentes = await contador(page, "aprovacoes");
   await ponte.api("POST", "/api/rotinas/pagar-contas/rodar");
@@ -139,9 +144,8 @@ test("os apps fixados vêm das preferências da ponte", async ({ page }) => {
 
 test("o tour da casca cobre tudo o que está na tela e descreve o mecanismo real", async ({ page }) => {
   await abrir(page, ponte);
-  const r = await page.evaluate(async () => {
-    const ob = await import("/assets/onboarding.js");
-    const t = ob.tourDaCasca();
+  const r = await page.evaluate(() => {
+    const t = window.lifeosTour!.casca();
     const visivel = (el: Element) => { const b = el.getBoundingClientRect(); return b.width > 4 && b.height > 4 && !el.closest("[hidden]") && getComputedStyle(el).visibility !== "hidden"; };
     const regioes = t.regioes.map((x: { sel: string }) => document.querySelector(x.sel)).filter(Boolean) as Element[];
     const controles = [...document.querySelectorAll("#topo a, #topo button, #topo input, #chat a, #chat button, #chat input, #chat-bolinha")].filter(visivel);

@@ -1,4 +1,4 @@
-// Os dados do Diário na casca nova: o porte de front/assets/clientes/diario.js + dados/diario.js, com a ponte.
+// Os dados do Diário na casca nova: o porte de clientes/diario.js da casca antiga + dados/diario.js, com a ponte.
 //
 // - Lê: a fatia `diario` de `GET /api/estado` (os últimos 60 dias, leves), o histórico inteiro sob demanda
 //   (`GET /api/diario?de=`) e o dia inteiro sob demanda (`GET /api/diario/:data`: a Reflexão, as Anotações e o resumo

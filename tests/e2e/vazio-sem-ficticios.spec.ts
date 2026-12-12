@@ -6,7 +6,7 @@ import { abrir, subirPonte, type PonteDeTeste } from "./casca-ajuda.ts";
 
 /**
  * O cofre VAZIO não mostra nada do protótipo (portas 7900–7919). A pessoa instala com "cofre vazio" e nenhuma tela pode
- * cair nos dados de exemplo de `front/assets/dados/*.js` e `loja.js`: com a ponte ligada, o que a ponte devolve
+ * cair nos dados de exemplo de `dados/*.js` da casca antiga e `loja.js`: com a ponte ligada, o que a ponte devolve
  * (inclusive uma lista vazia) substitui os exemplos, e o que ela ainda não fornece fica vazio. Os exemplos só existem
  * sem a ponte (o protótipo) ou no cofre de demonstração, que vem da semente pela ponte.
  *
@@ -19,7 +19,7 @@ import { abrir, subirPonte, type PonteDeTeste } from "./casca-ajuda.ts";
 const PORTA = 7901;
 const RAIZ = fileURLToPath(new URL("../../", import.meta.url));
 
-/** As rotas do roteador (`paginas` de cada módulo em front/assets/paginas/), com as subrotas que não dependem de um id. */
+/** As rotas do roteador (`paginas` de cada módulo em paginas/ da casca antiga), com as subrotas que não dependem de um id. */
 const ROTAS = [
   "", "agenda", "agenda/hoje", "agenda/semana", "agenda/calendario", "agenda/dia", "agenda/tarefas", "agenda/habitos", "agenda/foco",
   "agenda/lista/caixa-de-entrada", "diario", "email", "entregas", "aprovacoes", "memoria", "memoria/entrada", "memoria/triagem",

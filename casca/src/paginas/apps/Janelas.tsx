@@ -1,6 +1,6 @@
 // As janelas de Apps, com a Janela do kit: a ajuda "?", Importar (um .zip, uma pasta ou um git, com o resumo antes de
 // instalar), e as da tela do app plugin: Internet (o túnel único), Permissões, Segredos e o menu Exportar. As mesmas
-// rotas e regras de front/assets/paginas/_apps-importar.js, _apps-permissoes.js, _apps-segredo.js e o painel Internet
+// rotas e regras de paginas/_apps-importar.js, da casca antiga _apps-permissoes.js, _apps-segredo.js e o painel Internet
 // de _apps-plugin.js.
 import { Janela, useAvisos } from "@lifeos/ui";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -46,41 +46,39 @@ export function AjudaDosApps({ aberta, aoFechar }: { aberta: boolean; aoFechar: 
       <div className="pilha g" id="ap-ajuda-corpo">
         <div className="apps-partes g">
           <div>
-            <Ic n="pasta" />
-            <b>Uma pasta de notas</b>
-            <span className="suave">
-              Arquivos de texto seus, com propriedades (<code>financas/</code>, <code>treino/</code>…). É o dado: existe e serve mesmo sem a tela.
-            </span>
-          </div>
-          <div>
             <Ic n="monitor" />
             <b>Uma tela</b>
-            <span className="suave">É o que você abre aqui: um manifesto com blocos prontos (tabela, números, gráficos, lista, 3D) que mostram as notas daquele assunto do jeito mais útil.</span>
+            <span className="suave">Feita com o kit do LifeOS, com a mesma cara e o mesmo tema. É o que você abre aqui e o cartão que aparece no Início.</span>
+          </div>
+          <div>
+            <Ic n="database" />
+            <b>Uma API e um banco só dele</b>
+            <span className="suave">Os dados do app (lançamentos, treinos, plantas…) ficam no banco do app. Um app não vê o de outro nem as suas notas, a não ser o que você permitir.</span>
           </div>
           <div>
             <Ic n="zap" />
-            <b>Uma ou mais skills</b>
-            <span className="suave">O que o Claude roda, a pedido ou por rotina, para ler o mundo lá fora e manter as notas em dia.</span>
+            <b>Um container</b>
+            <span className="suave">O LifeOS sobe o app no Docker do seu computador, liga e desliga, mostra os logs e, se você quiser, põe na internet.</span>
           </div>
         </div>
-        <div className="apps-escada" aria-label="Da nota ao app">
+        <div className="apps-escada" aria-label="Como um app nasce">
           <span className="apps-degrau">
-            <b>Nota</b>
-            <span className="p suave">o dado, em texto</span>
+            <b>/spec-plan</b>
+            <span className="p suave">a entrevista e o plano</span>
           </span>
           <Ic n="chevright" />
           <span className="apps-degrau">
-            <b>Artefato</b>
-            <span className="p suave">uma tela pronta, de uso único</span>
+            <b>/construir-app</b>
+            <span className="p suave">uma onda do plano por vez</span>
           </span>
           <Ic n="chevright" />
           <span className="apps-degrau on">
-            <b>App</b>
-            <span className="p suave">uma tela permanente, sempre em dia</span>
+            <b>/subir-app</b>
+            <span className="p suave">o app no ar, aqui em Apps</span>
           </span>
         </div>
         <p className="suave apps-quando">
-          Um app nasce quando um conjunto de notas <b>se repete no mesmo formato</b> e você <b>olha para ele com frequência</b>. Antes disso, a nota basta.
+          Um app vale quando um assunto <b>pede uma tela e dados próprios</b> e você <b>volta a ele com frequência</b>. Antes disso, uma nota ou um artefato basta.
         </p>
         <p className="suave apps-quando">O que todo mundo tem (Agenda, Diário, E-mail, Memória) já vem no LifeOS, cada um na sua aba: não precisa de app.</p>
       </div>

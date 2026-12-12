@@ -17,8 +17,11 @@ test("volume", async ({ browser: b }) => {
   await pg.waitForSelector("#conteudo > *", { timeout: 60000 });
   const carga = (performance.now() - t0) / 1000;
   await pg.waitForTimeout(1500);
-  const n = await pg.evaluate(`Promise.all([import('./assets/dados/memoria.js'), import('./assets/loja.js'), import('./assets/dados/agenda.js'), import('./assets/dados/email.js'), import('./assets/dados/diario.js'), import('./assets/dados/artefatos.js')]).then(([m, l, a, e, d, ar]) => ({
-      notas: m.ARQUIVOS.length, skills: l.loja.skills.length, rotinas: l.loja.rotinas.length, tarefas: l.loja.tarefas.length, execucoes: l.loja.execucoes.length, eventos: a.eventos.length, emails: e.emails.length, diario: d.entradas.length, artefatos: ar.ARTEFATOS.length }))`);
+  await pg.waitForFunction(() => document.body.dataset.pronta === "1", undefined, { timeout: 60000 });
+  const n = await pg.evaluate(() => {
+    const l = window.__lifeos!.loja;
+    return { skills: l.skills.length, execucoes: l.execucoes.length, notificacoes: l.notificacoes.length };
+  });
   console.log("  volume:", JSON.stringify(n), `· carga ${carga.toFixed(1)}s`);
   t.checa(`primeira carga em ${carga.toFixed(1)}s`, carga < 12);
   for (const r of ROTAS) {

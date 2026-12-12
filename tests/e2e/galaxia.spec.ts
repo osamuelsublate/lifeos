@@ -59,13 +59,13 @@ test("galaxia", async ({ browser: b }) => {
       await pg.click('[data-gx="centro"]');
       await pg.waitForTimeout(200); // o zoom só vale depois de clicar dentro do widget
       await pg.mouse.move(cb.x + cb.width / 2, cb.y + cb.height / 2);
-      const y0 = await pg.evaluate("scrollY");
+      const y0 = await pg.evaluate("document.getElementById('conteudo').scrollTop");
       for (let i = 0; i < 6; i++) {
         await pg.mouse.wheel(0, -240);
         await pg.waitForTimeout(80);
       }
       await pg.waitForTimeout(700);
-      t.checa("roda dá zoom sem rolar a página", (await pg.evaluate("scrollY")) === y0);
+      t.checa("roda dá zoom sem rolar a página", (await pg.evaluate("document.getElementById('conteudo').scrollTop")) === y0);
       const vis = await pg.evaluate<number>("[...document.querySelectorAll('.gx-rot-skill')].filter(s => !s.hidden).length");
       t.checa(`de perto aparecem os nomes das skills (${vis})`, vis > 0);
       await pg.locator("#ini-gx").screenshot({ path: OUT + "gx-zoom.png" });
@@ -118,7 +118,7 @@ test("galaxia", async ({ browser: b }) => {
   const w = pg.locator('.wd[data-w="memoria"]');
   await w.scrollIntoViewIfNeeded();
   await pg.waitForTimeout(800);
-  t.checa("celular: sem rolagem lateral", await pg.evaluate("document.documentElement.scrollWidth <= innerWidth"));
+  t.checa("celular: sem rolagem lateral", await pg.evaluate("document.documentElement.scrollWidth <= innerWidth && document.getElementById('conteudo').scrollWidth <= innerWidth"));
   const leg = await caixa(pg.locator("#ini-gx-leg"));
   const bw = await caixa(w);
   t.checa("celular: legenda cabe no widget", leg.x >= bw.x - 1 && leg.x + leg.width <= bw.x + bw.width + 1);

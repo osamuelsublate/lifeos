@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import type { Page } from "@playwright/test";
 
 /**
- * Ajuda dos testes de navegador da frente e-mail (portas 7890–7899): uma ponte isolada (email-servidor.ts) com o
+ * Ajuda dos testes de navegador da frente e-mail (portas 8261–8267): uma ponte isolada (email-servidor.ts) com o
  * cofre de demonstração e o motor simulado. Sem `gmail`, a caixa é a de demonstração (`email/demonstracao.json`);
  * com `gmail`, o Claude "vê" o conector do Gmail, a caixa vem do espelho (`email/espelho/caixa.json`, uma cópia da
  * demonstração) e o lote `/aplicar-acoes` confirma ou recusa cada ação conforme `controlar()`.

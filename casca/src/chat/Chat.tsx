@@ -1,7 +1,7 @@
 // O chat flutuante do Claude, embaixo e no meio da tela, em qualquer rota. A lógica mora em `estado.ts`; aqui, a barra,
 // a lista das skills (com "/"), a conversa, os anexos, o microfone e a bolinha (minimizado).
 import { Janela, useAvisos } from "@lifeos/ui";
-import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent, type KeyboardEvent, type MouseEvent } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent, type KeyboardEvent } from "react";
 import { Ic } from "../icones.tsx";
 import { loja } from "../loja.ts";
 import { mdSeguro } from "../texto.ts";
@@ -22,11 +22,9 @@ export const chatUi = {
 export interface PropsDoChat {
   /** O nome da tela (área › item), para o chip de contexto. */
   contexto: string;
-  /** Um clique num botão de uma sugestão espelhada da casca de hoje (o botão de verdade está lá). */
-  aoClicarNoEspelho?: (alvo: HTMLElement) => boolean;
 }
 
-export function Chat({ contexto, aoClicarNoEspelho }: PropsDoChat) {
+export function Chat({ contexto }: PropsDoChat) {
   useSyncExternalStore(chat.assinar, () => chat.versao);
   useSyncExternalStore(
     (f) => loja.em("muda", f),
@@ -239,15 +237,6 @@ export function Chat({ contexto, aoClicarNoEspelho }: PropsDoChat) {
     anexar({ tipo: "nota", nome: (x.split("/").pop() ?? x).replace(/\.md$/, ""), info: x });
   };
 
-  const clicarNasMsgs = (e: MouseEvent<HTMLDivElement>) => {
-    const t = e.target as HTMLElement;
-    const esp = t.closest<HTMLElement>(".chat-espelho");
-    if (esp && aoClicarNoEspelho) {
-      const b = t.closest<HTMLElement>("button, [data-chat-acao], [data-chat-resp], [data-chat-resp-ok], [data-chat-parar], [data-chat-faz], [data-chat-tarefa]");
-      if (b && esp.dataset.ativo === "1" && aoClicarNoEspelho(b)) e.preventDefault();
-    }
-  };
-
   const vozAtiva = voz.estado === "gravando" || voz.estado === "transcrevendo";
   const sit = voz.sit || {};
   const baixando = sit.estado === "baixando";
@@ -311,7 +300,6 @@ export function Chat({ contexto, aoClicarNoEspelho }: PropsDoChat) {
               const el = e.currentTarget;
               perto.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
             }}
-            onClick={clicarNasMsgs}
           >
             {chat.conversa.map((m, k) => (
               <MensagemDoChat key={k} m={m} />
@@ -601,10 +589,6 @@ function MensagemDoChat({ m }: { m: Mensagem }) {
         </div>
       </div>
     );
-  }
-  if (m.tipo === "espelho") {
-    // o HTML já desenhado (e escapado) pela casca de hoje, para a sugestão discutida numa página antiga
-    return <div className="chat-espelho" data-ativo={m.ativo ? "1" : "0"} dangerouslySetInnerHTML={{ __html: m.html }} />;
   }
   return <RespostaDoClaude id={m.exec} r={m.run} comAnexos={m.comAnexos} m={m} />;
 }

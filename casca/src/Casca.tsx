@@ -1,16 +1,18 @@
-// A casca nova: o topo (marca, trilha, demonstração, widgets, sino, tema, perfil), as abas com os contadores, o
-// roteador por hash (as mesmas rotas de hoje) e o chat flutuante. O conteúdo de cada rota é a página nova, quando já
-// reescrita (`casarPagina`, a partir da onda 7.3), ou a página antiga pela compatibilidade (Compat.tsx).
+// A casca: o topo (marca, trilha, demonstração, widgets, sino, tema, perfil), as abas com os contadores, o roteador por
+// hash (docs/arquitetura.md §5), o chat flutuante, a captura rápida, o onboarding e os avisos fora da aba. O conteúdo de
+// cada rota é uma página por molde (`casarPagina`) ou uma área que cuida das próprias sub-rotas (`casarArea`).
 import { useAvisos } from "@lifeos/ui";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { chat } from "./chat/estado.ts";
 import { Chat, chatUi } from "./chat/Chat.tsx";
-import { Compat, compat } from "./Compat.tsx";
+import { Captura, abrirCaptura } from "./Captura.tsx";
 import { Ic } from "./icones.tsx";
 import { loja } from "./loja.ts";
+import { Instalacao } from "./onboarding/Instalacao.tsx";
+import { Onboarding } from "./onboarding/Onboarding.tsx";
 import { ponte } from "./ponte.ts";
-import { AREAS, SUB_CLAUDE, areaDe, caminhoAtual, casarArea, casarPagina, ir, naClaude, redirecionar, rotaSegura, temPaginaNova } from "./rotas.ts";
-import { ha, htmlRestrito } from "./texto.ts";
+import { AREAS, SUB_CLAUDE, areaDe, caminhoAtual, casarArea, casarPagina, ir, naClaude, redirecionar, rotaSegura } from "./rotas.ts";
+import { ha, htmlRestrito, textoDoAviso } from "./texto.ts";
 
 type Tema = "claro" | "escuro";
 const temaAtual = (): Tema => (document.documentElement.dataset.tema === "claro" ? "claro" : "escuro");
@@ -19,12 +21,50 @@ function definirTema(t: Tema, { guardar = true } = {}) {
   document.documentElement.dataset.tema = t;
   if (guardar) {
     try {
-      localStorage.setItem("lifeos-tema", t); // a mesma escolha da casca de hoje
+      localStorage.setItem("lifeos-tema", t);
     } catch {
       /* ok */
     }
   }
-  compat.tema(t);
+}
+
+/** As preferências do cofre (`.lifeos/preferencias.json`), como vêm no estado. */
+const prefs = (): Record<string, any> => loja.estado?.preferencias || {};
+/** O horário de silêncio de Configurações → Notificações (`22:00–07:00`, atravessando a meia-noite). */
+function emSilencio(agora = new Date()) {
+  const p = prefs();
+  const s = p["notificacoes.silencio"] ?? p.notificacoes?.silencio;
+  if (!s || s.ligado === false) return false;
+  const [ini, fim] = Array.isArray(s) ? s : typeof s === "string" ? s.split(/\s*[-–]\s*/) : [s.inicio ?? s.de, s.fim ?? s.ate];
+  const min = (h: unknown) => {
+    const m = /^(\d{1,2}):(\d{2})$/.exec(String(h || "").trim());
+    return m ? +m[1]! * 60 + +m[2]! : null;
+  };
+  const a = min(ini),
+    b = min(fim);
+  if (a === null || b === null || a === b) return false;
+  const t = agora.getHours() * 60 + agora.getMinutes();
+  return a < b ? t >= a && t < b : t >= a || t < b;
+}
+/**
+ * Com a permissão do navegador, "entrega pronta" e "falta o seu ok" aparecem também fora da aba (quando ela não está à
+ * vista), menos no horário de silêncio. O texto vai como texto puro.
+ */
+const TIPOS_DO_SISTEMA = new Set(["entrega", "aprovacao", "problema"]);
+function avisarNoSistema(n: any) {
+  if (!n || !("Notification" in window) || Notification.permission !== "granted") return;
+  if (!TIPOS_DO_SISTEMA.has(n.tipo) || !document.hidden || emSilencio()) return;
+  const [titulo, corpo] = n.titulo ? [String(n.titulo), String(n.texto || "")] : textoDoAviso(n.txt);
+  try {
+    const x = new Notification(titulo, { body: corpo, tag: `lifeos-${n.id ?? rotaSegura(n.rota)}` });
+    x.onclick = () => {
+      window.focus();
+      ir(rotaSegura(n.rota));
+      x.close();
+    };
+  } catch {
+    /* o navegador recusou: o aviso fica no sino */
+  }
 }
 
 /** Os contadores das abas (as mesmas regras da casca de hoje). */
@@ -61,7 +101,7 @@ export function Casca() {
 
   // ── o roteador por hash
   useEffect(() => {
-    const ler = () => {
+    const ler = (primeira = false) => {
       const c = caminhoAtual();
       const novo = redirecionar(c);
       if (novo !== null) {
@@ -70,20 +110,25 @@ export function Casca() {
       }
       setCaminho(c);
       setMenu(null);
-      // a página nova diz o nome do item aberto (`trilha`); a antiga, pelo título do iframe
-      if (temPaginaNova(c)) setTitulo("LifeOS");
+      // a página diz o nome do item aberto (`trilha`, `aoTitulo`); na primeira vez ela já disse (o efeito dela vem antes)
+      if (!primeira) setTitulo("LifeOS");
     };
-    ler();
-    addEventListener("hashchange", ler);
-    return () => removeEventListener("hashchange", ler);
+    ler(true);
+    const mudou = () => ler();
+    addEventListener("hashchange", mudou);
+    return () => removeEventListener("hashchange", mudou);
   }, []);
-  const area = areaDe(caminho);
+  // o Guia de estilo fica dentro de Configurações (a trilha e a aba acesa), como antes
+  const area = caminho === "guia" ? "config" : areaDe(caminho);
   const achada = casarPagina(caminho);
   const nova = achada?.pagina;
   const areaNova = achada ? undefined : casarArea(caminho);
   useEffect(() => {
     chat.caminho = caminho;
     document.body.dataset.area = area || "inicio";
+    document.getElementById("conteudo")?.scrollTo(0, 0);
+    // o tour completo espera a página montar para abrir o capítulo seguinte
+    document.dispatchEvent(new CustomEvent("lifeos:pagina", { detail: { caminho, area } }));
   }, [caminho, area]);
 
   // ── a trilha e o título: a área (com as partes do Claude) e o que a página disser do item aberto
@@ -104,19 +149,21 @@ export function Casca() {
     const t: Tema = temaAtual() === "escuro" ? "claro" : "escuro";
     definirTema(t);
     setTema(t);
-    compat.evento("lifeos:feito", "tema");
+    document.dispatchEvent(new CustomEvent("lifeos:feito", { detail: "tema" }));
   }, []);
   useEffect(() => definirTema(temaAtual(), { guardar: false }), []);
 
   // ── a ponte: hidratar, avisos de erro, entrega pronta, fora do ar
   useEffect(() => {
-    loja.carregar().catch((err) => avisar(`Não deu para ler o LifeOS da ponte: ${err?.message}`, { erro: true, duracao: 8000 }));
+    loja
+      .carregar()
+      .catch((err) => avisar(`Não deu para ler o LifeOS da ponte: ${err?.message}`, { erro: true, duracao: 8000 }))
+      .finally(() => (document.body.dataset.pronta = "1")); // a primeira leitura da ponte chegou (os testes esperam por ela)
     const pararErro = loja.em("erro", (e) => avisar(String((e.detail as { mensagem?: string })?.mensagem || "A ponte recusou."), { erro: true }));
-    // o pedido feito pelo chat avisa no próprio chat; os outros, num aviso (a página antiga já avisa por conta própria)
+    // resultado pronto: o aviso anuncia a entrega e leva a ela (se você já não estiver nela)
     const pararEntrega = loja.em("entrega", (e) => {
       const d = e.detail as { id: string; entrega: { titulo: string } };
-      const c = caminhoAtual();
-      if (!temPaginaNova(c) || c === `entregas/${d.id}`) return;
+      if (caminhoAtual() === `entregas/${d.id}`) return;
       avisar(
         <>
           <b>{d.entrega.titulo}</b> <a href={`#/entregas/${encodeURIComponent(d.id)}`}>Abrir</a>
@@ -150,36 +197,32 @@ export function Casca() {
       chat.religar();
       avisar("A ponte voltou. Tudo em dia de novo.");
     });
-    // os "passos" do onboarding (pedir pelo chat, trocar o tema) são da casca de hoje: o evento vai para ela
-    const passo = (e: Event) => compat.evento("lifeos:feito", (e as CustomEvent).detail);
-    document.addEventListener("lifeos:feito", passo);
+    const pararNotif = loja.em("notif", (e) => avisarNoSistema(e.detail));
     return () => {
       pararErro();
       pararEntrega();
       pararConexao();
-      document.removeEventListener("lifeos:feito", passo);
+      pararNotif();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // ── os atalhos de teclado (com o foco na casca nova; com o foco na página antiga, quem trata é ela ou Compat.tsx)
+  // ── os atalhos de teclado
   useEffect(() => {
     const tecla = (e: KeyboardEvent) => {
       const alvo = e.target as HTMLElement | null;
       const digitando = !!alvo?.matches?.("input, textarea, select, [contenteditable]");
-      if (document.querySelector(".veu") && e.key !== "Escape") return;
+      if (document.querySelector(".veu, .tour") && e.key !== "Escape") return; // com uma janela ou o tour aberto, os atalhos de fundo ficam quietos
       if ((e.key === "/" && !digitando) || (e.key === "k" && (e.metaKey || e.ctrlKey))) {
         e.preventDefault();
         chatUi.abrir();
       } else if (e.key === "Escape") setMenu(null);
-      else if ((e.key === "?" || e.key === "c") && !digitando && !e.ctrlKey && !e.metaKey && !e.altKey) {
-        // a ajuda (o tour da página) e a captura rápida são da casca de hoje: a tecla vai para ela
-        const w = compat.quadro?.contentWindow as (Window & typeof globalThis) | null | undefined;
-        const d = compat.doc();
-        if (w && d) {
-          e.preventDefault();
-          d.body.dispatchEvent(new w.KeyboardEvent("keydown", { key: e.key, bubbles: true }));
-        }
+      else if (e.key === "?" && !digitando) {
+        e.preventDefault();
+        document.dispatchEvent(new CustomEvent("lifeos:ajuda")); // o tour da tela
+      } else if (e.key === "c" && !digitando && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        e.preventDefault();
+        abrirCaptura();
       } else if (e.key === "g" && !digitando) {
         // "g" + letra, como no GitHub
         const prox = (ev: KeyboardEvent) => {
@@ -199,7 +242,7 @@ export function Casca() {
     return () => removeEventListener("keydown", tecla);
   }, []);
 
-  // ── os menus do topo: fecham ao clicar fora, com Esc, ao trocar de rota e quando o foco vai para a página antiga
+  // ── os menus do topo: fecham ao clicar fora, com Esc, ao trocar de rota e quando a janela perde o foco
   useEffect(() => {
     if (!menu) return;
     const fora = (e: MouseEvent) => {
@@ -225,8 +268,8 @@ export function Casca() {
   };
 
   // ── as abas: os apps fixados antes de Apps; as que não cabem vão para o "Mais"
-  const prefs = loja.estado?.preferencias || {};
-  const fixados: string[] = Array.isArray(prefs.apps_fixados) ? prefs.apps_fixados.filter((x: unknown) => typeof x === "string") : [];
+  const p = prefs();
+  const fixados: string[] = Array.isArray(p.apps_fixados) ? p.apps_fixados.filter((x: unknown) => typeof x === "string") : [];
   const listaDeApps: any[] = Array.isArray(loja.estado?.apps?.apps) ? loja.estado.apps.apps : [];
   const apps = fixados.map((id) => {
     const x = listaDeApps.find((y) => y?.slug === id || y?.id === id);
@@ -283,6 +326,19 @@ export function Casca() {
           <Ic n="box" />
           Ver todas as entregas
         </a>
+        {"Notification" in window && Notification.permission === "default" ? (
+          <button
+            type="button"
+            id="notif-permitir"
+            onClick={() => {
+              setMenu(null);
+              void Notification.requestPermission().then((r) => avisar(r === "granted" ? "Combinado: entregas prontas e pedidos de ok também aparecem fora da aba." : "Sem permissão: os avisos ficam só aqui no sino."));
+            }}
+          >
+            <Ic n="bell" />
+            Avisar também fora da aba
+          </button>
+        ) : null}
       </>,
       { largura: 340 },
     );
@@ -305,7 +361,7 @@ export function Casca() {
           <Ic n="link" />
           Conectores
         </a>
-        <button onClick={() => (setMenu(null), compat.evento("lifeos:tour-completo", "mapa"))}>
+        <button id="m-guia" onClick={() => (setMenu(null), document.dispatchEvent(new CustomEvent("lifeos:tour-completo", { detail: "mapa" })))}>
           <Ic n="route" />
           Tour completo
         </button>
@@ -314,17 +370,13 @@ export function Casca() {
           <Ic n={temaAtual() === "escuro" ? "sol" : "moon"} />
           Tema {temaAtual() === "escuro" ? "claro" : "escuro"}
         </button>
-        <button onClick={() => (setMenu(null), compat.evento("lifeos:boasvindas"))}>
+        <button id="m-tour" onClick={() => (setMenu(null), document.dispatchEvent(new CustomEvent("lifeos:boasvindas")))}>
           <Ic n="ajuda" />
           Boas-vindas e tour
         </button>
         <a href="/tutorial.html" target="_blank" rel="noopener">
           <Ic n="book" />
           Tutorial em página
-        </a>
-        <a href="/">
-          <Ic n="refresh" />
-          Voltar para a casca de hoje
         </a>
       </>,
     );
@@ -344,7 +396,7 @@ export function Casca() {
     <>
       <header className="topo" id="topo">
         <div className="topo-barra">
-          <a className="topo-marca" href="#/" title="Início">
+          <a className="topo-marca" href="#/" title="Início" data-tour="topo.marca">
             <svg className="logo" viewBox="0 0 32 32" fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinejoin="round" aria-hidden="true">
               <path d="M16 3.5 27 9.8v12.4L16 28.5 5 22.2V9.8Z" />
               <circle cx="16" cy="16" r="3.4" fill="currentColor" stroke="none" />
@@ -373,14 +425,11 @@ export function Casca() {
             ))}
           </nav>
           <div className="topo-acoes">
-            <span className="topo-nova" title="A casca nova do LifeOS, em React (fase 7). A de sempre continua em 127.0.0.1:7730/.">
-              casca nova · prévia
-            </span>
             <span className="topo-demo" id="topo-demo" hidden={loja.motor !== "simulado"} title="O cofre é de demonstração e nada é enviado ao Claude: as etapas e as entregas são feitas pela própria ponte.">
               <Ic n="flask" />
               Demonstração · motor simulado
             </span>
-            <button className="btn-ic" id="btn-widgets" title="Arrumar os widgets" hidden={caminho !== ""} onClick={() => (areaNova ? document.dispatchEvent(new CustomEvent("lifeos:widgets")) : compat.evento("lifeos:widgets"))}>
+            <button className="btn-ic" id="btn-widgets" title="Arrumar os widgets" hidden={caminho !== ""} onClick={() => document.dispatchEvent(new CustomEvent("lifeos:widgets"))}>
               <Ic n="dash" />
             </button>
             <button className="btn-ic" id="btn-notif" title="Notificações" onClick={abrirSino}>
@@ -397,7 +446,7 @@ export function Casca() {
             </button>
           </div>
         </div>
-        <nav className="abas" id="abas" aria-label="Áreas do LifeOS" ref={abas}>
+        <nav className="abas" id="abas" aria-label="Áreas do LifeOS" data-tour="topo.abas" ref={abas}>
           {linha.map((x) => (
             <a key={x.id} href={`#/${x.id}`} className={x.on ? "on" : undefined} data-area={x.id} data-fixado={x.fixado ? "" : undefined}>
               <Ic n={x.ic} />
@@ -411,7 +460,7 @@ export function Casca() {
           </button>
         </nav>
       </header>
-      <main className={nova || areaNova ? "conteudo" : "conteudo compat"} id="conteudo">
+      <main className="conteudo" id="conteudo">
         {nova && achada ? (
           <>
             {naClaude(area) ? (
@@ -433,24 +482,24 @@ export function Casca() {
         ) : areaNova ? (
           <areaNova.Pagina caminho={caminho} aoTitulo={setTitulo} />
         ) : (
-          <Compat
-            caminho={caminho}
-            ganchos={{
-              aoTitulo: setTitulo,
-              aoNavegar: (c) => {
-                if (c === caminhoAtual()) return;
-                history.replaceState(null, "", "#/" + c);
-                setCaminho(c);
-                setMenu(null);
-              },
-              aoPedirChat: (t) => chatUi.abrir(t || undefined),
-              aoDiscutir: (html) => chat.espelhar(html),
-              aoMudarDiscussao: (html) => chat.atualizarEspelho(html),
-            }}
-          />
+          <div className="pagina">
+            <div className="caixa">
+              <div className="vazio">
+                <Ic n="search" />
+                <h3>Página não encontrada</h3>
+                <p>Esse endereço não existe no LifeOS.</p>
+                <a className="btn" href="#/">
+                  Voltar ao Início
+                </a>
+              </div>
+            </div>
+          </div>
         )}
       </main>
-      <Chat contexto={contexto} aoClicarNoEspelho={(b) => compat.clicarEspelhado(b)} />
+      <Chat contexto={contexto} />
+      <Captura />
+      <Instalacao />
+      <Onboarding />
       {menu ? (
         <div className="menu" style={{ top: menu.topo, right: menu.direita, left: menu.esquerda, width: menu.largura }} onClick={(e) => (e.target as HTMLElement).closest("a") && setMenu(null)}>
           {menu.conteudo}

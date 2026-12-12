@@ -1,6 +1,6 @@
 // Rotinas: o que o Claude faz sozinho e quando, no molde dos workflows agendados do GitHub Actions: a lista com
 // liga/desliga e as últimas execuções, a semana em grade e a página de cada rotina (horário, definição, histórico,
-// uso). A mesma tela de front/assets/paginas/rotinas.js, em React: cada rotina é um `.lifeos/rotinas/<id>.yaml` que o
+// uso). A mesma tela de paginas/rotinas.js, da casca antiga em React: cada rotina é um `.lifeos/rotinas/<id>.yaml` que o
 // agendador da ponte lê; mudar o horário, o modelo ou as colunas é `PUT /api/rotinas/:id` (tipo A, otimista); ligar e
 // pausar, `/ligar` e `/pausar`; "Rodar agora" abre uma execução com `origem: rotina` (tipo C). Sem teto: o uso aparece
 // só como informação, em ≈% da semana do plano.

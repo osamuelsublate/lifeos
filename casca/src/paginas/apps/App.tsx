@@ -1,7 +1,6 @@
-// A área Apps na casca nova (onda 7.2): `apps` é a lista (Apps.tsx) e `apps/<slug>` a tela de um app. Nesta onda a
-// tela nova é a do app plugin (o container, Plugin.tsx) e a do app em planejamento ou construção (o plano e
-// "Construir a próxima onda"); os apps de notas e de projeto (o Criativos) continuam abrindo pela compatibilidade:
-// `casaApps` devolve `false` para eles e a casca abre a página antiga.
+// A área Apps: `apps` é a lista (Apps.tsx) e `apps/<slug>` a tela de um app: a do app plugin (o container, Plugin.tsx)
+// ou a do app em planejamento ou construção (o plano e "Construir a próxima onda"); um endereço que não é de nenhum
+// app mostra "App que não existe".
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { chatUi } from "../../chat/Chat.tsx";
 import { Ic } from "../../icones.tsx";
@@ -21,14 +20,9 @@ const slugDe = (caminho: string) => {
     return m[1]!;
   }
 };
-/** A área nova cuida da lista, dos apps plugin, dos em planejamento e do endereço que não é de app nenhum. */
+/** A área cuida da lista, dos apps plugin, dos em planejamento e do endereço que não é de app nenhum. */
 export function casaApps(caminho: string): boolean {
-  if (caminho === "apps") return true;
-  const slug = slugDe(caminho);
-  if (!slug) return false;
-  if (!listaDeApps.lido) return true; // a lista ainda não chegou: a tela nova espera (e devolve à antiga, se for o caso)
-  const a = listaDeApps.app(slug);
-  return !a || !!a.plugin || !!a.planejamento;
+  return caminho === "apps" || !!slugDe(caminho);
 }
 
 /** A construção onda a onda (onda 4.2): o chat com `/construir-app <slug>`. */

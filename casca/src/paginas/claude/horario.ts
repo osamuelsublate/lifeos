@@ -1,5 +1,5 @@
 // O horário das rotinas (frase, cron, ocorrências na semana e a próxima) e os nomes das ferramentas em português: as
-// mesmas regras de front/assets/dados/skills.js e clientes/claude.js. Com a ponte, o cron, a frase e a próxima vêm do
+// mesmas regras de dados/skills.js da casca antiga e clientes/claude.js. Com a ponte, o cron, a frase e a próxima vêm do
 // agendador; estas só valem enquanto a resposta dele não chega (a escrita otimista).
 import type { Qualquer } from "../entregas/trabalho.ts";
 

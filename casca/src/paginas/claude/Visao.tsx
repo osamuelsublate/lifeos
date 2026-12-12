@@ -1,6 +1,6 @@
 // Claude: a visão geral da "máquina". As quatro partes (Skills, Rotinas, Atividade, Insights) ficam na faixa interna que
 // a casca desenha; aqui é o resumo de como o Claude está trabalhando para você. É controle: os resultados moram em
-// Entregas. A mesma tela de front/assets/paginas/claude.js, em React; o uso é em % do plano (o mesmo do /usage).
+// Entregas. A mesma tela de paginas/claude.js, da casca antiga em React; o uso é em % do plano (o mesmo do /usage).
 import { chatUi } from "../../chat/Chat.tsx";
 import type { PropsDaPagina } from "../../rotas.ts";
 import { ehManutencao, ha, Ic, inicioDaSemana, numPct, St, Uso } from "../entregas/comum.tsx";

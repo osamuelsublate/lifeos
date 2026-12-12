@@ -1,5 +1,5 @@
 // Os ícones de linha das páginas do trabalho do Claude (Entregas, Aprovações e Claude), copiados de
-// front/assets/icons.js (todos: as páginas antigas usam muitos). Na onda 7.5, quando o front/ sair, esta passa a ser a fonte.
+// icons.js da casca antiga (todos: as páginas antigas usam muitos).
 export const DESENHOS_DO_TRABALHO: Record<string, string> = {
   "okc": '<circle cx="12" cy="12" r="9"/><path d="m8 12.5 2.8 2.8L16.2 9.5"/>',
   "xc": '<circle cx="12" cy="12" r="9"/><path d="m9 9 6 6M15 9l-6 6"/>',

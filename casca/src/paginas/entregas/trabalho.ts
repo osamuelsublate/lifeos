@@ -1,7 +1,7 @@
 // O trabalho do Claude na casca nova: o que Entregas, Aprovações e a aba Claude leem da ponte além da loja central.
 //
 // A loja da casca (`loja.ts`) já guarda as execuções (com a entrega de cada uma), as notificações e os contadores. Aqui
-// fica o resto, com as mesmas regras dos clientes da casca de hoje (front/assets/clientes/{entregas,aprovacoes,claude,
+// fica o resto, com as mesmas regras dos clientes da casca de hoje (clientes/{entregas,aprovacoes,claude, da casca antiga
 // uso}.js):
 // - as aprovações (`GET /api/aprovacoes`), as entregas completas (`GET /api/entregas`, inclusive as de execuções fora
 //   das 100 recentes), as rotinas, as skills e o uso do plano, hidratados pelo `GET /api/estado` e frescos pelo SSE
@@ -204,10 +204,14 @@ let ligado = false;
 function ligar() {
   if (ligado || !ponte.ligada) return;
   ligado = true;
+  // a primeira página do trabalho pode abrir bem depois da carga (a pessoa estava no Início): o `GET /api/estado` da
+  // loja já envelheceu e o que mudou antes deste SSE não chegou aqui; então as listas são relidas da ponte
+  const tarde = loja.estaHidratada;
   ponte.em("muda", (m) => (fila ? fila.push(() => aplicarMuda(m)) : aplicarMuda(m)));
   void loja.hidratada().then(() => {
     semear(loja.estado);
     semeado = true;
+    if (tarde) for (const nome of Object.keys(RECARGA)) void recarregar(nome);
     const guardadas = fila || [];
     fila = null;
     for (const f of guardadas) {

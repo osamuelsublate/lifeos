@@ -1,19 +1,17 @@
 import { expect, test, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
-import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { subirPonte, type PonteDeTeste } from "./casca-ajuda.ts";
 
 /**
- * O Diário da casca nova (onda 7.4) em `/nova/#/diario`, numa ponte de teste (motor simulado, cofre de demonstração,
+ * O Diário da casca (onda 7.4) em `/#/diario`, numa ponte de teste (motor simulado, cofre de demonstração,
  * porta 9672): a página é a nova (React, sem o iframe da compatibilidade); escrever grava a Reflexão da nota de hoje
  * e sobrevive ao recarregar; a carinha marca o humor; um dia do histórico abre para reler, com o resumo do Claude;
  * "Fechar o dia" pede o /diario. Sem erro no console.
  *
  *   npx playwright test --config tests/e2e/casca.config.ts casca-diario
  *
- * Com `CASCA_PRINTS=<pasta>`, guarda os prints da antiga e da nova para comparar.
  */
 
 test.describe.configure({ mode: "serial" });
@@ -40,7 +38,7 @@ function vigiarConsole(page: Page) {
 }
 
 async function abrir(page: Page, rota = "diario") {
-  await page.goto(`${ponte.url}/nova/?semtour#/${rota}`);
+  await page.goto(`${ponte.url}/?semtour#/${rota}`);
   await page.locator("#abas a").first().waitFor();
   await expect(page.locator("#dia-app .dia-folha")).toBeVisible();
 }
@@ -115,7 +113,7 @@ test("um dia do histórico abre para reler, com o resumo do Claude; a busca filt
   await expect(page.locator("#dia-lista .dia-it").first()).toContainText("Hoje");
 
   // um dia que não existe
-  await page.goto(`${ponte.url}/nova/?semtour#/diario/2099-01-01`);
+  await page.goto(`${ponte.url}/?semtour#/diario/2099-01-01`);
   await expect(page.locator(".vazio h3")).toHaveText("Não há nada escrito neste dia");
 
   // Fechar o dia: uma execução /diario, com a nota de hoje no contexto
@@ -131,17 +129,4 @@ test("um dia do histórico abre para reler, com o resumo do Claude; a busca filt
     .toBe(true);
   await expect(page.locator(".toast.erro")).toHaveCount(0);
   expect(erros).toEqual([]);
-});
-
-test("prints da antiga e da nova (quando CASCA_PRINTS)", async ({ page }) => {
-  const pasta = process.env.CASCA_PRINTS;
-  test.skip(!pasta, "só com CASCA_PRINTS");
-  mkdirSync(pasta!, { recursive: true });
-  await page.goto(`${ponte.url}/?semtour#/diario`);
-  await page.locator("#dia-texto").waitFor();
-  await page.waitForTimeout(1500);
-  await page.screenshot({ path: join(pasta!, "antiga-diario.png") });
-  await abrir(page);
-  await page.waitForTimeout(1500);
-  await page.screenshot({ path: join(pasta!, "nova-diario.png") });
 });

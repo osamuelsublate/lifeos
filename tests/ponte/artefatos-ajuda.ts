@@ -54,7 +54,7 @@ export async function ponteDeArtefatos(porta = 7930) {
     origemDoCofre: "variavel",
     pastaDeDados: join(base, "dados"),
     pastaDeConfig: join(base, "config"),
-    pastaDoFront: resolve(AQUI, "../../front"),
+    pastaDaCasca: resolve(AQUI, "../../casca/dist"),
     motor: "simulado",
     fuso: "America/Sao_Paulo",
   };

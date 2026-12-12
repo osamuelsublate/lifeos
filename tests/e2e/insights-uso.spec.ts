@@ -41,9 +41,10 @@ test("sem leitura do plano (o motor simulado), as janelas ficam vazias, com o mo
   await expect(plano).toContainText("—");
   await expect(plano).toContainText("sem leitura ainda");
   await expect(plano).toContainText("motor de demonstração");
-  expect(await plano.textContent()).not.toMatch(/\d+%/);
+  // nenhuma janela com %: o único número com % é o limiar do aviso do sino ("passar de 80%")
+  expect(String(await plano.textContent()).replace(/passar de \d+(,\d+)?%/, "")).not.toMatch(/\d+%/);
   const estado = await ponte.api("GET", "/api/estado");
   expect(estado.uso.limites.sessao.pct).toBeNull();
-  const naLoja = await page.evaluate(async () => (await import("/assets/loja.js")).loja.plano.sessao.pct);
+  const naLoja = await page.evaluate(() => window.__lifeos!.loja.estado?.uso?.limites?.sessao?.pct ?? null);
   expect(naLoja).toBeNull();
 });

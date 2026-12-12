@@ -1,5 +1,6 @@
-// O roteador por hash da casca nova: as mesmas rotas da casca de hoje (docs/arquitetura.md §5). A rota é o que vem
-// depois de `#/`; tudo depois de um `?` dentro do hash é descartado.
+// O roteador por hash da casca: as rotas de docs/arquitetura.md §5. A rota é o que vem depois de `#/`; tudo depois de
+// um `?` dentro do hash é descartado. Cada pasta de `paginas/` exporta as suas: por molde (`PAGINAS_NOVAS`, com
+// `:params`) ou como área inteira, que cuida das próprias sub-rotas (`AREAS_NOVAS`).
 import type { ComponentType } from "react";
 import { Agenda, casaAgenda } from "./paginas/agenda/Agenda.tsx";
 import { PAGINAS as PAGINAS_APROVACOES } from "./paginas/aprovacoes/index.ts";
@@ -9,6 +10,8 @@ import { Email } from "./paginas/email/Email.tsx";
 import { AreaApps, casaApps } from "./paginas/apps/index.ts";
 import { Inicio } from "./paginas/inicio/index.ts";
 import { PAGINAS as PAGINAS_ENTREGAS } from "./paginas/entregas/index.ts";
+import { AREA_CONFIG, AREA_GUIA } from "./paginas/config/index.ts";
+import { AREA_MEMORIA } from "./paginas/memoria/index.ts";
 
 export interface Area {
   id: string;
@@ -71,22 +74,18 @@ export function ir(caminho: string) {
   location.hash = "#/" + String(caminho).replace(/^#?\/?/, "");
 }
 
-/** O caminho de uma rota da casca de hoje: só caminhos do app (`entregas/1051`), nunca um endereço de fora. */
+/** O caminho de uma rota (um aviso, uma notificação): só caminhos do app (`entregas/1051`), nunca um endereço de fora. */
 export const rotaSegura = (r: unknown) => (typeof r === "string" && /^[\w\-/.%À-ÿ ]*$/.test(r) && !r.includes("//") ? r : "");
 
-/** O que a casca passa a uma área nova inteira (onda 7.4: agenda, diário, e-mail), que cuida das próprias sub-rotas. */
+/** O que a casca passa a uma área inteira (agenda, diário, e-mail, memória, configurações…), que cuida das próprias sub-rotas. */
 export interface PropsDaArea {
   /** O caminho inteiro da rota (`agenda/dia/2026-12-12`). */
   caminho: string;
-  /** O título no formato da casca de hoje (`[...item, área, 'LifeOS'].join(' · ')`): vira a trilha e o contexto do chat. */
+  /** O título no formato `[...item, área, 'LifeOS'].join(' · ')`: vira a trilha e o contexto do chat. */
   aoTitulo: (titulo: string) => void;
 }
 
-/**
- * As páginas já reescritas em React (a partir da onda 7.3). Uma rota que não casa com nenhuma abre a página antiga,
- * pela compatibilidade (`Compat.tsx`). O molde é o da casca de hoje (`entregas/:id`); cada pasta de `paginas/`
- * exporta as suas.
- */
+/** As páginas por molde (`entregas/:id`). Uma rota que não casa com nenhuma página nem área é "Página não encontrada". */
 export interface PropsDaPagina {
   /** Os pedaços `:nome` do molde, já decodificados. */
   params: Record<string, string>;
@@ -108,7 +107,7 @@ const decodificar = (x: string) => {
     return x;
   }
 };
-/** A página nova de um caminho (com os `:params`), ou `null` (vai pela compatibilidade). */
+/** A página de um caminho (com os `:params`), ou `null`. */
 export function casarPagina(caminho: string): { pagina: PaginaNova; params: Record<string, string> } | null {
   const partes = caminho.split("/").filter(Boolean);
   for (const pagina of PAGINAS_NOVAS) {
@@ -120,10 +119,7 @@ export function casarPagina(caminho: string): { pagina: PaginaNova; params: Reco
   return null;
 }
 
-/**
- * As áreas novas que cuidam das próprias sub-rotas (onda 7.4). `casa` diz se a área nova cuida do caminho (uma parte
- * da área pode continuar na antiga). Vêm depois das páginas por molde (`casarPagina`).
- */
+/** As áreas que cuidam das próprias sub-rotas. `casa` diz se a área cuida do caminho. Vêm depois das páginas por molde. */
 export interface AreaNova {
   area: string;
   casa: (caminho: string) => boolean;
@@ -133,9 +129,11 @@ export const AREAS_NOVAS: AreaNova[] = [
   { area: "agenda", casa: casaAgenda, Pagina: Agenda },
   { area: "diario", casa: (c) => c === "diario" || c.startsWith("diario/"), Pagina: Diario },
   { area: "email", casa: (c) => c === "email" || c.startsWith("email/"), Pagina: Email },
-  // onda 7.2: o Início (a rota vazia) e Apps (a lista, os apps plugin e os em planejamento; os outros, pela antiga)
   { area: "", casa: (c) => c === "", Pagina: Inicio },
   { area: "apps", casa: casaApps, Pagina: AreaApps },
+  AREA_MEMORIA,
+  AREA_CONFIG,
+  AREA_GUIA,
 ];
 /** A área nova de um caminho, ou `undefined`. */
 export const casarArea = (caminho: string) => AREAS_NOVAS.find((p) => p.area === areaDe(caminho) && p.casa(caminho));

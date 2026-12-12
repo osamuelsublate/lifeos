@@ -140,7 +140,7 @@ export const FLUXOS: Record<string, Fluxo> = {
     e('escreve', 'Escrever a definição', 4, ['horario'], ['+ rotinas/nova-rotina.yml', 'criada pausada: liga quando quiser']),
     e('agenda', 'Registrar no agendador', 2, ['escreve'], ['crontab atualizado', 'começa pausada: ligue quando quiser']),
   ] },
-// ---- front/assets/dados/artefatos.js
+// ---- dados/artefatos.js da casca antiga
   '/publicar-artefato': { modelo: 'Sonnet', esforco: 'médio', custo: 0.02, revisar: true, etapas: [ // revisar: sair do LifeOS sempre passa pela revisão de privacidade, mesmo pedido por você
   { id: 'ctx', nome: 'Ler o artefato', dur: 2, deps: [], log: ['$ claude -p "/publicar-artefato" --model sonnet', 'artefatos/CLAUDE.md'] },
   { id: 'privacidade', nome: 'Revisão de privacidade', dur: 3, deps: ['ctx'], log: ['tira caminhos de notas, preços e nomes de terceiros', 'confere o que mais aparece na tela'] },

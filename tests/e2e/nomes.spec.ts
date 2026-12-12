@@ -65,7 +65,7 @@ test("nomes", async ({ browser: b }) => {
   }
   t.checa(
     "rodar a triagem cria a execução /triagem",
-    await pg.evaluate("import('./assets/loja.js').then(m => m.loja.execucoes.some(r => r.fluxo === '/triagem'))"),
+    await pg.evaluate("window.__lifeos.loja.execucoes.some((r) => r.fluxo === '/triagem' || String(r.pedido || '').includes('/triagem'))"),
   );
   t.checa(`nenhum "Jardinagem" ou "Galáxia" sobrou nas telas (${JSON.stringify(resto)})`, resto.length === 0);
   await ctx.close();

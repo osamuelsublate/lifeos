@@ -1,6 +1,6 @@
 // E-mail (onda 7.4), no molde do Gmail e em tela cheia: à esquerda o Escrever, as pastas e os marcadores (os domínios);
 // no meio a lista com as abas da triagem do Claude; abrir um e-mail troca a lista pela leitura, com o resumo do Claude no
-// topo e a resposta embaixo. A mesma tela de front/assets/paginas/email.js, em React, sobre os mesmos endpoints.
+// topo e a resposta embaixo. A mesma tela de paginas/email.js, da casca antiga em React, sobre os mesmos endpoints.
 //
 // Envio: quando é você quem clica em Enviar, o e-mail sai na hora (o clique é o ok); nada sai sem esse clique. O envio
 // que uma rotina preparou sozinha espera o seu ok (aqui e em Aprovações).

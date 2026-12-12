@@ -1,6 +1,6 @@
 /* Os tokens do LifeOS (@lifeos/ui): o único lugar das cores, fontes, raios, sombras e espaços. Dois temas pelo atributo
    data-tema="escuro|claro": no <html> (o tema da página inteira) ou num elemento (um trecho noutro tema, como no guia).
-   Sem o atributo, vale o escuro. O espelho tipado é tokens.ts; front/assets/ds.css importa este arquivo.
+   Sem o atributo, vale o escuro. O espelho tipado é tokens.ts; a casca (casca/src/main.tsx) importa este arquivo.
    Regra: nenhuma cor fixa fora daqui. */
 :root, :root[data-tema="escuro"], [data-tema="escuro"] {
   color-scheme: dark;

@@ -7,7 +7,7 @@ import { abrir, linha, subirPonteDoEmail, type PonteDoEmail } from "./email-ajud
 
 let ponte: PonteDoEmail;
 test.beforeAll(async () => {
-  ponte = await subirPonteDoEmail(7896);
+  ponte = await subirPonteDoEmail(8266);
   const f = join(ponte.cofre, "email", "demonstracao.json");
   const d = JSON.parse(readFileSync(f, "utf8"));
   d.emails.unshift({

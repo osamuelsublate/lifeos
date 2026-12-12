@@ -1,4 +1,4 @@
-// O cliente da ponte da casca nova: a mesma lógica de front/assets/ponte.js, em TypeScript.
+// O cliente da ponte da casca nova: a mesma lógica de ponte.js, da casca antiga em TypeScript.
 //
 // - `api(metodo, caminho, corpo)` manda o token em `X-LifeOS-Token` e devolve o JSON; erro vira `ErroDaPonte` com a
 //   mensagem pronta para o aviso. O corpo pode ser um objeto (JSON), um `FormData` ou binário (vai cru, com o tipo).

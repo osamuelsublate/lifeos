@@ -1,4 +1,4 @@
-// Os ícones de linha que o E-mail usa (viewBox 24), copiados de front/assets/icons.js. Constantes do código, nunca texto de fora.
+// Os ícones de linha que o E-mail usa (viewBox 24), copiados de icons.js. da casca antiga Constantes do código, nunca texto de fora.
 export const DESENHOS: Record<string, string> = {
   "menu": '<path d="M4 7h16M4 12h16M4 17h16"/>',
   "search": '<circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/>',

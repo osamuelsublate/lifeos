@@ -1,5 +1,5 @@
 // O modelo de Aprovações na casca nova: o que as páginas de Aprovações e de Entregas leem sobre uma parada. É a parte
-// "com a ponte" de front/assets/clientes/aprovacoes.js, em TypeScript.
+// "com a ponte" de clientes/aprovacoes.js, da casca antiga em TypeScript.
 //
 // A fila vem das aprovações da ponte (`{ id: 'ap-<n>', execucao, tipo: 'acao' | 'pergunta' | 'publicar', ferramenta,
 // conector, acao, entrada, estado, criada, decidida, entradaEditada, editado, nota, resposta }`), juntada à execução. O

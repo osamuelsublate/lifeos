@@ -253,7 +253,7 @@ export const MENSAGENS = [
   },
 ];
 
-/** A caixa de demonstração no formato do protótipo (`front/assets/dados/email.js`). */
+/** A caixa de demonstração no formato do protótipo (`dados/email.js` da casca antiga). */
 export const DEMONSTRACAO = {
   grupos: [],
   emails: [

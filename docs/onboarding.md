@@ -1,7 +1,7 @@
 # Onboarding
 
 Com a ponte, antes de tudo vem o **assistente da primeira vez**: sem cofre escolhido, uma janela pede a pasta e se o
-cofre começa vazio ou com a demonstração (`front/assets/instalacao.js`, `POST /api/instalacao`; ver
+cofre começa vazio ou com a demonstração (`casca/src/onboarding/Instalacao.tsx`, `POST /api/instalacao`; ver
 [01-navegacao-e-chat.md](01-navegacao-e-chat.md) §17). As boas-vindas esperam por ele e abrem depois de a página
 recarregar com o cofre criado. O assistente não tem tour: é uma janela só, que se explica, e aparece antes de haver o
 que mostrar.
@@ -17,7 +17,7 @@ O onboarding do LifeOS tem quatro partes. Todas usam os dados de exemplo que já
 
 Há ainda o **tutorial em página** (`tutorial.html`): os mesmos textos do tour, com um print de cada tela, para ler sem abrir o app.
 
-O código está em `assets/onboarding.js` (o motor) e em cada tela (`tour` de cada rota, em `assets/paginas/*.js`). O tour da casca está em `assets/app.js` (`TOUR_CASCA`).
+O código está em `casca/src/onboarding/`: `Onboarding.tsx` (o motor, as boas-vindas, o tour completo e o mapa) e `tours.ts` com os textos em `tours.json` (as regiões, o tour de cada molde de rota e o da casca).
 
 ---
 
@@ -170,7 +170,7 @@ export const paginas = [{
 
 ### Pôr uma tela no tour completo
 
-Acrescente uma linha ao `ROTEIRO`, em `assets/onboarding.js`:
+Acrescente uma linha ao `ROTEIRO`, em `casca/src/onboarding/Onboarding.tsx`:
 
 ```js
 { id: 'minha-tela', grupo: 'Apps', nome: 'A minha tela', rota: () => 'apps/minha-tela' },
@@ -208,7 +208,7 @@ Ao criar um botão ou uma seção, ponha-o dentro de uma região que já existe 
 ### Regenerar o tutorial em página
 
 ```bash
-uv run --with playwright python tutorial/gerar.py
+uv run --with playwright python casca/public/tutorial/gerar.py http://127.0.0.1:<porta>/index.html   # uma ponte com o cofre de demonstração
 ```
 
 O script abre cada tela do roteiro, tira o print nos dois temas e grava as caixas de cada região em `tutorial/dados.json`.

@@ -1,19 +1,17 @@
 import { expect, test, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
-import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { subirPonte, type PonteDeTeste } from "./casca-ajuda.ts";
 
 /**
- * O E-mail da casca nova (onda 7.4) em `/nova/#/email`, numa ponte de teste (motor simulado, cofre de demonstração com a
+ * O E-mail da casca (onda 7.4) em `/#/email`, numa ponte de teste (motor simulado, cofre de demonstração com a
  * caixa de demonstração, porta 9673): a página é a nova (React, sem o iframe da compatibilidade), abre um e-mail da
  * lista e mostra o corpo, arquivar vale na ponte, e o rascunho não manda nada sem o clique em Enviar (o clique é o ok).
  * Sem erro no console.
  *
  *   npx playwright test --config tests/e2e/casca.config.ts casca-email
  *
- * Com `CASCA_PRINTS=<pasta>`, guarda os prints da antiga e da nova (caixa e leitura) para comparar.
  */
 
 test.describe.configure({ mode: "serial" });
@@ -37,7 +35,7 @@ function vigiarConsole(page: Page) {
 }
 
 async function abrir(page: Page, rota = "email") {
-  await page.goto(`${ponte.url}/nova/?semtour#/${rota}`);
+  await page.goto(`${ponte.url}/?semtour#/${rota}`);
   await page.locator("#abas a").first().waitFor();
   await expect(page.locator("#gm-app")).toBeVisible();
 }
@@ -106,7 +104,7 @@ test("arquivar um e-mail vale na ponte, e o rascunho só sai no clique em Enviar
   // um e-mail com rascunho pronto: abrir, editar o rascunho, trocar a variante… nada é enviado
   const comRascunho = lista.find((m) => m.rascunho && m.id !== alvo.id && m.grupo !== "news");
   expect(comRascunho, "a caixa de demonstração tem um e-mail com rascunho").toBeTruthy();
-  await page.goto(`${ponte.url}/nova/?semtour#/email/${encodeURIComponent(comRascunho.id)}`);
+  await page.goto(`${ponte.url}/?semtour#/email/${encodeURIComponent(comRascunho.id)}`);
   const ed = page.locator("#cv-rasc");
   await expect(ed).toBeVisible();
   await ed.click();
@@ -157,24 +155,4 @@ test("o corpo de um e-mail é só texto: HTML vira texto e as imagens ficam bloq
   }));
   expect(r).toEqual({ xss: null, n: 0 });
   expect(erros).toEqual([]);
-});
-
-test("prints da antiga e da nova (com CASCA_PRINTS)", async ({ page }) => {
-  const pasta = process.env.CASCA_PRINTS;
-  test.skip(!pasta, "só com CASCA_PRINTS");
-  mkdirSync(pasta!, { recursive: true });
-  const id = (await caixaDeEntrada()).find((m) => m.rascunho)?.id;
-  for (const [nome, base] of [
-    ["antiga", "/?semtour"],
-    ["nova", "/nova/?semtour"],
-  ] as const) {
-    await page.goto(`${ponte.url}${base}#/email`);
-    await page.locator(".gm-linha").first().waitFor();
-    await page.waitForTimeout(2500);
-    await page.screenshot({ path: join(pasta!, `${nome}-caixa.png`) });
-    await page.goto(`${ponte.url}${base}#/email/${encodeURIComponent(id)}`);
-    await page.locator(".gm-corpo p").first().waitFor();
-    await page.waitForTimeout(600);
-    await page.screenshot({ path: join(pasta!, `${nome}-leitura.png`) });
-  }
 });

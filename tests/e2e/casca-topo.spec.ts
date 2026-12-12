@@ -9,7 +9,7 @@ import { abrir, subirPonte, type PonteDeTeste } from "./casca-ajuda.ts";
 test.describe.configure({ mode: "serial" });
 let ponte: PonteDeTeste;
 test.beforeAll(async () => {
-  ponte = await subirPonte(7857);
+  ponte = await subirPonte(8258);
 });
 test.afterAll(async () => {
   await ponte?.fechar();
@@ -78,10 +78,10 @@ test("a tecla ? continua abrindo o tour da página, e a tecla c a captura", asyn
   await page.keyboard.press("?");
   await expect(page.locator(".tour").first()).toBeVisible();
   // o tour do Início descreve o ícone do topo, e não os botões que saíram
-  const regioes = await page.evaluate(async () => (await import("/assets/onboarding.js")).tourDaPagina().regioes.map((r: { sel: string; titulo: string }) => r.sel + " " + r.titulo));
+  const regioes = await page.evaluate(() => window.lifeosTour!.pagina()!.regioes.map((r) => r.sel + " " + r.titulo));
   expect(regioes.some((r: string) => r.startsWith("#btn-widgets"))).toBe(true);
   expect(regioes.join(" | ")).not.toMatch(/Planejar a semana|Pedir ao Claude|inicio\.personalizar/);
-  const casca = await page.evaluate(async () => (await import("/assets/onboarding.js")).tourDaCasca().regioes.map((r: { sel: string }) => r.sel));
+  const casca = await page.evaluate(() => window.lifeosTour!.casca().regioes.map((r) => r.sel));
   expect(casca).toContain("#btn-widgets");
   expect(casca).not.toContain("#btn-novo");
   expect(casca).not.toContain("#btn-ajuda");

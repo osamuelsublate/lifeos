@@ -1,4 +1,4 @@
-/* O kit do LifeOS em CSS puro (@lifeos/ui/css): as mesmas classes do front/assets/ds.css, para os apps terem a cara do
+/* O kit do LifeOS em CSS puro (@lifeos/ui/css): as mesmas classes da casca (casca/src/casca.css), para os apps terem a cara do
    LifeOS com ou sem React. Os componentes React (src/componentes/) só montam estas classes. No build, dist/kit.css
    sai com os tokens na frente (tokens.css + este arquivo). Nenhuma cor fixa: tudo sai das variáveis.
    Tema: <html data-tema="escuro|claro">; o LifeOS manda { tipo: "tema", tema } (ou { tema }) por postMessage. */

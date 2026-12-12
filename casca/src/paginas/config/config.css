@@ -1,0 +1,122 @@
+/* Configurações (cfg-) e o Guia de estilo (guia-). As classes comuns (caixa, item, aviso, rotulo, seg, menu-lat,
+   cmd-box, log) vêm do kit e das páginas do trabalho do Claude. */
+.cfg-tit { display: flex; align-items: center; gap: 12px; padding-bottom: 8px; margin-bottom: 16px; border-bottom: 1px solid var(--borda-sutil); }
+.cfg-tit h1 { font-size: 24px; font-weight: 400; line-height: 1.25; }
+.cfg-h { font-size: 16px; font-weight: 600; margin: 32px 0 12px; padding-bottom: 8px; border-bottom: 1px solid var(--borda-sutil); }
+.cfg-intro { margin-bottom: 16px; max-width: 760px; }
+.cfg-m-perigo, .cfg-m-perigo .ic { color: var(--perigo) !important; }
+.contador.cfg-alerta { background: var(--perigo); color: var(--bg); }
+.cfg-campo { display: grid; grid-template-columns: minmax(0, 1fr) minmax(200px, 320px); gap: 8px 24px; align-items: start; padding: 14px 0; border-bottom: 1px solid var(--borda-sutil); }
+.cfg-campo label { font-weight: 600; }
+.cfg-campo p { max-width: 520px; }
+.cfg-ctrl { display: flex; justify-content: flex-end; align-items: center; min-width: 0; }
+.cfg-ctrl > .entrada, .cfg-ctrl > .cmd-box { flex: 1; min-width: 0; }
+.cfg-hora { width: auto !important; }
+.cfg-pe { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 16px; }
+.cfg-duas { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 12px; }
+.cfg-chave { position: relative; width: 40px; height: 22px; border-radius: 11px; background: var(--neutro-sutil); border: 1px solid var(--borda); flex: none; transition: background .15s; }
+.cfg-chave i { position: absolute; left: 2px; top: 2px; width: 16px; height: 16px; border-radius: 50%; background: var(--fg-suave); transition: transform .15s, background .15s; }
+.cfg-chave.on { background: var(--sucesso); border-color: transparent; }
+.cfg-chave.on i { transform: translateX(18px); background: #fff; }
+
+/* aparência: as duas prévias têm as cores do próprio tema que mostram (por isso valores fixos aqui) */
+.cfg-temas { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; max-width: 720px; }
+.cfg-tema { display: block; border: 1px solid var(--borda); border-radius: var(--r); overflow: hidden; text-align: left; background: var(--bg); }
+.cfg-tema:hover { border-color: var(--fg-fraco); }
+.cfg-tema.on { border-color: var(--marca); box-shadow: 0 0 0 1px var(--marca); }
+.cfg-tema-pe { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-top: 1px solid var(--borda-sutil); }
+.cfg-radio { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--fg-fraco); flex: none; }
+.cfg-tema.on .cfg-radio { border-color: var(--marca); background: var(--marca); box-shadow: inset 0 0 0 2px var(--bg); }
+.cfg-previa { display: block; height: 132px; background: var(--p-bg); }
+.cfg-previa.claro { --p-bg: #ffffff; --p-sutil: #f6f8fa; --p-borda: #d1d9e0; --p-linha: #c8d1da; --p-marca: #d4500f; }
+.cfg-previa.escuro { --p-bg: #0d1117; --p-sutil: #151b23; --p-borda: #3d444d; --p-linha: #3d444d; --p-marca: #ff6a2b; }
+.cfg-previa i { display: block; border-radius: 3px; background: var(--p-linha); }
+.cfg-previa .b { display: flex; align-items: center; gap: 8px; height: 26px; padding: 0 10px; background: var(--p-sutil); }
+.cfg-previa .b .l { width: 10px; height: 10px; border-radius: 50%; background: var(--p-marca); }
+.cfg-previa .b .c { width: 34%; height: 8px; margin-left: auto; background: var(--p-bg); outline: 1px solid var(--p-borda); }
+.cfg-previa .b .a { width: 10px; height: 10px; border-radius: 50%; }
+.cfg-previa .t { display: flex; gap: 10px; height: 16px; padding: 0 10px; background: var(--p-sutil); border-bottom: 1px solid var(--p-borda); }
+.cfg-previa .t i { width: 26px; height: 5px; }
+.cfg-previa .t i.on { box-shadow: 0 9px 0 -1.5px var(--p-marca); }
+.cfg-previa .k { display: grid; grid-template-columns: 1fr 64px; gap: 10px; padding: 12px 10px; }
+.cfg-previa .x { display: grid; gap: 7px; padding: 9px; border: 1px solid var(--p-borda); border-radius: 4px; align-content: start; }
+.cfg-previa .x i { height: 5px; } .cfg-previa .x i:nth-child(2) { width: 70%; } .cfg-previa .x i:nth-child(3) { width: 45%; }
+.cfg-previa .x.l { border: 0; padding: 4px 0; } .cfg-previa .x i.m { background: var(--p-marca); width: 60%; }
+
+/* conectores, tabelas, servidor, perigo */
+.cfg-con { align-items: flex-start; }
+.cfg-con-ic { width: 36px; height: 36px; border: 1px solid var(--borda); border-radius: 8px; background: var(--bg-sutil); display: grid; place-items: center; flex: none; color: var(--fg-suave); }
+.cfg-con .tit { font-size: 15px; margin-right: 4px; }
+.cfg-con .tit:hover { color: var(--fg); }
+.cfg-con .meta { margin-top: 4px; }
+.cfg-escopo { display: inline-flex; align-items: center; gap: 4px; }
+.cfg-escopo .ic { width: 12px; height: 12px; color: var(--sucesso); }
+.cfg-nota { display: flex; gap: 6px; align-items: flex-start; margin-top: 6px; color: var(--atencao); }
+.cfg-nota .ic { width: 14px; height: 14px; margin-top: 2px; }
+.aviso.cfg-ok { border-color: color-mix(in srgb, var(--sucesso) 45%, transparent); background: var(--sucesso-sutil); }
+.cfg-rolagem { overflow-x: auto; }
+.cfg-tabela { width: 100%; border-collapse: collapse; }
+.cfg-tabela th, .cfg-tabela td { padding: 10px 16px; text-align: left; border-top: 1px solid var(--borda-sutil); vertical-align: middle; }
+.cfg-tabela thead th { border-top: 0; background: var(--bg-sutil); font-size: 12px; font-weight: 600; color: var(--fg-suave); white-space: nowrap; }
+.cfg-tabela tbody th { font-weight: 600; }
+.cfg-tabela tbody th .ic { margin-right: 8px; color: var(--fg-suave); }
+.cfg-tabela tbody th small { display: block; font-weight: 400; font-size: 12px; }
+.cfg-tabela td:last-child:has(.btn-ic) { width: 1%; }
+.cfg-perms { min-width: 720px; } .cfg-perms tbody th { white-space: nowrap; }
+.cfg-sel { width: auto !important; min-width: 132px; min-height: 28px !important; padding: 2px 8px !important; font-size: 13px; }
+.cfg-sel.livre { border-left: 3px solid var(--sucesso); } .cfg-sel.aprova { border-left: 3px solid var(--feito); } .cfg-sel.bloq { border-left: 3px solid var(--perigo); }
+.cfg-notifs td { width: 110px; } .cfg-notifs { min-width: 420px; }
+.cfg-dinheiro { display: inline-flex; align-items: center; gap: 6px; color: var(--fg-suave); font-family: var(--m); font-size: 12px; }
+.cfg-dinheiro input { width: 96px; text-align: right; font-family: var(--m); font-size: 13px; }
+.cfg-pares { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px 24px; padding: 16px; }
+.cfg-pares dt { color: var(--fg-suave); } .cfg-pares dd { overflow-wrap: anywhere; }
+.cfg-pulso { width: 8px; height: 8px; border-radius: 50%; background: var(--sucesso); box-shadow: 0 0 0 0 var(--sucesso); animation: cfg-pulsa 2s infinite; flex: none; }
+@keyframes cfg-pulsa { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--sucesso) 60%, transparent); } 100% { box-shadow: 0 0 0 8px transparent; } }
+.cfg-log { margin: 0; padding: 8px 12px; font-family: var(--m); font-size: 12px; line-height: 20px; }
+.cfg-log span { display: block; white-space: pre-wrap; overflow-wrap: anywhere; }
+.cfg-log .cmd { color: var(--link); } .cfg-log .ok { color: var(--sucesso); } .cfg-log .av { color: var(--atencao); }
+.cfg-log b { font-weight: 400; }
+.caixa.cfg-perigo { border-color: color-mix(in srgb, var(--perigo) 55%, transparent); }
+.cfg-perigo .item, #cfg-corpo .item.compacto { align-items: center; }
+.cfg-perigo .item:hover { background: none; }
+
+@media (max-width: 1012px) {
+  .cfg-menu { display: flex; gap: 4px; overflow-x: auto; padding-bottom: 8px; scrollbar-width: none; }
+  .cfg-menu::-webkit-scrollbar { display: none; }
+  .cfg-menu h4 { display: none; }
+  .cfg-menu a { flex: none; white-space: nowrap; border: 1px solid var(--borda-sutil); }
+  .cfg-menu .on { border-color: var(--marca-borda); background: var(--marca-sutil); }
+  .cfg-menu .on::before { display: none; }
+}
+@media (max-width: 640px) {
+  .cfg-campo { grid-template-columns: minmax(0, 1fr); }
+  .cfg-ctrl { justify-content: flex-start; }
+  .cfg-con, .cfg-perigo .item { flex-wrap: wrap; }
+  .cfg-con .fim, .cfg-perigo .fim { width: 100%; justify-content: flex-end; }
+}
+
+/* ================================================================== Guia de estilo
+   As amostras vêm das variáveis do kit (ui/src/tokens.css); cada chip com data-tema="escuro|claro" mostra a variável naquele tema. */
+.guia-intro { margin-top: 4px; max-width: 760px; }
+.guia-indice { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 0 0 24px; font-size: 14px; }
+.guia-sec { display: grid; gap: 12px; scroll-margin-top: 140px; }
+.guia-sec > .guia-intro { margin-top: -4px; }
+.guia-grupo { display: grid; gap: 4px; }
+.guia-cores { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 8px 16px; }
+.guia-cor { display: flex; gap: 12px; align-items: flex-start; padding: 8px; border: 1px solid var(--borda-sutil); border-radius: var(--r); background: var(--bg); }
+.guia-chips { display: flex; flex: none; border-radius: var(--r); overflow: hidden; box-shadow: 0 0 0 1px var(--borda); }
+.guia-chips i { display: block; width: 28px; height: 40px; }
+.guia-cor-txt { display: grid; gap: 1px; min-width: 0; }
+.guia-cor-txt code { justify-self: start; }
+.guia-valor { color: var(--fg-suave); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.guia-tipos .meta code { font-size: 11px; }
+.guia-espacos { display: grid; gap: 8px; }
+.guia-espacos li { display: grid; grid-template-columns: 64px 48px minmax(0, 1fr); gap: 12px; align-items: center; }
+.guia-espacos i { display: block; height: 12px; border-radius: 2px; background: var(--marca); }
+.guia-caixas { display: flex; flex-wrap: wrap; gap: 24px; }
+.guia-raio, .guia-sombra { width: 220px; min-height: 96px; padding: 16px; display: grid; gap: 4px; align-content: start; }
+.guia-raio { border: 2px solid var(--marca-borda); background: var(--marca-sutil); }
+.guia-sombra { background: var(--bg-sobre); border: 1px solid var(--borda); border-radius: var(--r-g); }
+.guia-kit-moldura { border: 1px solid var(--borda); border-radius: var(--r-g); overflow: hidden; background: var(--bg); }
+.guia-kit-frame { display: block; width: 100%; height: max(600px, calc(100vh - 160px)); border: 0; background: var(--bg); }
+.guia-raio code, .guia-sombra code { justify-self: start; }

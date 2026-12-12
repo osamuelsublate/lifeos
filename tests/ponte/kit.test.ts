@@ -1,7 +1,7 @@
 /**
  * O kit `@lifeos/ui` servido pela ponte (reestruturação, onda 2.1): o build de `ui/dist` em `/apps/_kit/` na origem
  * isolada (`artefatos/kit.ts`, antes do portão dos apps) e os tokens (`ui/src/tokens.css`) na origem do LifeOS, que o
- * `ds.css` importa. Sem porta aberta: o tratador recebe pedidos falsos e a ponte responde por `inject`.
+ * CSS do tutorial em página (`casca/public/assets/tutorial.css`) importa. Sem porta aberta: o tratador recebe pedidos falsos e a ponte responde por `inject`.
  */
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -120,8 +120,8 @@ describe("os tokens na origem do LifeOS", () => {
       expect(r.statusCode).toBe(200);
       expect(r.headers["content-type"]).toBe("text/css; charset=utf-8");
       expect(r.body).toBe(readFileSync(join(RAIZ, "ui", "src", "tokens.css"), "utf8"));
-      const ds = await app.inject({ method: "GET", url: "/assets/ds.css", headers: { host: `127.0.0.1:${PORTA}` } });
-      expect(ds.body).toContain('@import url("../../ui/src/tokens.css");');
+      // o tutorial (servido de /assets/tutorial.css) chega nos tokens por este caminho
+      expect(readFileSync(join(RAIZ, "casca", "public", "assets", "tutorial.css"), "utf8")).toContain('@import url("../../ui/src/tokens.css");');
     } finally {
       await app.close();
       rmSync(d, { recursive: true, force: true });

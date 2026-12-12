@@ -24,7 +24,7 @@ export function Habitos({ rota }: PropsDaVista) {
   return (
     <>
       <section className="agd-centro" id="agd-centro">
-        <header className="agd-cab">
+        <header className="agd-cab" data-tour="agd.hab-cab">
           <h1>
             <Ic n="flame" />
             Hábitos
@@ -34,14 +34,14 @@ export function Habitos({ rota }: PropsDaVista) {
           </span>
           <span className="agd-cab-sub suave">hoje, {dataCheia(H)}</span>
           <div className="agd-cab-a">
-            <button className="btn p pri" id="agd-hab-novo" onClick={() => setNovo(true)}>
+            <button className="btn p pri" id="agd-hab-novo" data-tour="agd.hab-novo" onClick={() => setNovo(true)}>
               <Ic n="plus" />
               Novo hábito
             </button>
           </div>
         </header>
         <div className="agd-rolo">
-          <div className="agd-hab-sem">
+          <div className="agd-hab-sem" data-tour="agd.hab-semana">
             <span />
             <span className="c-nome">esta semana</span>
             {semana.map((d) => (
@@ -55,7 +55,7 @@ export function Habitos({ rota }: PropsDaVista) {
             </span>
             <span className="c-chk">hoje</span>
           </div>
-          <div className="agd-hab-l">
+          <div className="agd-hab-l" data-tour="agd.hab-lista">
             {hs.map((x) => {
               const n = numerosDoHabito(x);
               const cai = habitoNoDia(x, H);
@@ -64,6 +64,7 @@ export function Habitos({ rota }: PropsDaVista) {
                   key={x.id}
                   className={["agd-hab", h === x ? "sel" : "", x.hoje ? "feito" : ""].filter(Boolean).join(" ")}
                   data-hab={x.id}
+                  data-tour="agd.hab-linha"
                   onClick={() => {
                     S.hab.sel = "h-" + x.id;
                     if (matchMedia("(max-width: 760px)").matches) ir("agenda/habito/h-" + x.id);
@@ -91,6 +92,7 @@ export function Habitos({ rota }: PropsDaVista) {
                   <button
                     className={x.hoje ? "agd-hab-chk on" : "agd-hab-chk"}
                     data-habchk={x.id}
+                    data-tour="agd.hab-chk"
                     disabled={!cai}
                     title={cai ? (x.hoje ? "Desfazer o de hoje" : "Feito hoje") : "Não é dia deste hábito"}
                     onClick={(e) => {
@@ -134,12 +136,12 @@ export function Habitos({ rota }: PropsDaVista) {
                     <Ic n="x" />
                   </a>
                 </div>
-                <div className="agd-det-corpo">
+                <div className="agd-det-corpo" data-tour="agd.hab-detalhe">
                   <p className="suave">
                     {h.meta}
                     {h.nota ? ` · ${h.nota}` : ""}
                   </p>
-                  <div className="agd-hab-num">
+                  <div className="agd-hab-num" data-tour="agd.hab-num">
                     <div>
                       <small>Sequência atual</small>
                       <b>{n.atual}</b>
@@ -161,15 +163,17 @@ export function Habitos({ rota }: PropsDaVista) {
                       <span>dos dias</span>
                     </div>
                   </div>
-                  <MiniMes
-                    ano={pH.ano}
-                    mes={pH.mes}
-                    marca={(d) => {
-                      const c = checkin(h, d);
-                      return c === true ? "sim" : c === false ? "nao" : "";
-                    }}
-                  />
-                  <div className="agd-det-props">
+                  <div data-tour="agd.hab-mes">
+                    <MiniMes
+                      ano={pH.ano}
+                      mes={pH.mes}
+                      marca={(d) => {
+                        const c = checkin(h, d);
+                        return c === true ? "sim" : c === false ? "nao" : "";
+                      }}
+                    />
+                  </div>
+                  <div className="agd-det-props" data-tour="agd.hab-props">
                     <div>
                       <span>
                         <Ic n="repetir" />
@@ -197,7 +201,7 @@ export function Habitos({ rota }: PropsDaVista) {
                       </b>
                     </div>
                   </div>
-                  <p className="p suave">
+                  <p className="p suave" data-tour="agd.hab-arquivo">
                     Cada check-in é uma linha em <code>habitos/registro.jsonl</code>, e o hábito mora em <code>habitos/{h.id}.md</code>. O Claude lê esse histórico quando planeja a sua semana.
                   </p>
                 </div>

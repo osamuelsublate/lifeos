@@ -1,6 +1,6 @@
 // Entregas: o RESULTADO do que o Claude fez (o plano, o resumo, o achado), morando no LifeOS. É a caixa de entrada dos
 // resultados e a página de cada um. Como ele chegou lá (execução, uso do plano, registros) é controle: fica de lado.
-// A mesma tela de front/assets/paginas/entregas.js, em React: cada entrega é uma nota do cofre que chega pela ponte;
+// A mesma tela de paginas/entregas.js, da casca antiga em React: cada entrega é uma nota do cofre que chega pela ponte;
 // ler é `POST /api/entregas/:id/lida`, pedir ajuste é `POST /api/entregas/:id/ajuste`, e a faixa "Falta o seu ok"
 // aprova pelo mesmo caminho de Aprovações.
 import { useAvisos } from "@lifeos/ui";
@@ -594,10 +594,10 @@ function AvisoDaDecisao({ r, aoAprovar }: { r: Qualquer; aoAprovar: () => void }
 function ArtefatoEmbutido({ art }: { art: string }) {
   const [slug, versao] = art.split("@");
   const fatia = loja.estado?.artefatos;
-  const item = Array.isArray(fatia?.itens) ? fatia.itens.find((a: Qualquer) => a?.id === slug) : null;
+  const item = Array.isArray(fatia?.itens) ? fatia.itens.find((a: Qualquer) => a?.id === slug || a?.slug === slug) : null;
   const n = Number(versao) || item?.versoes?.[item.versoes.length - 1]?.n;
   const tema = document.documentElement.dataset.tema || "escuro";
   if (!fatia?.origem || !slug || !n) return <p className="p suave caixa-corpo">O artefato {slug} não está disponível agora.</p>;
-  return <iframe className="art-frame" src={`${fatia.origem}/v/${encodeURIComponent(slug)}/${n}?tema=${encodeURIComponent(tema)}`} sandbox="allow-scripts" referrerPolicy="no-referrer" title="O artefato" />;
+  return <iframe className="art-frame" data-art={slug} src={`${fatia.origem}/v/${encodeURIComponent(slug)}/${n}?tema=${encodeURIComponent(tema)}`} sandbox="allow-scripts" referrerPolicy="no-referrer" title="O artefato" />;
 }
 

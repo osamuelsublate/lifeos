@@ -1,4 +1,4 @@
-// O estado do chat flutuante da casca nova (a lógica do chat de front/assets/app.js, sem o protótipo).
+// O estado do chat flutuante da casca nova (a lógica do chat de app.js, da casca antiga sem o protótipo).
 //
 // - Cada envio é uma execução (`POST /api/execucoes`) na sessão da conversa (`sessao`, que volta da execução; "Nova
 //   conversa" descarta). A mensagem seguinte, enquanto a anterior ainda roda, vai com `depoisDe`: a ponte espera a
@@ -56,8 +56,7 @@ export interface Anexo {
 export type Mensagem =
   | { quem: "v"; txt: string; ctx: string; anexos: Array<Pick<Anexo, "tipo" | "nome" | "info" | "url">> }
   | { quem: "c"; tipo: "exec"; exec: string | null; run: Run; geracao: number; comAnexos: boolean }
-  | { quem: "c"; tipo: "pronto"; id: string; titulo: string; resumo: string }
-  | { quem: "c"; tipo: "espelho"; html: string; ativo: boolean };
+  | { quem: "c"; tipo: "pronto"; id: string; titulo: string; resumo: string };
 type MsgExec = Extract<Mensagem, { tipo: "exec" }>;
 
 const novoRun = (): Run => ({ estado: "enviando", espera: null, texto: "", fimTexto: "", etapas: [], pergunta: null, escolhas: {}, respondendo: false, respostas: [], aprovacao: null, entrega: null, erro: null });
@@ -271,22 +270,6 @@ export const chat = {
     guardar({ agora: true });
   },
 
-  /** Uma sugestão discutida numa página antiga: a conversa dela (já desenhada pela casca de hoje) entra aqui. */
-  espelhar(html: string) {
-    for (const m of chat.conversa) if (m.quem === "c" && m.tipo === "espelho") m.ativo = false;
-    chat.conversa.push({ quem: "c", tipo: "espelho", html, ativo: true });
-    chat.aberto = true;
-    if (chat.min) chat.minimizar(false);
-    mudou();
-  },
-  atualizarEspelho(html: string) {
-    const m = [...chat.conversa].reverse().find((x): x is Extract<Mensagem, { tipo: "espelho" }> => x.quem === "c" && x.tipo === "espelho" && x.ativo);
-    if (m && m.html !== html) {
-      m.html = html;
-      mudou();
-    }
-  },
-
   aoErro: null as null | ((msg: string) => void),
   /** Avisa que um pedido do chat ficou pronto com o chat minimizado (a bolinha ganha um ponto). */
   pontoNaBolinha: false,
@@ -327,7 +310,7 @@ function guardar({ agora = false } = {}) {
     guardarT = 0;
     const conversa = chat.conversa
       .slice(-60)
-      .filter((m) => !(m.quem === "c" && m.tipo === "espelho"))
+      .filter((m) => !(m.quem === "c" && (m as { tipo?: string }).tipo === "espelho"))
       .map((m) => (m.quem === "c" && m.tipo === "exec" ? { ...m, run: { ...m.run, respondendo: false } } : m.quem === "v" ? { ...m, anexos: m.anexos.map(({ tipo, nome, info }) => ({ tipo, nome, info })) } : m));
     try {
       localStorage.setItem(CHAVE, JSON.stringify({ sessao: chat.sessao, conversa }));

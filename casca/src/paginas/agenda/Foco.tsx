@@ -60,7 +60,7 @@ export function Foco() {
             Foco
           </h1>
           <div className="agd-cab-a">
-            <div className="seg" id="agd-foco-modo">
+            <div className="seg" id="agd-foco-modo" data-tour="agd.foco-modo">
               {(
                 [
                   ["pomo", "Pomo"],
@@ -86,6 +86,7 @@ export function Foco() {
           <button
             className="agd-foco-tarefa"
             id="agd-foco-tarefa"
+            data-tour="agd.foco-tarefa"
             onClick={(e) =>
               setMenu({
                 ancora: e.currentTarget,
@@ -116,7 +117,7 @@ export function Foco() {
             </span>
             <Ic n="chevdown" />
           </button>
-          <div className={`agd-anel ${F.estado}`}>
+          <div className={`agd-anel ${F.estado}`} data-tour="agd.foco-relogio">
             <svg viewBox="0 0 260 260" aria-hidden="true">
               <circle cx="130" cy="130" r="118" className="trilho" />
               <circle cx="130" cy="130" r="118" className="arco" id="agd-arco" strokeDasharray={r.arco} transform="rotate(-90 130 130)" />
@@ -126,7 +127,7 @@ export function Foco() {
               <small>{F.estado === "rodando" ? "focando" : F.estado === "pausado" ? "pausado" : F.modo === "pomo" ? "25 minutos" : "cronômetro"}</small>
             </div>
           </div>
-          <div className="agd-foco-bt">
+          <div className="agd-foco-bt" data-tour="agd.foco-botoes">
             {F.estado === "rodando" ? (
               <button
                 className="btn"
@@ -176,7 +177,7 @@ export function Foco() {
               </button>
             ) : null}
           </div>
-          <p className="p suave">Durante o foco, os avisos do LifeOS esperam. O que o Claude terminar chega em Entregas depois.</p>
+          <p className="p suave" data-tour="agd.foco-aviso">Durante o foco, os avisos do LifeOS esperam. O que o Claude terminar chega em Entregas depois.</p>
         </div>
       </section>
       <aside className="agd-det" id="agd-det">
@@ -184,7 +185,7 @@ export function Foco() {
           <b>Resumo</b>
         </div>
         <div className="agd-det-corpo">
-          <div className="agd-hab-num">
+          <div className="agd-hab-num" data-tour="agd.foco-stats">
             <div>
               <small>Pomos hoje</small>
               <b>{pomos}</b>
@@ -209,7 +210,7 @@ export function Foco() {
               <span>com foco</span>
             </div>
           </div>
-          <section className="agd-ativ">
+          <section className="agd-ativ" data-tour="agd.foco-log">
             <h4>
               <Ic n="clock" />
               Registro de hoje

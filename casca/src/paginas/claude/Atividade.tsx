@@ -1,5 +1,5 @@
 // Atividade: as execuções do Claude, no formato do GitHub Actions: a lista com filtros e a página de cada execução
-// (resumo, aprovação, pipeline, registros por etapa). A mesma tela de front/assets/paginas/atividade.js, em React: as
+// (resumo, aprovação, pipeline, registros por etapa). A mesma tela de paginas/atividade.js, da casca antiga em React: as
 // execuções são as da loja (frescas pelo SSE) mais as mais antigas que os filtros buscam em `GET /api/execucoes`; as de
 // manutenção (`/aplicar-acoes`, `/espelhar-*`) ficam fora da lista por padrão, num filtro próprio.
 import { useAvisos } from "@lifeos/ui";
@@ -443,6 +443,7 @@ function Execucao({ r }: { r: Qualquer }) {
         etapas={etapas3d}
         aoClicar={abrirEtapa}
         vazio={null}
+        idLegenda="ex-prog"
         idCena="ex-pipe"
         idLista="ex-pipe-lista"
         idModo="ex-modo"

@@ -1,4 +1,4 @@
-// A tela de um app plugin (front/assets/paginas/_apps-plugin.js, em React): a barra (o estado e um ponto por serviço,
+// A tela de um app plugin (paginas/_apps-plugin.js, da casca antiga em React): a barra (o estado e um ponto por serviço,
 // Ligar / Desligar / Reiniciar, Abrir em nova aba, Logs, Internet, Permissões, Exportar, Segredos), a tela (o iframe
 // do portão com o tema, ou o estado vazio, ou o erro com as últimas linhas do log, ou o aviso do Docker) e a gaveta
 // dos logs (por serviço, relida a cada 2 s enquanto aberta).

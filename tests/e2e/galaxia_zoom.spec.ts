@@ -8,7 +8,7 @@ test("galaxia_zoom", async ({ browser: b }) => {
   const t = new Teste("galaxia_zoom");
   const pg = await b.newPage({ viewport: { width: 1440, height: 900 } });
   t.ouvir(pg, false);
-  const scrollY = () => pg.evaluate<number>("scrollY");
+  const scrollY = () => pg.evaluate<number>("document.getElementById('conteudo').scrollTop");
   const centrar = () => pg.evaluate(`document.querySelector('.wd[data-w="memoria"]').scrollIntoView({block: 'center'})`);
   await pg.goto(BASE + "?semtour#/");
   await pg.waitForTimeout(3500);

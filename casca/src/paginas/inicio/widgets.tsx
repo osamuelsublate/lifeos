@@ -1,4 +1,4 @@
-// Os widgets do Início (o catálogo de front/assets/paginas/_widgets.js, em React). Cada parte nativa do LifeOS e cada
+// Os widgets do Início (o catálogo de paginas/_widgets.js, da casca antiga em React). Cada parte nativa do LifeOS e cada
 // app tem um widget; um artefato também pode virar widget. O corpo de cada um recebe o tamanho (`w` em colunas de 12,
 // `h` em linhas, `t`: pequeno, médio ou grande) e mostra mais quando cresce.
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -363,6 +363,7 @@ function Memoria(_: Ctx) {
           aoPassar: (c: any, pos: { x: number; y: number }) => setDica(c ? { c, x: pos.x, y: pos.y } : null),
           aoClicar: (c: any) => c?.rota && ir(c.rota),
         });
+        (el as HTMLDivElement & { gx?: unknown }).gx = gx.current; // a API da cena à mão (testes e console), como antes
       })
       .catch(() => el.classList.add("sem-3d"));
     return () => {
@@ -554,9 +555,16 @@ function fazer(k: string) {
     const a = D.aguardando()[0];
     ir(a ? `aprovacoes/${a.id}` : "aprovacoes");
   } else if (k === "tema") document.querySelector<HTMLButtonElement>("#btn-tema")?.click();
-  else if (k === "tour") open("/tutorial.html", "_blank", "noopener");
+  else if (k === "tour") document.dispatchEvent(new CustomEvent("lifeos:ajuda")); // o tour desta tela
 }
 function Passos(_: Ctx) {
+  // um passo feito em qualquer tela (o onboarding marca e avisa) redesenha a lista
+  const [, setV] = useState(0);
+  useEffect(() => {
+    const f = () => setV((v) => v + 1);
+    document.addEventListener("lifeos:passos", f);
+    return () => document.removeEventListener("lifeos:passos", f);
+  }, []);
   const feitos = lerPassos();
   const n = PASSOS.filter(([k]) => feitos[k]).length;
   const lista = [...PASSOS].sort((a, b) => Number(!!feitos[a[0]]) - Number(!!feitos[b[0]]));

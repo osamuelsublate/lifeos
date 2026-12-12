@@ -1,4 +1,4 @@
-// Início: a sua tela de widgets (front/assets/paginas/inicio.js, em React). Cada parte do LifeOS e cada app tem um
+// Início: a sua tela de widgets (paginas/inicio.js, da casca antiga em React). Cada parte do LifeOS e cada app tem um
 // widget; você arrasta pelo topo, puxa as bordas (direita, esquerda, de baixo e os cantos) para mudar o tamanho e
 // escolhe quais ficam (o ícone de grade do topo, "Arrumar os widgets", que manda `lifeos:widgets`). O arranjo é
 // guardado neste navegador e nas preferências do cofre. Computador: 12 colunas · tablet: 6 · celular: uma coluna.
@@ -193,6 +193,9 @@ export function Inicio({ aoTitulo }: PropsDaArea) {
     if (!g.comecou) {
       if (Math.hypot(e.clientX - g.x0, e.clientY - g.y0) < 5) return;
       g.comecou = true;
+      // o widget sai do fluxo da grade (fica preso ao ponteiro): sem isto a grade encolheria até a sombra entrar e o
+      // #conteudo, rolado até o fim, pularia para cima no começo do arrasto
+      if (grade.current) grade.current.style.minHeight = `${grade.current.offsetHeight}px`;
       document.body.classList.add("wd-mexendo");
       Object.assign(g.no.style, { width: g.r.width + "px", height: g.r.height + "px", left: g.r.left + "px", top: g.r.top + "px" });
       g.no.classList.add("arrastando");
@@ -330,6 +333,7 @@ export function Inicio({ aoTitulo }: PropsDaArea) {
     document.body.classList.remove("wd-mexendo");
     delete document.body.dataset.lado;
     if (!g.comecou) return;
+    if (grade.current) grade.current.style.minHeight = "";
     setSombra(null);
     setMedida("");
     g.no.classList.remove("arrastando", "redimensionando");

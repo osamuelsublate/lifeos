@@ -1,6 +1,6 @@
 // Insights: o uso do plano do Claude, no molde do Insights/Pulse: o período, os números, o uso por dia empilhado por
 // modelo, as execuções por skill e rotina, os limites do plano e as recomendações sob pedido. A mesma tela de
-// front/assets/paginas/insights.js (a parte com a ponte), em React: os agregados vêm de `GET /api/uso?periodo=`; o uso
+// paginas/insights.js da casca antiga (a parte com a ponte), em React: os agregados vêm de `GET /api/uso?periodo=`; o uso
 // é em % da semana do plano (o mesmo do /usage), aproximado, e o US$ fica só no título. Nada limita o uso.
 import { useAvisos } from "@lifeos/ui";
 import { useEffect, useRef, useState, type ReactNode } from "react";

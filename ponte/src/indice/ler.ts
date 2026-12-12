@@ -14,7 +14,7 @@ export const IGNORADAS = new Set([".git", ".lixeira", "node_modules"]);
 /** As pastas de Registros (o dado das telas). As pastas dos apps entram junto, pelo manifesto. */
 export const REGISTROS_FIXOS = ["agenda", "diario", "email", "entregas", "habitos", "foco", "tarefas", "hoje", "financas", "treino"];
 
-/** O domínio padrão de cada pasta, quando a nota não diz (`front/assets/dados/dominios.js`). */
+/** O domínio padrão de cada pasta, quando a nota não diz (`dados/dominios.js` da casca antiga). */
 const DOMINIO_DA_PASTA: Record<string, string> = {
   trabalho: "trabalho", agenda: "trabalho", email: "trabalho", hoje: "trabalho", financas: "financas", casa: "casa", treino: "saude",
   habitos: "saude", diario: "saude", pessoas: "pessoas", viagens: "lazer", ideias: "estudos", leituras: "estudos",

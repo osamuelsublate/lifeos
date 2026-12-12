@@ -11,7 +11,7 @@ import { abrir, subirPonte, type PonteDeTeste } from "./casca-ajuda.ts";
 test.describe.configure({ mode: "serial" });
 let ponte: PonteDeTeste;
 test.beforeAll(async () => {
-  ponte = await subirPonte(7854);
+  ponte = await subirPonte(8255);
 });
 test.afterAll(async () => {
   await ponte?.fechar();
@@ -49,9 +49,8 @@ test("uma notificação com HTML do Claude aparece como texto no sino, sem rodar
 test("o título de uma entrega com HTML vira texto no aviso da casca", async ({ page }) => {
   await abrir(page, ponte);
   // a mesma entrada no evento SSE `entrega` que a ponte manda: a casca escapa o título no toast
-  await page.evaluate(async (isca) => {
-    const { loja } = await import("/assets/loja.js");
-    loja.avisar("entrega", { id: "999", entrega: { titulo: `Plano ${isca}`, resumo: isca } });
+  await page.evaluate((isca) => {
+    window.__lifeos!.loja.avisar("entrega", { id: "999", entrega: { titulo: `Plano ${isca}`, resumo: isca } });
   }, ISCA);
   await expect(page.locator(".toast").last()).toContainText(`Plano ${ISCA}`);
   expect(await page.locator(".toast img").count()).toBe(0);

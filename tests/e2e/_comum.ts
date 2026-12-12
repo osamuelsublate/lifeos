@@ -1,5 +1,5 @@
 /**
- * O que os testes de navegador compartilham (porte de `tests/_comum.py` do protótipo): a URL do front servido pela
+ * O que os testes de navegador compartilham (porte de `tests/_comum.py` do protótipo): a URL da casca servida pela
  * ponte, o contador de verificações e a abertura de páginas.
  *
  * Cada teste do protótipo era um script que seguia até o fim mesmo com verificações falhando e só no fim saía com
@@ -79,6 +79,7 @@ export async function pagina(b: Browser, t: Teste, op: OpcoesDaPagina = {}): Pro
   });
   await pg.goto(BASE + (semtour ? "?semtour" : "") + "#/");
   await pg.waitForSelector("#conteudo > *", { timeout: 60000 });
+  await pg.waitForFunction(() => document.body.dataset.pronta === "1", undefined, { timeout: 60000 }); // a loja hidratada
   await pg.waitForTimeout(1500);
   return pg;
 }

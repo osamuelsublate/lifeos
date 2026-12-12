@@ -1,4 +1,4 @@
-// Só o arrastar: o de cima toma o lugar de um widget maior embaixo (e não volta), sem ficar indo e voltando; a página rola sozinha na borda.
+// Só o arrastar: o de cima toma o lugar de um widget maior embaixo (e não volta), sem ficar indo e voltando; o conteúdo (#conteudo, que é o que rola na casca) rola sozinho na borda.
 import { test, type Page } from "@playwright/test";
 import { BASE, SOBRE, Teste, chamar, caixa, igual } from "./_comum.ts";
 import { arranjoPadrao } from "./inicio-ajuda.ts";
@@ -21,7 +21,7 @@ test("widgets_maior_e_rolagem", async ({ browser: b }) => {
       (await pg.evaluate<Array<{ id: string; x: number; y: number }>>("JSON.parse(localStorage.getItem('lifeos-inicio-v2')).itens")).map((x) => [x.id, [x.x, x.y]]),
     ) as Record<string, [number, number]>;
   const sobre = (pg: Page) => chamar<string[]>(pg, SOBRE);
-  const scrollY = (pg: Page) => pg.evaluate<number>("scrollY");
+  const scrollY = (pg: Page) => pg.evaluate<number>("document.getElementById('conteudo').scrollTop");
 
   // --- 1) Agenda (6,0, 3×4) para baixo, sobre a Galáxia (0,4, 12×5)
   let pg = await nova();

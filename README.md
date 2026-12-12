@@ -10,14 +10,14 @@ num agendador local. O app é a vista de tudo isso, no navegador, em `http://127
 
 ```
 navegador ──HTTP + SSE (127.0.0.1)──▶ ponte (Node 22) ──Agent SDK──▶ Claude Code
-   front/                                ponte/src/                    skills, CLAUDE.md, MCP "lifeos"
+   casca/ (React, kit ui/)               ponte/src/                    skills, CLAUDE.md, MCP "lifeos"
                                             │                                 │
                                             └──── lê e grava (tipo A) ────▶ cofre (~/lifeos, com git)
 ```
 
 | Peça | O que é | Onde |
 |---|---|---|
-| **O front** | O protótipo, sem build e sem framework, agora cliente da ponte. Mostra tudo e recebe os cliques; não pensa. | `front/` |
+| **A casca** | A tela, em React e TypeScript, feita com o kit `@lifeos/ui` (`ui/`), que os apps também usam. A ponte serve o build (`casca/dist`) em `/`. Mostra tudo e recebe os cliques; não pensa. | `casca/`, `ui/` |
 | **A ponte** | O único processo que o navegador conhece. Fastify em `127.0.0.1`, com a API, o SSE, o SQLite operacional, o agendador, a fila de ações das integrações e o motor. | `ponte/src/` |
 | **O motor** | O Claude Agent SDK rodando dentro da ponte, com o cofre como pasta de trabalho. Tem um gêmeo, o motor **simulado**, que anda sem o Claude e é o da demonstração e dos testes. | `ponte/src/motor/` |
 | **O cofre** | A pasta de notas: a memória e a fonte da verdade do conteúdo. O modelo dela está em `cofre-modelo/`. | `~/lifeos` |
@@ -80,12 +80,13 @@ perigo. O cofre de demonstração também sai pela linha de comando: `npm run se
 ### Rodar o código construído
 
 ```bash
-npm run build      # tsc da ponte para ponte/dist, com as migrações do SQLite
+npm run build      # o kit (ui/dist), a casca (casca/dist) e o tsc da ponte (ponte/dist, com as migrações do SQLite)
 npx lifeos         # o mesmo que node ponte/dist/cli.js
 ```
 
-`npm start` roda a ponte direto do TypeScript (pelo `tsx`), sem build. `npm run dev` é o mesmo, recarregando a cada
-mudança no código da ponte. `LIFEOS_ABRIR=1` abre o navegador sozinho (`xdg-open`, `wslview` ou `open`).
+`npm start` roda a ponte direto do TypeScript (pelo `tsx`); antes, constrói o kit e a casca se a fonte deles mudou
+(`ui/construir-se-preciso.mjs`, `casca/construir-se-preciso.mjs`). `npm run dev` é o mesmo, recarregando a cada
+mudança no código da ponte (`npm run dev -w casca` reconstrói a casca a cada mudança; recarregue a página). `LIFEOS_ABRIR=1` abre o navegador sozinho (`xdg-open`, `wslview` ou `open`).
 `npx lifeos reindexar` (ou `npm start -- reindexar`) refaz o índice de busca a partir dos arquivos.
 
 ## Variáveis de ambiente
@@ -103,7 +104,7 @@ Nenhuma é obrigatória.
 | `LIFEOS_FUSO` | o do `config.json`, senão `America/Sao_Paulo` | O fuso do "hoje", das rotinas e dos lembretes. |
 | `LIFEOS_LOG` | `info` | O nível do registro da ponte (`warn`, `debug`…). O token nunca é registrado. |
 | `LIFEOS_ABRIR` | | `1` abre o navegador ao subir. |
-| `LIFEOS_FRONT` | `front/` do repositório | A pasta do front servida pela ponte. |
+| `LIFEOS_CASCA` | `casca/dist` do repositório | A tela (o build da casca em React) servida pela ponte em `/`. |
 | `LIFEOS_MODELO` | `cofre-modelo/` do repositório | O modelo copiado para um cofre novo. |
 | `LIFEOS_VOZ_MODELO` | `onnx-community/whisper-small` | O modelo Whisper da transcrição local. |
 | `LIFEOS_VOZ_DTYPE` | `q8` | A quantização do modelo de voz (texto ou JSON por parte do modelo). |
@@ -117,7 +118,7 @@ Nenhuma é obrigatória.
 Os testes usam ainda `LIFEOS_TESTE_REAL`, `LIFEOS_PORTA_TESTE`, `LIFEOS_E2E_TMP`, `LIFEOS_E2E_COFRE`,
 `LIFEOS_CHROME`, `LIFEOS_VARREDURA_MAX`, `LIFEOS_TESTE_VOLUME`, `LIFEOS_TESTE_VOZ`, `LIFEOS_TESTE_VOZ_DADOS`,
 `LIFEOS_EMAIL_GMAIL` e `LIFEOS_EMAIL_CONTROLE` (veja [Testes](#testes)). `LIFEOS_EXECUCAO` é posta pela ponte no
-processo do Claude Code de cada execução; `LIFEOS_URL` é do gerador do tutorial (`front/tutorial/gerar.py`).
+processo do Claude Code de cada execução; `LIFEOS_URL` é do gerador do tutorial (`casca/public/tutorial/gerar.py`).
 
 ## As regras do produto
 
@@ -176,7 +177,7 @@ Mais em [`docs/arquitetura.md`](docs/arquitetura.md) §25 e em [`docs/contrato.m
 | Comando | O quê |
 |---|---|
 | `npm test` | A ponte (vitest, `tests/ponte/`): rotas por `app.inject`, cofre temporário, motor simulado. |
-| `npm run lint` | O `tsc` da ponte, sem emitir. |
+| `npm run lint` | O `tsc` da ponte, sem emitir (`npm run lint -w casca`, o da casca). |
 | `npm run test:e2e` | Os testes de navegador (Playwright, `tests/e2e/`) contra uma ponte isolada em `127.0.0.1:8200`, com o cofre de demonstração e o motor simulado. Um arquivo: `npm run test:e2e -- calendario`. |
 | `npx playwright test --config tests/e2e/<frente>.config.ts` | Os testes de uma frente, cada arquivo com a sua ponte: `casca`, `claude`, `email`, `entregas`, `uso` (o uso do plano em %, com um motor do Claude de teste que responde o
 `/usage`), `acabamento` (a instalação limpa) e `vazio` (o cofre vazio não mostra nada do protótipo, e os conflitos da agenda com eventos de verdade). |
@@ -195,13 +196,13 @@ chromium`); `LIFEOS_CHROME` aponta outro executável.
 | [`docs/instalacao.md`](docs/instalacao.md) | Requisitos, o login, os conectores, o Telegram, a voz, os problemas comuns. |
 | [`docs/cofre.md`](docs/cofre.md) | A estrutura do cofre, os tipos de nota, as convenções, o git, a lixeira, os espelhos. |
 | [`docs/skills.md`](docs/skills.md) | Como escrever uma skill do LifeOS. |
-| [`docs/arquitetura.md`](docs/arquitetura.md) | O front por dentro, a ponte, o SQLite, o motor, a fila de ações, a segurança. |
+| [`docs/arquitetura.md`](docs/arquitetura.md) | A casca (React, `casca/`, `ui/`) por dentro, a ponte, o SQLite, o motor, a fila de ações, a segurança. |
 | [`docs/integracao-com-o-claude.md`](docs/integracao-com-o-claude.md) | O que foi feito com o Claude Agent SDK, o que ficou de fora, e o que foi conferido na documentação. |
 | [`docs/contrato.md`](docs/contrato.md) | As decisões do usuário e o combinado entre as frentes que construíram o LifeOS. |
 | [`docs/01-navegacao-e-chat.md`](docs/01-navegacao-e-chat.md) … [`docs/10-configuracoes.md`](docs/10-configuracoes.md) | Uma tela por documento: Navegação e chat, Início, Agenda, Diário, E-mail, Entregas e Aprovações, Memória, Apps, Claude, Configurações. Cada um tem a seção "Com a ponte" e os limites conhecidos. |
 | [`docs/onboarding.md`](docs/onboarding.md) | As boas-vindas, o tour de cada tela, o tour completo e os primeiros passos. |
 | [`docs/dados-de-exemplo.md`](docs/dados-de-exemplo.md) | Os dados de exemplo do protótipo, de onde sai o cofre de demonstração. |
-| [`docs/frentes-do-front.md`](docs/frentes-do-front.md) | O combinado para ligar uma área do front à ponte. |
+| [`docs/frentes-do-front.md`](docs/frentes-do-front.md) | Histórico: o combinado para ligar uma área do front antigo à ponte. |
 
 ## Licença
 

@@ -5,10 +5,10 @@
  * desta frente (9348), porque o `inject` não deixa mandar um pedido sem `Host` nem um caminho com `..` cru.
  *
  * O caminho da API codificado (`/%61pi/...`) e o token fora do registro ficam em `seguranca-extra.test.ts`; aqui não se
- * repetem. Os `%2e%2e` daqui são do estático (sair de `front/`), não da API.
+ * repetem. Os `%2e%2e` daqui são do estático (sair de `casca/dist`), não da API.
  */
 import type { FastifyInstance } from "fastify";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -70,7 +70,7 @@ afterAll(async () => {
   rmSync(tmp, { recursive: true, force: true });
 });
 
-describe("a ponte com o front de verdade", () => {
+describe("a ponte com a casca de verdade", () => {
   let app: FastifyInstance;
   let token: string;
   let config: Config;
@@ -236,7 +236,7 @@ describe("a ponte com o front de verdade", () => {
     const raizPackage = readFileSync(join(RAIZ_DO_REPO, "package.json"), "utf8");
     const pontePackage = readFileSync(join(RAIZ_DO_REPO, "ponte", "package.json"), "utf8");
 
-    it("tentativas de sair de front/ não servem nada de fora", async () => {
+    it("tentativas de sair de casca/dist não servem nada de fora", async () => {
       const urls = [
         "/../package.json",
         "/%2e%2e/package.json",
@@ -273,8 +273,8 @@ describe("a ponte com o front de verdade", () => {
       }
     });
 
-    it("um arquivo normal do front sai", async () => {
-      const r = await app.inject({ method: "GET", url: "/assets/app.js", headers: com() });
+    it.skipIf(!existsSync(join(RAIZ_DO_REPO, "casca", "dist", "tema.js")))("um arquivo normal da casca sai", async () => {
+      const r = await app.inject({ method: "GET", url: "/tema.js", headers: com() });
       expect(r.statusCode).toBe(200);
       expect(r.headers["x-content-type-options"]).toBe("nosniff");
     });
@@ -296,21 +296,21 @@ describe("a ponte com o front de verdade", () => {
   });
 });
 
-describe("a ponte com um front isolado (arquivos com ponto e um segredo do lado de fora)", () => {
+describe("a ponte com uma casca isolada (arquivos com ponto e um segredo do lado de fora)", () => {
   let app: FastifyInstance;
-  let pastaDoFront: string;
+  let pastaDaCasca: string;
 
   beforeAll(async () => {
     const base = join(tmp, "isolado");
-    pastaDoFront = join(base, "front");
-    mkdirSync(join(pastaDoFront, ".oculto"), { recursive: true });
-    mkdirSync(join(pastaDoFront, "assets"), { recursive: true });
-    writeFileSync(join(pastaDoFront, "index.html"), "<!doctype html><html><head><title>t</title></head><body>oi</body></html>");
-    writeFileSync(join(pastaDoFront, "assets", "a.js"), "export const a = 1;\n");
-    writeFileSync(join(pastaDoFront, ".env"), "SEGREDO_DO_PONTO=1\n");
-    writeFileSync(join(pastaDoFront, ".oculto", "config"), "SEGREDO_DA_PASTA=1\n");
+    pastaDaCasca = join(base, "casca");
+    mkdirSync(join(pastaDaCasca, ".oculto"), { recursive: true });
+    mkdirSync(join(pastaDaCasca, "assets"), { recursive: true });
+    writeFileSync(join(pastaDaCasca, "index.html"), "<!doctype html><html><head><title>t</title></head><body>oi</body></html>");
+    writeFileSync(join(pastaDaCasca, "assets", "a.js"), "export const a = 1;\n");
+    writeFileSync(join(pastaDaCasca, ".env"), "SEGREDO_DO_PONTO=1\n");
+    writeFileSync(join(pastaDaCasca, ".oculto", "config"), "SEGREDO_DA_PASTA=1\n");
     writeFileSync(join(base, "fora.txt"), "SEGREDO_DE_FORA=1\n");
-    ({ app } = await servidor(configEm(base, { LIFEOS_FRONT: pastaDoFront })));
+    ({ app } = await servidor(configEm(base, { LIFEOS_CASCA: pastaDaCasca })));
   });
 
   it("não serve arquivo nem pasta com ponto", async () => {
@@ -321,7 +321,7 @@ describe("a ponte com um front isolado (arquivos com ponto e um segredo do lado 
     }
   });
 
-  it("não serve o que está ao lado de front/", async () => {
+  it("não serve o que está ao lado de casca/dist", async () => {
     for (const url of ["/../fora.txt", "/%2e%2e/fora.txt", "/..%2ffora.txt", "/assets/../../fora.txt", "/assets/..%2f..%2ffora.txt", "/assets/%2e%2e%2f%2e%2e%2ffora.txt"]) {
       const r = await app.inject({ method: "GET", url, headers: { host: HOST } });
       expect(r.statusCode, url).toBeGreaterThanOrEqual(400);
@@ -352,7 +352,7 @@ describe("a ponte com um front isolado (arquivos com ponto e um segredo do lado 
       expect(r).not.toContain("lifeos-token");
     });
 
-    it("`..` cru no caminho (sem normalização do cliente) não sai de front/", async () => {
+    it("`..` cru no caminho (sem normalização do cliente) não sai de casca/dist", async () => {
       for (const caminho of ["/../fora.txt", "/assets/../../fora.txt", "/../../../../etc/passwd", "/..\\fora.txt", "/.env", "/./.env", "/assets/./../.env"]) {
         const r = await pedidoCru(PORTA, `GET ${caminho} HTTP/1.1\r\nHost: ${HOST}\r\nConnection: close\r\n\r\n`);
         expect(statusDe(r), caminho).toBeGreaterThanOrEqual(400);

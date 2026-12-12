@@ -2,7 +2,7 @@ import { defineConfig } from "@playwright/test";
 
 /**
  * Os testes de navegador da frente e-mail (`tests/e2e/email-*.spec.ts`), sem a ponte da bateria: cada arquivo sobe
- * a sua (email-ajuda.ts), com o cofre de demonstração e o motor simulado, numa porta da faixa 7890–7899.
+ * a sua (email-ajuda.ts), com o cofre de demonstração e o motor simulado, numa porta da faixa 8261–8267.
  *
  *   npx playwright test --config tests/e2e/email.config.ts
  */

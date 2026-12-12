@@ -240,7 +240,7 @@ export function Calendario({ rota, raiz }: PropsDaVista) {
     });
   const lado = (
     <aside className="agd-lado" id="agd-lado" aria-label="Listas" onDragStart={(e) => aoComecarArrasto(e)} onDragEnd={() => aoFimArrasto()}>
-      <div>
+      <div data-tour="agd.mini">
         <MiniMes
           ano={pb.ano}
           mes={pb.mes}
@@ -259,7 +259,7 @@ export function Calendario({ rota, raiz }: PropsDaVista) {
           }
         />
       </div>
-      <div className="agd-li-sec agd-semdata">
+      <div className="agd-li-sec agd-semdata" data-tour="agd.semdata">
         <div className="agd-li-t">
           <span>Sem data</span>
           <small>{semData.length}</small>
@@ -272,7 +272,7 @@ export function Calendario({ rota, raiz }: PropsDaVista) {
           </div>
         ))}
       </div>
-      <div className="agd-li-sec">
+      <div className="agd-li-sec" data-tour="agd.cal-agendas">
         <div className="agd-li-t">
           <span>Agendas de eventos</span>
           <button className="btn-ic nu" id="agd-nova-agenda" title="Nova agenda" onClick={() => setNovaAgenda(true)}>
@@ -311,7 +311,7 @@ export function Calendario({ rota, raiz }: PropsDaVista) {
           </label>
         ))}
       </div>
-      <div className="agd-li-sec">
+      <div className="agd-li-sec" data-tour="agd.cal-listas">
         <div className="agd-li-t">
           <span>Listas de tarefas</span>
         </div>
@@ -346,7 +346,7 @@ export function Calendario({ rota, raiz }: PropsDaVista) {
             />
           </label>
         ))}
-        <label className="agd-li agd-filtro">
+        <label className="agd-li agd-filtro" data-tour="agd.cal-habitos">
           <input
             type="checkbox"
             id="agd-cal-hab"
@@ -359,7 +359,7 @@ export function Calendario({ rota, raiz }: PropsDaVista) {
           <Ic n="flame" />
           <span>Hábitos com horário</span>
         </label>
-        <div className="agd-legenda">
+        <div className="agd-legenda" data-tour="agd.cal-legenda">
           <span>
             <i className="ev" />
             Evento
@@ -374,7 +374,7 @@ export function Calendario({ rota, raiz }: PropsDaVista) {
           </span>
         </div>
       </div>
-      <div className="agd-li-sec">
+      <div className="agd-li-sec" data-tour="agd.conflitos">
         <div className="agd-li-t">
           <span>Conflitos</span>
           <small>{A.conflitos.filter((c) => !c.resolvido).length}</small>
@@ -390,10 +390,11 @@ export function Calendario({ rota, raiz }: PropsDaVista) {
   const s0 = base - sem(base);
   const tit = modo === "mes" ? tituloDoMes(base) : modo === "semana" ? `${partes(s0).dia} – ${dataCurta(s0 + 6)}` : cap(dataCheia(base));
   const barra = (
-    <header className="agd-cab agd-cal-cab">
+    <header className="agd-cab agd-cal-cab" data-tour="agd.cal-barra">
       <button
         className="btn-ic nu agd-alt-lado"
         id="agd-alt-lado"
+        data-tour="agd.alt-lado"
         title="Mostrar ou esconder a lateral"
         onClick={() => {
           if (matchMedia("(max-width: 760px)").matches) S.gaveta = !S.gaveta;
@@ -405,20 +406,20 @@ export function Calendario({ rota, raiz }: PropsDaVista) {
       </button>
       <h1>{tit}</h1>
       <div className="agd-cab-a">
-        <button className="btn p" id="agd-cal-novo" title="Criar um evento ou uma tarefa" onClick={criar}>
+        <button className="btn p" id="agd-cal-novo" data-tour="agd.cal-criar" title="Criar um evento ou uma tarefa" onClick={criar}>
           <Ic n="plus" />
           Criar
         </button>
         <button className="btn-ic nu" title="Anterior" onClick={() => navegar(-1)}>
           <Ic n="arrowleft" />
         </button>
-        <button className="btn p" onClick={() => irDia(H)}>
+        <button className="btn p" data-cal-hoje="" data-tour="agd.cal-hoje" onClick={() => irDia(H)}>
           Hoje
         </button>
         <button className="btn-ic nu" title="Próximo" onClick={() => navegar(1)}>
           <Ic n="seta" />
         </button>
-        <div className="seg">
+        <div className="seg" data-tour="agd.cal-modo">
           <a className={modo === "mes" ? "on" : undefined} href="#/agenda/calendario">
             Mês
           </a>
@@ -444,6 +445,7 @@ export function Calendario({ rota, raiz }: PropsDaVista) {
         draggable
         data-arrasta={x.id}
         data-de={d}
+        data-tour={p ? "agd.cal-prop" : "agd.cal-cartao"}
         title={`${x.titulo} · evento${x.rep ? " · " + repeticaoTxt(x) : ""}${x.pendente ? " · pendente: o Claude ainda não confirmou no Google Agenda" : ""}`}
         onClick={(e) => {
           e.stopPropagation();
@@ -462,6 +464,7 @@ export function Calendario({ rota, raiz }: PropsDaVista) {
       style={dc(corDaLista(t.lista))}
       draggable
       data-arrasta={t.id}
+      data-tour="agd.cal-cartao"
       title={`${t.titulo} · tarefa`}
       onClick={(e) => {
         e.stopPropagation();
@@ -488,7 +491,7 @@ export function Calendario({ rota, raiz }: PropsDaVista) {
     const semanas = Math.ceil((sem(p1) + ult) / 7);
     const grade: number[][] = Array.isArray(loja_grade()) ? loja_grade() : [];
     return (
-      <div className="agd-mes">
+      <div className="agd-mes" data-tour="agd.cal-grade">
         <div className="agd-mes-sem">
           {DIAS.map((x) => (
             <span key={x}>{x}</span>
@@ -507,6 +510,7 @@ export function Calendario({ rota, raiz }: PropsDaVista) {
                 key={d}
                 className={["agd-mes-d", pd.mes !== pb.mes ? "fora" : "", d === H ? "hoje" : "", d < H ? "passou" : ""].filter(Boolean).join(" ")}
                 data-drop-dia={d}
+                data-tour="agd.cal-dia"
                 onClick={(e) => {
                   if ((e.target as HTMLElement).closest("a, button, .agd-chip")) return;
                   setCartao({ novo: { dia: d, ini: 9, fim: 10 } });
@@ -539,8 +543,8 @@ export function Calendario({ rota, raiz }: PropsDaVista) {
   const horas = (dias: number[]) => {
     const agora = agoraH();
     return (
-      <div className="agd-sem" style={{ "--n": dias.length } as CSSProperties}>
-        <div className="agd-sem-cab">
+      <div className="agd-sem" data-tour="agd.cal-grade" style={{ "--n": dias.length } as CSSProperties}>
+        <div className="agd-sem-cab" data-tour="agd.cal-dias">
           <span />
           {dias.map((d) => (
             <a key={d} className={d === H ? "hoje" : undefined} href={`#/agenda/dia/${isoDe(d)}`}>
@@ -549,7 +553,7 @@ export function Calendario({ rota, raiz }: PropsDaVista) {
             </a>
           ))}
         </div>
-        <div className="agd-sem-dia">
+        <div className="agd-sem-dia" data-tour="agd.cal-diatodo">
           <span className="suave">dia todo</span>
           {dias.map((d) => {
             const { evs, ts } = itensCal(d);
@@ -561,7 +565,7 @@ export function Calendario({ rota, raiz }: PropsDaVista) {
             );
           })}
         </div>
-        <div className="agd-sem-rolo" id="agd-sem-rolo" ref={rolo}>
+        <div className="agd-sem-rolo" id="agd-sem-rolo" data-tour="agd.cal-horas" ref={rolo}>
           <div className="agd-sem-g" style={{ height: (H1 - H0) * ALT }}>
             <div className="agd-horas">
               {Array.from({ length: H1 - H0 }, (_, k) => H0 + k).map((h) => (
@@ -571,7 +575,7 @@ export function Calendario({ rota, raiz }: PropsDaVista) {
               ))}
             </div>
             {dias.map((d) => (
-              <div key={d} className={d === H ? "agd-sem-col hoje" : "agd-sem-col"} data-drop-hora={d} onPointerDown={(e) => aoApertar(e, d)}>
+              <div key={d} className={d === H ? "agd-sem-col hoje" : "agd-sem-col"} data-drop-hora={d} data-tour="agd.cal-coluna" onPointerDown={(e) => aoApertar(e, d)}>
                 {comHorario(d).map((i) => bloco(i, d))}
                 {d === H && agora !== null ? <i className="agd-agora" style={{ top: (agora - H0) * ALT }} title="Agora" /> : null}
               </div>
@@ -604,6 +608,7 @@ export function Calendario({ rota, raiz }: PropsDaVista) {
               role: "button",
               tabIndex: 0,
               "data-bloco": i.id,
+              "data-tour": p ? "agd.cal-prop" : "agd.cal-cartao",
               onClick: (e: ME) => {
                 if (sup.current) return;
                 if ((e.target as HTMLElement).closest("[data-entrar]")) return;

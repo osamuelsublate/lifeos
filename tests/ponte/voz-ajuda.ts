@@ -4,8 +4,8 @@ import { join } from "node:path";
 import { abrirBanco } from "../../ponte/src/db/index.ts";
 import { lerConfig } from "../../ponte/src/nucleo/config.ts";
 import { criarServidor } from "../../ponte/src/servidor.ts";
-// o codificador do front: o mesmo WAV que o navegador manda
-import { codificarWav } from "../../front/assets/clientes/voz-wav.js";
+// o codificador da casca: o mesmo WAV que o navegador manda
+import { codificarWav } from "../../casca/src/chat/voz-wav.ts";
 
 /** Portas da frente voz: 7840–7849. */
 export const PORTA = 7840;

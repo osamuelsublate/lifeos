@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { abrir, subirPonte, type PonteDeTeste } from "./casca-ajuda.ts";
 
 /**
- * O microfone do chat ligado a assets/clientes/voz.js: gravando (com o nível), transcrevendo, o texto na barra,
+ * O microfone do chat ligado ao gravador da casca (casca/src/chat/gravador.ts): gravando (com o nível), transcrevendo, o texto na barra,
  * baixando o modelo (a %) e sem permissão. O microfone é o falso do Chromium; a transcrição (o Whisper, ~250 MB) é
  * trocada por uma resposta pronta, para o teste não baixar o modelo.
  */
@@ -10,7 +10,7 @@ import { abrir, subirPonte, type PonteDeTeste } from "./casca-ajuda.ts";
 test.describe.configure({ mode: "serial" });
 let ponte: PonteDeTeste;
 test.beforeAll(async () => {
-  ponte = await subirPonte(7855);
+  ponte = await subirPonte(8256);
 });
 test.afterAll(async () => {
   await ponte?.fechar();

@@ -1,6 +1,6 @@
 // O modelo da Agenda na casca nova: tarefas, listas, agendas, eventos, hábitos, foco, conflitos e propostas, lidos da
 // ponte (as fatias de `GET /api/estado`, depois o SSE `muda`) e gravados pelos mesmos endpoints que a página antiga
-// usa (front/assets/clientes/agenda.js): `/api/tarefas`, `/api/listas`, `/api/agendas`, `/api/agenda/eventos`,
+// usa (clientes/agenda.js da casca antiga): `/api/tarefas`, `/api/listas`, `/api/agendas`, `/api/agenda/eventos`,
 // `/api/habitos`, `/api/foco`, `/api/conflitos`, `/api/triagem` e `/api/preferencias`.
 //
 // Escrita otimista: a tela muda na hora e a ponte confirma; se ela recusar, só os campos daquela edição voltam e sai o
@@ -426,7 +426,7 @@ function aplicarMuda(m: any) {
         if (i >= 0) {
           const pend = A.eventos[i]!.pendente;
           A.eventos[i] = { ...daEvento(dado), ...(pend ? { pendente: true } : {}) };
-        } else if (!criando.has("e:" + dado.titulo)) A.eventos.push(daEvento(dado));
+        } else if (!adotarDoGoogle(dado) && !criando.has("e:" + dado.titulo)) A.eventos.push(daEvento(dado));
       }
       agendarConflitos();
       break;
@@ -995,6 +995,28 @@ function acompanhar(api: any, id: string, antes: Evento | null, tipo: "criar" | 
   if (x) x.pendente = true;
   if (!ACOES.has(api.acao)) ACOES.set(api.acao, { id, antes, tipo });
 }
+/**
+ * O evento que você criou na tela vai ao Google pela fila e fica "pendente" com o id daqui; o espelho recebe o do
+ * Google (`g-…`) assim que o Claude cria, antes de ele confirmar a ação. Os dois são o mesmo: o cartão daqui passa a
+ * responder pelo id do Google (continuando pendente), em vez de aparecer um segundo cartão (uso real, 30/11).
+ */
+function adotarDoGoogle(api: any): boolean {
+  if (api?.origem !== "google" || api.removido) return false;
+  const novo = daEvento(api);
+  for (const reg of ACOES.values()) {
+    if (reg.tipo !== "criar" || reg.id.startsWith("g-")) continue;
+    const x = A.eventos.find((y) => y.id === reg.id);
+    if (!x?.pendente) continue;
+    if (x.titulo !== novo.titulo || x.data !== novo.data || (x.ini ?? null) !== (novo.ini ?? null) || (x.fim ?? null) !== (novo.fim ?? null)) continue;
+    if (x.agenda && novo.agenda && x.agenda !== novo.agenda) continue;
+    A.eventos = A.eventos.filter((y) => y.id !== novo.id);
+    const j = A.eventos.findIndex((y) => y.id === reg.id);
+    A.eventos[j] = { ...novo, pendente: true };
+    reg.id = novo.id;
+    return true;
+  }
+  return false;
+}
 function aoMudarAcao(a: any) {
   const reg = ACOES.get(String(a.id));
   if (!reg) return;
@@ -1282,6 +1304,7 @@ function recarregarEventos() {
     try {
       const [lista, ags] = await Promise.all([ponte.get(`/api/agenda/eventos?de=${JANELA.de}&ate=${JANELA.ate}&expandir=false`), ponte.get("/api/agendas")]);
       A.agendas = ags.map(daAgenda);
+      for (const e of lista) adotarDoGoogle(e);
       const pend = new Set(A.eventos.filter((e) => e.pendente || versaoE.get(e.id)).map((e) => e.id));
       A.eventos = [...A.eventos.filter((e) => e.proposta || pend.has(e.id)), ...lista.filter((e: any) => !e.removido && !pend.has(String(e.id))).map(daEvento)];
       lerConflitos();
@@ -1618,3 +1641,11 @@ export function registrarFoco(min: number, tipo: string, t: Tarefa | undefined) 
     )
     .finally(() => focoEmVoo--);
 }
+
+// para os testes de tela: as escritas da Agenda (as mesmas que a tela chama), sem passar pelos cliques
+declare global {
+  interface Window {
+    __lifeosAgenda?: { tarefa: typeof tarefa; mudarTarefa: typeof mudarTarefa; anexar: typeof anexar };
+  }
+}
+if (typeof window !== "undefined") window.__lifeosAgenda = { tarefa, mudarTarefa, anexar };

@@ -1,7 +1,7 @@
 // Aprovações: o que uma ROTINA automática (ou uma tarefa delegada) preparou e parou para você revisar antes de agir fora
 // do LifeOS, no molde de Pull Requests: a lista Pendentes/Resolvidas e a página de revisão de cada uma (conversa, o que
 // vai acontecer, sua decisão). O que você mesmo pede ou clica vale na hora. A mesma tela de
-// front/assets/paginas/aprovacoes.js, em React: a decisão é `POST /api/aprovacoes/:id` (`{ decisao, entradaEditada?,
+// paginas/aprovacoes.js, da casca antiga em React: a decisão é `POST /api/aprovacoes/:id` (`{ decisao, entradaEditada?,
 // nota?, resposta? }`), e o rascunho sai da `entrada` da ferramenta (inclusive a alteração no banco de um app).
 import { useAvisos } from "@lifeos/ui";
 import { Fragment, useEffect, useRef, useState, type FocusEvent, type ReactNode } from "react";
@@ -1032,7 +1032,8 @@ function PreviaPublica({ x }: { x: Item }) {
   }, [esperando, x.ap?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   if (esperando) {
     const tema = document.documentElement.dataset.tema || "escuro";
-    return url ? <iframe className="art-frame publico" src={`${url}?tema=${tema}`} sandbox="allow-scripts" referrerPolicy="no-referrer" title="Prévia do que vai sair" /> : <p className="p suave caixa-corpo">Abrindo a prévia…</p>;
+    // o quadro existe desde já (`data-art-previa`, o id da aprovação); o endereço chega quando a ponte devolve a URL
+    return <iframe className="art-frame publico" data-art-previa={String(x.ap.id)} src={url ? `${url}?tema=${tema}` : undefined} sandbox="allow-scripts" referrerPolicy="no-referrer" title="Prévia do que vai sair" />;
   }
   const html = typeof x.entrada.html === "string" ? x.entrada.html : "";
   return (

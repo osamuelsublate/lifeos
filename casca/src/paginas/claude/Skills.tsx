@@ -1,6 +1,6 @@
 // Skills: o que o Claude sabe fazer. A lista segue a de repositórios do GitHub; a página de uma skill, a de um
 // repositório (o SKILL.md como README, execuções, aprendizados como commits, configuração). A mesma tela de
-// front/assets/paginas/skills.js, em React: tudo vem do cofre pela ponte (`GET /api/skills`, `GET /api/skills/:nome`);
+// paginas/skills.js, da casca antiga em React: tudo vem do cofre pela ponte (`GET /api/skills`, `GET /api/skills/:nome`);
 // editar o arquivo é tipo A (`PUT /api/skills/:nome`, que recusa `model`/`effort` no cabeçalho); "Editar com o Claude"
 // e "Nova skill" rodam `/criar-skill` (tipo B).
 import { Janela, useAvisos } from "@lifeos/ui";

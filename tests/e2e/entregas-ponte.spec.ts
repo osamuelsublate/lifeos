@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { abrir, contador, subirPonte, type PonteDeTeste } from "./casca-ajuda.ts";
+import { abrir, contador, esperarCasca, subirPonte, type PonteDeTeste } from "./casca-ajuda.ts";
 
 /** Entregas ligadas à ponte: o lido que fica, o Markdown sem HTML cru, o ajuste e o "Tentar de novo". */
 
@@ -13,7 +13,7 @@ test.afterAll(async () => {
 });
 
 async function naLoja<T, A = undefined>(page: Page, fn: (loja: any, arg: A) => T | Promise<T>, arg?: A): Promise<T> {
-  const h = await page.evaluateHandle(async () => (await import("/assets/loja.js")).loja);
+  const h = await page.evaluateHandle(() => window.__lifeos!.loja);
   try { return (await h.evaluate(fn as any, arg)) as T; } finally { await h.dispose(); }
 }
 
@@ -44,22 +44,22 @@ test("marcar como lida, recarregar e continuar lida", async ({ page }) => {
   await expect(page.locator("#en-como")).not.toContainText("US$");
 
   await page.reload();
-  await page.locator("#abas a").first().waitFor();
+  await esperarCasca(page);
   await page.goto(`${ponte.url}/?semtour#/entregas`);
   await page.locator('#en-ver [data-v="todas"]').click();
   await expect(page.locator("#en-lista .en-item", { has: page.locator(`a.tit[href="#/entregas/${id}"]`) })).toHaveClass(/lida/);
-  expect(await contador(page, "entregas")).toBe(n0 - 1);
+  await expect.poll(() => contador(page, "entregas")).toBe(n0 - 1);
 
   // marcar tudo como lido também fica
   await entregaPronta("/treino");
   await page.reload();
-  await page.locator("#abas a").first().waitFor();
+  await esperarCasca(page);
   await expect.poll(() => contador(page, "entregas")).toBeGreaterThan(0);
   await page.locator("#en-lidas").click();
   await expect.poll(() => contador(page, "entregas")).toBe(0);
   await page.reload();
-  await page.locator("#abas a").first().waitFor();
-  expect(await contador(page, "entregas")).toBe(0);
+  await esperarCasca(page);
+  await expect.poll(() => contador(page, "entregas")).toBe(0);
   expect((await ponte.api("GET", "/api/entregas?lida=0")).length).toBe(0);
 });
 

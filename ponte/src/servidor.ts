@@ -14,11 +14,6 @@ import { registrarSeguranca, tokenDaInstalacao, urlSemToken } from "./nucleo/seg
 const AQUI = dirname(fileURLToPath(import.meta.url));
 /** Os tokens do kit `@lifeos/ui` (ver `ui/`): de `src/` ou de `dist/`, a raiz do repositório fica dois níveis acima. */
 const TOKENS_DO_KIT = join(AQUI, "..", "..", "ui", "src", "tokens.css");
-/**
- * A casca nova em React (`casca/`, fase 7), já construída. Até a onda 7.5 ela fica em `/nova/`, para pré-visualizar; a
- * de hoje continua em `/`. `LIFEOS_CASCA` troca a pasta (testes).
- */
-const pastaDaCasca = () => process.env.LIFEOS_CASCA ?? join(AQUI, "..", "..", "casca", "dist");
 const VERSAO = (JSON.parse(readFileSync(join(AQUI, "..", "package.json"), "utf8")) as { version: string }).version;
 
 export interface OpcoesDoServidor {
@@ -111,50 +106,15 @@ async function carregarRotas(app: FastifyInstance, ctx: Contexto) {
   app.all("/api/*", async (_req, res) => res.code(404).send(erro("rota_inexistente", "Esta função ainda não existe na ponte.")));
 }
 
-/** O front estático, com o token injetado no `index.html`; e a casca nova em `/nova/`, do mesmo jeito. */
+/**
+ * A casca (`casca/dist`, o build do React) em `/`, com o token e a origem da ponte injetados no `index.html` e a CSP do
+ * app. `/nova/` (o endereço da prévia, nas ondas 7.1 a 7.4) leva a `/`; o navegador mantém o `#/rota`.
+ */
 async function servirFront(app: FastifyInstance, ctx: Contexto) {
+  const pasta = ctx.config.pastaDaCasca;
   const meta =
     `<meta name="lifeos-token" content="${ctx.token}">\n` + `<meta name="lifeos-ponte" content="${origemDoApp(ctx.config)}">\n`;
-  const indice = (embutida: boolean) => {
-    const html = readFileSync(join(ctx.config.pastaDoFront, "index.html"), "utf8");
-    // dentro da casca nova (compatibilidade da onda 7.1): sem o topo e o chat de hoje, que são os da casca nova
-    const extra = embutida ? `<link rel="stylesheet" href="/nova/embutida.css">\n` : "";
-    return html.replace("<head>", `<head>\n${meta}`).replace("</head>", `${extra}</head>`);
-  };
-  const mandarIndice = async (req: import("fastify").FastifyRequest, res: import("fastify").FastifyReply) => {
-    const embutida = (req.query as Record<string, unknown> | undefined)?.embutida === "1";
-    if (embutida) res.header("X-Frame-Options", "SAMEORIGIN");
-    return res
-      .type("text/html; charset=utf-8")
-      .header("Cache-Control", "no-store")
-      .header("Content-Security-Policy", cspDoApp(ctx.config, { embutida }))
-      .send(indice(embutida));
-  };
-
-  app.get("/", mandarIndice);
-  app.get("/index.html", mandarIndice);
-  // os tokens do kit (`ui/src/tokens.css`, a fonte, sem build): o `ds.css` os importa por `../../ui/src/tokens.css`
-  app.get("/ui/src/tokens.css", async (_req, res) =>
-    res.type("text/css; charset=utf-8").header("Cache-Control", "no-cache").send(readFileSync(TOKENS_DO_KIT, "utf8")),
-  );
-  await app.register(fastifyStatic, {
-    root: ctx.config.pastaDoFront,
-    prefix: "/",
-    index: false,
-    wildcard: true,
-    dotfiles: "deny",
-    cacheControl: false,
-    setHeaders: (res) => {
-      res.header("Cache-Control", "no-cache");
-    },
-  });
-  await servirCasca(app, ctx, meta);
-}
-
-/** A casca nova (`casca/dist`) em `/nova/`, com o mesmo token e a mesma CSP do front (mais o iframe da compatibilidade). */
-async function servirCasca(app: FastifyInstance, ctx: Contexto, meta: string) {
-  const pasta = pastaDaCasca();
-  const mandar = async (_req: unknown, res: import("fastify").FastifyReply) => {
+  const mandarIndice = async (_req: unknown, res: import("fastify").FastifyReply) => {
     let html: string;
     try {
       html = readFileSync(join(pasta, "index.html"), "utf8");
@@ -164,26 +124,31 @@ async function servirCasca(app: FastifyInstance, ctx: Contexto, meta: string) {
         .type("text/html; charset=utf-8")
         .header("Cache-Control", "no-store")
         .send(
-          '<!doctype html><meta charset="utf-8"><title>LifeOS</title><p>A casca nova ainda não foi construída. Rode <code>npm run build -w casca</code> (ou reinicie o LifeOS) e recarregue. A de sempre continua em <a href="/">/</a>.</p>',
+          '<!doctype html><meta charset="utf-8"><title>LifeOS</title><p>A tela do LifeOS ainda não foi construída. Rode <code>npm run build -w casca</code> (ou reinicie o LifeOS) e recarregue.</p>',
         );
     }
     return res
       .type("text/html; charset=utf-8")
       .header("Cache-Control", "no-store")
-      .header("Content-Security-Policy", cspDoApp(ctx.config, { casca: true }))
+      .header("Content-Security-Policy", cspDoApp(ctx.config))
       .send(html.replace("<head>", `<head>\n${meta}`));
   };
-  app.get("/nova", async (_req, res) => res.redirect("/nova/"));
-  app.get("/nova/", mandar);
-  app.get("/nova/index.html", mandar);
+
+  app.get("/", mandarIndice);
+  app.get("/index.html", mandarIndice);
+  app.get("/nova", async (_req, res) => res.redirect("/"));
+  app.get("/nova/*", async (_req, res) => res.redirect("/"));
+  // os tokens do kit (`ui/src/tokens.css`, a fonte, sem build): o CSS do tutorial os importa por `../../ui/src/tokens.css`
+  app.get("/ui/src/tokens.css", async (_req, res) =>
+    res.type("text/css; charset=utf-8").header("Cache-Control", "no-cache").send(readFileSync(TOKENS_DO_KIT, "utf8")),
+  );
   await app.register(fastifyStatic, {
     root: pasta,
-    prefix: "/nova/",
+    prefix: "/",
     index: false,
     wildcard: true,
     dotfiles: "deny",
-    decorateReply: false,
-    // os arquivos do build têm o hash no nome; o resto (tema.js, embutida.css) é pequeno
+    // os arquivos do build têm o hash no nome; o resto (tema.js, o 3D, o tutorial) é pequeno
     cacheControl: false,
     setHeaders: (res) => {
       res.header("Cache-Control", "no-cache");
@@ -198,7 +163,7 @@ async function servirCasca(app: FastifyInstance, ctx: Contexto, meta: string) {
  * (docs/08-apps.md) entram em iframe pela mesma origem, no portão `/apps/<slug>/` (`apps/portao.ts`): outra origem que
  * a do LifeOS, sem o token nem os cookies dele. As portas internas dos containers nunca entram num iframe.
  */
-export function cspDoApp(c: Pick<Config, "portaArtefatos">, { casca = false, embutida = false }: { casca?: boolean; embutida?: boolean } = {}): string {
+export function cspDoApp(c: Pick<Config, "portaArtefatos">): string {
   return [
     "default-src 'self'",
     // sem 'unsafe-inline': o tema antes de pintar é assets/tema.js; nenhum script em linha nem handler onclick="…"
@@ -211,13 +176,11 @@ export function cspDoApp(c: Pick<Config, "portaArtefatos">, { casca = false, emb
     "media-src 'self' blob:",
     "connect-src 'self'",
     "form-action 'self'",
-    // a casca nova (`/nova/`) abre as páginas antigas num iframe da própria origem (a compatibilidade da onda 7.1)
-    `frame-src ${casca ? "'self' " : ""}${origemDosArtefatos(c)}`,
+    `frame-src ${origemDosArtefatos(c)}`,
     "worker-src 'self' blob:",
     "object-src 'none'",
     "base-uri 'self'",
-    // a casca de hoje só entra num iframe com `?embutida=1`, e só dentro da própria origem (a casca nova)
-    embutida ? "frame-ancestors 'self'" : "frame-ancestors 'none'",
+    "frame-ancestors 'none'",
   ].join("; ");
 }
 

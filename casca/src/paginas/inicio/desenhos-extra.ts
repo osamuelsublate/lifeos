@@ -1,4 +1,4 @@
-// Os ícones de front/assets/icons.js que a casca ainda não tinha (os do Início e de Apps, e os que um app pode
+// Os ícones de icons.js da casca antiga que a casca ainda não tinha (os do Início e de Apps, e os que um app pode
 // escolher como ícone). Entram no mesmo mapa de casca/src/desenhos.ts ao importar este módulo.
 import { DESENHOS } from "../../desenhos.ts";
 

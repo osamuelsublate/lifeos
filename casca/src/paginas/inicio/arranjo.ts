@@ -1,5 +1,5 @@
 // O arranjo do Início (12 colunas; linhas de 76 px): onde fica cada widget e de que tamanho. As mesmas regras de
-// front/assets/paginas/_widgets.js: guardado neste navegador (`lifeos-inicio-v2`) e nas preferências do cofre (a mesma
+// paginas/_widgets.js da casca antiga: guardado neste navegador (`lifeos-inicio-v2`) e nas preferências do cofre (a mesma
 // chave), valendo o mais novo; o que existe e você não tirou entra sozinho (um app novo, no topo, marcado "novo").
 import { arranjoDasPreferencias, guardarArranjo, widgetsExtra } from "./dados.ts";
 
@@ -32,12 +32,10 @@ export const PADRAO: Item[] = [
   { id: "email", x: 9, y: 2, w: 3, h: 2 },
   { id: "memoria", x: 0, y: 4, w: 12, h: 5 },
   { id: "passos", x: 0, y: 9, w: 6, h: 3 },
-  { id: "app:financas", x: 6, y: 9, w: 3, h: 3 },
-  { id: "app:treino", x: 9, y: 9, w: 3, h: 3 },
+  { id: "uso", x: 6, y: 9, w: 3, h: 3 },
+  { id: "diario", x: 9, y: 9, w: 3, h: 3 },
   { id: "habitos", x: 0, y: 12, w: 8, h: 3 },
-  { id: "diario", x: 8, y: 12, w: 4, h: 3 },
   { id: "rotinas", x: 0, y: 15, w: 4, h: 2 },
-  { id: "uso", x: 0, y: 17, w: 4, h: 4 },
   { id: "artefato:guardar-lisboa", x: 4, y: 15, w: 8, h: 6 },
 ];
 const CHAVE = "lifeos-inicio-v2";

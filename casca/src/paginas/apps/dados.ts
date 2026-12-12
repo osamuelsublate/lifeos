@@ -1,4 +1,4 @@
-// Os apps na casca nova (a mesma lógica de front/assets/clientes/apps.js e paginas/_apps.js, em TypeScript): a lista
+// Os apps na casca nova (a mesma lógica de clientes/apps.js da casca antiga e paginas/_apps.js, em TypeScript): a lista
 // vem da fatia `apps` de `GET /api/estado` e de `GET /api/apps`; o estado de um app plugin chega na resposta de cada
 // botão e no SSE `app` `{ slug, app }` (os eventos do Docker); `muda` de `apps` relê a lista.
 import { loja } from "../../loja.ts";

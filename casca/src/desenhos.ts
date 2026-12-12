@@ -1,5 +1,5 @@
-// Os ícones de linha do LifeOS (viewBox 24), copiados de front/assets/icons.js (só os que a casca usa). Na onda 7.5,
-// quando o front/ sair, esta passa a ser a fonte.
+// Os ícones de linha do LifeOS (viewBox 24), copiados de icons.js da casca antiga (só os que a casca usa). É a fonte deles
+// na casca.
 export const DESENHOS: Record<string, string> = {
   "home": '<path d="M4 11 12 4l8 7v9h-5.5v-6h-5v6H4v-9Z"/>',
   "calcheck": '<rect x="3" y="4.5" width="18" height="16" rx="2"/><path d="M3 9.5h18M8 2.5v4M16 2.5v4M9 15l2 2 4-4.5"/>',

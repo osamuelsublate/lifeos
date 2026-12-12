@@ -7,7 +7,7 @@
   "type": "module",
   "engines": { "node": ">=22" },
   "bin": { "lifeos": "ponte/dist/cli.js" },
-  "workspaces": ["ponte", "front", "ui", "casca", "semente", "tests"],
+  "workspaces": ["ponte", "ui", "casca", "semente", "tests"],
   "scripts": {
     "predev": "node ui/construir-se-preciso.mjs && node casca/construir-se-preciso.mjs",
     "dev": "npm run dev -w ponte",

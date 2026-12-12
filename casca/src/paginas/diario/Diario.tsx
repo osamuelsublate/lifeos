@@ -1,7 +1,7 @@
 // O Diário em React (fase 7, onda 7.4): a tela de escrever, e só isso. Tela cheia, sem bordas. No meio, uma folha em
 // branco com uma pergunta aberta e o humor do dia em carinhas; à esquerda, o humor ao longo do tempo (gráfico) e o
 // histórico dos dias. Embaixo do texto, o resumo do Claude (quando o /diario já fechou o dia). É o porte de
-// front/assets/paginas/diario.js, com os mesmos endpoints (dados.ts), as mesmas rotas (`diario`, `diario/:data`) e o
+// paginas/diario.js, da casca antiga com os mesmos endpoints (dados.ts), as mesmas rotas (`diario`, `diario/:data`) e o
 // mesmo desenho (diario.css, copiado do antigo).
 import { useAvisos } from "@lifeos/ui";
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type MouseEvent as ME } from "react";

@@ -1,4 +1,4 @@
-// Texto que vem de fora (Claude, conectores, ponte): nada entra como HTML cru. As mesmas regras de front/assets/app.js.
+// Texto que vem de fora (Claude, conectores, ponte): nada entra como HTML cru.
 
 export const esc = (s: unknown = "") =>
   String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
@@ -16,6 +16,15 @@ export function htmlRestrito(txt = ""): string {
 }
 
 /** O Markdown das respostas do Claude, sanitizado: escapa tudo e só então aplica negrito, itálico, código, títulos e listas. */
+/** O mesmo aviso como texto puro (Web Notifications): `[título, resto]`. */
+export function textoDoAviso(txt = ""): [string, string] {
+  const partes = String(txt)
+    .split(/<br\s*\/?>/i)
+    .map((p) => desentidade(p.replace(/<[^>]*>/g, "")).trim())
+    .filter(Boolean);
+  return [partes[0] || "LifeOS", partes.slice(1).join(" ")];
+}
+
 export function mdSeguro(md = ""): string {
   const linhas = esc(String(md).replace(/\r/g, "")).split("\n");
   const inline = (s: string) =>

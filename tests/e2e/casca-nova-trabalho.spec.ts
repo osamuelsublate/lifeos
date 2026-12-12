@@ -1,15 +1,13 @@
 import { expect, test, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
-import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { subirPonte, type PonteDeTeste } from "./casca-ajuda.ts";
 
 /**
  * Onda 7.3: Entregas, Aprovações e a aba Claude (Visão geral, Skills, Rotinas, Atividade, Insights) em React, na casca
- * nova (`/nova/`), sem a compatibilidade: aprovar uma ação de teste (com o texto editado), abrir uma entrega, rodar uma
+ * nova, em React: aprovar uma ação de teste (com o texto editado), abrir uma entrega, rodar uma
  * rotina agora e cada rota abrindo sem erro no console. Ponte de teste com o motor simulado, porta 9650.
- * Com `LIFEOS_PRINTS=<pasta>`, guarda os prints da página nova e da antiga, lado a lado, para conferir.
  *
  *   npx playwright test --config tests/e2e/casca.config.ts casca-nova-trabalho
  */
@@ -35,7 +33,7 @@ function vigiarConsole(page: Page) {
   return erros;
 }
 async function abrir(page: Page, rota = "") {
-  await page.goto(`${ponte.url}/nova/?semtour#/${rota}`);
+  await page.goto(`${ponte.url}/?semtour#/${rota}`);
   await page.locator("#abas a").first().waitFor();
 }
 const contador = async (page: Page, area: string) => Number((await page.locator(`#abas a[data-area="${area}"] .contador`).textContent({ timeout: 500 }).catch(() => null)) || 0);
@@ -81,9 +79,6 @@ test("cada rota do trabalho do Claude abre em React, sem a compatibilidade e sem
   await abrir(page, "insights");
   await expect(page.locator("#ins-pulso")).toContainText("o Claude fez");
   await expect(page.locator("#ins-plano")).toBeVisible();
-  // a rota que não foi reescrita continua pela compatibilidade
-  await abrir(page, "memoria");
-  await expect(page.locator("iframe.compat-quadro")).toHaveCount(1);
   expect(erros).toEqual([]);
 });
 
@@ -201,20 +196,4 @@ test("rodar uma rotina agora pela tela nova", async ({ page }) => {
   await page.locator("#rot-pausar").click();
   await expect.poll(async () => (await ponte.api("GET", "/api/rotinas")).rotinas.find((r: any) => r.id === rotina).ligada).toBe(antes);
   expect(erros).toEqual([]);
-});
-
-test("prints da página nova e da antiga (para conferir)", async ({ page }) => {
-  const pasta = process.env.LIFEOS_PRINTS;
-  test.skip(!pasta, "sem LIFEOS_PRINTS");
-  mkdirSync(pasta!, { recursive: true });
-  for (const rota of ["entregas", "aprovacoes", "claude", "skills", "rotinas", "atividade", "insights"]) {
-    await abrir(page, rota);
-    await expect(page.locator("#topo-demo")).toBeVisible(); // a loja já veio da ponte
-    await page.waitForTimeout(1500);
-    await page.screenshot({ path: join(pasta!, `${rota}-nova.png`) });
-    await page.goto(`${ponte.url}/?semtour#/${rota}`);
-    await page.locator("#conteudo .pagina").first().waitFor();
-    await page.waitForTimeout(800);
-    await page.screenshot({ path: join(pasta!, `${rota}-antiga.png`) });
-  }
 });

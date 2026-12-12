@@ -37,7 +37,7 @@ export async function ponteDeTeste(op: OpcoesDaPonte) {
     pastaDoCofre: join(base, "cofre"),
     pastaDeDados: join(base, "dados"),
     pastaDeConfig: join(base, "config"),
-    pastaDoFront: resolve(AQUI, "../../front"),
+    pastaDaCasca: resolve(AQUI, "../../casca/dist"),
     motor: op.motor ?? "simulado",
     fuso: "America/Sao_Paulo",
   };

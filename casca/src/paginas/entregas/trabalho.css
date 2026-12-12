@@ -1,6 +1,6 @@
 /* As páginas do trabalho do Claude (Entregas, Aprovações e a aba Claude) na casca nova: as classes que o kit
-   (@lifeos/ui) não cobre, copiadas de front/assets/ds.css, paginas.css, paginas/entregas.css, hoje.css, memoria.css e
-   inicio.css (só as que estas páginas usam). Na onda 7.5, quando o front/ sair, esta passa a ser a fonte. */
+   (@lifeos/ui) não cobre, copiadas de ds.css, da casca antiga paginas.css, paginas/entregas.css, hoje.css, memoria.css e
+   inicio.css (só as que estas páginas usam). */
 
 /* ds.css */
 .lateral > section { padding: 16px 0; border-bottom: 1px solid var(--borda-sutil); }

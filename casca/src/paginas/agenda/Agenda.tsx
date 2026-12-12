@@ -1,5 +1,5 @@
 // A Agenda em React (fase 7, onda 7.4): tarefas, calendário, hábitos e foco numa tela só, na largura toda, com o
-// trilho de ícones à esquerda. É o porte de front/assets/paginas/agenda.js com os mesmos dados da ponte (modelo.ts),
+// trilho de ícones à esquerda. É o porte de paginas/agenda.js da casca antiga com os mesmos dados da ponte (modelo.ts),
 // as mesmas rotas (docs/03-agenda.md §2.1) e o mesmo desenho (agenda.css, copiado do antigo).
 import { useAvisos } from "@lifeos/ui";
 import { useEffect, useLayoutEffect, useRef, useSyncExternalStore, type ReactNode, type RefObject } from "react";
@@ -93,7 +93,7 @@ export function Agenda({ caminho, aoTitulo }: PropsDaArea) {
   const ctx = { rota: r, raiz };
   return (
     <div className={["agd", `v-${r.vista}`, S.lado ? "" : "sem-lado", folha ? "com-item" : "", S.gaveta ? "gav" : ""].filter(Boolean).join(" ")} id="agd" ref={raiz}>
-      <nav className="agd-trilho" id="agd-trilho" aria-label="Vistas da Agenda">
+      <nav className="agd-trilho" id="agd-trilho" data-tour="agd.trilho" aria-label="Vistas da Agenda">
         {B.map(([v, rota, ic, n, k]) => (
           <a key={v} className={r.vista === v ? "on" : undefined} href={"#/" + rota} title={n} aria-label={n}>
             <Ic n={ic} />

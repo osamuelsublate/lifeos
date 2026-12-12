@@ -1,5 +1,5 @@
 /* E-mail no molde do Gmail, em tela cheia: pastas à esquerda, a caixa (ou a leitura) no meio. O mesmo desenho de
-   front/assets/paginas/email.css; na casca nova a página ocupa a altura toda do #conteudo. */
+   paginas/email.css da casca antiga; na casca nova a página ocupa a altura toda do #conteudo. */
 .gm-app { display: grid; grid-template-columns: 248px minmax(0, 1fr); height: 100%; background: var(--bg-sutil); position: relative; }
 .gm-app .gira, .gm-janela .gira { animation: gira 1.1s linear infinite; }
 .gm-app.sem-lado { grid-template-columns: 0 minmax(0, 1fr); }

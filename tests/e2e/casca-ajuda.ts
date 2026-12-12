@@ -6,7 +6,28 @@ import { fileURLToPath } from "node:url";
 import type { Page } from "@playwright/test";
 import { semearAppsEmPlanejamento, type AppDeTeste } from "./apps-planejamento.ts";
 
-/** Ajuda dos testes de navegador da frente casca (portas 7850–7859): uma ponte isolada com o cofre de demonstração. */
+/** O que a casca deixa à mão dos testes (casca/src/main.tsx e onboarding/Onboarding.tsx). */
+interface RegiaoDoTour {
+  sel: string;
+  titulo: string;
+  tipo: string[];
+  voce: string;
+  claude: string;
+  como?: string;
+}
+interface TourDaTela {
+  nome: string;
+  resumo: string;
+  regioes: RegiaoDoTour[];
+}
+declare global {
+  interface Window {
+    lifeosTour?: { pagina: () => TourDaTela | null; casca: () => TourDaTela; roteiro: () => Array<{ id: string; grupo: string; nome: string; rota: string }> };
+    __lifeos?: { loja: any; chat: any };
+  }
+}
+
+/** Ajuda dos testes de navegador da frente casca (portas 8250–8259, fora da faixa interna dos containers, 7800–7899): uma ponte isolada com o cofre de demonstração. */
 
 const AQUI = fileURLToPath(new URL(".", import.meta.url));
 
@@ -109,11 +130,16 @@ export async function subirPonte(
   };
 }
 
-/** Abre o app sem as boas-vindas e espera a casca hidratar (as abas desenhadas). */
+/** Abre o app sem as boas-vindas e espera a casca hidratar (as abas desenhadas e a primeira leitura da ponte). */
 export async function abrir(page: Page, ponte: PonteDeTeste, rota = "") {
   await page.goto(`${ponte.url}/?semtour#/${rota}`);
+  await esperarCasca(page);
+}
+
+/** Depois de um `goto` ou de um `reload`: as abas desenhadas e a loja hidratada (`body[data-pronta]`). */
+export async function esperarCasca(page: Page) {
   await page.locator("#abas a").first().waitFor();
-  await page.waitForFunction(() => !!document.querySelector("#abas a") && document.body.dataset.area !== undefined);
+  await page.waitForFunction(() => !!document.querySelector("#abas a") && document.body.dataset.pronta === "1", undefined, { timeout: 30_000 });
 }
 
 /** O contador de uma aba (0 quando não há). */

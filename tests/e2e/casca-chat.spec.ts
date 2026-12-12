@@ -6,7 +6,7 @@ import { abrir, subirPonte, type PonteDeTeste } from "./casca-ajuda.ts";
 test.describe.configure({ mode: "serial" });
 let ponte: PonteDeTeste;
 test.beforeAll(async () => {
-  ponte = await subirPonte(7852);
+  ponte = await subirPonte(8253);
 });
 test.afterAll(async () => {
   await ponte?.fechar();

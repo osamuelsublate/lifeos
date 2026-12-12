@@ -1,6 +1,6 @@
 // O corpo de um e-mail: só texto, nunca HTML cru. Um trecho com cara de HTML é lido por um DOMParser (documento inerte:
 // não roda script, não busca imagem) e vira texto. As imagens (de fora ou não) não aparecem: a tela diz quantas foram
-// bloqueadas. (A mesma regra de front/assets/paginas/email.js.)
+// bloqueadas. (A mesma regra de paginas/email.js. da casca antiga)
 const TEM_HTML = /<\s*(?:[a-z][a-z0-9-]*|!--)[\s/>]/i;
 
 function paraTexto(html: string) {

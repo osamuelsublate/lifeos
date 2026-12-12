@@ -1,6 +1,6 @@
 # Agenda (calendário, tarefas, hábitos e foco)
 
-> Fonte: `assets/paginas/agenda.js` (a tela inteira: as quatro vistas, os gestos, as janelas, os menus e o tour), `assets/paginas/agenda.css` (o desenho e o comportamento em tablet e celular), `assets/dados/agenda.js` (o modelo: tarefas, hábitos, eventos, agendas, repetição, conflitos, propostas, foco) e `assets/dados/dominios.js` (as listas, que são os domínios do LifeOS, e a paleta de cores). A casca (`assets/app.js`) fornece o menu suspenso, a janela, o aviso (toast) e o chat flutuante.
+> Fonte: `casca/src/paginas/agenda/` (`Agenda.tsx` e as vistas `Calendario.tsx`, `Tarefas.tsx`, `Habitos.tsx`, `Foco.tsx`; `modelo.ts`, os dados da ponte; `agenda.css`). Os nomes `assets/…` mais abaixo são os da casca antiga, que a onda 7.5 tirou; o comportamento é o mesmo.
 
 ## 1. O que é e para que serve
 

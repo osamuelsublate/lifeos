@@ -12,7 +12,7 @@ import { relogioDe } from "./relogio.ts";
 import { amanhaAs8, horaDaLinha, rotuloDaVolta } from "./tempo.ts";
 
 /**
- * A caixa de e-mail da tela, na forma de `front/assets/dados/email.js` (o protótipo):
+ * A caixa de e-mail da tela, na forma de `dados/email.js` da casca antiga (o protótipo):
  * `{ id, de, end, assunto, trecho, grupo, hora, dia, lido, feito, arquivado, estrela, adiado, dominio, resumo, corpo,
  *    anexos, rascunho, curto, formal, semRascunho, decisoes, liga, exec }`.
  *

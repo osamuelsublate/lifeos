@@ -1,8 +1,8 @@
-// O microfone do chat: grava no navegador (WAV 16 kHz) com o gravador de front/assets/clientes/voz.js e transcreve na
-// ponte (`POST /api/voz/transcrever`, o Whisper local). O texto entra na barra para você revisar: nada é enviado
+// O microfone do chat: grava no navegador (WAV 16 kHz) com `gravador.ts` e transcreve na ponte (`POST /api/voz/transcrever`, o Whisper local). O texto entra na barra para você revisar: nada é enviado
 // sozinho. A situação do modelo de voz vem do estado e do SSE da própria casca (sem abrir outra conexão).
 import { loja } from "../loja.ts";
 import { ponte } from "../ponte.ts";
+import { gravador, permissaoDoMicrofone } from "./gravador.ts";
 
 export type EstadoDaVoz = "repouso" | "gravando" | "transcrevendo";
 interface Gravador {
@@ -26,18 +26,13 @@ export const voz = {
   bloqueado: false,
   avisou: false,
   g: null as Gravador | null,
-  mod: null as any,
   aoMudar: null as null | (() => void),
 };
 const mudar = () => voz.aoMudar?.();
 
-// o caminho é montado em tempo de execução: é um módulo da casca de hoje, servido pela ponte (fora do build da casca)
-const MODULO_DA_VOZ = ["", "assets", "clientes", "voz.js"].join("/");
-
 export async function ligarVoz(aoLimite: () => void) {
   try {
-    voz.mod = await import(/* @vite-ignore */ MODULO_DA_VOZ);
-    voz.g = voz.mod.gravador({ aoLimite });
+    voz.g = gravador({ aoLimite });
     ponte.em("muda", (m) => {
       if (m?.recurso === "voz" && m.dado) {
         voz.sit = m.dado;
@@ -45,7 +40,7 @@ export async function ligarVoz(aoLimite: () => void) {
       }
     });
     voz.sit = loja.estado?.voz || (await ponte.get("/api/voz").catch(() => null));
-    voz.bloqueado = (await voz.mod.permissaoDoMicrofone()) === "denied";
+    voz.bloqueado = (await permissaoDoMicrofone()) === "denied";
   } catch (e) {
     console.warn("[voz]", e);
   }

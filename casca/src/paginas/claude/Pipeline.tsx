@@ -1,4 +1,4 @@
-// O pipeline de uma execução (ou dos passos de uma skill): o grafo 3D de front/assets/tres.js, quando o navegador
+// O pipeline de uma execução (ou dos passos de uma skill): o grafo 3D de tres.js, da casca antiga quando o navegador
 // consegue (o three.js vem de fora), ou a lista das etapas. As duas vistas trocam no "3D | Lista" do cabeçalho.
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Ic, St } from "../entregas/comum.tsx";
@@ -37,7 +37,7 @@ function altura(etapas: EtapaDoPipeline[]) {
   return 150 + Math.max(1, ...Object.values(porNivel)) * 60;
 }
 
-export function Pipeline({ etapas, titulo, legenda, aoClicar, vazio, idCena, idLista, idModo, tour }: { etapas: EtapaDoPipeline[]; titulo: string; legenda?: ReactNode; aoClicar: (id: string) => void; vazio: ReactNode; idCena: string; idLista: string; idModo: string; tour: string }) {
+export function Pipeline({ etapas, titulo, legenda, idLegenda, aoClicar, vazio, idCena, idLista, idModo, tour }: { etapas: EtapaDoPipeline[]; titulo: string; legenda?: ReactNode; idLegenda?: string; aoClicar: (id: string) => void; vazio: ReactNode; idCena: string; idLista: string; idModo: string; tour: string }) {
   const [modo, setModo] = useState<"3d" | "lista">(() => (innerWidth < 640 ? "lista" : "3d"));
   const [sem3d, setSem3d] = useState(false);
   const cena = useRef<HTMLDivElement>(null);
@@ -68,7 +68,7 @@ export function Pipeline({ etapas, titulo, legenda, aoClicar, vazio, idCena, idL
       <div className="caixa-cab sk-cab">
         <Ic n="fluxo" />
         {titulo}{" "}
-        <span className="suave p" style={{ fontWeight: 400 }}>
+        <span className="suave p" style={{ fontWeight: 400 }} id={idLegenda}>
           {legenda}
         </span>
         <div className="seg direita" id={idModo} hidden={sem3d}>

@@ -1,4 +1,4 @@
-// Os ícones de linha da Agenda (viewBox 24), copiados de front/assets/icons.js. Os desenhos são constantes do código.
+// Os ícones de linha da Agenda (viewBox 24), copiados de icons.js. da casca antiga Os desenhos são constantes do código.
 export const DESENHOS_DA_AGENDA: Record<string, string> = {
   "okc": "<circle cx=\"12\" cy=\"12\" r=\"9\"/><path d=\"m8 12.5 2.8 2.8L16.2 9.5\"/>",
   "xc": "<circle cx=\"12\" cy=\"12\" r=\"9\"/><path d=\"m9 9 6 6M15 9l-6 6\"/>",

@@ -9,7 +9,7 @@ import { invalido, naoAchou } from "../nucleo/erros.ts";
  * A galeria dos artefatos lida do cofre (docs/07-memoria.md §4.22, `cofre-modelo/artefatos/CLAUDE.md`):
  * `artefatos/<slug>/artefato.md` (a nota companheira) e as versões `vN.html`. Nada aqui escreve.
  *
- * A forma devolvida é a que `front/assets/dados/artefatos.js` do protótipo já usa (`id`, `titulo`, `tipo`, `modo`,
+ * A forma devolvida é a que `dados/artefatos.js` da casca antiga do protótipo já usa (`id`, `titulo`, `tipo`, `modo`,
  * `versoes[{ n, quando, autor: 'c'|'v', nota }]`, `fontes`, `compartilhado`…), para a página mudar o mínimo.
  */
 

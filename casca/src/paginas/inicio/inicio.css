@@ -1,5 +1,5 @@
-/* O Início (onda 7.2): copiado de front/assets/paginas/inicio.css, mais o que ele usa de ds.css e paginas.css e o kit
-   ainda não tem (a barra, o heatmap, as listas curtas, as entregas, a cena 3D). Fica aqui até a 7.5 tirar o front/. */
+/* O Início (onda 7.2): copiado de paginas/inicio.css da casca antiga, mais o que ele usa de ds.css e paginas.css e o kit
+   ainda não tem (a barra, o heatmap, as listas curtas, as entregas, a cena 3D). */
 .heat { display: grid; grid-auto-flow: column; grid-template-rows: repeat(7, 12px); gap: 4px; justify-content: space-between; overflow-x: auto; }
 .heat i { width: 12px; height: 12px; border-radius: 2px; background: var(--heat0); outline: 1px solid rgba(128,128,128,.08); outline-offset: -1px; }
 .heat i[data-n="1"] { background: var(--heat1); } .heat i[data-n="2"] { background: var(--heat2); } .heat i[data-n="3"] { background: var(--heat3); } .heat i[data-n="4"] { background: var(--heat4); }

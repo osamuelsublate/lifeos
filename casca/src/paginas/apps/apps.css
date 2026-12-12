@@ -1,5 +1,5 @@
-/* Apps (onda 7.2): copiado de front/assets/paginas/apps.css (sem a parte do E-mail e a da entrevista antiga), mais a chave
-   (cfg-chave), o markdown do plano (mem-md) e o pot de memoria.css e ds.css. Fica aqui até a 7.5 tirar o front/. */
+/* Apps (onda 7.2): copiado de paginas/apps.css da casca antiga (sem a parte do E-mail e a da entrevista antiga), mais a chave
+   (cfg-chave), o markdown do plano (mem-md) e o pot de memoria.css e ds.css. */
 /* ------------------------------------------------------------------ comum */
 .apps-nav { margin-bottom: 20px; }
 @media (max-width: 640px) { .some-640 { display: none; } }

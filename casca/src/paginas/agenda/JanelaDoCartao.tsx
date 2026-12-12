@@ -420,7 +420,7 @@ export function JanelaDoCartao({
             <Ic n="link" />
             <input className="entrada" id="agd-jc-link" placeholder="Adicionar link (videochamada, documento)" autoComplete="off" value={link} onChange={(e) => setLink(e.target.value)} />
             {linkOk ? (
-              <a className="btn p" href={link.trim()} target="_blank" rel="noopener noreferrer">
+              <a className="btn p" id="agd-jc-abrir" href={link.trim()} target="_blank" rel="noopener noreferrer">
                 <Ic n="external" />
                 Abrir
               </a>

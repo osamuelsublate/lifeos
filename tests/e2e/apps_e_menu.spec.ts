@@ -48,7 +48,7 @@ test("apps_e_menu", async ({ browser: b }) => {
     'o "?" abre a ajuda com as três peças',
     ajuda !== null && ["Uma tela", "Uma API e um banco só dele", "Um container", "/spec-plan"].every((x) => ajuda.includes(x)),
   );
-  await pg.click(".janela [data-fechar] >> nth=1");
+  await pg.keyboard.press("Escape"); // a janela do kit fecha no Esc (e no Entendi)
   await pg.waitForTimeout(200);
   await pg.click('#ap-vista [data-v="lista"]');
   await pg.waitForTimeout(200);

@@ -1,5 +1,5 @@
 /* Agenda: tela inteira, no molde dos apps de tarefas. Trilho de ícones · listas · lista/calendário · detalhe.
-   Copiado de front/assets/paginas/agenda.css (a página antiga) para a casca nova: a página ocupa o #conteudo inteiro
+   Copiado de paginas/agenda.css da casca antiga (a página antiga) para a casca nova: a página ocupa o #conteudo inteiro
    (height: 100%) e as janelas são as do kit (`.janela` com `.agd-jc` dentro). */
 .agd { --trilho: 52px; --lado: 248px; --det: 400px; display: grid; grid-template-columns: var(--trilho) var(--lado) minmax(0, 1fr) var(--det); height: 100%; min-height: 460px; background: var(--bg); overflow: hidden; }
 .agd.sem-lado { --lado: 0px; }

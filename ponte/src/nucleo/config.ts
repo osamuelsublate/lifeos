@@ -22,8 +22,8 @@ export interface Config {
   pastaDeDados: string;
   /** Token e segredos. Fora do cofre, permissão 600. */
   pastaDeConfig: string;
-  /** A pasta do front servida pela ponte. */
-  pastaDoFront: string;
+  /** A tela servida pela ponte em `/`: o build da casca em React (`casca/dist`). `LIFEOS_CASCA` troca (testes). */
+  pastaDaCasca: string;
   /** Onde moram as pastas dos apps plugin (`<pastaDosApps>/<slug>/`). Fora do cofre. `LIFEOS_APPS_PASTA`, padrão `~/lifeos-apps`. */
   pastaDosApps: string;
   /**
@@ -115,7 +115,7 @@ export function lerConfig(env: NodeJS.ProcessEnv = process.env): Config {
     origemDoCofre: env.LIFEOS_COFRE ? "variavel" : doArquivo ? "arquivo" : "padrao",
     pastaDeDados: expandir(env.LIFEOS_DADOS ?? "~/.local/share/lifeos"),
     pastaDeConfig,
-    pastaDoFront: expandir(env.LIFEOS_FRONT ?? join(raizDoRepo, "front")),
+    pastaDaCasca: expandir(env.LIFEOS_CASCA ?? join(raizDoRepo, "casca", "dist")),
     pastaDosApps: expandir(env.LIFEOS_APPS_PASTA ?? "~/lifeos-apps"),
     faixaDosContainers: faixa(env.LIFEOS_APPS_PORTAS_INTERNAS, [7800, 7899], "LIFEOS_APPS_PORTAS_INTERNAS"),
     prefixoDosProjetos: prefixo(env.LIFEOS_APPS_PREFIXO),

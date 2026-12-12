@@ -24,15 +24,15 @@ test("tours", async ({ browser: b }) => {
   const t = new Teste("tours");
   const j = (x: unknown) => JSON.stringify(x);
   let pg = await pagina(b, t);
-  const roteiro = await pg.evaluate<Array<{ id: string; rota: string }>>("import('./assets/onboarding.js').then(m => m.roteiro())");
-  const casca = await pg.evaluate<string[]>("import('./assets/onboarding.js').then(m => m.tourDaCasca().regioes.map(r => r.sel))");
+  const roteiro = await pg.evaluate<Array<{ id: string; rota: string }>>("window.lifeosTour.roteiro()");
+  const casca = await pg.evaluate<string[]>("window.lifeosTour.casca().regioes.map(r => r.sel)");
   t.checa(`o roteiro tem ${roteiro.length} telas e a casca ${casca.length} regiões`, roteiro.length >= 40 && casca.length >= 10);
   let total = 0;
   let foraTotal = 0;
   const semTour: string[] = [];
   for (const cap of roteiro) {
     await ir(pg, cap.rota, 1300);
-    const sels = await pg.evaluate<string[]>("import('./assets/onboarding.js').then(m => (m.tourDaPagina()?.regioes || []).map(r => r.sel))");
+    const sels = await pg.evaluate<string[]>("(window.lifeosTour.pagina()?.regioes || []).map(r => r.sel)");
     if (cap.id !== "casca" && !sels.length) semTour.push(cap.id);
     const mortas = await chamar<string[]>(pg, MORTAS, sels);
     const r1 = await chamar<Cobertura>(pg, COBERTURA, [[...sels, ...casca], "#conteudo"]);

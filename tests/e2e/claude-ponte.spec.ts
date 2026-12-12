@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { abrir, subirPonte, type PonteDeTeste } from "./casca-ajuda.ts";
+import { abrir, esperarCasca, subirPonte, type PonteDeTeste } from "./casca-ajuda.ts";
 
 /**
  * A seção Claude ligada à ponte (frente claude, portas 7910–7919): a skill editada à mão fica no cofre, a ponte recusa
@@ -32,7 +32,7 @@ test("editar o SKILL.md na tela: grava no cofre e continua lá depois de recarre
   // está no arquivo (a ponte lê de novo do cofre)
   expect((await ponte.api("GET", "/api/skills/treino")).texto).toContain("Aquecer 10 minutos antes de tudo.");
   await page.reload();
-  await page.locator("#abas a").first().waitFor();
+  await esperarCasca(page);
   await expect(page.locator("#sk-md")).toContainText("Aquecer 10 minutos antes de tudo.");
 });
 
@@ -64,7 +64,7 @@ test("mudar o horário de uma rotina: o arquivo muda, e depois de recarregar a p
   expect(r.cron).toBe("30 6 * * *");
   expect(r.definicao).toContain("06:30");
   await page.reload();
-  await page.locator("#abas a").first().waitFor();
+  await esperarCasca(page);
   await expect(page.locator("#rot-proxima")).toContainText("06:30");
   await expect(page.locator("#rot-yml")).toContainText("06:30");
   // e "só quando você pedir" (manual) também é horário
@@ -113,11 +113,12 @@ test("cancelar uma execução parada e rodar de novo, com a mesma origem", async
   await expect.poll(async () => (await ponte.api("GET", `/api/execucoes/${id}`)).estado).toBe("cancelado");
   expect(await toasts(page)).toContain("Execução cancelada");
   await page.reload();
-  await page.locator("#abas a").first().waitFor();
+  await esperarCasca(page);
   await expect(page.locator("#ex-st")).toContainText("Cancelada");
   // rodar de novo: execução nova, de rotina de novo
   await page.click('[data-a="reexecutar"]');
-  await expect.poll(() => page.evaluate(() => location.hash)).toMatch(/^#\/atividade\/\d+$/);
+  // a ponte devolve a execução nova e só então a página navega para ela
+  await expect.poll(() => page.evaluate(() => location.hash)).toMatch(new RegExp(`^#/atividade/(?!${id}$)\\d+$`));
   const nova = (await page.evaluate(() => location.hash)).split("/").pop()!;
   expect(nova).not.toBe(id);
   expect((await ponte.api("GET", `/api/execucoes/${nova}`)).origem).toBe("rotina");

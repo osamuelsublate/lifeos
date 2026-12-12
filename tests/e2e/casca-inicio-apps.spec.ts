@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { subirPonte, type PonteDeTeste } from "./casca-ajuda.ts";
 
 /**
- * O Início e Apps em React (onda 7.2), na casca nova em `/nova/`: o Início com os widgets (e a janela "Widgets do
+ * O Início e Apps em React (onda 7.2), na casca: o Início com os widgets (e a janela "Widgets do
  * Início"), Apps com a lista, o app plugin aberto (iframe pelo portão, Ligar / Desligar, os Logs) e o cartão do app
  * no Início (o iframe ligado, o aviso desligado). Ponte de teste na 9690 (o portão dos apps na 10690), motor simulado,
  * cofre de demonstração e um Docker falso (`LIFEOS_DOCKER`): o `compose up` roda o servidor do app de exemplo com o
@@ -16,7 +16,7 @@ import { subirPonte, type PonteDeTeste } from "./casca-ajuda.ts";
  *
  *   npx playwright test -c e2e/casca.config.ts casca-inicio-apps
  *
- * Com `LIFEOS_PRINTS=<pasta>`, guarda os prints da antiga e da nova lado a lado (para conferir a cara).
+ * Com `LIFEOS_PRINTS=<pasta>`, guarda os prints das telas (para conferir a cara).
  */
 
 const AQUI = fileURLToPath(new URL(".", import.meta.url));
@@ -117,7 +117,7 @@ function vigiarConsole(page: Page) {
   return erros;
 }
 async function abrir(page: Page, rota = "") {
-  await page.goto(`${ponte.url}/nova/?semtour#/${rota}`);
+  await page.goto(`${ponte.url}/?semtour#/${rota}`);
   await page.locator("#abas a").first().waitFor();
 }
 async function print(page: Page, nome: string) {
@@ -155,13 +155,6 @@ test("o Início abre com os widgets, sem a compatibilidade, e a janela Widgets p
   await page.locator(".menu a", { hasText: "Abrir Rotinas" }).click();
   await expect(page).toHaveURL(/#\/rotinas$/);
 
-  if (PRINTS) {
-    const antiga = await browser.newPage({ viewport: { width: 1440, height: 900 } });
-    await antiga.goto(`${ponte.url}/?semtour#/`);
-    await antiga.locator("#wgrade .wd").first().waitFor();
-    await print(antiga, "inicio-antiga");
-    await antiga.close();
-  }
   expect(erros).toEqual([]);
 });
 
@@ -226,16 +219,6 @@ test("Apps: a lista, instalar o exemplo, abrir o app plugin, Desligar, Ligar e o
   await expect(page.locator(".janela", { hasText: "Internet de Exemplo" })).toContainText("api/publica");
   await page.keyboard.press("Escape");
 
-  if (PRINTS) {
-    const antiga = await browser.newPage({ viewport: { width: 1440, height: 900 } });
-    await antiga.goto(`${ponte.url}/?semtour#/apps`);
-    await antiga.locator(".apps-lista").waitFor();
-    await print(antiga, "apps-antiga");
-    await antiga.goto(`${ponte.url}/?semtour#/apps/exemplo`);
-    await antiga.locator("iframe.pj-tela").waitFor();
-    await print(antiga, "app-plugin-antiga");
-    await antiga.close();
-  }
   expect(erros).toEqual([]);
 });
 
@@ -258,12 +241,7 @@ test("o cartão do app plugin no Início: o iframe ligado com o tema e o aviso d
   expect(erros).toEqual([]);
 });
 
-test("um app que não é plugin abre pela compatibilidade; um endereço sem app diz que ele não existe", async ({ page }) => {
+test("um endereço sem app diz que ele não existe", async ({ page }) => {
   await abrir(page, "apps/nao-existe-mesmo");
   await expect(page.locator("text=Esse app não existe")).toBeVisible();
-  const lista = (await ponte.api("GET", "/api/apps")).apps as Array<{ slug: string; tipo?: string }>;
-  const deNotas = lista.find((a) => a.tipo !== "plugin");
-  test.skip(!deNotas, "o cofre de demonstração não tem app de notas");
-  await abrir(page, `apps/${deNotas!.slug}`);
-  await expect(page.locator("iframe.compat-quadro")).toHaveCount(1);
 });

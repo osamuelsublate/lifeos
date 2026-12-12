@@ -12,7 +12,7 @@ import { subirPonteDoEmail, type PonteDoEmail } from "./email-ajuda.ts";
 let ponte: PonteDoEmail;
 let hoje: string;
 test.beforeAll(async () => {
-  ponte = await subirPonteDoEmail(7897, { agenda: true });
+  ponte = await subirPonteDoEmail(8267, { agenda: true });
   const agora = (await ponte.api("GET", "/api/estado")).agora as number;
   hoje = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(agora));
   const pasta = join(ponte.cofre, "agenda", "espelho");

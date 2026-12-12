@@ -1,5 +1,5 @@
 // A loja da casca nova: o estado que o topo, as abas, o sino e o chat leem, hidratado por `GET /api/estado` e mantido
-// fresco pelo SSE global. É a parte central de front/assets/loja.js (execuções, entregas, aprovações, notificações,
+// fresco pelo SSE global. É a parte central de loja.js da casca antiga (execuções, entregas, aprovações, notificações,
 // skills, config e preferências) mais o mínimo das áreas para os contadores das abas (tarefas, e-mail e a caixa de
 // entrada). As páginas antigas, abertas pela compatibilidade, continuam com a loja delas.
 import { ponte } from "./ponte.ts";
@@ -185,7 +185,8 @@ function aplicarMuda(m: any) {
       upsertOuTira(emails, op, id, dado);
       break;
     case "config":
-      if (dado && typeof dado === "object" && loja.estado) loja.estado.config = { ...(loja.estado.config || {}), ...dado };
+      // o evento traz uma seção (`id`: modelos, servidor, permissões…) com o valor novo dela
+      if (dado && typeof dado === "object" && loja.estado) loja.estado.config = { ...(loja.estado.config || {}), ...(typeof id === "string" && id ? { [id]: dado } : dado) };
       break;
     case "preferencias":
       if (dado && loja.estado) loja.estado.preferencias = dado;
@@ -223,6 +224,8 @@ export const loja = {
   },
   exec: (id: string) => execucoes.get(String(id)),
   entrega: (id: string) => entregas.get(String(id)),
+  /** Dispara um evento da loja (`entrega`, `notif`…) como se viesse do SSE: os testes de tela usam. */
+  avisar,
   /** A data de hoje (`AAAA-MM-DD`) no fuso e no relógio da ponte. */
   hoje(): string {
     const desvio = typeof loja.estado?.agora === "number" ? loja.estado.agora - inicioDoEstado : 0;

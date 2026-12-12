@@ -1,6 +1,6 @@
 # Navegação e chat: a casca do LifeOS
 
-> Código: `index.html`, `assets/app.js`, `assets/onboarding.js`, `assets/ds.css`. Tudo o que está aqui aparece em **todas** as telas.
+> Código: `casca/src/Casca.tsx` (topo, abas, trilha, menus, atalhos, fora do ar), `casca/src/chat/` (o chat), `casca/src/Captura.tsx`, `casca/src/onboarding/`, `casca/src/casca.css`. Tudo o que está aqui aparece em **todas** as telas. (Os nomes de arquivo mais abaixo, `assets/…`, são os da casca antiga, sem build, que a onda 7.5 tirou; o comportamento é o mesmo.)
 
 ## 1. O que é e para que serve
 

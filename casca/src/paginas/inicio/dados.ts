@@ -1,4 +1,4 @@
-// O que os widgets do Início leem da ponte (a mesma lógica de front/assets/clientes/inicio.js, em TypeScript).
+// O que os widgets do Início leem da ponte (a mesma lógica de clientes/inicio.js, da casca antiga em TypeScript).
 //
 // Os widgets não registram os recursos das outras áreas: leem as fatias de `GET /api/estado` (`loja.estado`) e as
 // mantêm frescas pelo SSE `muda`, num cache só deles. O que é pesado vem sob demanda: a galáxia (`GET /api/galaxia`),

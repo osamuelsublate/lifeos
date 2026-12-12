@@ -1,6 +1,6 @@
 # Configurações
 
-> Fonte: `assets/paginas/config.js` (a tela inteira: o menu, as nove seções, as janelas, os eventos e o tour), os estilos `cfg-` de `assets/paginas/memoria.css`, e de `assets/app.js` o menu do perfil, o tema (`definirTema`) e a conta do uso do plano (`LIMITE`, `usd`).
+> Fonte: `casca/src/paginas/config/` (`Configuracoes.tsx`, o menu e as nove seções; `Guia.tsx`, o Guia de estilo; `dados.ts`; `config.css`) e, de `casca/src/Casca.tsx`, o menu do perfil e o tema. Os nomes `assets/…` mais abaixo são os da casca antiga, que a onda 7.5 tirou; o comportamento é o mesmo.
 >
 > Os conectores, contas, regras, exceções e números que aparecem nas telas são **dados de exemplo**. Este documento descreve só o comportamento.
 
@@ -488,7 +488,7 @@ O menu "Conectores disponíveis", a janela "Nova regra de roteamento" e as janel
 
 ## 17. Com a ponte (o produto)
 
-Tudo acima descreve o protótipo, em que a ponte é simulada (o aviso do §11.1). Com a ponte de verdade (o `index.html` servido por ela), a tela é `front/assets/paginas/config-real.js`: as mesmas nove seções e o mesmo desenho, agora lendo e gravando de verdade (`front/assets/clientes/config.js`; as rotas em `ponte/src/api/config.ts`, `integracoes.ts` e `notificacoes.ts`). Cada seção lê `GET /api/config/<seção>` (ou `GET /api/conectores`, `GET /api/servidor`) e grava com `PUT`, otimista: a tela muda na hora e, se a ponte recusar, volta ao que era e mostra o motivo no aviso.
+Tudo acima descreve o protótipo, em que a ponte é simulada (o aviso do §11.1). Com a ponte de verdade (o `index.html` servido por ela), a tela é `casca/src/paginas/config/Configuracoes.tsx`: as mesmas nove seções e o mesmo desenho, agora lendo e gravando de verdade (`casca/src/paginas/config/dados.ts`; as rotas em `ponte/src/api/config.ts`, `integracoes.ts` e `notificacoes.ts`). Cada seção lê `GET /api/config/<seção>` (ou `GET /api/conectores`, `GET /api/servidor`) e grava com `PUT`, otimista: a tela muda na hora e, se a ponte recusar, volta ao que era e mostra o motivo no aviso.
 
 | O quê | Como |
 | --- | --- |

@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { abrir, subirPonte, type PonteDeTeste } from "./casca-ajuda.ts";
 
 /**
- * A Agenda ligada à ponte (frente agenda, portas 7870–7879): o que você muda grava no cofre e continua depois de
+ * A Agenda ligada à ponte (frente agenda, porta 8260): o que você muda grava no cofre e continua depois de
  * recarregar; o evento do Google sem conector volta com o aviso; a série pergunta o alcance; e o conflito se resolve
  * pelo chat. A ponte é a de verdade, com o cofre de demonstração gerado hoje (a data real).
  */
@@ -13,7 +13,7 @@ test.describe.configure({ mode: "serial" });
 let ponte: PonteDeTeste;
 let hoje: string;
 test.beforeAll(async () => {
-  ponte = await subirPonte(7873);
+  ponte = await subirPonte(8260);
   hoje = (await ponte.api("GET", "/api/estado")).agora;
   hoje = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(hoje as unknown as number));
 });
@@ -159,13 +159,14 @@ test("mudar uma série pergunta o alcance: só este, este e os seguintes, todos"
   await expect(ocorrencias).toHaveCount(7);
 
   // só este: a terça muda de nome e sai da série
-  const col = (k: number) => `[data-drop-hora="${k}"]`; // a coluna do dia k da semana (0 = segunda)
+  // a coluna do dia k da semana (0 = segunda): o `data-drop-hora` da casca é o dia em dias desde 1970 (UTC)
+  const col = (k: number) => `[data-drop-hora="${Math.round(Date.parse(`${somar(seg, k)}T00:00:00Z`) / 864e5)}"]`;
   const ter = page.locator(`.agd-sem-col${col(1)} [data-bloco="${s.id}"]`);
   await ter.click();
   await expect(page.locator("#agd-jc-dia")).toHaveValue(somar(seg, 1));
   await page.fill("#agd-jc-nome", "Corrida leve");
   await page.click("#agd-jc-ok");
-  await expect(page.locator(".agd-janela-escopo")).toBeVisible();
+  await expect(page.locator(".janela:has(.agd-escopo)")).toBeVisible();
   await page.click('[data-escopo="este"]');
   await expect.poll(async () => (await evento(s.id)).excecoes).toEqual([somar(seg, 1)]);
   const soltos = (await eventos(seg, somar(seg, 6))).filter((e) => e.titulo === "Corrida leve");
@@ -197,22 +198,26 @@ test("mudar uma série pergunta o alcance: só este, este e os seguintes, todos"
   await expect(page.locator(`[data-bloco="${nova.id}"]`).first()).toContainText("08:00–09:00");
 });
 
-test("um conflito se resolve pelo chat: Aplicar muda o evento e o conflito some", async ({ page }) => {
+test("um conflito se resolve pela sugestão: Aplicar muda o evento e o conflito some; o chat recebe o pedido", async ({ page }) => {
   // o cofre de demonstração traz o conflito c1 hoje: Workshop de produto (14:00–15:30) × Ligar para a Imobiliária Lar (15:00)
   const c = (await ponte.api("GET", "/api/conflitos")).find((x: { id: string }) => x.id === "c1");
   expect(c?.data).toBe(hoje);
   await abrir(page, ponte, "agenda/semana");
   const lado = page.locator("#agd-lado");
-  const botao = lado.locator('[data-conf="c1"]');
-  await expect(botao).toBeVisible();
+  await expect(lado.locator('[data-conf="c1"]')).toBeVisible();
   await expect(lado).toContainText("Passar “Ligar para a Imobiliária Lar” para 16:00–16:30");
-  await botao.click();
-  await expect(page.locator("#chat")).toContainText("Resolver o conflito de hoje");
-  await page.locator("#chat button", { hasText: "Aplicar" }).click();
-  await expect(page.locator("#chat")).toContainText("agora vai das 16:00 às 16:30");
+  // "Resolver com o Claude" escreve o pedido no chat (quem envia é você)
+  await lado.locator('[data-conf="c1"]').click();
+  await expect(page.locator("#chat-in")).toHaveValue(/Resolver o conflito de hoje/);
+  await page.locator("#chat-in").fill("");
+  // Aplicar grava o horário da sugestão direto (tipo A), sem passar por Aprovações (foi você quem acionou)
+  const pendentes = async () => ((await ponte.api("GET", "/api/aprovacoes?estado=pendente")) as unknown[]).length;
+  const antes = await pendentes();
+  await lado.locator('[data-conf-aplicar="c1"]').click();
+  await expect(page.locator(".toast", { hasText: "agora vai das 16:00 às 16:30" })).toBeVisible();
   await expect.poll(async () => (await evento("e-imobiliaria")).ini).toBe(16);
   await expect.poll(async () => (await ponte.api("GET", "/api/conflitos")).some((x: { id: string }) => x.id === "c1")).toBe(false);
-  await expect(lado).toContainText("Resolvido pelo chat");
+  expect(await pendentes()).toBe(antes);
   await page.reload();
   await page.locator("#agd-lado").waitFor();
   await expect(page.locator('[data-conf="c1"]')).toHaveCount(0);

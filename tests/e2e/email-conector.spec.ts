@@ -4,7 +4,7 @@ import { expect, test } from "@playwright/test";
 import { abrir, linha, naPonte, subirPonteDoEmail } from "./email-ajuda.ts";
 
 test("sem conector, a faixa aparece e a caixa de demonstração continua usável", async ({ page }) => {
-  const ponte = await subirPonteDoEmail(7894);
+  const ponte = await subirPonteDoEmail(8264);
   try {
     await abrir(page, ponte);
     const faixa = page.locator(".gm-faixa");
@@ -22,7 +22,7 @@ test("sem conector, a faixa aparece e a caixa de demonstração continua usável
 });
 
 test("com o Gmail: pendente até a fila confirmar; a falha desfaz com o aviso", async ({ page }) => {
-  const ponte = await subirPonteDoEmail(7895, { gmail: true });
+  const ponte = await subirPonteDoEmail(8265, { gmail: true });
   try {
     ponte.controlar({ atraso: 2500 });
     await abrir(page, ponte);

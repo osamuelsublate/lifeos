@@ -1,6 +1,6 @@
 import { invalido } from "../nucleo/erros.ts";
 
-/** O formato único que a ponte aceita: o front já grava assim (ver `front/assets/clientes/voz-wav.js`). */
+/** O formato único que a ponte aceita: o front já grava assim (ver `casca/src/chat/voz-wav.ts`). */
 export const TAXA = 16000;
 export const CANAIS = 1;
 export const BITS = 16;

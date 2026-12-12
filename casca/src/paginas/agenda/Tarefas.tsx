@@ -257,10 +257,10 @@ export function Tarefas({ rota, raiz }: PropsDaVista) {
   };
   const lado = (
     <aside className="agd-lado" id="agd-lado" aria-label="Listas" {...dnd}>
-      <nav className="agd-li-g">
+      <nav className="agd-li-g" data-tour="agd.inteligentes">
         {INTELIGENTES.map(([id, n, ic]) => it(id, n, id === "hoje" ? <span className="agd-dia-ic">{partes(H).dia}</span> : <Ic n={ic} />, abertasDa(id).length))}
       </nav>
-      <div className="agd-li-sec">
+      <div className="agd-li-sec" data-tour="agd.listas-dom">
         <div className="agd-li-t">
           <span>Listas</span>
           <button className="btn-ic nu agd-li-mais" id="agd-nova-lista" title="Nova lista" onClick={() => setJanelaLista({ lista: null })}>
@@ -287,14 +287,14 @@ export function Tarefas({ rota, raiz }: PropsDaVista) {
           ),
         )}
       </div>
-      <div className="agd-li-sec">
+      <div className="agd-li-sec" data-tour="agd.tags">
         <div className="agd-li-t">
           <span>Tags</span>
         </div>
         {todasTags().slice(0, 9).map(([g, n]) => it("tag-" + g, "#" + g, <Ic n="tag" />, n))}
         {todasTags().length ? null : <p className="agd-vazio-p">Nenhuma tag.</p>}
       </div>
-      <div className="agd-li-sec">{it("feitas", "Concluídas", <Ic n="okc" />, 0)}</div>
+      <div className="agd-li-sec" data-tour="agd.feitas">{it("feitas", "Concluídas", <Ic n="okc" />, 0)}</div>
     </aside>
   );
 
@@ -365,6 +365,7 @@ export function Tarefas({ rota, raiz }: PropsDaVista) {
         draggable
         data-arrasta={t.id}
         data-t={t.id}
+        data-tour="agd.linha"
         onClick={(e) => {
           if ((e.target as HTMLElement).closest("a, input, button")) return;
           ir("agenda/item/" + t.id);
@@ -433,10 +434,11 @@ export function Tarefas({ rota, raiz }: PropsDaVista) {
   };
   const centro = (
     <section className="agd-centro" id="agd-centro" {...dnd}>
-      <header className="agd-cab" id="agd-cab">
+      <header className="agd-cab" id="agd-cab" data-tour="agd.titulo">
         <button
           className="btn-ic nu agd-alt-lado"
           id="agd-alt-lado"
+          data-tour="agd.alt-lado"
           title="Mostrar ou esconder as listas"
           onClick={() => {
             if (matchMedia("(max-width: 760px)").matches) S.gaveta = !S.gaveta;
@@ -453,13 +455,13 @@ export function Tarefas({ rota, raiz }: PropsDaVista) {
         <span className="agd-cab-n">{n}</span>
         <span className="agd-cab-sub suave">{S.lista === "hoje" ? dataCheia(H) : S.lista === "entrada" ? "tarefas sem lista" : ""}</span>
         <div className="agd-cab-a">
-          <button className="btn-ic nu" id="agd-agrupar" title="Agrupar e mostrar" onClick={(e) => menuAgrupar(e.currentTarget)}>
+          <button className="btn-ic nu" id="agd-agrupar" data-tour="agd.agrupar" title="Agrupar e mostrar" onClick={(e) => menuAgrupar(e.currentTarget)}>
             <Ic n="dots" />
           </button>
         </div>
       </header>
       {S.lista === "feitas" ? null : (
-        <form className={rapida.trim() ? "agd-rapida tem" : "agd-rapida"} id="agd-rapida" autoComplete="off" onSubmit={enviarRapida}>
+        <form className={rapida.trim() ? "agd-rapida tem" : "agd-rapida"} id="agd-rapida" data-tour="agd.rapida" autoComplete="off" onSubmit={enviarRapida}>
           <Ic n="plus" />
           <input id="agd-rap" placeholder={`Adicionar tarefa em ${ctx} · Enter para salvar`} aria-label="Adicionar tarefa" value={rapida} onChange={(e) => setRapida(e.target.value)} />
           <span className="agd-rap-dica" title="Escreva no texto: hoje, amanhã, sexta, 9h, 15:30, !alta, #tag, ~lista">
@@ -477,7 +479,7 @@ export function Tarefas({ rota, raiz }: PropsDaVista) {
           </div>
         </form>
       )}
-      <div className="agd-rolo" id="agd-grupos" ref={rolo} onScroll={(e) => (S.rolLista = e.currentTarget.scrollTop)}>
+      <div className="agd-rolo" id="agd-grupos" data-tour="agd.grupos" ref={rolo} onScroll={(e) => (S.rolLista = e.currentTarget.scrollTop)}>
         {gs.length ? (
           gs.map(([k, nn, l]) => {
             const fechado = S.fechados.has(S.lista + ":" + k) || (k === "feitas" && S.lista !== "feitas" && !S.verFeitas && !S.fechados.has(S.lista + ":feitas-aberto"));
@@ -485,6 +487,8 @@ export function Tarefas({ rota, raiz }: PropsDaVista) {
               <section key={k} className={k === "atrasadas" ? "agd-g atrasadas" : "agd-g"} data-grupo={k}>
                 <button
                   className={fechado ? "agd-g-cab fechado" : "agd-g-cab"}
+                  data-grupo-alt={k}
+                  data-tour="agd.grupo-cab"
                   onClick={() => {
                     const kk = S.lista + ":" + k;
                     if (k === "feitas" && S.lista !== "feitas" && !S.verFeitas) {
@@ -520,7 +524,7 @@ export function Tarefas({ rota, raiz }: PropsDaVista) {
     <>
       {lado}
       {centro}
-      <aside className="agd-det" id="agd-det">
+      <aside className="agd-det" id="agd-det" data-tour="agd.detalhe">
         {tSel ? <Detalhe key={tSel.id} t={tSel} abrirMenu={abrirMenu} /> : ev ? <DetalheDoEvento x={ev} /> : <DetalheVazio />}
       </aside>
       <Menu menu={menu} aoFechar={() => setMenu(null)} />
@@ -696,28 +700,28 @@ function Detalhe({ t, abrirMenu }: { t: Tarefa; abrirMenu: (a: HTMLElement, c: R
   return (
     <>
       <div className="agd-det-barra">
-        <button className={`agd-chk prio-${p} ${t.feita ? "on" : ""}`} data-chk={t.id} title={t.feita ? "Reabrir" : "Concluir"} onClick={() => concluir(t.id)}>
+        <button className={`agd-chk prio-${p} ${t.feita ? "on" : ""}`} data-chk={t.id} data-tour="agd.det-chk" title={t.feita ? "Reabrir" : "Concluir"} onClick={() => concluir(t.id)}>
           {t.feita ? <Ic n="check" /> : null}
         </button>
         <span className="agd-det-sep" />
-        <button className={["agd-det-data", atrasada ? "atrasada" : "", d === null ? "vazia" : ""].filter(Boolean).join(" ")} id="agd-data" onClick={() => setPop(!pop)}>
+        <button className={["agd-det-data", atrasada ? "atrasada" : "", d === null ? "vazia" : ""].filter(Boolean).join(" ")} id="agd-data" data-tour="agd.data" onClick={() => setPop(!pop)}>
           <Ic n="calendar" />
           {d === null ? "Data e lembrete" : `${rotData(d)}${t.hora ? `, ${t.hora}${t.fim ? "–" + t.fim : ""}` : ""}`}
           {t.repete ? <Ic n="repetir" /> : null}
           {t.lembrete !== null ? <Ic n="bell" /> : null}
         </button>
         <span className="direita" />
-        <button className={`btn-ic nu agd-flag prio-${p}`} id="agd-prio" title={`Prioridade: ${PRIORIDADES[p]![0]}`} onClick={(e) => menuPrio(e.currentTarget)}>
+        <button className={`btn-ic nu agd-flag prio-${p}`} id="agd-prio" data-tour="agd.prio" title={`Prioridade: ${PRIORIDADES[p]![0]}`} onClick={(e) => menuPrio(e.currentTarget)}>
           <Ic n="flag" />
         </button>
-        <button className="btn-ic nu" id="agd-det-mais" title="Mais" onClick={(e) => menuMais(e.currentTarget)}>
+        <button className="btn-ic nu" id="agd-det-mais" data-tour="agd.det-mais" title="Mais" onClick={(e) => menuMais(e.currentTarget)}>
           <Ic n="dots" />
         </button>
         <a className="btn-ic nu agd-det-fechar" href={"#/" + rotaDaLista(S.lista)} title="Fechar">
           <Ic n="x" />
         </a>
         {pop ? (
-          <div className="agd-pop" id="agd-pop" ref={popRef}>
+          <div className="agd-pop" id="agd-pop" data-tour="agd.pop" ref={popRef}>
             <div className="agd-pop-rap">
               <button title="Hoje" onClick={() => (darDia(H), setPop(false))}>
                 <Ic n="calendar" />
@@ -795,6 +799,7 @@ function Detalhe({ t, abrirMenu }: { t: Tarefa; abrirMenu: (a: HTMLElement, c: R
           ref={tit}
           className={t.feita ? "agd-det-tit feita" : "agd-det-tit"}
           id="agd-tit"
+          data-tour="agd.det-titulo"
           rows={1}
           aria-label="Título"
           value={titulo}
@@ -815,6 +820,7 @@ function Detalhe({ t, abrirMenu }: { t: Tarefa; abrirMenu: (a: HTMLElement, c: R
           <textarea
             className="agd-desc-ed"
             id="agd-desc-ed"
+            data-tour="agd.desc"
             rows={5}
             placeholder="Descrição"
             autoFocus
@@ -829,6 +835,7 @@ function Detalhe({ t, abrirMenu }: { t: Tarefa; abrirMenu: (a: HTMLElement, c: R
           <div
             className={corpo.desc ? "agd-desc" : "agd-desc vazia"}
             id="agd-desc"
+            data-tour="agd.desc"
             tabIndex={0}
             title="Clique para editar"
             onClick={() => {
@@ -838,7 +845,7 @@ function Detalhe({ t, abrirMenu }: { t: Tarefa; abrirMenu: (a: HTMLElement, c: R
             {...(corpo.desc ? { dangerouslySetInnerHTML: { __html: mdSimples(corpo.desc) } } : { children: "Descrição" })}
           />
         )}
-        <section className="agd-subs">
+        <section className="agd-subs" data-tour="agd.subs">
           <h4>
             <Ic n="list2" />
             Subtarefas
@@ -886,7 +893,7 @@ function Detalhe({ t, abrirMenu }: { t: Tarefa; abrirMenu: (a: HTMLElement, c: R
             }}
           />
         </section>
-        <section className="agd-det-props">
+        <section className="agd-det-props" data-tour="agd.props">
           <div>
             <span>
               <Ic n="pasta" />
@@ -971,7 +978,7 @@ function Detalhe({ t, abrirMenu }: { t: Tarefa; abrirMenu: (a: HTMLElement, c: R
             </div>
           ) : null}
         </section>
-        <section className="agd-claude">
+        <section className="agd-claude" data-tour="agd.claude">
           <h4>
             <Ic n="sparkle" />
             Claude
@@ -987,7 +994,7 @@ function Detalhe({ t, abrirMenu }: { t: Tarefa; abrirMenu: (a: HTMLElement, c: R
           {corpo.pedido && !r ? <p className="p suave">Sugestão: “{corpo.pedido}”</p> : null}
         </section>
         {corpo.linha.length ? (
-          <section className="agd-ativ">
+          <section className="agd-ativ" data-tour="agd.ativ">
             <h4>
               <Ic n="clock" />
               Atividade
@@ -1005,7 +1012,7 @@ function Detalhe({ t, abrirMenu }: { t: Tarefa; abrirMenu: (a: HTMLElement, c: R
           </section>
         ) : null}
       </div>
-      <footer className="agd-det-pe">
+      <footer className="agd-det-pe" data-tour="agd.det-pe">
         <span>
           Criada por {t.por || "você"} · {ha(Date.parse(t.criada || "") || Date.now())}
         </span>
@@ -1032,7 +1039,7 @@ function DetalheDoEvento({ x }: { x: Evento }) {
           <Ic n="x" />
         </a>
       </div>
-      <div className="agd-det-corpo">
+      <div className="agd-det-corpo" data-tour="agd.ev-corpo">
         <h2 className="agd-det-tit fixo">{x.titulo}</h2>
         <div className="agd-det-props">
           <div>
@@ -1070,7 +1077,7 @@ function DetalheDoEvento({ x }: { x: Evento }) {
             {x.nota}
           </p>
         ) : null}
-        <section className="agd-claude">
+        <section className="agd-claude" data-tour="agd.ev-claude">
           <h4>
             <Ic n="shield" />
             {o === "local" ? "Da agenda do LifeOS" : "Do Google Agenda"}

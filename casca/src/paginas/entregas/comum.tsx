@@ -1,5 +1,5 @@
 // O que as páginas do trabalho do Claude (Entregas, Aprovações e a aba Claude) dividem: os ícones, o estado de uma
-// execução, os tempos, o uso do plano em % (as mesmas regras de front/assets/clientes/uso.js e claude.js) e o Markdown
+// execução, os tempos, o uso do plano em % (as mesmas regras de clientes/uso.js da casca antiga e claude.js) e o Markdown
 // seguro das entregas. Texto de fora nunca entra como HTML cru: tudo é escapado antes das marcas.
 import { DESENHOS } from "../../desenhos.ts";
 import { esc } from "../../texto.ts";

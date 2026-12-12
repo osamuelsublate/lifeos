@@ -1,12 +1,11 @@
 import { expect, test, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
-import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { subirPonte, type PonteDeTeste } from "./casca-ajuda.ts";
 
 /**
- * A Agenda em React (onda 7.4) na casca nova, numa ponte de teste (motor simulado, cofre de demonstração, porta 9671):
+ * A Agenda em React (onda 7.4) na casca, numa ponte de teste (motor simulado, cofre de demonstração, porta 9671):
  * a semana abre sem a compatibilidade (nenhum iframe), criar um evento pela janela do cartão grava na ponte e aparece
  * na grade, editar e excluir também; uma tarefa com prazo pela adição rápida e concluída; o check-in de um hábito; o
  * foco; e as rotas (a aba abre na última visão). Sem erro no console.
@@ -34,7 +33,7 @@ function vigiarConsole(page: Page) {
   return erros;
 }
 async function abrir(page: Page, rota: string) {
-  await page.goto(`${ponte.url}/nova/?semtour#/${rota}`);
+  await page.goto(`${ponte.url}/?semtour#/${rota}`);
   await page.locator("#abas a").first().waitFor();
   await expect(page.locator("#agd")).toBeVisible();
   await expect(page.locator("#agd-centro")).toBeVisible();
@@ -74,7 +73,7 @@ test("a semana abre na página nova (sem a compatibilidade) e o calendário nave
   await page.locator('.seg a[href="#/agenda/semana"]').click();
   await expect(page.locator(".agd-sem-cab a")).toHaveCount(7);
   await expect.poll(() => page.evaluate(() => localStorage.getItem("lifeos-agenda-cal"))).toBe("semana");
-  await page.goto(`${ponte.url}/nova/?semtour#/agenda`);
+  await page.goto(`${ponte.url}/?semtour#/agenda`);
   await expect(page).toHaveURL(/#\/agenda\/semana$/);
   expect(erros).toEqual([]);
 });
@@ -164,6 +163,54 @@ test("criar um evento arrastando na grade e mover o cartão", async ({ page }) =
   expect(erros).toEqual([]);
 });
 
+test("esticar pela alça muda só o fim; no mês, clicar num dia cria naquele dia e arrastar muda o dia", async ({ page }) => {
+  // (o que o calendario.spec.ts da casca antiga conferia sobre os dados do protótipo, agora com um evento da ponte)
+  const erros = vigiarConsole(page);
+  const mes = (await dia()).slice(0, 7);
+  const d10 = `${mes}-10`;
+  const d12 = `${mes}-12`;
+  const d14 = `${mes}-14`;
+  const ag = (await ponte.api("GET", "/api/agendas")) as Array<{ id: string; tipo?: string; cor: string }>;
+  const local = ag.find((a) => (a.tipo || "local") === "local")!;
+  const ev = await ponte.api("POST", "/api/agenda/eventos", { titulo: "Esticar no teste", agenda: local.id, data: d10, ini: 15, fim: 16 });
+  await abrir(page, `agenda/dia/${d10}`);
+  await page.locator("#agd-sem-rolo").evaluate((n) => (n.scrollTop = 7 * 48));
+  const bloco = page.locator(`[data-bloco="${ev.id}"]`);
+  await expect(bloco).toContainText("15:00–16:00");
+  // o cartão usa a cor da agenda
+  expect(await bloco.evaluate((n) => getComputedStyle(n).getPropertyValue("--dc").trim())).toBeTruthy();
+  const alca = (await bloco.locator("[data-alca]").boundingBox())!;
+  await page.mouse.move(alca.x + alca.width / 2, alca.y + alca.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(alca.x + alca.width / 2, alca.y + alca.height / 2 + 20, { steps: 4 });
+  await page.mouse.move(alca.x + alca.width / 2, alca.y + alca.height / 2 + 2 * 48, { steps: 8 });
+  await page.mouse.up();
+  await expect.poll(async () => {
+    const x = await ponte.api("GET", `/api/agenda/eventos/${ev.id}`);
+    return `${x.ini}–${x.fim}`;
+  }).toBe("15–18");
+  await expect(page.locator(".janela:has(#agd-jc)")).toHaveCount(0); // esticar não abre a janela
+
+  // no mês: clicar no vazio de um dia abre a criação naquele dia
+  await page.goto(`${ponte.url}/?semtour#/agenda/calendario`);
+  const cel = (iso: string) => page.locator(`.agd-mes-d[data-drop-dia="${Math.round(Date.parse(`${iso}T00:00:00Z`) / 864e5)}"]`);
+  await expect(page.locator(".agd-mes-g")).toBeVisible();
+  const cx = (await cel(d14).boundingBox())!;
+  await cel(d14).click({ position: { x: cx.width - 6, y: cx.height - 6 } }); // o canto de baixo, longe dos cartões
+  const j = page.locator(".janela:has(#agd-jc)");
+  await expect(j).toBeVisible();
+  await expect(j.locator("#agd-jc-dia")).toHaveValue(d14);
+  await page.keyboard.press("Escape");
+  await expect(j).toHaveCount(0);
+  // arrastar o evento para outro dia muda o dia e mantém o horário
+  await cel(d10).locator(".agd-chip.ev", { hasText: "Esticar no teste" }).dragTo(cel(d12));
+  await expect.poll(async () => {
+    const x = await ponte.api("GET", `/api/agenda/eventos/${ev.id}`);
+    return `${x.data} ${x.ini}–${x.fim}`;
+  }).toBe(`${d12} 15–18`);
+  expect(erros).toEqual([]);
+});
+
 test("uma tarefa com prazo pela adição rápida, o detalhe e concluir", async ({ page }) => {
   const erros = vigiarConsole(page);
   await abrir(page, "agenda/hoje");
@@ -244,20 +291,4 @@ test("hábitos: o check-in de hoje; foco: começar e parar", async ({ page }) =>
   await page.locator("#agd-foco-para").click();
   await expect(page.locator("#agd-foco-vai")).toBeVisible();
   expect(erros).toEqual([]);
-});
-
-test("prints da antiga e da nova (com CASCA_PRINTS)", async ({ page }) => {
-  const pasta = process.env.CASCA_PRINTS;
-  test.skip(!pasta, "só com CASCA_PRINTS");
-  mkdirSync(pasta!, { recursive: true });
-  for (const rota of ["agenda/calendario", "agenda/semana", "agenda/hoje", "agenda/habitos", "agenda/foco"]) {
-    const nome = rota.replace("agenda/", "");
-    await page.goto(`${ponte.url}/?semtour#/${rota}`);
-    await page.locator("#agd").waitFor();
-    await page.waitForTimeout(1500);
-    await page.screenshot({ path: join(pasta!, `antiga-${nome}.png`) });
-    await abrir(page, rota);
-    await page.waitForTimeout(1500);
-    await page.screenshot({ path: join(pasta!, `nova-${nome}.png`) });
-  }
 });

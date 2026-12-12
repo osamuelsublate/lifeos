@@ -1,6 +1,6 @@
 # 07 · Memória
 
-> Área `memoria` do protótipo LifeOS. Código: `assets/paginas/memoria.js` (a página), `assets/paginas/_memoria-vistas.js` (caixa de entrada, triagem, perguntar, nota do dia), `assets/paginas/_memoria-artefatos.js` (galeria e página de artefato), `assets/paginas/memoria.css`, `assets/dados/memoria.js`, `assets/dados/cofre.js`, `assets/dados/artefatos.js`, `assets/dados/artefatos-docs.js` e `assets/tres-grafo.js`.
+> Área `memoria`. Código: `casca/src/paginas/memoria/` (`Memoria.tsx`, a página; `Vistas.tsx`, caixa de entrada, triagem, Perguntar, nota do dia; `Artefatos.tsx`; `Grafo.tsx`, com `casca/public/assets/tres-grafo.js`; `Janelas.tsx`; `cofre.ts`, os dados da ponte; `memoria.css`). Os nomes `assets/…` mais abaixo são os da casca antiga, que a onda 7.5 tirou; o comportamento é o mesmo.
 
 ## Sumário
 
@@ -1225,7 +1225,7 @@ aparecem quando a nota é lida de novo.
 
 Tudo acima descreve também o modo sem ponte (a página aberta por outro servidor), que segue com os dados de exemplo.
 Com a ponte, a Memória é o cofre de verdade (`~/lifeos`, ou a pasta escolhida na instalação): o cliente
-`front/assets/clientes/memoria.js` troca os dados de exemplo pelo que a ponte lê do disco (`ponte/src/cofre/`) e pelo
+`casca/src/paginas/memoria/cofre.ts` troca os dados de exemplo pelo que a ponte lê do disco (`ponte/src/cofre/`) e pelo
 índice dela no SQLite (`ponte/src/indice/`). As escritas tipo A são otimistas: a tela muda na hora e, se a ponte
 recusar, volta ao que era e aparece o aviso de erro.
 
