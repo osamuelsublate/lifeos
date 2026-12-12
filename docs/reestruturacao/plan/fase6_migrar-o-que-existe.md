@@ -5,7 +5,7 @@ nada; e tirar o jeito antigo de fazer app.
 Depende de: 5.
 
 ## Onda 6.1: o Criativos no padrão novo
-Status: pendente
+Status: concluída
 Objetivo: o Criativos (hoje app de projeto com 3 processos soltos) roda como app plugin em guarda-chuva, com os dados e o endpoint de antes.
 Depende de: 5.3.
 Ler antes: spec §3, §4.2, §4.4; o manifesto atual do Criativos (`~/lifeos/.lifeos/apps/criativos/`) e `docs/apps-projeto.md`.
@@ -26,6 +26,18 @@ Teste da pessoa:
 1. No chat, peça "converte o Criativos para o padrão novo".
 2. No fim, abra o Criativos em Apps: os criativos de antes estão lá.
 3. Mande um link novo pela sua automação, com o endereço novo: ele aparece no app.
+Feito (12/12/2026): convertido seguindo o `/subir-app` ("Projeto que já existe"), que ganhou o que faltou no teste
+real: a cópia respeita o `.gitignore` do projeto e deixa de fora as pastas de dados (o `storage/` tinha 4,6 GB), as
+dependências vão para a raiz sem as bibliotecas de GPU, a chave de escrita do próprio app sai no LifeOS, a fila dentro
+do processo vira o serviço `worker` (a fila é o banco), o prefixo por um tratador em volta do app, o Node 22 por um
+Dockerfile à mão, e duas seções novas: "Trazer os dados do original" e "Trocar um app antigo pelo novo, com o mesmo
+slug". O app (`~/lifeos-apps/criativos`, git próprio) é guarda-chuva: `app` (o FastAPI do projeto embaixo de
+`/apps/criativos/api/` e a tela React construída) e `worker` (yt-dlp, ffmpeg e Whisper na CPU), sem segredos, com a
+rota pública `api/criativos` (`X-API-Key` = a chave do LifeOS). Troca: subiu como `criativos-novo` com uma cópia dos
+dados e um link de teste processado; depois o antigo foi desligado e o manifesto foi para um backup, o novo virou
+`criativos` e os dados foram copiados de novo do original parado (20 criativos, 21.658 frames, 21.678 arquivos,
+4,8 GB, iguais antes e depois). Nada mudou no código da ponte: a conversão não revelou falta no padrão. Fica para a
+6.2: o manifesto movido à mão não some do portão até a ponte reler (a exclusão pela lixeira faz isso).
 
 ## Onda 6.2: apps de notas no padrão novo e o fim do jeito antigo
 Status: pendente

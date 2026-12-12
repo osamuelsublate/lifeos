@@ -72,16 +72,25 @@ Para trazer um projeto de outra pasta (ex.: um app em Python com FastAPI, uma te
 **O original nunca muda**: você só lê a pasta de origem; tudo acontece na cópia.
 
 1. **Escolha o slug** (minúsculas, números e hífens, do nome do projeto) e confira que `<pasta dos apps>/<slug>/` não
-   existe. Se existe, pergunte outro nome.
-2. **Copie** para `<pasta dos apps>/<slug>/`, sem o que se refaz ou é segredo:
-   `rsync -a --exclude .git --exclude node_modules --exclude .venv --exclude venv --exclude __pycache__ --exclude dist --exclude build --exclude '.env*' --exclude '*.db' --exclude '*.sqlite*' <origem>/ <pasta do app>/`
-   (sem `rsync`, `cp -a` e apague a mesma lista na cópia). Depois `git -C <pasta do app> init -q`. Nunca `mv`, nunca
-   `rm` na origem.
+   existe e que nenhum app da lista de Apps usa o slug (um app plugin com o slug de um app que já existe fica de fora
+   da lista, como inválido). Se existe, pergunte outro nome; se é a versão nova de um app antigo que vai sair (o
+   mesmo nome), siga "Trocar um app antigo pelo novo, com o mesmo slug", abaixo.
+2. **Copie** para `<pasta dos apps>/<slug>/`, sem o que se refaz, é dado ou é segredo. Antes, veja o tamanho das
+   pastas da origem (`du -sh <origem>/* <origem>/*/*`): banco, vídeos, uploads e logs não vêm na cópia (ficam para
+   "Trazer os dados"), mesmo quando o nome da pasta não está na lista abaixo (ex.: `storage/`, `data/`, `media/`).
+   O `.gitignore` do projeto já costuma listar essas pastas: o `--filter` o respeita.
+   `rsync -a --filter=':- .gitignore' --include .env.example --exclude .git --exclude node_modules --exclude .venv --exclude venv --exclude __pycache__ --exclude dist --exclude build --exclude '.env*' --exclude '*.db' --exclude '*.sqlite*' [--exclude <pasta de dados>] <origem>/ <pasta do app>/`
+   (sem `rsync`, `cp -a` e apague a mesma lista na cópia). Confira o tamanho da cópia (`du -sh`: o código costuma
+   ter poucos MB). Depois `git -C <pasta do app> init -q` e um primeiro commit com a cópia como veio (fica fácil ver
+   o que foi adaptado). Nunca `mv`, nunca `rm` na origem.
 3. **Arrume nas pastas do LifeOS**, só se precisar e sem reescrever o app: o servidor em `servidor/` (a entrada é
    `servidor/main.py` com `app` ASGI, ou `servidor/index.mjs`), a tela em `tela/`, as dependências do servidor na
    raiz (`pyproject.toml` ou `requirements.txt`; `package.json`), que é onde a imagem gerada instala. Se o projeto já
    tem outra arrumação que funciona, prefira apontar o contrato para ela (`servidor.entrada`, `tela.pasta`) a mover
-   arquivos.
+   arquivos: num projeto com `backend/` e `frontend/`, basta uma entrada fina em `servidor/main.py` que põe
+   `backend/` no `sys.path` e importa o app de lá, e o `pyproject.toml` (com o `uv.lock` e o `.python-version`) indo
+   para a raiz. Bibliotecas de GPU (`nvidia-*`, CUDA) saem das dependências: o container não tem GPU (a transcrição,
+   por exemplo, roda na CPU); depois refaça o lock (`uv lock` na pasta do app).
 4. **Escreva o `lifeos-app.json`** (contrato 1): `slug` igual ao nome da pasta, `nome`, `descricao`, `icone`,
    `versao`, `tela`, `servidor` (`runtime` e `entrada`), `dados`, `servicos`, `segredos` (as variáveis do `.env` do
    original que são chave, senha ou token, como `[{ "nome": "CHAVE_DO_TEMPO", "descricao": "A chave da API do
@@ -97,14 +106,64 @@ Para trazer um projeto de outra pasta (ex.: um app em Python com FastAPI, uma te
      `IF NOT EXISTS`. Postgres: `DATABASE_URL`, que o LifeOS dá;
    - os arquivos (uploads, vídeos gerados): em `LIFEOS_ARQUIVOS` (`/arquivos`), nunca numa pasta do código;
    - a fila: `REDIS_URL`, que o LifeOS dá quando há um serviço `redis`;
+   - o prefixo num servidor que já tem as rotas em `/api` (FastAPI, Express): em vez de mudar as rotas, envolva o app
+     num tratador que tira o `LIFEOS_BASE` do caminho (e o guarda em `root_path`) e sirva a tela pelo mesmo servidor,
+     com o `index.html` para as rotas da tela (`BrowserRouter` com `basename` = `import.meta.env.BASE_URL`). Procure
+     também caminhos que a API devolve com `/api/…` cravado (a imagem de um item, um vídeo) e que a tela usa como
+     estão: eles precisam do prefixo;
+   - a chave de escrita do próprio app (uma `API_KEY` que protege as rotas que gravam, e que o servidor da tela
+     acrescentava): no LifeOS ela não é preciso, porque pela internet o portão só deixa passar as `rotas.publicas` e
+     o resto só chega de `127.0.0.1`. Desligue a conferência quando `LIFEOS_APP` existe (fora do LifeOS o projeto
+     continua igual) e não a declare em `segredos`. A rota que a automação da pessoa chamava de fora vira
+     `rotas.publicas` e confere a chave do LifeOS: `X-API-Key` igual a `LIFEOS_CHAVE_PUBLICA`;
+   - uma fila dentro do processo (uma thread que processa um item por vez): no guarda-chuva, o trabalho vai para o
+     serviço `worker` (outra entrada do mesmo código), e a fila passa a ser o banco (o worker procura os itens
+     pendentes) ou o `redis`. O que o app fazia ao ligar com o que ficou pela metade (marcar como interrompido)
+     passa para o worker: o app que reinicia não pode marcar o trabalho que o worker está fazendo;
+   - uma ferramenta que não está em `ferramentas` (ex.: o Node 22 que o yt-dlp usa no YouTube, numa imagem Python):
+     `infra/Dockerfile.<runtime>` escrito à mão, copiando o binário de uma imagem oficial
+     (`FROM node:22-slim AS node` e `COPY --from=node /usr/local/bin/node /usr/local/bin/node`), com o
+     `ARG FERRAMENTAS`;
    - endereços: `127.0.0.1`, nunca `localhost`; nada de caminho da máquina (`/home/…`) no código;
    - segredos: lidos do ambiente pelo nome declarado em `segredos`. Quem preenche é a pessoa, em **Segredos** no menu
      do app (em Apps); o valor fica fora do código e do cofre e chega aos serviços como variável. Você nunca pede, lê,
      copia nem escreve o valor (nem do `.env` do original, nem no chat, nem num arquivo); o app com um segredo
      faltando não liga e diz qual falta ("Falta preencher CHAVE_DO_TEMPO"): diga à pessoa onde preencher.
 6. **Os dados do original não vêm nesta passada**: o app sobe com o banco vazio. Trazer os dados é um passo à parte,
-   que a pessoa pede; diga isso na entrega.
+   que a pessoa pede (abaixo); diga isso na entrega.
 7. Escreva no `README.md` da cópia de onde veio o projeto e o que foi adaptado. Siga em "Passos".
+
+### Trazer os dados do original (quando a pessoa pede)
+
+O banco e os arquivos do projeto vão para as pastas do app no LifeOS (`~/.local/share/lifeos/apps/<slug>/`): o banco
+em `dados/app.db`, as mídias em `arquivos/` (com os mesmos caminhos relativos que o banco guarda). É a única vez em
+que você escreve nessa pasta, e só nela vazia: se `dados/app.db` já existe, pare e pergunte.
+
+1. Com o app desligado (ou antes da primeira subida), conte na origem, só lendo: as linhas de cada tabela (o SQLite
+   aberto com `?mode=ro`) e os arquivos (quantos e o total de bytes).
+2. Copie o banco pela cópia de segurança do SQLite (`sqlite3.connect("file:<origem>?mode=ro", uri=True).backup(destino)`
+   em Python), que sai inteira mesmo com o app antigo ligado, e as mídias com `rsync -a <origem>/ <pasta>/arquivos/`.
+3. Conte de novo no destino: cada tabela e os arquivos têm de bater. Não bateu: pare e diga o que faltou.
+4. Suba (o LifeOS aplica as migrações do app por cima, uma vez cada: escreva-as com `IF NOT EXISTS`) e confira na
+   tela e com `mcp__lifeos__app_consultar` que os registros estão lá.
+
+### Trocar um app antigo pelo novo, com o mesmo slug
+
+Quando o projeto já roda no LifeOS do jeito antigo (um app de projeto, com processos soltos) com o slug que o novo
+vai usar, troque sem a pessoa ficar sem o app:
+
+1. Suba o novo como `<slug>-novo` (a pasta e o `slug` do contrato), com uma cópia dos dados, e confira tudo (a tela
+   pelo portão, a contagem, a rota pública com a chave).
+2. Tire o antigo da lista pela lixeira (`mcp__lifeos__lixeira`, `tipo: app`): os processos dele param, o manifesto
+   vai para a lixeira (dá para restaurar em Memória › Lixeira) e o portão esquece o antigo; a pasta de código dele
+   fica. Mover o manifesto à mão não basta: a ponte continua levando `/apps/<slug>/` ao antigo, desligado, até
+   reler (`mcp__lifeos__app_projeto`, `acao: estado`, que vê que o manifesto saiu e o esquece). Desligue o
+   `<slug>-novo`.
+3. Renomeie a pasta para `<slug>` e troque o `slug` no contrato; construa a tela de novo com
+   `LIFEOS_BASE=/apps/<slug>/`; traga os dados de novo, agora do original parado, para a pasta do slug final
+   (`~/.local/share/lifeos/apps/<slug>/`), conferindo a contagem.
+4. Suba e confira. A chave pública é por slug: o app final tem a dele (a pessoa copia em Internet). A pasta de dados
+   do `<slug>-novo` fica como estava, para a pessoa decidir.
 
 ## Passos
 
@@ -163,7 +222,8 @@ Para trazer um projeto de outra pasta (ex.: um app em Python com FastAPI, uma te
 ## Regras gerais
 
 - Os dados da pessoa (o banco e os arquivos do app, em `~/.local/share/lifeos/apps/<slug>/`) nunca se apagam nem se
-  recriam: o LifeOS só migra. Não mexa nessa pasta.
+  recriam: o LifeOS só migra. Não mexa nessa pasta (a exceção é trazer os dados de um projeto que já existe, a
+  pedido da pessoa, numa pasta ainda vazia: ver acima).
 - Num projeto que já existe, a pasta de origem só é lida. Nada de `mv`, `rm` ou escrita nela.
 - Não instale nada na máquina da pessoa (o app roda no container que o LifeOS sobe); o build da tela na pasta do app
   é a exceção.
