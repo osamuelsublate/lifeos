@@ -18,6 +18,7 @@ import { acaoNoPlugin, DOCKER, logsDoPlugin } from '../clientes/apps.js';
 import { ponte } from '../ponte.js';
 import { ESTADOS, SANDBOX, ponto, urlLocal } from './_apps-projeto.js';
 import { abrirPermissoes } from './_apps-permissoes.js';
+import { abrirExportar } from './_apps-importar.js';
 
 /** O tema do LifeOS agora; a tela do app recebe `?tema=` ao abrir e `{ tipo: "tema", tema }` a cada troca (spec §8). */
 const tema = () => (document.documentElement.dataset.tema === 'claro' ? 'claro' : 'escuro');
@@ -114,7 +115,8 @@ export function montarPlugin(raiz, op) {
       <a class="btn${noAr ? '' : ' desligado'}" data-pg="abrir" ${noAr ? `href="${atr(url)}" target="_blank" rel="noopener noreferrer"` : 'aria-disabled="true" tabindex="-1"'} title="${noAr ? 'Abrir o app numa aba nova' : 'O app está desligado'}">${svg('external')}<span class="some-640">Abrir em nova aba</span></a>
       <button type="button" class="btn${logs.aberto ? ' on' : ''}" data-pg="logs" aria-expanded="${logs.aberto}" aria-controls="pg-logs">${svg('terminal')}Logs</button>
       <button type="button" class="btn" data-pg="internet" title="Receber pedidos da internet nas rotas públicas do app">${svg('globe')}<span class="some-640">Internet</span></button>
-      <button type="button" class="btn" data-pg="permissoes" title="O que o app pode usar do LifeOS">${svg('shield')}<span class="some-640">Permissões</span></button>`;
+      <button type="button" class="btn" data-pg="permissoes" title="O que o app pode usar do LifeOS">${svg('shield')}<span class="some-640">Permissões</span></button>
+      <button type="button" class="btn" id="pg-exportar-${atr(slug)}" data-pg="exportar" title="Baixar o app num .zip, com ou sem os dados" aria-haspopup="menu">${svg('box')}<span class="some-640">Exportar</span></button>`;
   }
 
   const linhaHtml = (l) => {
@@ -269,6 +271,7 @@ export function montarPlugin(raiz, op) {
     if (x === 'ligar' || x === 'desligar' || x === 'reiniciar') return void acao(x);
     if (x === 'permissoes') return void abrirPermissoes(app, slug, a.nome || slug);
     if (x === 'internet') return void abrirInternet(app, slug, a.nome || slug);
+    if (x === 'exportar') return void abrirExportar(app, slug, a.nome || slug, b);
     if (x === 'logs') return abrirLogs(!logs.aberto);
     if (x === 'logs-fechar') return abrirLogs(false);
     if (x === 'logs-fim') { const c = $('.pj-logs-corpo'); logs.seguir = true; c.scrollTop = c.scrollHeight; b.hidden = true; return; }

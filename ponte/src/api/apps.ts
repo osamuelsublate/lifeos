@@ -3,6 +3,7 @@ import { z } from "zod";
 import { criarServicoAppsPlugin } from "../apps/apps-plugin.ts";
 import { tunelUnicoDe } from "../apps/internet.ts";
 import { lerEmPlanejamento, lerPlano, listarEmPlanejamento } from "../apps/novo-app.ts";
+import { criarServicoDePacotes, MAX_ZIP } from "../apps/pacote.ts";
 import { criarServicoProjetos } from "../apps/projetos.ts";
 import { criarServicoApps } from "../apps/servico.ts";
 import { fatia } from "../dominio/rotas.ts";
@@ -54,6 +55,17 @@ import { lerMultipart } from "./anexos.ts";
  * em `GET /api/apps` como `tipo: "plugin"`, `estado: "planejamento"` e `planejamento: { etapa, plano }` (e não como
  * inválidos por falta do compose); `GET /api/apps/:slug` devolve o mesmo. E:
  * - `GET /api/apps/:slug/plano` → `{ slug, nome, etapa, indice }` (o texto do `plan/indice.md`, ou `null`)
+ *
+ * Importar e exportar (onda 4.4, `apps/pacote.ts`):
+ * - `GET /api/apps/:slug/exportar?dados=1` → o `<slug>.zip` (sem `node_modules`, `.venv`, `dist`, `tela/vendor`, `.git`);
+ *   com `dados=1`, o `<slug>-com-dados.zip`, com o banco e os arquivos em `.lifeos-dados/` (nunca as chaves, os
+ *   segredos ou as permissões)
+ * - `POST /api/apps/importar`: o zip cru (`application/zip`, até 200 MB) ou `{ pasta }` (caminho absoluto) ou `{ git }`
+ *   (`https://`) → o resumo `{ id, nome, instalarComo, tipo, permissoes, internet, segredos, dados, avisos, … }`; nada é
+ *   instalado ainda
+ * - `POST /api/apps/importar/:id/instalar` → copia para `<LIFEOS_APPS_PASTA>/<slug>/`, git, dados, permissões
+ *   desligadas, e sobe: `{ slug, nome, app, erro }`
+ * - `DELETE /api/apps/importar/:id` → desiste (apaga a pasta temporária)
  */
 
 const Slug = z.object({ slug: z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, "slug: só minúsculas, números e hífens") });
@@ -82,6 +94,13 @@ const LogsDoPlugin = z.object({
 });
 
 export const MAX_EXTRATO = 5 * 1024 * 1024;
+
+const Importar = z
+  .object({ pasta: z.string().min(1).max(1000).optional(), git: z.string().min(1).max(1000).optional() })
+  .strict()
+  .refine((x) => !!x.pasta !== !!x.git, "Mande o zip, ou { pasta } (o caminho inteiro), ou { git } (um endereço https://).");
+const IdDaImportacao = z.object({ id: z.string().regex(/^[a-f0-9]{24}$/, "id: o da importação") });
+const TIPOS_DE_ZIP = ["application/zip", "application/x-zip-compressed", "application/x-zip", "application/octet-stream"];
 
 const motivo = (e: z.ZodError) => e.issues.map((i) => `${i.path.join(".") || "corpo"}: ${i.message}`).join("; ");
 function ler<T>(s: z.ZodType<T>, v: unknown): T {
@@ -177,11 +196,50 @@ const rotas: ModuloDeRotas = async (app, ctx) => {
   });
   app.get("/api/apps/:slug/internet", async (req) => plugins.internet(ler(Slug, req.params).slug, { conferir: (req.query as Record<string, unknown> | undefined)?.conferir === "1" }));
   app.post("/api/apps/:slug/internet", async (req) => plugins.mudarInternet(ler(Slug, req.params).slug, ler(DoTunel, req.body).ligar));
+  // importar e exportar (onda 4.4)
+  const pacotes = criarServicoDePacotes({
+    pastaDosApps: ctx.config.pastaDosApps,
+    pastaDeDados: ctx.config.pastaDeDados,
+    plugins,
+    ocupado: async (slug) => (await apps.listar()).apps.some((a) => a.slug === slug),
+    aoInstalar: (slug) => ctx.eventos.mudou({ recurso: "apps", id: slug, op: "mudou" }),
+  });
+  ctx.servicos.set("pacotes", pacotes);
+  ctx.aoFechar.push(() => pacotes.fechar());
+  app.get("/api/apps/:slug/exportar", async (req, res) => {
+    const { slug } = ler(Slug, req.params);
+    const dados = (req.query as Record<string, unknown> | undefined)?.dados === "1";
+    const { nomeDoArquivo, zip } = await pacotes.exportar(slug, dados);
+    return res.type("application/zip").header("Content-Disposition", `attachment; filename="${nomeDoArquivo}"`).send(zip);
+  });
+  app.post("/api/apps/importar/:id/instalar", async (req) => pacotes.instalar(ler(IdDaImportacao, req.params).id));
+  app.delete("/api/apps/importar/:id", async (req) => {
+    await pacotes.descartar(ler(IdDaImportacao, req.params).id);
+    return { ok: true };
+  });
   app.get("/api/apps/:slug/plano", async (req) => lerPlano(ctx.config.pastaDosApps, ler(Slug, req.params).slug));
   app.patch("/api/apps/:slug", async (req) => apps.fixar(ler(Slug, req.params).slug, ler(Fixar, req.body)));
   // excluir o app inteiro (manifesto, pasta, skill dona, rotinas): tudo para a lixeira, restaurável
   app.delete("/api/apps/:slug", async (req) => apps.excluir(ler(Slug, req.params).slug));
   app.patch("/api/apps/:slug/registros", async (req) => apps.mudarRegistro(ler(Slug, req.params).slug, ler(Registro, req.body)));
+
+  // o zip do app importado chega cru: um escopo próprio, com o limite do zip
+  await app.register(async (escopo) => {
+    escopo.addContentTypeParser(TIPOS_DE_ZIP, { parseAs: "buffer", bodyLimit: MAX_ZIP }, (_req, corpo, pronto) => pronto(null, corpo));
+    escopo.setErrorHandler((e: FastifyError) => {
+      if (e.code === "FST_ERR_CTP_BODY_TOO_LARGE") throw new ErroDaPonte(413, "grande_demais", `O zip passa de ${MAX_ZIP / 1024 / 1024} MB.`);
+      if (e.code === "FST_ERR_CTP_INVALID_MEDIA_TYPE") throw invalido("Envie o zip do app (application/zip), ou { pasta } ou { git } em JSON.");
+      throw e;
+    });
+    escopo.post("/api/apps/importar", async (req) => {
+      if (Buffer.isBuffer(req.body)) {
+        if (!req.body.length) throw invalido("O arquivo está vazio.");
+        return pacotes.preparar({ zip: req.body });
+      }
+      const b = ler(Importar, req.body);
+      return pacotes.preparar(b.pasta ? { pasta: b.pasta } : { git: b.git! });
+    });
+  });
 
   // o extrato chega em multipart: um escopo próprio, como o dos anexos
   await app.register(async (escopo) => {

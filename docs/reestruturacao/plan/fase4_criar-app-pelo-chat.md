@@ -133,7 +133,7 @@ Feito (12/12/2026):
   conversão (passo à parte); `segredos` ainda não chegam ao container (a skill só declara os nomes).
 
 ## Onda 4.4: importar e exportar
-Status: pendente
+Status: concluída
 Objetivo: mandar um app para um amigo e trazer o app de um amigo, com o ok da pessoa antes de subir.
 Depende de: 4.3.
 Ler antes: spec §3.4, §3.2 (`permissoes`, `segredos`, `rotas.publicas`).
@@ -155,3 +155,25 @@ Teste da pessoa:
 2. Em Apps › Importar, escolha o zip: aparece o resumo do que o app pede.
 3. Clique em Instalar: o app sobe com outro nome se já existir ("Plantas 2").
 4. Importe um zip qualquer que não é app: deve aparecer "Este arquivo não é um app do LifeOS (falta o lifeos-app.json)".
+Feito (12/12/2026):
+* `ponte/src/apps/pacote.ts`: o zip é lido e escrito ali mesmo, com o `zlib` do Node (a máquina não tem `zip`/`unzip`
+  e nenhuma dependência nova entrou; só o formato clássico, sem ZIP64).
+* Exportar (`GET /api/apps/:slug/exportar`, `?dados=1`): os arquivos na raiz do zip, sem `node_modules`, `.venv`,
+  `__pycache__`, `dist` (a não ser a pasta de uma tela `estatico`), `tela/vendor`, `.git`, `.env` e links. Com dados,
+  `.lifeos-dados/dados/` (o SQLite copiado por `VACUUM INTO`, com o WAL) e `.lifeos-dados/arquivos/`; nunca a chave da
+  API, a chave pública, os segredos, as permissões nem a senha do Postgres (moram na raiz da pasta de dados).
+* Importar (`POST /api/apps/importar`: o zip cru, `{ pasta }` ou `{ git }` só `https://`, clone raso): numa pasta
+  temporária, recusa caminho absoluto, `..`, arquivo fora da pasta, link simbólico (zip e pasta), senha, compressão
+  desconhecida, arquivos demais, o total acima de 500 MB (zip até 200 MB) e o arquivo que descompacta mais do que diz;
+  aceita o app na raiz ou numa pasta só (o "Download ZIP" do GitHub); valida o contrato (os motivos) e o `infra/`.
+  O resumo: o que faz, simples ou guarda-chuva (os serviços), banco, permissões, internet (`rotas.publicas`),
+  segredos, dados, tamanho e o aviso do `infra/` escrito à mão.
+* `POST /api/apps/importar/:id/instalar`: confere o Docker, copia para `<pasta dos apps>/<slug>/` ("-2"/" 2" se o slug
+  já existe na pasta ou no cofre), `git init` com o commit "Importado", os dados para a pasta de dados (o que já
+  estava lá vai para `antes-da-importacao-<data>/`), as permissões gravadas vazias e sobe pelo `ligar` do
+  `apps-plugin` (o mesmo do `app_subir`). `DELETE /api/apps/importar/:id` desiste; a importação vence em 1 h.
+* Tela: botão Importar em Apps (`_apps-importar.js`: .zip, pasta ou git → o resumo → Instalar) e o botão Exportar na
+  barra do app (menu: Exportar / Exportar com dados).
+* Testes: `tests/ponte/apps-pacote.test.ts`. Aceite com o Docker real (projetos `lifeos-teste-`, portas 9680–9691):
+  o exemplo exportado, apagado e importado sobe vazio; importado de novo entra como "Exemplo 2" e sobe; com dados, o
+  item volta. Tudo de teste apagado.
