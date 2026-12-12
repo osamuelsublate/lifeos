@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { criarDocker, DOCKER_PARADO, executorReal, lerPs, SEM_DOCKER, type OpcoesDaChamada, type SaidaDoDocker } from "../../ponte/src/apps/docker.ts";
+import { criarDocker, DOCKER_PARADO, executorReal, lerEvento, lerPs, SEM_DOCKER, type OpcoesDaChamada, type SaidaDoDocker } from "../../ponte/src/apps/docker.ts";
 import { estadoDosContainers } from "../../ponte/src/apps/apps-plugin.ts";
 
 /** `docker.ts` (docs/reestruturacao/spec.md §4.1) com um `docker` falso injetado: nunca chama o Docker da máquina. */
@@ -60,6 +60,45 @@ describe("docker.ts", () => {
     await expect(docker.estado("lifeos-x; rm -rf /")).rejects.toThrow(/Nome de projeto inválido/);
   });
 
+  it("reiniciar, logs de um serviço e o nome de serviço fora do padrão", async () => {
+    const { docker, chamadas } = falso({ logs: { saida: "worker-1  | oi\n" } });
+    await docker.reiniciar("lifeos-teste-exemplo");
+    expect(await docker.logs("lifeos-teste-exemplo", 5000, "worker")).toEqual(["worker-1  | oi"]);
+    expect(chamadas.map((c) => c.args.join(" "))).toEqual(["compose -p lifeos-teste-exemplo restart", "compose -p lifeos-teste-exemplo logs --no-color --timestamps --tail 2000 worker"]);
+    await expect(docker.logs("lifeos-teste-exemplo", 10, "a b")).rejects.toThrow(/Nome de serviço inválido/);
+    await expect(docker.reiniciar("outro")).rejects.toThrow(/Nome de projeto inválido/);
+  });
+
+  it("eventos: docker events filtrado pelos projetos do compose; só os do prefixo passam", () => {
+    let aoLinha: (l: string) => void = () => {};
+    let argsVistos: string[] = [];
+    let encerrado = false;
+    const docker = criarDocker({
+      executar: async () => ({ codigo: 0, saida: "", erro: "" }),
+      ouvir: (args, l) => {
+        argsVistos = args;
+        aoLinha = l;
+        return () => (encerrado = true);
+      },
+    });
+    const vistos: unknown[] = [];
+    const parar = docker.eventos("lifeos-teste-", (e) => vistos.push(e));
+    expect(argsVistos).toEqual(["events", "--filter", "type=container", "--filter", "label=com.docker.compose.project", "--format", "{{json .}}"]);
+    const ev = (projeto: string, acao: string) => JSON.stringify({ Type: "container", Action: acao, Actor: { Attributes: { "com.docker.compose.project": projeto, "com.docker.compose.service": "app" } } });
+    aoLinha(ev("lifeos-teste-exemplo", "die"));
+    aoLinha(ev("lifeos-exemplo", "die")); // o app de verdade: outro prefixo
+    aoLinha(ev("outro-projeto", "start"));
+    aoLinha("não é json");
+    aoLinha(ev("lifeos-teste-exemplo", "health_status: healthy"));
+    expect(vistos).toEqual([
+      { projeto: "lifeos-teste-exemplo", servico: "app", acao: "die" },
+      { projeto: "lifeos-teste-exemplo", servico: "app", acao: "health_status: healthy" },
+    ]);
+    expect(lerEvento(JSON.stringify({ Type: "network", Action: "connect", Actor: { Attributes: { "com.docker.compose.project": "lifeos-x" } } }))).toBeNull();
+    parar();
+    expect(encerrado).toBe(true);
+  });
+
   it("um erro do compose vira uma mensagem curta com as últimas linhas", async () => {
     const { docker } = falso({ up: { codigo: 1, erro: "#1 building\n#2 ...\nfailed to solve: node:99: not found\n" } });
     await expect(docker.subir("lifeos-exemplo", "c.yaml", {})).rejects.toThrow(/failed to solve: node:99: not found/);
@@ -78,8 +117,12 @@ describe("docker.ts", () => {
     expect(estadoDosContainers([c({ saude: "starting" })]).estado).toBe("ligando");
     expect(estadoDosContainers([c({ saude: "unhealthy" })]).estado).toBe("erro");
     expect(estadoDosContainers([c({ estado: "exited", codigoDeSaida: 0, porta: null })]).estado).toBe("desligado");
-    expect(estadoDosContainers([c({ estado: "exited", codigoDeSaida: 1, porta: null })])).toMatchObject({ estado: "erro", erro: expect.stringMatching(/código 1/) });
-    expect(estadoDosContainers([c({ estado: "restarting" })]).estado).toBe("erro");
+    expect(estadoDosContainers([c({ estado: "exited", codigoDeSaida: 1, porta: null })])).toMatchObject({ estado: "erro", erro: expect.stringMatching(/parou com erro \(código 1\)/) });
+    // a pessoa desligou: o container parado está desligado, qualquer que seja o código (o SIGKILL do stop dá 137)
+    expect(estadoDosContainers([c({ estado: "exited", codigoDeSaida: 137, porta: null })], { ligadoPelaPessoa: false }).estado).toBe("desligado");
+    expect(estadoDosContainers([c({ estado: "exited", codigoDeSaida: 137, porta: null })], { ligadoPelaPessoa: true }).estado).toBe("erro");
+    // o Docker religando o container: "ligando", marcado como caindo (o serviço decide quando vira erro)
+    expect(estadoDosContainers([c({ estado: "restarting" })])).toMatchObject({ estado: "ligando", caindo: true });
     // o principal é o serviço `app`, mesmo que outro venha antes
     expect(estadoDosContainers([c({ servico: "worker", porta: null, estado: "exited", codigoDeSaida: 2 }), c({})]).estado).toBe("ligado");
   });

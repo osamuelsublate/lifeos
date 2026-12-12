@@ -1,13 +1,13 @@
-import { existsSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { cp, readdir, readFile, stat } from "node:fs/promises";
 import { createServer } from "node:net";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { HOST, origemDosArtefatos } from "../nucleo/config.ts";
 import type { Contexto } from "../nucleo/contexto.ts";
 import { ErroDaPonte, invalido } from "../nucleo/erros.ts";
 import { NOME_DO_CONTRATO, SLUG_DO_APP, validarContrato, type ContratoDoApp } from "./contrato.ts";
 import { prepararDados } from "./dados-app.ts";
-import { criarDocker, type ContainerDoApp, type Docker, type SituacaoDoDocker } from "./docker.ts";
+import { criarDocker, type ContainerDoApp, type Docker, type EventoDoDocker, type SituacaoDoDocker } from "./docker.ts";
 import { PREFIXO_DOS_APPS, type FonteDoPortao, type RotaDoPortao } from "./portao.ts";
 import type { EstadoDoProcesso } from "./processos.ts";
 
@@ -24,12 +24,55 @@ import type { EstadoDoProcesso } from "./processos.ts";
  * `arquivos/`, aplica as migrações do app no `dados/app.db` e passa ao compose `LIFEOS_PASTA_DADOS`,
  * `LIFEOS_PASTA_ARQUIVOS` (os caminhos na máquina, para montar em `/dados` e `/arquivos`), `LIFEOS_DB`,
  * `LIFEOS_ARQUIVOS`, `LIFEOS_UID` e `LIFEOS_GID`. Reconstruir refaz a imagem e recria o container sem tocar nas pastas.
+ *
+ * O ciclo de vida (onda 1.3): o compose do app traz `restart: unless-stopped`, então o Docker religa o container se
+ * ele cair e quando a máquina liga. O LifeOS guarda em `<pastaDeDados>/apps/estado.json` quais apps a pessoa deixou
+ * ligados (Ligar, Reiniciar, Reconstruir e Instalar marcam; Desligar desmarca) e, ao ligar a ponte (`iniciar`), sobe os
+ * marcados que não estiverem rodando; ao desligar a ponte, não mexe nos containers. Um app ligado que parou fora do
+ * LifeOS (um `docker kill` ou `docker stop`, que o Docker não religa) o LifeOS sobe de novo, até 3 vezes em 10 min.
+ * A tela sabe de cada mudança de
+ * estado pelo SSE `app` `{ slug, app }`, que nasce dos eventos do Docker (`docker events` dos projetos do LifeOS) e de
+ * uma conferência de segurança a cada 30 s.
  */
 
 export const SERVICO_PRINCIPAL = "app";
 export const ARQUIVO_COMPOSE = join("infra", "compose.yaml");
 /** Por enquanto (fase 1), só o app de exemplo se instala pela tela. */
 export const INSTALAVEIS: Record<string, string> = { exemplo: "app-exemplo" };
+/** Quanto tempo o app pode ficar caindo e voltando ("ligando" depois de um `restarting`) antes de virar erro. */
+export const PRAZO_CAINDO_MS = 60_000;
+/** Ligado por esse tempo seguido, as quedas de antes são esquecidas (o Docker também zera a espera depois de 10 s). */
+export const FIRME_MS = 15_000;
+export const ARQUIVO_DO_ESTADO = "estado.json";
+/** O LifeOS religa sozinho um app ligado que parou fora dele (um `docker kill`, um `docker stop`) até 3 vezes em 10 min. */
+export const RELIGAR_MAX = 3;
+export const RELIGAR_JANELA_MS = 10 * 60_000;
+
+/** A marca de quem está ligado (`<pastaDeDados>/apps/estado.json`). */
+export interface MarcasDosApps {
+  versao: 1;
+  apps: Record<string, { ligado: boolean; em: string }>;
+}
+
+/** Lê as marcas; arquivo ausente ou quebrado = nenhuma marca. */
+export function lerMarcas(arquivo: string): MarcasDosApps {
+  try {
+    const x = JSON.parse(readFileSync(arquivo, "utf8")) as Partial<MarcasDosApps>;
+    const apps: MarcasDosApps["apps"] = {};
+    for (const [k, v] of Object.entries(x.apps ?? {})) if (SLUG_DO_APP.test(k) && v && typeof v.ligado === "boolean") apps[k] = { ligado: v.ligado, em: String(v.em ?? "") };
+    return { versao: 1, apps };
+  } catch {
+    return { versao: 1, apps: {} };
+  }
+}
+
+/** Grava as marcas por cima, de uma vez (arquivo temporário e `rename`). */
+export function gravarMarcas(arquivo: string, m: MarcasDosApps) {
+  mkdirSync(dirname(arquivo), { recursive: true });
+  const tmp = `${arquivo}.${process.pid}.tmp`;
+  writeFileSync(tmp, JSON.stringify(m, null, 2) + "\n");
+  renameSync(tmp, arquivo);
+}
 
 export interface AppPlugin {
   tipo: "plugin";
@@ -62,10 +105,20 @@ interface Visto {
   porta: number | null;
   erro: string | null;
   em: number;
+  /** O container principal existe e está parado (saiu, foi morto ou parado). */
+  parado?: boolean;
 }
 
-/** O estado do app a partir dos containers do projeto. */
-export function estadoDosContainers(cs: ContainerDoApp[]): { estado: EstadoDoProcesso; porta: number | null; erro: string | null } {
+/**
+ * O estado do app a partir dos containers do projeto. `ligadoPelaPessoa`: a marca do `estado.json` (`false` = a pessoa
+ * desligou, então o container parado está desligado, qualquer que seja o código de saída). `caindo`: o Docker está
+ * religando o container agora (`restarting`); mostra "ligando", e o serviço decide quando isso vira erro. `parado`: o
+ * container principal existe e saiu (o serviço religa se a pessoa deixou o app ligado).
+ */
+export function estadoDosContainers(
+  cs: ContainerDoApp[],
+  op: { ligadoPelaPessoa?: boolean | null } = {},
+): { estado: EstadoDoProcesso; porta: number | null; erro: string | null; caindo?: boolean; parado?: boolean } {
   const c = cs.find((x) => x.servico === SERVICO_PRINCIPAL) ?? cs.find((x) => x.porta) ?? cs[0];
   if (!c) return { estado: "desligado", porta: null, erro: null };
   const porta = c.porta;
@@ -77,12 +130,12 @@ export function estadoDosContainers(cs: ContainerDoApp[]): { estado: EstadoDoPro
     case "created":
       return { estado: "ligando", porta, erro: null };
     case "restarting":
-      return { estado: "erro", porta, erro: "O app cai e o Docker religa sem parar. Veja os logs." };
+      return { estado: "ligando", porta, erro: null, caindo: true };
     case "exited":
     case "dead":
-      return c.codigoDeSaida && c.codigoDeSaida !== 0
-        ? { estado: "erro", porta: null, erro: `O app parou com o código ${c.codigoDeSaida}. Veja os logs.` }
-        : { estado: "desligado", porta: null, erro: null };
+      return c.codigoDeSaida && c.codigoDeSaida !== 0 && op.ligadoPelaPessoa !== false
+        ? { estado: "erro", porta: null, erro: `O app parou com erro (código ${c.codigoDeSaida}).`, parado: true }
+        : { estado: "desligado", porta: null, erro: null, parado: true };
     default:
       return { estado: "desligado", porta: null, erro: null };
   }
@@ -97,7 +150,10 @@ function portaLivre(porta: number): Promise<boolean> {
   });
 }
 
-export function criarServicoAppsPlugin(ctx: Contexto, o: { docker?: Docker; agora?: () => number; intervaloDeVigiaMs?: number } = {}) {
+export function criarServicoAppsPlugin(
+  ctx: Contexto,
+  o: { docker?: Docker; agora?: () => number; intervaloDeVigiaMs?: number; intervaloDeConferenciaMs?: number; esperaDoDockerMs?: number } = {},
+) {
   const docker = o.docker ?? criarDocker();
   const agora = o.agora ?? Date.now;
   const pastaDosApps = ctx.config.pastaDosApps;
@@ -105,18 +161,71 @@ export function criarServicoAppsPlugin(ctx: Contexto, o: { docker?: Docker; agor
   const [de, ate] = ctx.config.faixaDosContainers ?? [7800, 7899];
   const pastaDosModelos = ctx.config.pastaDosModelos ?? join(process.cwd(), "modelos");
   const intervalo = o.intervaloDeVigiaMs ?? 1500;
+  const intervaloDeConferencia = o.intervaloDeConferenciaMs ?? 30_000;
+  const esperaDoDocker = o.esperaDoDockerMs ?? 10_000;
+  const arquivoDoEstado = join(ctx.config.pastaDeDados, "apps", ARQUIVO_DO_ESTADO);
+  const marcas = lerMarcas(arquivoDoEstado);
 
   const projetoDe = (slug: string) => `${prefixo}${slug}`;
   const urlDe = (slug: string) => `${origemDosArtefatos(ctx.config)}${PREFIXO_DOS_APPS}${slug}/`;
   const vistos = new Map<string, Visto>();
-  /** Os apps subindo agora (o `compose up` com build, ou o reconstruir), e o último erro de subir de cada um. */
-  const subindo = new Map<string, "subir" | "reconstruir">();
+  /** Os apps subindo agora (o `compose up` com build, o reconstruir ou o reiniciar), e o último erro de subir de cada um. */
+  const subindo = new Map<string, "subir" | "reconstruir" | "reiniciar">();
   const errosDeSubir = new Map<string, string>();
   const vigias = new Map<string, ReturnType<typeof setTimeout>>();
+  /** Desde quando o app está caindo e voltando, e desde quando está ligado sem parar. */
+  const caindoDesde = new Map<string, number>();
+  const ligadoDesde = new Map<string, number>();
+  /** Quando o LifeOS religou cada app sozinho (para não religar sem fim). */
+  const religadas = new Map<string, number[]>();
+  const religando = new Set<string>();
+  /** O último estado mandado à tela pelo SSE `app` (`estado|erro`). */
+  const emitidos = new Map<string, string>();
   let docker_: { s: SituacaoDoDocker; em: number } | null = null;
   let fechado = false;
+  let pararEventos: (() => void) | null = null;
+  const timers = new Set<ReturnType<typeof setTimeout>>();
+  const depois = (f: () => void, ms: number) => {
+    const t = setTimeout(() => {
+      timers.delete(t);
+      if (!fechado) f();
+    }, ms);
+    timers.add(t);
+  };
 
+  /** O app entrou ou saiu da lista (instalar): a lista de Apps é buscada de novo. */
   const avisar = (slug: string) => ctx.eventos.mudou({ recurso: "apps", id: slug, op: "mudou" });
+
+  /** A marca do `estado.json`: `true` ligado pela pessoa, `false` desligado, `null` sem marca. */
+  const marcaDe = (slug: string): boolean | null => marcas.apps[slug]?.ligado ?? null;
+  function marcar(slug: string, ligado: boolean) {
+    if (marcas.apps[slug]?.ligado === ligado) return;
+    marcas.apps[slug] = { ligado, em: new Date(agora()).toISOString() };
+    try {
+      gravarMarcas(arquivoDoEstado, marcas);
+    } catch {
+      /* sem gravar, a marca vale até a ponte desligar */
+    }
+  }
+
+  /** Os avisos de cada app, um depois do outro (um estado velho nunca chega à tela depois de um novo). */
+  const filas = new Map<string, Promise<void>>();
+  /** Manda à tela o estado do app pelo SSE `app`, se mudou desde o último. */
+  function notificar(slug: string, visto?: Visto): Promise<void> {
+    const fazer = async () => {
+      const l = await lerApp(slug).catch(() => null);
+      if (!l || "motivos" in l) return;
+      const v = visto ?? (await verEstado(slug).catch(() => null));
+      if (!v) return;
+      const chave = `${v.estado}|${v.erro ?? ""}`;
+      if (emitidos.get(slug) === chave) return;
+      emitidos.set(slug, chave);
+      ctx.eventos.emitir("app", { slug, app: comoApi(l, v) });
+    };
+    const p = (filas.get(slug) ?? Promise.resolve()).then(fazer, fazer);
+    filas.set(slug, p);
+    return p;
+  }
 
   async function situacaoDoDocker(forcar = false): Promise<SituacaoDoDocker> {
     if (!forcar && docker_ && agora() - docker_.em < 3000) return docker_.s;
@@ -166,15 +275,26 @@ export function criarServicoAppsPlugin(ctx: Contexto, o: { docker?: Docker; agor
     if (!s.ok) v = { estado: "erro", porta: null, erro: s.mensagem, em: agora() };
     else {
       try {
-        const e = estadoDosContainers(await docker.estado(projetoDe(slug)));
-        v = { ...e, em: agora() };
+        const e = estadoDosContainers(await docker.estado(projetoDe(slug)), { ligadoPelaPessoa: marcaDe(slug) });
+        v = { estado: e.estado, porta: e.porta, erro: e.erro, em: agora(), ...(e.parado ? { parado: true } : {}) };
+        // caindo e voltando: "ligando" por até PRAZO_CAINDO_MS; ligado firme por FIRME_MS, as quedas são esquecidas
+        if (e.caindo && !caindoDesde.has(slug)) caindoDesde.set(slug, agora());
+        if (e.estado === "ligado") {
+          if (!ligadoDesde.has(slug)) ligadoDesde.set(slug, agora());
+          if (agora() - ligadoDesde.get(slug)! >= FIRME_MS) caindoDesde.delete(slug);
+        } else ligadoDesde.delete(slug);
+        if (e.estado === "ligando" && caindoDesde.has(slug) && agora() - caindoDesde.get(slug)! > PRAZO_CAINDO_MS)
+          v = { ...v, estado: "erro", erro: "O app cai e o Docker religa sem parar." };
       } catch (err) {
         v = { estado: "erro", porta: null, erro: `O Docker não respondeu sobre o app: ${(err as Error).message}`, em: agora() };
       }
     }
-    // subindo: "ligando" até o container responder; reconstruindo: "ligando" até o Docker terminar (o antigo ainda responde)
-    if (subindo.has(slug) && (v.estado !== "ligado" || subindo.get(slug) === "reconstruir")) v = { ...v, estado: "ligando", erro: null };
+    // subindo: "ligando" até o container responder; reconstruindo e reiniciando: "ligando" até o Docker terminar (o
+    // container antigo ainda responde no meio)
+    if (subindo.has(slug) && (v.estado !== "ligado" || subindo.get(slug) !== "subir")) v = { ...v, estado: "ligando", erro: null };
     else if (v.estado === "desligado" && errosDeSubir.has(slug)) v = { ...v, estado: "erro", erro: errosDeSubir.get(slug)! };
+    // parou fora do LifeOS com o app ligado: o LifeOS já vai religar (os eventos do Docker ou a conferência)
+    else if (podeReligar(slug, v)) v = { ...v, estado: "ligando", erro: null };
     vistos.set(slug, v);
     return v;
   }
@@ -233,25 +353,23 @@ export function criarServicoAppsPlugin(ctx: Contexto, o: { docker?: Docker; agor
     if (!s.ok) throw new ErroDaPonte(503, "sem_docker", `${s.mensagem} ${s.como}`);
   }
 
-  /** Vigia o app até ele sair de "ligando" (ou 3 min), avisando a tela a cada mudança. */
-  function vigiar(slug: string) {
+  /** Vigia o app até ele sair de "ligando" (ou 3 min), mandando à tela (SSE `app`) cada mudança. */
+  function vigiar(slug: string, primeiroMs = intervalo) {
     clearTimeout(vigias.get(slug));
     const fim = agora() + 180_000;
-    let ultimo = vistos.get(slug)?.estado ?? null;
     const passo = async () => {
       if (fechado) return;
       const v = await verEstado(slug).catch(() => null);
-      if (v && v.estado !== ultimo) {
-        ultimo = v.estado;
-        avisar(slug);
-      }
+      // religou: a subida já avisou "ligando" e vigia por conta própria
+      if (v && (await religarSePreciso(slug, v))) return;
+      if (v) await notificar(slug, v);
       if (fechado || (v && v.estado !== "ligando" && !subindo.has(slug)) || agora() > fim) {
         vigias.delete(slug);
         return;
       }
       vigias.set(slug, setTimeout(passo, intervalo));
     };
-    vigias.set(slug, setTimeout(passo, intervalo));
+    vigias.set(slug, setTimeout(passo, primeiroMs));
   }
 
   /**
@@ -269,11 +387,12 @@ export function criarServicoAppsPlugin(ctx: Contexto, o: { docker?: Docker; agor
       const msg = `Não deu para preparar o banco do app: ${(e as Error).message}`;
       errosDeSubir.set(slug, msg);
       vistos.delete(slug);
-      avisar(slug);
+      void notificar(slug);
       throw new ErroDaPonte(500, "dados_do_app", msg);
     }
     subindo.set(slug, modo);
     errosDeSubir.delete(slug);
+    caindoDesde.delete(slug);
     const env = { LIFEOS_PORTA: String(porta), LIFEOS_REDE: `${projetoDe(slug)}-rede`, LIFEOS_BASE: `${PREFIXO_DOS_APPS}${slug}/`, LIFEOS_APP: slug, ...dados.env };
     const arquivo = join(l.pasta, ARQUIVO_COMPOSE);
     const tarefa = (modo === "reconstruir" ? docker.reconstruir(projetoDe(slug), arquivo, env, l.pasta) : docker.subir(projetoDe(slug), arquivo, env, l.pasta))
@@ -283,10 +402,10 @@ export function criarServicoAppsPlugin(ctx: Contexto, o: { docker?: Docker; agor
       .finally(() => {
         subindo.delete(slug);
         vistos.delete(slug);
-        avisar(slug);
+        void notificar(slug);
       });
     vistos.set(slug, { estado: "ligando", porta, erro: null, em: agora() });
-    avisar(slug);
+    void notificar(slug, vistos.get(slug));
     vigiar(slug);
     if (op.esperar) await tarefa;
     return comoApi(l, op.esperar ? await verEstado(slug) : (vistos.get(slug) ?? (await verEstado(slug))));
@@ -296,8 +415,41 @@ export function criarServicoAppsPlugin(ctx: Contexto, o: { docker?: Docker; agor
   async function ligar(slug: string, op: { esperar?: boolean } = {}): Promise<AppPlugin> {
     const l = await exigir(slug);
     await exigirDocker();
+    marcar(slug, true);
     if (subindo.has(slug)) return comoApi(l, vistos.get(slug) ?? (await verEstado(slug)));
     return subirEmSegundoPlano(l, "subir", op);
+  }
+
+  /**
+   * Reinicia o app (`compose restart`: os mesmos containers, a mesma porta) em segundo plano; "ligando" até o Docker
+   * terminar e o app responder. Sem container (nunca subiu, ou foi apagado) ou depois de um erro ao subir, sobe de novo
+   * (`compose up -d --build`).
+   */
+  async function reiniciar(slug: string, op: { esperar?: boolean } = {}): Promise<AppPlugin> {
+    const l = await exigir(slug);
+    await exigirDocker();
+    if (subindo.has(slug)) throw new ErroDaPonte(409, "subindo", `${l.contrato.nome} já está subindo; espere ligar para reiniciar.`);
+    marcar(slug, true);
+    const cs = await docker.estado(projetoDe(slug)).catch(() => []);
+    if (!cs.length || errosDeSubir.has(slug)) return subirEmSegundoPlano(l, "subir", op);
+    subindo.set(slug, "reiniciar");
+    errosDeSubir.delete(slug);
+    caindoDesde.delete(slug);
+    const tarefa = docker
+      .reiniciar(projetoDe(slug))
+      .catch((e: Error) => {
+        errosDeSubir.set(slug, `Não deu para reiniciar o app: ${e.message}`);
+      })
+      .finally(() => {
+        subindo.delete(slug);
+        vistos.delete(slug);
+        void notificar(slug);
+      });
+    vistos.set(slug, { estado: "ligando", porta: vistos.get(slug)?.porta ?? null, erro: null, em: agora() });
+    void notificar(slug, vistos.get(slug));
+    vigiar(slug);
+    if (op.esperar) await tarefa;
+    return comoApi(l, op.esperar ? await verEstado(slug) : vistos.get(slug)!);
   }
 
   /** Refaz a imagem do app do zero e recria o container, mantendo os dados (o banco e os arquivos). */
@@ -305,23 +457,31 @@ export function criarServicoAppsPlugin(ctx: Contexto, o: { docker?: Docker; agor
     const l = await exigir(slug);
     await exigirDocker();
     if (subindo.has(slug)) throw new ErroDaPonte(409, "subindo", `${l.contrato.nome} já está subindo; espere ligar para reconstruir.`);
+    marcar(slug, true);
     return subirEmSegundoPlano(l, "reconstruir", op);
   }
 
   async function desligar(slug: string): Promise<AppPlugin> {
     const l = await exigir(slug);
     await exigirDocker();
+    // a marca vem antes: o container que sai agora (com qualquer código) está desligado, não com erro
+    marcar(slug, false);
+    clearTimeout(vigias.get(slug));
+    vigias.delete(slug);
     await docker.parar(projetoDe(slug));
     errosDeSubir.delete(slug);
+    caindoDesde.delete(slug);
     const v = await verEstado(slug);
-    avisar(slug);
+    await notificar(slug, v);
     return comoApi(l, v);
   }
 
-  async function logs(slug: string, linhas = 200): Promise<{ linhas: string[] }> {
+  /** As últimas linhas do log (de todos os serviços, ou só de `servico`) e os serviços do app. */
+  async function logs(slug: string, linhas = 200, servico?: string): Promise<{ linhas: string[]; servicos: string[] }> {
     await exigir(slug);
     await exigirDocker();
-    return { linhas: await docker.logs(projetoDe(slug), linhas) };
+    const [ls, cs] = await Promise.all([docker.logs(projetoDe(slug), linhas, servico || undefined), docker.estado(projetoDe(slug)).catch(() => [] as ContainerDoApp[])]);
+    return { linhas: ls, servicos: [...new Set(cs.map((c) => c.servico).filter(Boolean))].sort() };
   }
 
   /** Instala um modelo (nesta onda, só o `exemplo`): copia `modelos/<modelo>/` para a pasta de apps e sobe. */
@@ -363,13 +523,142 @@ export function criarServicoAppsPlugin(ctx: Contexto, o: { docker?: Docker; agor
 
   const portao: FonteDoPortao = { rota: (slug) => rota(slug), hostDoTunel: () => null };
 
+  /**
+   * Ao ligar a ponte: sobe os apps marcados como ligados que não estão rodando (o Docker já religa os que estavam de
+   * pé quando a máquina desligou; este é o caso do container parado fora do LifeOS, ou apagado). Um app rodando sem
+   * marca (instalado antes do `estado.json`) ganha a marca de ligado. Com o Docker fora do ar, tenta de novo algumas
+   * vezes. Devolve os slugs que mandou subir.
+   */
+  async function subirLigados(tentativa = 0): Promise<string[]> {
+    if (fechado) return [];
+    const { validos } = await lerTodos();
+    if (!validos.length) return [];
+    const s = await situacaoDoDocker(true);
+    if (!s.ok) {
+      if (tentativa < 12) depois(() => void subirLigados(tentativa + 1), esperaDoDocker);
+      return [];
+    }
+    const subidos: string[] = [];
+    for (const l of validos) {
+      try {
+        const cs = await docker.estado(projetoDe(l.slug));
+        const rodando = cs.some((c) => c.estado === "running" || c.estado === "restarting" || c.estado === "created");
+        const m = marcaDe(l.slug);
+        if (m === null) {
+          if (rodando) marcar(l.slug, true);
+          continue;
+        }
+        if (m && !rodando && !subindo.has(l.slug)) {
+          await subirEmSegundoPlano(l, "subir", {});
+          subidos.push(l.slug);
+        }
+      } catch {
+        /* um app que não sobe não impede os outros; o erro aparece no estado dele */
+      }
+    }
+    return subidos;
+  }
+
+  /**
+   * O app que a pessoa deixou ligado parou fora do LifeOS (um `docker kill` ou `docker stop`, que o `restart:
+   * unless-stopped` não religa): sobe de novo, até RELIGAR_MAX vezes em RELIGAR_JANELA_MS; depois fica no erro. As
+   * quedas do próprio app o Docker religa sozinho (o container nem chega a ficar parado).
+   */
+  function podeReligar(slug: string, v: Visto): boolean {
+    if (!v.parado || marcaDe(slug) !== true || subindo.has(slug) || errosDeSubir.has(slug) || fechado) return false;
+    return (religadas.get(slug) ?? []).filter((t) => agora() - t < RELIGAR_JANELA_MS).length < RELIGAR_MAX;
+  }
+
+  async function religarSePreciso(slug: string, v: Visto): Promise<boolean> {
+    // dois eventos do Docker (kill e die) podem chegar juntos: um religar só por vez
+    if (religando.has(slug) || !podeReligar(slug, v)) return false;
+    religando.add(slug);
+    religadas.set(slug, [...(religadas.get(slug) ?? []).filter((t) => agora() - t < RELIGAR_JANELA_MS), agora()]);
+    try {
+      const l = await lerApp(slug).catch(() => null);
+      if (!l || "motivos" in l) return false;
+      await subirEmSegundoPlano(l, "subir", {});
+      return true;
+    } catch {
+      return false;
+    } finally {
+      religando.delete(slug);
+    }
+  }
+
+  /** Confere o estado de todos os apps e manda à tela o que mudou (a rede de segurança dos eventos do Docker). */
+  async function conferirTodos(): Promise<void> {
+    const { validos } = await lerTodos();
+    if (!validos.length) return;
+    const s = await situacaoDoDocker();
+    for (const l of validos) {
+      let v = await verEstado(l.slug, s).catch(() => null);
+      if (v && (await religarSePreciso(l.slug, v))) v = vistos.get(l.slug) ?? v;
+      if (v) await notificar(l.slug, v);
+    }
+  }
+
+  /** Um evento do Docker de um app: confere já e vigia até assentar (o "ligando" de um container que voltou). */
+  function aoEventoDoDocker(e: EventoDoDocker) {
+    const slug = e.projeto.slice(prefixo.length);
+    if (!SLUG_DO_APP.test(slug) || subindo.has(slug)) return;
+    vistos.delete(slug);
+    vigiar(slug, 250);
+  }
+
+  function ouvirDocker() {
+    if (fechado) return;
+    pararEventos = docker.eventos(prefixo, aoEventoDoDocker, () => {
+      pararEventos = null;
+      depois(ouvirDocker, esperaDoDocker); // o Docker parou (ou reiniciou): tenta ouvir de novo
+    });
+  }
+
+  function conferirSempre() {
+    depois(() => {
+      void conferirTodos()
+        .catch(() => {})
+        .finally(conferirSempre);
+    }, intervaloDeConferencia);
+  }
+
+  /** Ao ligar a ponte (só a que escuta): sobe os apps marcados, ouve os eventos do Docker e confere de tempo em tempo. */
+  async function iniciar(): Promise<string[]> {
+    ouvirDocker();
+    conferirSempre();
+    return subirLigados();
+  }
+
+  /** Ao desligar a ponte: para de vigiar. Os containers continuam de pé (o Docker cuida deles). */
   function fechar() {
     fechado = true;
     for (const t of vigias.values()) clearTimeout(t);
     vigias.clear();
+    for (const t of timers) clearTimeout(t);
+    timers.clear();
+    pararEventos?.();
+    pararEventos = null;
   }
 
-  return { listar, obter, ligar, reconstruir, desligar, logs, instalar, portao, fechar, projetoDe, situacaoDoDocker };
+  return {
+    listar,
+    obter,
+    ligar,
+    reiniciar,
+    reconstruir,
+    desligar,
+    logs,
+    instalar,
+    portao,
+    iniciar,
+    subirLigados,
+    conferirTodos,
+    fechar,
+    projetoDe,
+    situacaoDoDocker,
+    marcaDe,
+    arquivoDoEstado,
+  };
 }
 
 export type ServicoAppsPlugin = ReturnType<typeof criarServicoAppsPlugin>;

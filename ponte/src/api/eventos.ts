@@ -2,7 +2,7 @@ import type { ServerResponse } from "node:http";
 import type { ModuloDeRotas } from "../nucleo/contexto.ts";
 import type { EventoGlobal } from "../nucleo/eventos.ts";
 
-/** O SSE global: `muda`, `entrega`, `notif`, `execucao`, `aprovacao`, `app-projeto`. O token vem em `?t=`. */
+/** O SSE global: `muda`, `entrega`, `notif`, `execucao`, `aprovacao`, `app-projeto`, `app`. O token vem em `?t=`. */
 const rotas: ModuloDeRotas = (app, ctx) => {
   // as conexões abertas; uma só função de fechamento para todas (antes, cada conexão empilhava a sua em `aoFechar`)
   const abertas = new Map<ServerResponse, () => void>();

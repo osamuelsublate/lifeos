@@ -61,7 +61,7 @@ Teste da pessoa:
 4. Tente adicionar com o campo vazio: deve aparecer "Escreva alguma coisa".
 
 ## Onda 1.3: o ciclo de vida na tela
-Status: pendente
+Status: concluída (12/12/2026)
 Objetivo: ligar, desligar, reiniciar e ver os logs do app pela tela, com o app voltando sozinho se cair e ao ligar o LifeOS.
 Depende de: 1.2.
 Ler antes: spec §4.1, §10 (API); `docs/apps-projeto.md` (estados e logs de hoje, para reaproveitar os textos).
@@ -80,6 +80,19 @@ Aceite técnico:
 * Matar o container à mão (`docker kill`): ele volta sozinho e a tela mostra "ligando" e depois "ligado".
 * Reiniciar o serviço `lifeos` (sem execuções rodando): o app continua no ar e a tela reconecta.
 Entrega: o app de exemplo controlado pela tela, como os apps de projeto de hoje, mas em container.
+Feito (notas):
+* O `docker kill` conta para o Docker como parada à mão: o `restart: unless-stopped` não religa. Quem religa é o
+  LifeOS: um app marcado como ligado cujo container parou fora dele sobe de novo (até 3 vezes em 10 min; depois fica
+  em "O app parou com erro" com as últimas linhas do log e o Reiniciar). As quedas do próprio app o Docker religa.
+* O estado chega à tela pelo SSE `app` `{ slug, app }`, que nasce do `docker events` dos projetos `lifeos-*` (com
+  uma conferência de segurança a cada 30 s); o container religando (`restarting`) aparece como "ligando" e vira erro
+  se passar de 60 s sem ficar de pé.
+* Reiniciar é o `compose restart` (o mesmo container, a mesma porta); sem container, ou depois de um erro ao subir,
+  sobe de novo. Desligar desmarca no `estado.json` antes de parar, para a saída do container não virar erro.
+* Os logs aceitam `servico` e `linhas` até 2000 e devolvem `servicos`; a gaveta mostra o filtro quando há mais de um.
+* Aceite feito com o Docker real numa ponte de teste (projeto `lifeos-teste-ciclo`, portas 9650/9651/9660): o
+  `docker kill` mostrou "ligando" e depois "ligado" na tela; a ponte desligada deixou o container de pé, e ao voltar
+  o app seguiu no ar; com o container parado e a marca de ligado, a ponte nova subiu o app.
 Teste da pessoa:
 1. Abra o app Exemplo e clique em Desligar: a tela mostra "Desligado" e um botão Ligar.
 2. Clique em Ligar: em alguns segundos volta a página com os itens.
