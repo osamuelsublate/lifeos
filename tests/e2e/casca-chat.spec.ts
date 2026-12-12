@@ -36,20 +36,20 @@ test("o texto chega aos poucos, as etapas aparecem e a sessão segue na mensagem
   const texto = await r.locator(".chat-texto").innerText();
   expect(texto).toContain("Sessão recebida: nenhuma");
   expect(texto).toMatch(/Tela: .*Agenda/);
-  expect(texto).toContain("Modelo: sonnet");
+  expect(texto).toContain("Modelo: opus"); // o padrão do chat é o Opus desde 12/12
   expect(texto).toContain("Origem: voce");
   await expect(page.locator("#chat-env")).toBeVisible();
 
   // a segunda mensagem vai na mesma sessão; com o modelo trocado no seletor (os aliases)
   await page.locator("#chat-in").focus();
   await page.locator("#chat-modelo").click();
-  await expect(page.locator("#chat-modelo")).toHaveText("Opus");
+  await expect(page.locator("#chat-modelo")).toHaveText("Haiku"); // o padrão é o Opus; um clique passa para o Haiku
   await enviar(page, "escreva devagar de novo");
   const r2 = ultimaResposta(page);
   await expect(r2.locator(".chat-texto")).toContainText("Fim da resposta");
   const t2 = await r2.locator(".chat-texto").innerText();
   expect(t2).toMatch(/Sessão recebida: sessao-\d+/);
-  expect(t2).toContain("Modelo: opus");
+  expect(t2).toContain("Modelo: haiku");
 
   // a conversa fica guardada: recarregar continua na mesma sessão
   await page.reload();
