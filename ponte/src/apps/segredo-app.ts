@@ -14,7 +14,8 @@ import { pastasDoApp } from "./dados-app.ts";
  * - Como chegam ao container: o compose do app traz `env_file` com `${LIFEOS_SEGREDOS}`, e a ponte passa ao `docker
  *   compose` só o caminho do arquivo (`LIFEOS_SEGREDOS`). O valor nunca entra no ambiente da ponte, no compose.yaml
  *   (que fica na pasta do app, que vai para o git e para a exportação), no comando nem na saída do `docker compose`
- *   que a tela e o Claude leem (`compose up` não imprime o ambiente; a ponte nunca roda `compose config`).
+ *   que a tela e o Claude leem (`compose up` não imprime o ambiente; o `compose config` da conferência de
+ *   segurança, `seguranca-infra.ts`, roda sem abrir o `env_file` e descarta o `environment`).
  * - Só os nomes declarados entram no arquivo (um nome tirado do contrato some na próxima subida), e o app com um
  *   segredo faltando não liga: "Falta preencher CHAVE_DO_TEMPO".
  * - A API e a tela só sabem o nome, a descrição e se está preenchido; o valor nunca sai daqui.

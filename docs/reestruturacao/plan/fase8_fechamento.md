@@ -18,6 +18,9 @@ Tarefas:
 1. Print de cada tela em 1440 px, 1024 px e 390 px (celular), claro e escuro; corrigir quebras.
 2. O template de app e o app de exemplo também no celular.
 3. Teclado e foco em todas as ações principais.
+4. (veio da 8.2) Revisar as mensagens de erro na casca nova: a ponte já diz o que aconteceu e o que fazer (8.2); falta
+   a casca mostrar bem (o resumo da importação com os `perigos` de um app recusado, o card do app com o erro inteiro,
+   a faixa do Docker parado ou sem permissão, com o "como").
 Aceite técnico:
 * Nenhuma tela com rolagem lateral nem texto cortado em 390 px.
 Entrega: o LifeOS bom de usar no celular.
@@ -26,7 +29,23 @@ Teste da pessoa:
 2. Navegue pelas abas e abra um app: tudo cabe na tela.
 
 ## Onda 8.2: erros claros e segurança
-Status: pendente
+Status: a parte da ponte e do padrão de apps concluída (12/12/2026), adiantada (não depende da 8.1). A revisão das
+mensagens na casca nova ficou com a 8.1 (tarefa 4 de lá).
+Feito na ponte:
+- Mensagens de instalar, subir, importar, internet, segredos, permissões e Docker ausente, parado ou sem permissão (novo:
+  "ponha seu usuário no grupo docker") revistas: cada uma diz o que aconteceu e o que fazer, sem vazar segredo.
+- `ponte/src/apps/seguranca-infra.ts`: o `infra/` escrito à mão (`"infra": "manual"`, ou sem a marca) passa, antes de
+  cada subida, por `docker compose config` (só a estrutura: sem `environment`, sem `args`, sem abrir `env_file`; o erro
+  sai sem os valores das variáveis) e é recusado (422 `infra_perigosa`, com o motivo) se pede `privileged`, `cap_add`
+  fora das padrão, `pid`/`ipc`/`network_mode: host`, `devices`, proteção desligada, o socket do Docker, `/`, `$HOME`,
+  pastas do sistema, o cofre, as pastas do LifeOS ou de outro app, a raiz da pasta de dados do app (segredos e chaves),
+  porta fora de `127.0.0.1`, rede ou volume `external`, rede de fora do projeto, build com pasta de fora do app. A
+  importação usa a mesma conferência: o resumo traz `perigos` (e o aviso) e o "Instalar" recusa.
+- O contrato inválido dá 422 `contrato_invalido` antes de qualquer chamada ao Docker; a porta do portão (artefatos)
+  igual à do LifeOS é recusada na configuração (`conferirPortaDoPortao`).
+- O "app de teste perigoso" fica em `tests/fixtures/app-perigoso/` (lê o cofre, monta o socket, publica em 0.0.0.0) e
+  os testes em `tests/ponte/apps-seguranca.test.ts` (um bloco por item de segurança, inclusive zip slip, segredos e a
+  API dos apps só na rede do Docker).
 Objetivo: toda ação que pode falhar diz o que aconteceu e o que fazer, e a segurança do padrão de apps conferida.
 Depende de: 8.1.
 Ler antes: spec §10 (segurança), §4.3, §6.3.
@@ -43,7 +62,7 @@ Aceite técnico:
 * Os testes de segurança verdes; um app malicioso de teste (tenta ler o cofre, montar o socket, publicar em 0.0.0.0) é recusado com o motivo.
 Entrega: o padrão de apps seguro e claro.
 Teste da pessoa:
-1. Importe o "app de teste perigoso" (vem nos modelos de teste): deve ser recusado, dizendo por quê.
+1. Importe o "app de teste perigoso" (`tests/fixtures/app-perigoso`, como pasta): deve ser recusado, dizendo por quê.
 2. Desligue o Docker e abra Apps: deve aparecer o que fazer.
 
 ## Onda 8.3: limpeza e documentação

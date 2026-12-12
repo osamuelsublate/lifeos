@@ -85,6 +85,8 @@ function dockerFalso() {
   };
   const docker = {
     conferir: async () => ({ ok: true, versao: "29.9.1", mensagem: null, como: null }),
+    // a conferência do compose escrito à mão (onda 8.2): o do modelo não pede nada perigoso
+    configuracao: async (projeto: string) => ({ name: projeto, services: {} }),
     subir,
     reconstruir: async (p: string, a: string, e: Record<string, string>) => {
       chamadas.push("reconstruir");

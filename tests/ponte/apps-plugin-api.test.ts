@@ -45,6 +45,8 @@ if (args[0] === "version") { console.log("29.9.1"); process.exit(0); }
 if (args[0] !== "compose") process.exit(2);
 const proj = args[args.indexOf("-p") + 1], e = ler(), cmd = args.find((a) => ["up", "build", "stop", "down", "ps", "logs", "restart"].includes(a));
 if (cmd === "build") process.exit(0);
+// a conferência do compose escrito à mão (onda 8.2): a estrutura, como o compose config devolve
+if (args.includes("config")) { console.log(JSON.stringify({ name: proj, services: { app: { ports: [{ host_ip: "127.0.0.1", target: 8080, published: process.env.LIFEOS_PORTA }], networks: { rede: null } } }, networks: { rede: { name: process.env.LIFEOS_REDE } } })); process.exit(0); }
 // o volume: /dados/app.db no container é <LIFEOS_PASTA_DADOS>/app.db na máquina
 const rodar = (pasta, porta, dados, base) => { const f = spawn(process.execPath, ["--disable-warning=ExperimentalWarning", path.join(pasta, "servidor/index.mjs")], { env: { ...process.env, PORT: String(porta), LIFEOS_DB: path.join(dados, "app.db"), LIFEOS_BASE: base }, detached: true, stdio: "ignore" }); f.unref(); return f.pid; };
 if (cmd === "up") {

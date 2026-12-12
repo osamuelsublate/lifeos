@@ -30,6 +30,10 @@ import { descreverPermissao, gravarConcessoes } from "./permissoes-app.ts";
  * e " 2" no nome se já existir), ganha o git próprio, recebe os dados (se vieram), as permissões começam desligadas e o
  * app sobe pelo mesmo caminho do `app_subir` (o `ligar` do serviço `apps-plugin`).
  *
+ * O `infra/` escrito à mão (onda 8.2, `seguranca-infra.ts`): o resumo já traz a conferência do compose (`perigos`, com o
+ * motivo de cada um: `privileged`, o socket do Docker, o cofre montado, porta em `0.0.0.0`…) e o "Instalar" recusa um
+ * app com perigo. Sem o Docker para conferir agora, o resumo avisa, e a conferência acontece ao ligar.
+ *
  * O zip é lido e escrito aqui mesmo, com o `zlib` do Node (sem dependência: a máquina não tem `zip`/`unzip`). Só o
  * formato clássico (sem ZIP64): até 4 GB, mais do que os limites deixam passar.
  */
@@ -52,6 +56,8 @@ const GIT_AUTOR = ["-c", "user.name=LifeOS", "-c", "user.email=lifeos@127.0.0.1"
 
 const mb = (n: number) => `${Math.round(n / 1024 / 1024)} MB`;
 const recusar = (motivo: string) => new ErroDaPonte(422, "pacote_invalido", motivo);
+/** O fim das recusas do zip: o que fazer. */
+const REFACA = "Refaça o zip a partir da pasta do app (ou exporte de novo pelo LifeOS).";
 
 // ============================================================================================================ o zip
 
@@ -128,11 +134,11 @@ const LINK = 0o120000;
 
 /** O caminho de uma entrada do zip é seguro? Devolve o caminho limpo (com `/`), ou lança com o motivo. */
 export function caminhoSeguro(nome: string): string {
-  if (!nome || nome.includes("\0")) throw recusar(`O zip tem um nome de arquivo inválido.`);
+  if (!nome || nome.includes("\0")) throw recusar(`O zip tem um nome de arquivo inválido. ${REFACA}`);
   const n = nome.replace(/\\/g, "/");
-  if (n.startsWith("/") || /^[A-Za-z]:/.test(n)) throw recusar(`O zip tem um caminho absoluto (${nome}): recusado.`);
+  if (n.startsWith("/") || /^[A-Za-z]:/.test(n)) throw recusar(`O zip tem um arquivo com caminho absoluto (${nome}), que escreveria fora da pasta do app: recusado. ${REFACA}`);
   const partes = n.split("/").filter((p) => p !== "" && p !== ".");
-  if (partes.includes("..")) throw recusar(`O zip tem um arquivo fora da pasta (${nome}, com ..): recusado.`);
+  if (partes.includes("..")) throw recusar(`O zip tem um arquivo que sai da pasta do app (${nome}, com ..): recusado. ${REFACA}`);
   return partes.join("/");
 }
 
@@ -151,7 +157,7 @@ export async function extrairZip(zip: Buffer, destino: string, limites: Limites 
       break;
     }
   }
-  if (zip.length < 22 || fim < 0) throw recusar("Este arquivo não é um .zip (ou está corrompido).");
+  if (zip.length < 22 || fim < 0) throw recusar("Este arquivo não é um .zip (ou está corrompido). Escolha o .zip do app (o que o Exportar do LifeOS gera).");
   const total = zip.readUInt16LE(fim + 10);
   const tamanhoCentral = zip.readUInt32LE(fim + 12);
   let p = zip.readUInt32LE(fim + 16);
@@ -180,22 +186,22 @@ export async function extrairZip(zip: Buffer, destino: string, limites: Limites 
 
     const ehPasta = nomeCru.endsWith("/") || nomeCru.endsWith("\\");
     const tipo = feitoEm === 3 ? (externos >>> 16) & TIPO_DO_ARQUIVO : 0;
-    if (tipo === LINK) throw recusar(`O zip tem um link simbólico (${nomeCru}): recusado.`);
-    if (tipo && tipo !== ARQUIVO_COMUM && tipo !== PASTA) throw recusar(`O zip tem algo que não é arquivo nem pasta (${nomeCru}): recusado.`);
+    if (tipo === LINK) throw recusar(`O zip tem um link simbólico (${nomeCru}), que poderia apontar para fora da pasta do app: recusado. Troque o link pelo arquivo de verdade e refaça o zip.`);
+    if (tipo && tipo !== ARQUIVO_COMUM && tipo !== PASTA) throw recusar(`O zip tem algo que não é arquivo nem pasta (${nomeCru}): recusado. ${REFACA}`);
     const rel = caminhoSeguro(nomeCru);
     if (!rel) continue;
     const alvo = resolve(raiz, rel);
-    if (alvo !== raiz && !alvo.startsWith(raiz + sep)) throw recusar(`O zip tem um arquivo fora da pasta (${nomeCru}): recusado.`);
+    if (alvo !== raiz && !alvo.startsWith(raiz + sep)) throw recusar(`O zip tem um arquivo que sai da pasta do app (${nomeCru}): recusado. ${REFACA}`);
     if (ehPasta || tipo === PASTA) {
       await mkdir(alvo, { recursive: true });
       continue;
     }
-    if (flags & 1) throw recusar(`O zip tem arquivo protegido por senha (${nomeCru}): recusado.`);
+    if (flags & 1) throw recusar(`O zip tem arquivo protegido por senha (${nomeCru}): o LifeOS não abre zip com senha. Refaça o zip sem senha.`);
     if (metodo !== 0 && metodo !== 8) throw recusar(`O zip usa uma compressão que o LifeOS não abre (${nomeCru}). Refaça o zip com a compressão padrão.`);
-    if (vistos.has(rel)) throw recusar(`O zip tem o arquivo ${rel} duas vezes: recusado.`);
+    if (vistos.has(rel)) throw recusar(`O zip tem o arquivo ${rel} duas vezes: recusado. ${REFACA}`);
     vistos.add(rel);
     soma += tamanho;
-    if (soma > limites.total) throw new ErroDaPonte(413, "grande_demais", `O app descompactado passa de ${mb(limites.total)}: recusado.`);
+    if (soma > limites.total) throw new ErroDaPonte(413, "grande_demais", `O app descompactado passa de ${mb(limites.total)}: recusado. Tire do zip o que não é do app (node_modules, .venv, vídeos, dados).`);
     if (local + 30 > zip.length || zip.readUInt32LE(local) !== 0x04034b50) throw recusar(`O zip está corrompido (${nomeCru}).`);
     const inicio = local + 30 + zip.readUInt16LE(local + 26) + zip.readUInt16LE(local + 28);
     if (inicio + tamanhoComprimido > zip.length) throw recusar(`O zip está corrompido (${nomeCru}).`);
@@ -391,8 +397,10 @@ export interface ResumoDaImportacao {
   segredos: string[];
   /** O pacote trouxe dados (o banco e os arquivos). */
   dados: { vem: boolean; arquivos: number; tamanho: number };
-  /** O `infra/` foi escrito à mão: o LifeOS sobe como está, sem gerar. */
+  /** O `infra/` foi escrito à mão: o LifeOS sobe como está, sem gerar, depois de conferir. */
   infraManual: boolean;
+  /** O que o compose escrito à mão pede de perigoso (cada um com o motivo): com algum, o "Instalar" recusa. */
+  perigos: string[];
   arquivos: number;
   tamanho: number;
   avisos: string[];
@@ -463,6 +471,8 @@ export interface ServicoDePacotes {
 export interface SubidaDoApp {
   ligar(slug: string, o?: { esperar?: boolean }): Promise<unknown>;
   situacaoDoDocker(forcar?: boolean): Promise<{ ok: boolean; mensagem?: string | null; como?: string | null }>;
+  /** A conferência de segurança do `infra/` escrito à mão (`apps-plugin.ts`, `conferirInfra`). */
+  conferirInfra?(pastaDoApp: string, contrato: ContratoDoApp, slug: string): Promise<{ motivos: string[]; erro: string | null }>;
 }
 
 export function criarServicoDePacotes(o: {
@@ -518,14 +528,14 @@ export function criarServicoDePacotes(o: {
         try {
           await git(["-c", "protocol.allow=never", "-c", "protocol.https.allow=always", "-c", "core.symlinks=true", "clone", "--depth", "1", "--single-branch", "--no-tags", "--quiet", "--", url, bruto], { timeout: 120_000 });
         } catch (e) {
-          throw new ErroDaPonte(422, "git_falhou", `Não deu para baixar o repositório ${url}: ${(e as Error).message}`);
+          throw new ErroDaPonte(422, "git_falhou", `Não deu para baixar o repositório ${url} (${(e as Error).message}). Confira o endereço e se o repositório é público.`);
         }
         naoE = `Este repositório não é um app do LifeOS (falta o ${NOME_DO_CONTRATO} na raiz)`;
       }
       const raiz = acharRaiz(bruto, naoE);
       const texto = await readFile(join(raiz, NOME_DO_CONTRATO), "utf8");
       const v = validarContrato(texto);
-      if (!v.ok) throw recusar(`O ${NOME_DO_CONTRATO} deste app não vale:\n- ${v.motivos.join("\n- ")}`);
+      if (!v.ok) throw recusar(`O ${NOME_DO_CONTRATO} deste app não vale, e o LifeOS não instala assim:\n- ${v.motivos.join("\n- ")}\nPeça a quem fez o app para corrigir o contrato.`);
       const c = v.contrato;
       // a cópia limpa: sem o que não é do app, sem links simbólicos, dentro dos limites
       const lista = await listarArquivos(raiz, { fora: (rel, ehPasta) => (origem === "zip" ? rel === ".git" || LIXO_DO_ZIP.has(rel.split("/").pop()!) : ficaDeFora(rel, ehPasta, pastaEstatica(c)) && rel !== PASTA_DOS_DADOS), links: "recusar", limites });
@@ -534,13 +544,21 @@ export function criarServicoDePacotes(o: {
       await copiarLista(lista, app);
       if (origem !== "pasta") await rm(bruto, { recursive: true, force: true });
       const semInfra = motivoDaInfra(app, c);
-      if (semInfra) throw recusar(`Este app não tem como subir: ${semInfra}.`);
+      if (semInfra) throw recusar(`Este app não tem como subir: ${semInfra}. Peça a quem fez o app para corrigir.`);
       const doApp = lista.filter((a) => !a.rel.startsWith(`${PASTA_DOS_DADOS}/`));
       const dosDados = lista.filter((a) => a.rel.startsWith(`${PASTA_DOS_DADOS}/dados/`) || a.rel.startsWith(`${PASTA_DOS_DADOS}/arquivos/`));
       const ss = servicosDaInfra(c);
       const infraManual = decidirInfra(app, c) === "manter";
+      const instalarComo = await slugLivre(o.pastaDosApps, c.slug, c.nome, o.ocupado);
       const avisos: string[] = [];
-      if (infraManual) avisos.push("O app traz o infra/ escrito à mão: o LifeOS sobe como está, sem conferir o que ele pede ao Docker. Instale só se você confia em quem mandou.");
+      let perigos: string[] = [];
+      if (infraManual) {
+        const conferido = o.plugins.conferirInfra ? await o.plugins.conferirInfra(app, c, instalarComo.slug) : { motivos: [], erro: "a conferência não está ligada" };
+        perigos = conferido.motivos;
+        if (perigos.length) avisos.push(`O LifeOS não instala este app: o infra/compose.yaml (escrito à mão) pede ao Docker o que não é seguro:\n- ${perigos.join("\n- ")}\nPeça a quem fez o app para tirar isso do compose e importe de novo.`);
+        else if (conferido.erro) avisos.push(`O app traz o infra/ escrito à mão, e o LifeOS não conseguiu conferir agora (${conferido.erro}). Ele confere de novo ao ligar e recusa se o compose pedir algo perigoso. Instale só se você confia em quem mandou.`);
+        else avisos.push("O app traz o infra/ escrito à mão: o LifeOS sobe como está. Ele conferiu e não achou nada perigoso (privileged, socket do Docker, cofre montado, porta aberta para a rede). Instale só se você confia em quem mandou.");
+      }
       if (c.dados.banco === "postgres") avisos.push("O banco é Postgres: os dados dele não vêm no pacote (só o SQLite, o TinyDB e os arquivos).");
       const id = randomBytes(12).toString("hex");
       const resumo: ResumoDaImportacao = {
@@ -551,7 +569,7 @@ export function criarServicoDePacotes(o: {
         descricao: c.descricao,
         icone: c.icone,
         versao: c.versao,
-        instalarComo: await slugLivre(o.pastaDosApps, c.slug, c.nome, o.ocupado),
+        instalarComo,
         tipo: ss.length > 1 ? "guarda-chuva" : "simples",
         servicos: ss.map((s) => ({ nome: s.nome, tipo: s.tipo, descricao: s.descricao ?? "" })),
         banco: c.dados.banco,
@@ -560,6 +578,7 @@ export function criarServicoDePacotes(o: {
         segredos: c.segredos.map((x) => x.nome),
         dados: { vem: dosDados.length > 0, arquivos: dosDados.length, tamanho: dosDados.reduce((s, a) => s + a.tamanho, 0) },
         infraManual,
+        perigos,
         arquivos: doApp.length,
         tamanho: doApp.reduce((s, a) => s + a.tamanho, 0),
         avisos,
@@ -575,6 +594,15 @@ export function criarServicoDePacotes(o: {
   async function instalar(id: string, op: { esperar?: boolean } = {}) {
     const p = pendentes.get(id);
     if (!p) throw new ErroDaPonte(404, "nao_encontrado", "Esta importação não existe mais (passou de uma hora ou já foi instalada). Escolha o app de novo.");
+    if (p.resumo.perigos.length) {
+      pendentes.delete(id);
+      await rm(p.pasta, { recursive: true, force: true });
+      throw new ErroDaPonte(
+        422,
+        "infra_perigosa",
+        `O LifeOS não instala ${p.resumo.nome}: o infra/compose.yaml (escrito à mão) pede ao Docker o que não é seguro:\n- ${p.resumo.perigos.join("\n- ")}\nPeça a quem fez o app para tirar isso do compose e importe de novo.`,
+      );
+    }
     const docker = await o.plugins.situacaoDoDocker(true);
     if (!docker.ok) throw new ErroDaPonte(503, "sem_docker", `${docker.mensagem ?? "O Docker não respondeu."} ${docker.como ?? ""}`.trim());
     pendentes.delete(id);

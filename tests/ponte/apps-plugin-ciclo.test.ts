@@ -28,6 +28,8 @@ const rodando = (porta: number, saude = ""): ContainerDoApp[] => [{ servico: "ap
 function dockerFalso(): Docker {
   return {
     conferir: async () => ({ ok: true, versao: "29.9.1", mensagem: null, como: null }),
+    // a conferência do compose escrito à mão (onda 8.2): nada de perigoso
+    configuracao: async (projeto: string) => ({ name: projeto, services: {} }),
     subir: async (projeto: string, _arq: string, env: Record<string, string>) => {
       chamadas.push(`subir ${projeto}`);
       containers[projeto] = rodando(Number(env.LIFEOS_PORTA));

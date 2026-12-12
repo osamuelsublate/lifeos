@@ -182,7 +182,7 @@ describe("exportar", () => {
 describe("importar: o que é recusado", () => {
   it("um zip com ../ é recusado (zip slip), e nada sai da pasta temporária", async () => {
     const { s } = servico();
-    await expect(s.preparar({ zip: zipCom([{ nome: "../fora.txt", dados: Buffer.from("x") }]) })).rejects.toMatchObject({ status: 422, message: expect.stringContaining("fora da pasta") });
+    await expect(s.preparar({ zip: zipCom([{ nome: "../fora.txt", dados: Buffer.from("x") }]) })).rejects.toMatchObject({ status: 422, message: expect.stringContaining("sai da pasta do app") });
     await expect(s.preparar({ zip: zipCom([{ nome: "servidor/../../fora.txt", dados: Buffer.from("x") }]) })).rejects.toMatchObject({ status: 422 });
     expect(existsSync(join(tmp, "fora.txt"))).toBe(false);
     expect(readdirSync(temporaria)).toEqual([]); // a pasta temporária foi apagada
@@ -204,7 +204,7 @@ describe("importar: o que é recusado", () => {
 
   it("o contrato inválido é recusado com o motivo", async () => {
     const { s } = servico();
-    await expect(s.preparar({ zip: zipCom([], { ...CONTRATO, porta: 3000 }) })).rejects.toMatchObject({ status: 422, message: expect.stringMatching(/não vale:[\s\S]*porta: a porta é escolhida pelo LifeOS/) });
+    await expect(s.preparar({ zip: zipCom([], { ...CONTRATO, porta: 3000 }) })).rejects.toMatchObject({ status: 422, message: expect.stringMatching(/não vale, e o LifeOS não instala assim:[\s\S]*porta: a porta é escolhida pelo LifeOS/) });
     await expect(s.preparar({ zip: zipCom([], { ...CONTRATO, servidor: { runtime: "java" } }) })).rejects.toMatchObject({ message: expect.stringContaining("servidor.runtime: node, python ou nenhum") });
   });
 
