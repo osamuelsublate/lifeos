@@ -69,7 +69,10 @@ Teste da pessoa:
 2. Abra Apps e um app: liga, desliga e mostra os logs como antes.
 
 ## Onda 7.3: Entregas, Aprovações e Claude em React
-Status: pendente
+Status: concluída (12/12/2026)
+Nota: feita antes da 7.2 (Apps ainda muda nas fases 3 e 4); esta onda não depende dela. Como na 7.1, a casca de hoje
+(`front/`) continua inteira e padrão em `/`: "remover as antigas" quer dizer que, na casca nova, estas rotas deixaram
+de usar a compatibilidade.
 Objetivo: as telas do trabalho do Claude reescritas.
 Depende de: 7.2.
 Ler antes: `docs/06-entregas-e-aprovacoes.md`, `docs/09-claude.md`.
@@ -85,6 +88,26 @@ Tarefas:
 Aceite técnico:
 * Aprovar uma ação de teste pela tela nova funciona; testes de tela verdes.
 Entrega: o acompanhamento do Claude em React.
+Como ficou:
+* `casca/src/paginas/entregas/` (lista e entrega: filtros por tipo, domínio e "Novas / Esperam seu ok / Todas", o que
+  está em preparo, o resultado em Markdown seguro, o artefato embutido da origem isolada, "Não era bem isso?", "Tentar
+  de novo", a faixa "Falta o seu ok"), `aprovacoes/` (lista Pendentes/Resolvidas e a revisão: conversa, prévia montada
+  da `entrada` da ferramenta, inclusive a alteração no banco de um app (`app_alterar`, com a prévia das linhas, que não
+  se edita), editar, aprovar, recusar com nota, pedir ajuste, responder a pergunta de uma rotina, "Rodar de novo com
+  esta decisão", a revisão de privacidade de uma publicação) e `claude/` (Visão geral; Skills com o SKILL.md, as
+  execuções, os aprendizados e a configuração; Rotinas com a semana, o horário, as colunas e "Rodar agora"; Atividade
+  com o pipeline (o 3D de `front/assets/tres.js`, ou a lista) e os registros; Insights com o uso em % e os limites do
+  plano, sem tetos).
+* Os dados que a loja da casca não guarda (aprovações, entregas completas, rotinas, skills, uso) ficam em
+  `paginas/entregas/trabalho.ts`, hidratados do `GET /api/estado` e frescos pelo SSE, com os mesmos endpoints e as
+  mesmas escritas otimistas das páginas antigas. O CSS das páginas foi copiado do `front/` (`trabalho.css`,
+  `claude.css`), como a 7.1 fez com o da casca.
+* Roteador: `rotas.ts` ganhou `casarPagina` (moldes com `:params`, como os da casca de hoje) e cada pasta de
+  `paginas/` exporta as suas rotas; a casca desenha a faixa interna do Claude e a trilha recebe o nome do item aberto.
+* Testes: `tests/e2e/casca-nova-trabalho.spec.ts` (cada rota sem a compatibilidade e sem erro no console; aprovar com
+  o texto editado e recusar; abrir uma entrega, a marca de lida, o ajuste e "Marcar tudo como lido"; rodar uma rotina
+  agora, pausar e retomar; com `LIFEOS_PRINTS`, os prints da nova e da antiga para conferir) e `casca-nova.spec.ts`
+  ajustado (estas áreas não passam mais pelo iframe).
 Teste da pessoa:
 1. Abra Aprovações e aprove um pedido de teste: ele some e a execução continua.
 2. Abra Claude › Rotinas e rode uma rotina agora.

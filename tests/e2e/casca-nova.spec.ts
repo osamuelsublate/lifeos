@@ -41,9 +41,16 @@ async function abrir(page: Page, rota = "") {
   await esperarPagina(page);
 }
 const quadro = (page: Page) => page.frameLocator("iframe.compat-quadro");
-/** A página antiga desenhada dentro do iframe (a casca de hoje põe `.pagina` dentro de `#conteudo`). */
+/** As áreas já reescritas em React (onda 7.3): abrem sem a compatibilidade. */
+const NOVAS = ["entregas", "aprovacoes", "claude", "skills", "rotinas", "atividade", "insights"];
+/**
+ * A página desenhada: a antiga dentro do iframe (a casca de hoje põe `.pagina` dentro de `#conteudo`), ou a nova, direto
+ * em `#conteudo`.
+ */
 async function esperarPagina(page: Page) {
-  await expect(quadro(page).locator("#conteudo .pagina").first()).toBeVisible();
+  const area = (new URL(page.url()).hash.replace(/^#\/?/, "").split(/[/?]/)[0]) ?? "";
+  if (NOVAS.includes(area)) await expect(page.locator("#conteudo > .pagina").first()).toBeVisible();
+  else await expect(quadro(page).locator("#conteudo .pagina").first()).toBeVisible();
 }
 const enviar = async (page: Page, texto: string) => {
   await page.locator("#chat-in").fill(texto);
@@ -66,9 +73,13 @@ test("cada aba abre, pela compatibilidade, com o topo e os contadores da casca n
     // (uma página pode redirecionar dentro da área: a Agenda abre a última visão do calendário)
     await expect(page).toHaveURL(new RegExp(`/nova/\\?semtour#/${area}${area ? "(/.*)?" : ""}$`));
     await expect(page.locator(`#abas a[data-area="${area}"]`)).toHaveClass(/on/);
+    await esperarPagina(page);
+    if (NOVAS.includes(area)) {
+      await expect(page.locator("iframe.compat-quadro")).toHaveCount(0);
+      continue;
+    }
     // a página antiga da mesma rota, sem "Página não encontrada"
     await expect.poll(() => quadro(page).locator("body").getAttribute("data-area")).toBe(area || "inicio");
-    await esperarPagina(page);
     await expect(quadro(page).locator("text=Página não encontrada")).toHaveCount(0);
   }
   // Configurações (no menu do perfil) e as partes do Claude
@@ -79,11 +90,10 @@ test("cada aba abre, pela compatibilidade, com o topo e os contadores da casca n
   for (const sub of ["skills", "rotinas", "atividade", "insights"]) {
     await page.goto(`${ponte.url}/nova/?semtour#/${sub}`);
     await expect(page.locator('#abas a[data-area="claude"]')).toHaveClass(/on/);
-    await expect.poll(() => quadro(page).locator("body").getAttribute("data-area")).toBe(sub);
     await esperarPagina(page);
   }
-  // um link dentro da página antiga leva a casca nova junto (a faixa interna do Claude)
-  await quadro(page).locator('.sub-nav a[href="#/rotinas"]').click();
+  // a faixa interna do Claude (da casca nova, desde a 7.3)
+  await page.locator('.sub-nav a[href="#/rotinas"]').click();
   await expect(page).toHaveURL(/#\/rotinas$/);
   await expect(page.locator("#trilha")).toContainText("Rotinas");
   // um endereço antigo é redirecionado como na casca de hoje
@@ -171,7 +181,7 @@ test("o chat novo: skills com /, a pergunta com botões, o Pronto e o Parar", as
   const link = page.locator("#chat-msgs a.chat-card", { hasText: "Abrir o resultado" }).last();
   await link.click();
   await expect(page).toHaveURL(/#\/entregas\/\d+$/);
-  await expect.poll(() => quadro(page).locator("body").getAttribute("data-area")).toBe("entregas");
+  await expect(page.locator("#conteudo #en-doc, #conteudo .en-espera").first()).toBeVisible();
 
   await enviar(page, "demore bastante");
   await expect(page.locator("#chat-parar")).toBeVisible();
@@ -184,10 +194,11 @@ test("o chat novo: skills com /, a pergunta com botões, o Pronto e o Parar", as
 
 test("da página antiga para o chat novo: o \"peça ao Claude\", a sugestão discutida e o atalho /", async ({ page }) => {
   const erros = vigiarConsole(page);
+  // "Pedir algo" da visão geral (já em React) põe o foco na barra do chat novo
   await abrir(page, "claude");
-  // "Pedir ao Claude" da visão geral chama app.abrirPaleta(): o foco vai para a barra do chat novo
-  await quadro(page).locator("#cl-pedir").click();
+  await page.locator("#cl-pedir").click();
   await expect(page.locator("#chat-in")).toBeFocused();
+  await abrir(page, "memoria");
   // abrirPaleta(texto) escreve na barra (escondida) da casca de hoje e dá foco: o texto vem para a barra nova
   const antiga = page.frames().find((f) => f.url().includes("embutida=1"))!;
   await antiga.evaluate(() => {
@@ -223,7 +234,7 @@ test("da página antiga para o chat novo: o \"peça ao Claude\", a sugestão dis
 
 test("o tema troca na casca nova e na página antiga, e fica guardado", async ({ page }) => {
   const erros = vigiarConsole(page);
-  await abrir(page, "entregas");
+  await abrir(page, "memoria");
   const antes = await page.evaluate(() => document.documentElement.dataset.tema);
   const depois = antes === "escuro" ? "claro" : "escuro";
   await page.locator("#btn-tema").click();

@@ -1,5 +1,9 @@
 // O roteador por hash da casca nova: as mesmas rotas da casca de hoje (docs/arquitetura.md §5). A rota é o que vem
 // depois de `#/`; tudo depois de um `?` dentro do hash é descartado.
+import type { ComponentType } from "react";
+import { PAGINAS as PAGINAS_APROVACOES } from "./paginas/aprovacoes/index.ts";
+import { PAGINAS as PAGINAS_CLAUDE } from "./paginas/claude/index.ts";
+import { PAGINAS as PAGINAS_ENTREGAS } from "./paginas/entregas/index.ts";
 
 export interface Area {
   id: string;
@@ -66,11 +70,39 @@ export function ir(caminho: string) {
 export const rotaSegura = (r: unknown) => (typeof r === "string" && /^[\w\-/.%À-ÿ ]*$/.test(r) && !r.includes("//") ? r : "");
 
 /**
- * As páginas já reescritas em React (a partir da onda 7.2). Uma rota que não casa com nenhuma abre a página antiga,
- * pela compatibilidade (`Compat.tsx`). Na 7.1, nenhuma.
+ * As páginas já reescritas em React (a partir da onda 7.3). Uma rota que não casa com nenhuma abre a página antiga,
+ * pela compatibilidade (`Compat.tsx`). O molde é o da casca de hoje (`entregas/:id`); cada pasta de `paginas/`
+ * exporta as suas.
  */
+export interface PropsDaPagina {
+  /** Os pedaços `:nome` do molde, já decodificados. */
+  params: Record<string, string>;
+  /** O nome do item aberto, para a trilha e o título (`["Plano da semana"]`). */
+  trilha: (itens: string[]) => void;
+}
 export interface PaginaNova {
   rota: string;
   area: string;
+  Componente: ComponentType<PropsDaPagina>;
 }
-export const PAGINAS_NOVAS: PaginaNova[] = [];
+export const PAGINAS_NOVAS: PaginaNova[] = [...PAGINAS_ENTREGAS, ...PAGINAS_APROVACOES, ...PAGINAS_CLAUDE];
+
+/** `decodeURIComponent` sem quebrar a tela: um `%` malformado no hash fica como veio. */
+const decodificar = (x: string) => {
+  try {
+    return decodeURIComponent(x);
+  } catch {
+    return x;
+  }
+};
+/** A página nova de um caminho (com os `:params`), ou `null` (vai pela compatibilidade). */
+export function casarPagina(caminho: string): { pagina: PaginaNova; params: Record<string, string> } | null {
+  const partes = caminho.split("/").filter(Boolean);
+  for (const pagina of PAGINAS_NOVAS) {
+    const molde = pagina.rota.split("/").filter(Boolean);
+    if (molde.length !== partes.length) continue;
+    const params: Record<string, string> = {};
+    if (molde.every((m, i) => (m.startsWith(":") ? ((params[m.slice(1)] = decodificar(partes[i]!)), true) : m === partes[i]))) return { pagina, params };
+  }
+  return null;
+}

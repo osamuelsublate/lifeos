@@ -1,6 +1,6 @@
 // A casca nova: o topo (marca, trilha, demonstração, widgets, sino, tema, perfil), as abas com os contadores, o
 // roteador por hash (as mesmas rotas de hoje) e o chat flutuante. O conteúdo de cada rota é a página nova, quando já
-// reescrita, ou a página antiga pela compatibilidade (Compat.tsx). Na onda 7.1, todas vêm pela compatibilidade.
+// reescrita (`casarPagina`, a partir da onda 7.3), ou a página antiga pela compatibilidade (Compat.tsx).
 import { useAvisos } from "@lifeos/ui";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { chat } from "./chat/estado.ts";
@@ -9,7 +9,7 @@ import { Compat, compat } from "./Compat.tsx";
 import { Ic } from "./icones.tsx";
 import { loja } from "./loja.ts";
 import { ponte } from "./ponte.ts";
-import { AREAS, PAGINAS_NOVAS, SUB_CLAUDE, areaDe, caminhoAtual, ir, naClaude, redirecionar, rotaSegura } from "./rotas.ts";
+import { AREAS, SUB_CLAUDE, areaDe, caminhoAtual, casarPagina, ir, naClaude, redirecionar, rotaSegura } from "./rotas.ts";
 import { ha, htmlRestrito } from "./texto.ts";
 
 type Tema = "claro" | "escuro";
@@ -70,13 +70,16 @@ export function Casca() {
       }
       setCaminho(c);
       setMenu(null);
+      // a página nova diz o nome do item aberto (`trilha`); a antiga, pelo título do iframe
+      if (casarPagina(c)) setTitulo("LifeOS");
     };
     ler();
     addEventListener("hashchange", ler);
     return () => removeEventListener("hashchange", ler);
   }, []);
   const area = areaDe(caminho);
-  const nova = PAGINAS_NOVAS.find((p) => p.rota === caminho);
+  const achada = casarPagina(caminho);
+  const nova = achada?.pagina;
   useEffect(() => {
     chat.caminho = caminho;
     document.body.dataset.area = area || "inicio";
@@ -111,7 +114,7 @@ export function Casca() {
     // o pedido feito pelo chat avisa no próprio chat; os outros, num aviso (a página antiga já avisa por conta própria)
     const pararEntrega = loja.em("entrega", (e) => {
       const d = e.detail as { id: string; entrega: { titulo: string } };
-      if (!PAGINAS_NOVAS.length || caminhoAtual() === `entregas/${d.id}`) return;
+      if (!casarPagina(caminhoAtual()) || caminhoAtual() === `entregas/${d.id}`) return;
       avisar(
         <>
           <b>{d.entrega.titulo}</b> <a href={`#/entregas/${encodeURIComponent(d.id)}`}>Abrir</a>
@@ -407,7 +410,25 @@ export function Casca() {
         </nav>
       </header>
       <main className={nova ? "conteudo" : "conteudo compat"} id="conteudo">
-        {nova ? null : (
+        {nova && achada ? (
+          <>
+            {naClaude(area) ? (
+              <div className="sub-nav">
+                <nav className="abas internas" data-tour="claude.nav">
+                  {SUB_CLAUDE.map(([id, nomeSub, ic]) => (
+                    <a key={id} href={`#/${id}`} className={id === area ? "on" : undefined}>
+                      <Ic n={ic} />
+                      {nomeSub}
+                    </a>
+                  ))}
+                </nav>
+              </div>
+            ) : null}
+            <div className="pagina tela-cheia" key={caminho}>
+              <nova.Componente params={achada.params} trilha={(itens) => setTitulo([...itens, nome].filter(Boolean).join(" · "))} />
+            </div>
+          </>
+        ) : (
           <Compat
             caminho={caminho}
             ganchos={{
