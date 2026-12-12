@@ -2,6 +2,7 @@ import type { HookCallback, HookCallbackMatcher, HookEvent, HookJSONOutput } fro
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { isAbsolute, relative, resolve, sep } from "node:path";
+import { commitDoApp, pastaDePlanejamento, pastaDosAppsDoAmbiente } from "../../apps/novo-app.ts";
 import { analisarNota } from "../../cofre/formato.ts";
 import { escritaForaDoPermitido, travaDeCaminho } from "../../contrato/aprovacao.ts";
 import type { EventoDoMotor, ExecucaoEmCurso } from "../../contrato/execucao.ts";
@@ -126,6 +127,9 @@ export function criarGanchos(d: DependenciasDosGanchos): Partial<Record<HookEven
   const donos = d.donos ?? (() => lerDonos(d.raiz));
   /** `tool_use_id` → o arquivo existia antes (para "criou" × "mudou"). */
   const existia = new Map<string, boolean>();
+  /** As pastas de apps em planejamento em que esta execução escreveu (`spec/`, `plan/`): commit no git do app no fim. */
+  const appsEscritos = new Set<string>();
+  const planejamento = (caminho: string) => pastaDePlanejamento(caminhoReal(caminho, d.raiz), pastaDosAppsDoAmbiente());
 
   /**
    * Sem matcher: roda para toda ferramenta, antes das regras `allow`. É a segunda camada da trava do `canUseTool`
@@ -153,8 +157,9 @@ export function criarGanchos(d: DependenciasDosGanchos): Partial<Record<HookEven
       const caminho = caminhoDaEntrada(entrada);
       if (caminho) {
         const alvo = dentroDoCofre(d.raiz, caminho);
-        // fora do cofre, num pedido seu com o terminal livre: a pasta de código de um app (a decisão abaixo ainda confere)
-        if (alvo || !terminalLivre(d.ex)) {
+        // fora do cofre, num pedido seu com o terminal livre: a pasta de código de um app (a decisão abaixo ainda confere);
+        // sem ele, só `spec/` e `plan/` de um app em planejamento (a entrevista do /spec-plan)
+        if (alvo || (!terminalLivre(d.ex) && !planejamento(caminho))) {
           const motivo = motivoParaRecusar(d.raiz, caminho, d.ex.execucao.fluxo, await donos());
           if (motivo) return negar(motivo);
         }
@@ -193,7 +198,11 @@ export function criarGanchos(d: DependenciasDosGanchos): Partial<Record<HookEven
     if (input.hook_event_name !== "PostToolUse") return {};
     const caminho = caminhoDaEntrada(input.tool_input);
     const alvo = caminho ? dentroDoCofre(d.raiz, caminho) : null;
-    if (!alvo) return {};
+    if (!alvo) {
+      const app = caminho ? planejamento(caminho) : null;
+      if (app) appsEscritos.add(app);
+      return {};
+    }
     const op = existia.get(input.tool_use_id) === false ? "criou" : "mudou";
     existia.delete(input.tool_use_id);
     d.emitir([{ tipo: "arquivo", caminho: alvo.relativo, op }]);
@@ -219,6 +228,9 @@ export function criarGanchos(d: DependenciasDosGanchos): Partial<Record<HookEven
 
   const fim: HookCallback = async (input) => {
     if (input.hook_event_name !== "Stop") return {};
+    // a entrevista do /spec-plan: o git próprio de cada app em planejamento em que a execução escreveu
+    for (const pasta of appsEscritos) await commitDoApp(pasta, `Planejamento: ${d.ex.execucao.titulo}`).catch(() => {});
+    appsEscritos.clear();
     const git = talvez<ServicoGit>(d.ctx, "git");
     if (!git) return {};
     try {

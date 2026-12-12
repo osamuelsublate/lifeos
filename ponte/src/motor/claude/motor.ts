@@ -196,11 +196,16 @@ export class MotorClaude implements Motor {
     });
     const livre = terminalLivre(ex);
     // a pasta dos apps plugin é de leitura em qualquer origem (onda 5.1): o Claude Code também precisa deixar ler lá
-    const leitura = (ex.pastasDeLeitura ?? []).filter((p) => existsSync(p));
+    // e, sem o terminal livre, entra também para a entrevista do /spec-plan (onda 4.1): a trava de caminho (gancho e
+    // canUseTool) deixa escrever só no `spec/` e no `plan/` de um app em planejamento (apps/novo-app.ts). Nunca nos
+    // lotes e espelhos (lista fechada de ferramentas)
+    const pastaDosApps = this.o.ctx.config.pastaDosApps;
+    const diretorios = new Set((ex.pastasDeLeitura ?? []).filter((p) => existsSync(p)));
+    if (pastaDosApps && existsSync(pastaDosApps) && !ex.opcoes?.ferramentas && !ex.colunas.escrita) diretorios.add(pastaDosApps);
     const opcoes: Options = {
       cwd: this.o.ctx.config.pastaDoCofre,
       systemPrompt: { type: "preset", preset: "claude_code", append: montarAppend(ex, this.appsDoPrompt()) },
-      ...(!livre && leitura.length ? { additionalDirectories: leitura } : {}),
+      ...(!livre && diretorios.size ? { additionalDirectories: [...diretorios] } : {}),
       model: ex.pedido.modelo ?? ex.execucao.modelo,
       includePartialMessages: true,
       ...(this.teto(ex) !== undefined ? { maxBudgetUsd: this.teto(ex) } : {}),

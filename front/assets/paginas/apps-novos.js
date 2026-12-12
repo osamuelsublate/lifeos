@@ -10,6 +10,7 @@ import { DESENHISTAS, AJUDA_PADRAO, tourDe, textoDoDia } from './apps-vida.js';
 import { iframeDaVista, ligarVista, origemIsolada } from './_apps-vista.js';
 import { montarProjeto, processos, REGIOES_DO_PROJETO } from './_apps-projeto.js';
 import { montarPlugin } from './_apps-plugin.js';
+import { markdown } from '../clientes/entregas.js';
 
 /** O tour desta rota: um objeto só, cujas regiões são trocadas pelas do app aberto (a casca guarda a referência). */
 const TOUR = { nome: 'Um app', resumo: '', regioes: [] };
@@ -29,6 +30,22 @@ const REGIOES_FIXAS = {
   info: { titulo: 'Do que este app é feito', tipo: ['A'], voce: 'Abre e fecha o painel com as peças do app (a pasta, a tela, as skills, o widget) e o que ficou combinado na entrevista.', claude: 'Nada: são as peças que ele criou.' },
 };
 const regiao = (sel, r) => ({ sel, ...r });
+
+// ====================================================================================================== app novo
+// A porta de entrada de todo app novo (onda 4.1, docs/reestruturacao/spec.md §7): o botão "Novo app" abre o chat com
+// `/spec-plan`; a pessoa diz o nome ou a ideia ("um app para controlar minhas plantas") e o Claude conduz a entrevista,
+// que cria a pasta `~/lifeos-apps/<slug>/` (`mcp__lifeos__app_novo`) e grava `spec/` e `plan/` nela. Voltando com o
+// mesmo nome, a entrevista continua de onde parou.
+export function novoAppPeloChat(app, nome = '') {
+  app.abrirPaleta(`/spec-plan ${nome}`.trimEnd() + ' ');
+}
+
+const REGIOES_DO_PLANEJAMENTO = [
+  regiao('[data-tour="app.titulo"]', { titulo: 'O app em planejamento', tipo: ['A'], voce: 'Confere o nome e a descrição do app que você pediu. Ele ainda não tem tela: primeiro vem a entrevista e o plano.', claude: 'Criou a pasta do app (com o git próprio) quando você começou a entrevista.', como: 'a pasta `~/lifeos-apps/<app>/` com o `lifeos-app.json`, `spec/` e `plan/`; sem `infra/`, o app está em planejamento' }),
+  regiao('[data-tour="app.planejamento"]', { titulo: 'Onde a entrevista está', tipo: ['A', 'B'], voce: 'Vê em que etapa a entrevista parou (de 1 a 7) e clica em **Continuar a entrevista** para seguir de onde parou, no chat.', claude: 'Retoma pela primeira etapa que ainda não foi escrita.', como: 'a skill `/spec-plan` (sete etapas: o que o app faz, quem usa, telas, visual, dados, arquitetura, plano)' }),
+  regiao('[data-tour="app.plano"]', { titulo: 'O plano de construção', tipo: ['A'], voce: 'Lê o plano: as fases, o que você consegue fazer ao fim de cada uma e onde a construção está.', claude: 'Escreveu o plano na etapa 7, em fases e ondas pequenas, cada uma testável no navegador.', como: 'o `plan/indice.md` do app (`GET /api/apps/<app>/plano`)' }),
+];
+const NOMES_DAS_ETAPAS = ['O que o app faz', 'Quem usa', 'Telas e ações', 'Como o app fica', 'O que o app guarda', 'Arquitetura', 'Plano de construção'];
 
 function tourDoApp(m, blocos, generico) {
   const regs = [regiao('[data-tour="app.titulo"]', REGIOES_FIXAS.titulo)];
@@ -137,6 +154,8 @@ function render(el, app) {
 
   function desenhar() {
     const a = APPS.find((x) => x.id === slug);
+    // o app em planejamento (onda 4.1): a etapa da entrevista e o plan/indice.md, sem container ainda
+    if (a?.planejamento) return montarPlanejamento(a);
     // o app plugin (docs/reestruturacao/spec.md §3): o estado já vem na lista, e a tela é o iframe do portão
     if (a?.plugin) return montarDoPlugin(a);
     if (plugin) pararPlugin();
@@ -248,6 +267,29 @@ function render(el, app) {
     for (const b of blocos) { const f = DESENHISTAS[b.bloco]?.depois?.(el, b, c); if (f) limpezas.push(f); }
     c.blocos = blocos;
     el._apCtx = c;
+  }
+  // o app em planejamento: o título, onde a entrevista parou ("Continuar a entrevista") e o plano, quando existe
+  function montarPlanejamento(a) {
+    limpar(); pararTelas(); ultimo = null;
+    trocarTour(a.nome, a.desc, REGIOES_DO_PLANEJAMENTO.map((r) => ({ ...r })));
+    const { etapa, plano } = a.planejamento;
+    const onde = plano ? 'O plano está pronto: o próximo passo é construir, começando pela onda 1.1.' : `A entrevista parou na etapa ${etapa} de 7: ${NOMES_DAS_ETAPAS[etapa - 1] || ''}.`;
+    el.innerHTML = `
+      <div class="titulo-pag"><div data-tour="app.titulo"><h1>${svg(a.ic || 'apps')} ${esc(a.nome)} <span class="rotulo" data-planejamento>em planejamento</span></h1><p class="suave">${esc(a.desc || '')}</p></div></div>
+      <div class="pilha g">
+        <section class="caixa" data-tour="app.planejamento"><div class="caixa-corpo pilha">
+          <p>${esc(onde)}</p>
+          <div><button class="btn${plano ? '' : ' pri'}" type="button" data-continuar>${svg('sparkle')}${plano ? 'Ajustar o plano com o Claude' : 'Continuar a entrevista'}</button></div>
+        </div></section>
+        <section class="caixa" data-tour="app.plano" id="ap-plano"><div class="caixa-cab">Plano de construção</div><div class="caixa-corpo mem-md" id="ap-plano-corpo">${plano ? '<p class="suave">Carregando o plano…</p>' : '<p class="suave">O plano aparece aqui quando a entrevista chegar na etapa 7.</p>'}</div></section>
+      </div>`;
+    el.querySelector('[data-continuar]').addEventListener('click', () => novoAppPeloChat(app, a.nome));
+    el._apCtx = null;
+    if (!plano || !ponte.ligada) return;
+    ponte.get(`/api/apps/${encodeURIComponent(a.id)}/plano`).then((r) => {
+      const c = el.querySelector('#ap-plano-corpo'); if (!c) return;
+      c.innerHTML = r?.indice ? markdown(r.indice, esc) : '<p class="suave">O plano ainda não foi escrito.</p>';
+    }, (e) => { const c = el.querySelector('#ap-plano-corpo'); if (c) c.innerHTML = `<p class="suave">Não deu para ler o plano: ${esc(e.message)}</p>`; });
   }
   // o app plugin: o título e, embaixo, a barra e o próprio app (o container, pelo portão)
   function montarDoPlugin(a) {

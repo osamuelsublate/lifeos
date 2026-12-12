@@ -5,7 +5,7 @@ LifeOS; e importar ou exportar um app.
 Depende de: 3.
 
 ## Onda 4.1: `/spec-plan` dentro do LifeOS
-Status: pendente
+Status: concluída
 Objetivo: "Novo app" e "quero um app para..." abrem a entrevista do `/spec-plan`, que grava `spec/` e `plan/` na pasta do app novo.
 Depende de: 3.4.
 Ler antes: spec §7; a skill `spec-plan` (`~/.claude/skills/spec-plan/` e `github.com/osamuelsublate/spec-plan`), em especial `etapas/6-arquitetura.md` e `etapas/7-plano.md`.
@@ -28,6 +28,21 @@ Teste da pessoa:
 2. O Claude deve começar a entrevista ("O que o app faz").
 3. Responda até o fim: em Apps aparece "Plantas · em planejamento" com o plano.
 4. Tente criar outro app com o mesmo nome: deve aparecer "Já existe um app Plantas".
+Feito (12/12/2026):
+* A criação mora em `ponte/src/apps/novo-app.ts` (e não em `apps-plugin.ts`): pasta, `git init`, contrato inicial,
+  `README.md`, `spec/`; "em planejamento" = contrato válido + `spec/` sem `infra/`. `app_novo` em `ferramentas.ts`
+  (em `NUNCA_LIVRES`: livre num pedido seu, espera numa sugestão, rotina ou tarefa).
+* A trava de caminho deixa `spec/` e `plan/` de um app em planejamento sem o terminal livre (uma sugestão), e o motor
+  põe a pasta dos apps em `additionalDirectories` quando o terminal não é livre; depois de ler um conector, escrever
+  ali espera o ok (o plano vira código no `/construir-app`). O `Stop` faz commit no git do app.
+* Lista de Apps: `GET /api/apps` traz o app em planejamento (`estado: "planejamento"`, `planejamento: { etapa, plano }`)
+  e o tira dos inválidos; `GET /api/apps/:slug/plano` devolve o `plan/indice.md`, mostrado na tela do app com
+  "Continuar a entrevista".
+* O botão "Novo app" fica em `front/assets/paginas/apps.js` (chama `novoAppPeloChat` de `apps-novos.js`); a janela
+  antiga do `/criar-app` segue para "Promover a app" até a fase 6.
+* Assumido: a skill não cria `CLAUDE.md` na pasta do app (o Claude do LifeOS roda no cofre); o `allowed-tools` cita
+  `~/lifeos-apps` (com outro `LIFEOS_APPS_PASTA`, quem libera é a trava da ponte); o template `modelos/app-react/`
+  ainda não existe (vem na 2.3).
 
 ## Onda 4.2: `/construir-app`
 Status: pendente

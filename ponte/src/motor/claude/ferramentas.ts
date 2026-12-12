@@ -38,6 +38,8 @@ import { homedir } from "node:os";
 import { mesesDasConsultas, montarEspelho, paginasQueFaltam, respostasDaTranscricao, transcricaoDaSessao, type ArquivoDoMes } from "../../integracoes/espelho-agenda.ts";
 import { real as realDoCofre } from "./trava.ts";
 import { alterarApp, consultarApp, esquemaDoApp, esquemaEmTexto, exigirAppSqlite, listarAppsDoClaude, tabelaEmTexto, ErroDoApp, LIMITE_DE_LINHAS, LINHAS_NA_PREVIA, type PastasDoClaude } from "../../apps/claude-app.ts";
+import { criarAppNovo, emPlanejamento, etapaDoPlanejamento, pastaDosAppsDoAmbiente, slugDoNome } from "../../apps/novo-app.ts";
+import { ErroDaPonte } from "../../nucleo/erros.ts";
 
 /**
  * O servidor MCP em processo `lifeos` (prompt §6.5), conferido em
@@ -329,6 +331,55 @@ export function criarFerramentas(d: DependenciasDasFerramentas): SdkMcpToolDefin
           }
         } else if (v.manifesto.projeto) doProjeto = " Os processos do app não foram ligados: o serviço de projetos não está nesta ponte.";
         return ok(`App ${existia ? "atualizado" : "registrado"}: ${v.manifesto.nome} (${caminho}${telas ? `, com ${telas}` : ""}).${nota}${ver}${doProjeto}`);
+      }),
+  );
+
+  // o app novo (onda 4.1): a pasta com git e o contrato inicial, para a entrevista do /spec-plan. Livre num pedido seu;
+  // numa sugestão, rotina ou tarefa, para em Aprovações (NUNCA_LIVRES: muda o LifeOS)
+  const appNovo = tool(
+    "app_novo",
+    "Cria um app novo do LifeOS para a entrevista do /spec-plan: a pasta <pasta dos apps>/<slug>/ com git próprio, o lifeos-app.json inicial (válido pelo contrato) e spec/. Devolve a pasta: a entrevista grava spec/ e plan/ dentro dela. Recusa um slug que já existe (\"Já existe um app <Nome>\") e diz se esse app está em planejamento (aí a entrevista continua nele, de onde parou).",
+    {
+      nome: z.string().min(1).max(60).describe("O nome do app, como a pessoa chama (ex.: Plantas)"),
+      slug: z
+        .string()
+        .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, "slug: só minúsculas, números e hífens")
+        .max(40)
+        .optional()
+        .describe("Sem ele, sai do nome (Plantas → plantas)"),
+      descricao: z.string().max(300).optional().describe("Uma frase: o que o app faz"),
+    },
+    async (a) =>
+      protegido(async () => {
+        const pastaDosApps = d.pastaDosApps ?? pastaDosAppsDoAmbiente();
+        // um app de notas do cofre com o mesmo slug também ocupa o nome (o portão e a lista são de todos)
+        const ocupado = (slug: string) => {
+          const abs = join(d.raiz, caminhoDoManifesto(slug));
+          if (!existsSync(abs)) return null;
+          try {
+            const m = lerYaml(readFileSync(abs, "utf8")) as { nome?: unknown } | null;
+            return typeof m?.nome === "string" && m.nome.trim() ? m.nome.trim() : slug;
+          } catch {
+            return slug;
+          }
+        };
+        try {
+          const r = await criarAppNovo({ pastaDosApps, nome: a.nome, ...(a.slug ? { slug: a.slug } : {}), ...(a.descricao ? { descricao: a.descricao } : {}), ocupado });
+          ctx.eventos?.mudou({ recurso: "apps", id: r.slug, op: "criou" });
+          return ok(
+            `App criado: ${r.nome} (slug ${r.slug}), em planejamento.\nPasta do app: ${r.pasta}\nGrave a especificação em ${join(r.pasta, "spec")}/ e o plano em ${join(r.pasta, "plan")}/. O lifeos-app.json já vale; a entrevista não mexe nele.`,
+          );
+        } catch (e) {
+          if (!(e instanceof ErroDaPonte) || e.status !== 409) throw e;
+          const slug = a.slug ?? slugDoNome(a.nome);
+          const pasta = join(pastaDosApps, slug);
+          if (emPlanejamento(pasta, slug)) {
+            const etapa = etapaDoPlanejamento(pasta);
+            const onde = etapa > 7 ? "o plano já está pronto" : `parou na etapa ${etapa} de 7`;
+            return falha(`${e.message} Ele está em planejamento (${onde}), na pasta ${pasta}. Se a pessoa quer continuar a entrevista dele, siga nessa pasta; se é outro app, peça outro nome.`);
+          }
+          return falha(`${e.message} Diga isso à pessoa e peça outro nome.`);
+        }
       }),
   );
 
@@ -696,7 +747,7 @@ export function criarFerramentas(d: DependenciasDasFerramentas): SdkMcpToolDefin
       }),
   );
 
-  return [entregar, notificar, propor, tarefasCriar, tarefasAtualizar, appRegistrar, appVer, appProjeto, appTunel, skillGravar, rotinaCriar, regraEnsinar, acaoResultado, publicar, lixeira, espelhoAgenda, ...ferramentasDosDadosDeApp(d)];
+  return [entregar, notificar, propor, tarefasCriar, tarefasAtualizar, appRegistrar, appNovo, appVer, appProjeto, appTunel, skillGravar, rotinaCriar, regraEnsinar, acaoResultado, publicar, lixeira, espelhoAgenda, ...ferramentasDosDadosDeApp(d)];
 }
 
 // ------------------------------------------------------------------ o Claude dentro dos apps plugin (onda 5.1)
@@ -777,6 +828,7 @@ export const FERRAMENTAS_DO_LIFEOS = [
   "tarefas_criar",
   "tarefas_atualizar",
   "app_registrar",
+  "app_novo",
   "app_ver",
   "app_projeto",
   "app_tunel",

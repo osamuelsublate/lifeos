@@ -85,7 +85,7 @@ const SKILLS_ESPERADAS = [
   "diario", "revisar-habitos", "triar-entrada", "triagem", "perguntar-memoria", "artefato", "ajustar-artefato",
   "criar-app", "criar-skill", "criar-rotina", "treino", "check-financas",
   "planejar-semana", "resumo-do-dia", "triagem-email", "rascunho", "agendar", "pagar-contas", "compras",
-  "publicar-artefato", "aplicar-acoes", "espelhar-agenda", "espelhar-email",
+  "publicar-artefato", "aplicar-acoes", "espelhar-agenda", "espelhar-email", "spec-plan",
 ];
 
 const ROTINAS_ESPERADAS = ["resumo-do-dia", "triagem-email", "check-financas", "diario", "triar-entrada", "triagem-das-notas"];
@@ -136,6 +136,17 @@ const DO_CRIAR_APP = new Set([
   "Bash", "BashOutput", "KillShell", "Read", "Write", "Edit", "MultiEdit", "Grep", "Glob", "WebFetch", "WebSearch", "TodoWrite",
   "mcp__lifeos__app_registrar", "mcp__lifeos__app_projeto", "mcp__lifeos__app_tunel", "mcp__lifeos__app_ver",
   "mcp__lifeos__skill_gravar", "mcp__lifeos__rotina_criar", "mcp__lifeos__entregar",
+]);
+
+/**
+ * A `/spec-plan` (onda 4.1): a entrevista do app novo escreve `spec/` e `plan/` na pasta do app, fora do cofre
+ * (`~/lifeos-apps/<slug>/`), e cria a pasta por `mcp__lifeos__app_novo`. A escrita fora do cofre é só nessas pastas:
+ * o gancho da ponte confere (só um app em planejamento) e para em Aprovações numa rotina.
+ */
+const DO_SPEC_PLAN = new Set([
+  "Read", "Grep", "Glob", "TodoWrite", "WebSearch", "WebFetch",
+  "Write(~/lifeos-apps/*/spec/**)", "Edit(~/lifeos-apps/*/spec/**)", "Write(~/lifeos-apps/*/plan/**)", "Edit(~/lifeos-apps/*/plan/**)",
+  "mcp__lifeos__app_novo", "mcp__lifeos__entregar",
 ]);
 
 describe("skills do cofre-modelo", () => {
@@ -192,7 +203,12 @@ describe("skills do cofre-modelo", () => {
       expect(ultimo).not.toMatch(/tipo: artefato/);
     });
 
-    it(nome === "criar-app" ? "allowed-tools: o terminal e as ferramentas dos apps de projeto" : "allowed-tools só tem o que é livre", () => {
+    it(nome === "criar-app" ? "allowed-tools: o terminal e as ferramentas dos apps de projeto" : nome === "spec-plan" ? "allowed-tools: spec/ e plan/ da pasta do app e app_novo" : "allowed-tools só tem o que é livre", () => {
+      if (nome === "spec-plan") {
+        expect([...ferramentas].sort()).toEqual([...DO_SPEC_PLAN].sort());
+        for (const proibida of PEDE_APROVACAO_OU_NUNCA) expect(ferramentas.some((f) => casa(f, proibida)), proibida).toBe(false);
+        return;
+      }
       if (nome === "criar-app") {
         expect([...ferramentas].sort()).toEqual([...DO_CRIAR_APP].sort());
         expect(ferramentas).not.toContain("mcp__lifeos__publicar_artefato");

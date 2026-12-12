@@ -10,7 +10,7 @@ import { ponte } from '../ponte.js';
 export const APPS = [];
 
 /** Um manifesto na forma da lista. Um app plugin (docs/reestruturacao/spec.md §3) vem com `tipo: 'plugin'`. */
-export const appDoManifesto = (m) => (m?.tipo === 'plugin' ? appDoPlugin(m) : {
+export const appDoManifesto = (m) => (m?.tipo === 'plugin' ? (m.estado === 'planejamento' ? appEmPlanejamento(m) : appDoPlugin(m)) : {
   id: m.slug, nome: m.nome, ic: m.icone || 'apps', desc: m.descricao, skill: m.skill, categoria: m.categoria || '', pasta: m.pasta,
   skills: m.skills?.length ? m.skills : [m.skill], notas: m.notas ?? null, manifesto: m,
   // a tela e o widget desenhados pelo Claude (docs/apps-vista.md): `vista.html` e `widget.html` do app
@@ -28,6 +28,20 @@ export const appDoPlugin = (m) => ({
   manifesto: m, vista: false, widgetVista: false, projeto: null,
   plugin: { estado: m.estado || 'desligado', erro: m.erro || null, url: m.url || null, versao: m.versao || '' },
 });
+
+/**
+ * Um app em planejamento (onda 4.1): a pasta `~/lifeos-apps/<slug>/` com `spec/` e sem `infra/` (a entrevista do
+ * `/spec-plan` ainda não acabou, ou o app ainda não foi construído). `planejamento` traz a etapa da entrevista (1 a 7)
+ * e se o `plan/indice.md` já existe; a tela do app mostra o plano (`GET /api/apps/:slug/plano`).
+ */
+export const appEmPlanejamento = (m) => ({
+  id: m.slug, nome: m.nome, ic: m.icone || 'apps', desc: m.descricao || '', skill: null, skills: [], categoria: '', pasta: null, notas: null,
+  manifesto: m, vista: false, widgetVista: false, projeto: null, plugin: null,
+  planejamento: { etapa: Number(m.planejamento?.etapa) || 1, plano: !!m.planejamento?.plano },
+});
+
+/** "em planejamento · etapa 3 de 7" ou "em planejamento · plano pronto". */
+export const textoDoPlanejamento = (a) => `em planejamento · ${a.planejamento?.plano ? 'plano pronto' : `etapa ${a.planejamento?.etapa || 1} de 7`}`;
 
 // apps fixados no menu principal (entram antes da aba Apps). Com a ponte, a lista mora nas preferências
 // (`apps_fixados`, gravada por `PATCH /api/apps/:slug`); sem ela, neste navegador.
