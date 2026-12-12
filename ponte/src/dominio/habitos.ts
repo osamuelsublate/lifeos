@@ -1,8 +1,29 @@
+import type { SQLInputValue } from "node:sqlite";
 import { z } from "zod";
-import { CheckinDeHabito, Habito as SchemaHabito } from "../contrato/notas.ts";
+import { CheckinDeHabito, Habito as SchemaHabito, validarFrontmatter } from "../contrato/notas.ts";
 import type { Autor, NotaLida, ServicoCofre } from "../contrato/servicos.ts";
+import { transacao, type Banco } from "../db/index.ts";
 import type { Contexto } from "../nucleo/contexto.ts";
-import { VOCE, arquivosDe, cofreDe, conflito, emFila, emitir, invalido, lerJsonl, lerNotaSeExiste, lerNotas, limpar, naoAchou, slug } from "./comum.ts";
+import {
+  atualizarLinha,
+  carimbo,
+  chavesDasLinhas,
+  deColunas,
+  entregarRelatorio,
+  guardarRelatorio,
+  hashDe,
+  inserir,
+  marcaDoArquivo,
+  marcarVista,
+  mdDoRelatorio,
+  origensVistas,
+  paraColunas,
+  relatorioGuardado,
+  type Colunas,
+  type DeFora,
+  type Relatorio,
+} from "./banco.ts";
+import { VOCE, arquivosDe, cofreDe, conflito, emFila, emitir, invalido, lerJsonl, lerNotas, limpar, naoAchou, normalizarValor, slug } from "./comum.ts";
 import {
   SIGLAS,
   dataValida,
@@ -20,8 +41,10 @@ import {
 } from "./tempo.ts";
 
 /**
- * Hábitos (docs/03-agenda.md §7): a definição em `habitos/<slug>.md`, cada check-in uma linha em
- * `habitos/registro.jsonl` (`{ habito, data, valor, em }`; a última linha de um dia vale, e `valor: 0` desfaz).
+ * Hábitos (docs/03-agenda.md §7). Desde a onda 6.4 da reestruturação, moram no `lifeos.db`: a definição na tabela
+ * `habitos` e cada check-in uma linha em `habitos_registros` (`{ habito, data, valor, em }`; a última linha de um dia
+ * vale, e `valor: 0` desfaz). As notas `habitos/<slug>.md` e o `habitos/registro.jsonl` de antes foram importados na
+ * primeira leitura e ficaram no cofre como estavam.
  *
  * A forma da API é a de `HABITOS` em dados/agenda.js: `seq` (dias seguidos até ontem), `hoje` (feito hoje), `hist` (os
  * 34 dias antes de hoje, o mais antigo primeiro: 1 feito, 0 não feito, −1 não era dia) e os números do painel.
@@ -63,19 +86,36 @@ export const EntradaCheckin = z.object({
 
 type Checkins = Map<string, Map<string, number>>;
 
-/** habito → data → valor (a última linha do dia vale). */
-export async function lerCheckins(cofre: ServicoCofre): Promise<Checkins> {
+/** Uma linha do registro antigo na forma do schema (o cofre-modelo escreve `feito: true | false`; o schema, `valor`). */
+function checkinDe(l: unknown) {
+  if (l && typeof l === "object" && (l as Record<string, unknown>).valor === undefined && typeof (l as Record<string, unknown>).feito === "boolean")
+    (l as Record<string, unknown>).valor = (l as Record<string, unknown>).feito ? 1 : 0;
+  return CheckinDeHabito.safeParse(l);
+}
+
+function juntar(linhas: Iterable<{ habito: string; data: string; valor: number }>): Checkins {
   const m: Checkins = new Map();
-  for (const l of await lerJsonl(cofre, REGISTRO)) {
-    // o cofre-modelo escreve `feito: true | false`; o schema, `valor`
-    if (l && typeof l === "object" && l.valor === undefined && typeof l.feito === "boolean") l.valor = l.feito ? 1 : 0;
-    const r = CheckinDeHabito.safeParse(l);
-    if (!r.success) continue;
-    let h = m.get(r.data.habito);
-    if (!h) m.set(r.data.habito, (h = new Map()));
-    h.set(r.data.data, r.data.valor);
+  for (const r of linhas) {
+    let h = m.get(r.habito);
+    if (!h) m.set(r.habito, (h = new Map()));
+    h.set(r.data, r.valor);
   }
   return m;
+}
+
+/** habito → data → valor (a última linha do dia vale), do `registro.jsonl` de antes: a conferência da importação. */
+export async function lerCheckinsDoArquivo(cofre: ServicoCofre): Promise<Checkins> {
+  const ok = [];
+  for (const l of await lerJsonl(cofre, REGISTRO)) {
+    const r = checkinDe(l);
+    if (r.success) ok.push(r.data);
+  }
+  return juntar(ok);
+}
+
+/** habito → data → valor, do banco (na ordem em que foram marcados). */
+export function lerCheckins(db: Banco): Checkins {
+  return juntar(db.prepare("SELECT habito, data, valor FROM habitos_registros ORDER BY seq").all() as Array<{ habito: string; data: string; valor: number }>);
 }
 
 /** O hábito cai nesta data? (sem `dias`: todo dia; 'uteis': segunda a sexta.) */
@@ -163,9 +203,197 @@ export function habitoParaApi(n: NotaLida, checkins: Checkins, hoje: string) {
 }
 export type HabitoApi = ReturnType<typeof habitoParaApi>;
 
-async function lerDefinicoes(cofre: ServicoCofre): Promise<NotaLida[]> {
-  const caminhos = (await arquivosDe(cofre, PASTA, ".md", false)).filter((c) => c.split("/").length === 2 && !c.endsWith("/CLAUDE.md"));
-  return (await lerNotas(cofre, caminhos)).filter((n) => n.fm.tipo === "habito");
+const caminhosDeDefinicao = async (cofre: ServicoCofre) =>
+  (await arquivosDe(cofre, PASTA, ".md", false)).filter((c) => c.split("/").length === 2 && !c.endsWith("/CLAUDE.md"));
+
+/** As definições nas notas de antes: a conferência da importação. */
+async function lerDefinicoesDoArquivo(cofre: ServicoCofre): Promise<NotaLida[]> {
+  return (await lerNotas(cofre, await caminhosDeDefinicao(cofre))).filter((n) => n.fm.tipo === "habito");
+}
+
+// ------------------------------------------------------------------ o banco (reestruturação, onda 6.4)
+
+const COLUNAS: Colunas = {
+  nome: "texto",
+  icone: "texto",
+  cor: "texto",
+  repete: "texto",
+  dias: "json",
+  inicio: "texto",
+  fim: "texto",
+  lista: "texto",
+  meta: "numero",
+  unidade: "texto",
+  descricao: "texto",
+  semanal: "bool",
+  arquivado: "bool",
+  pausado: "bool",
+  nota: "texto",
+  criada: "texto",
+  tags: "json",
+};
+
+interface LinhaHabito {
+  id: string;
+  caminho: string;
+  corpo: string;
+  atualizada: number;
+  [coluna: string]: unknown;
+}
+
+function notaDaLinha(l: LinhaHabito): NotaLida {
+  const fm = deColunas(l, COLUNAS, "habito");
+  return { caminho: l.caminho, fm, corpo: l.corpo, validacao: validarFrontmatter(fm), ligacoes: [], mtime: l.atualizada };
+}
+
+function valoresDoHabito(id: string, fm: Record<string, unknown>, corpo: string): Record<string, SQLInputValue> {
+  const { valores, extras } = paraColunas(fm, COLUNAS);
+  return { id, caminho: `${PASTA}/${id}.md`, ...valores, corpo, extras, atualizada: Date.now() };
+}
+
+const definicoes = (db: Banco): NotaLida[] => (db.prepare("SELECT * FROM habitos ORDER BY rowid").all() as unknown as LinhaHabito[]).map(notaDaLinha);
+
+const ROTULOS: Record<string, string> = {
+  notas_lidas: "Notas lidas em habitos/",
+  habitos: "Hábitos nas notas",
+  importados: "Hábitos importados",
+  ja_no_banco: "Notas que já estavam no banco",
+  repetidos: "Repetidos (o mesmo hábito já estava no banco)",
+  nao_sao_habito: "Notas que não são hábito",
+  linhas_lidas: "Linhas novas lidas no registro.jsonl",
+  registros_importados: "Check-ins importados",
+  de_fora: "Ficaram de fora (não deu para ler)",
+};
+
+/**
+ * Traz para o banco os hábitos e os check-ins que ele ainda não viu, **sem mexer nas notas nem no `registro.jsonl`**.
+ * Na primeira vez importa tudo, confere as contagens e as sequências e o mapa de calor (calculados das notas e do
+ * banco, que têm de dar igual) e grava o relatório em `importacoes_cofre` e numa entrega. Depois, só olha notas novas
+ * e o `registro.jsonl` se ele mudou (cada linha tem a sua chave: nada entra em dobro).
+ */
+export function importarHabitos(ctx: Contexto): Promise<Relatorio | null> {
+  return emFila("habitos:importar", async () => {
+    const c = cofreDe(ctx);
+    const db = ctx.db;
+    const primeira = !relatorioGuardado(db, "habitos");
+    const caminhos = await caminhosDeDefinicao(c);
+    const vistas = origensVistas(db, "habitos");
+    const novos = caminhos.filter((x) => !vistas.has(x));
+    const de_fora: DeFora[] = [];
+
+    let texto = "";
+    let lerRegistro = false;
+    if (await c.existe(REGISTRO).catch(() => false)) {
+      try {
+        texto = await c.lerTexto(REGISTRO);
+        lerRegistro = hashDe(texto) !== marcaDoArquivo(db, REGISTRO);
+      } catch (e) {
+        de_fora.push({ origem: REGISTRO, motivo: e instanceof Error ? e.message : String(e) });
+      }
+    }
+    if (!primeira && !novos.length && !lerRegistro && !de_fora.length) return null;
+
+    const lidas: Array<{ id: string; n: NotaLida }> = [];
+    const naoSao: string[] = [];
+    for (const caminho of novos) {
+      try {
+        const n = await c.lerNota(caminho);
+        const fm = normalizarValor(n.fm) as Record<string, unknown>;
+        if (fm.__frontmatter_invalido === true) de_fora.push({ origem: caminho, motivo: "o frontmatter não pôde ser lido (YAML quebrado)" });
+        else if (fm.tipo !== "habito") naoSao.push(caminho);
+        else lidas.push({ id: caminho.split("/").pop()!.replace(/\.md$/, ""), n: { ...n, fm } });
+      } catch (e) {
+        de_fora.push({ origem: caminho, motivo: e instanceof Error ? e.message : String(e) });
+      }
+    }
+
+    const linhas: Array<{ origem: string; habito: string; data: string; valor: number; em: string }> = [];
+    let linhasLidas = 0;
+    if (lerRegistro) {
+      const conhecidas = new Set(
+        (db.prepare("SELECT origem FROM habitos_registros WHERE origem LIKE ?").all(`${REGISTRO}#%`) as Array<{ origem: string }>).map((r) => r.origem),
+      );
+      for (const l of chavesDasLinhas(REGISTRO, texto)) {
+        if (conhecidas.has(l.origem)) continue;
+        linhasLidas++;
+        let obj: unknown;
+        try {
+          obj = JSON.parse(l.linha);
+        } catch {
+          de_fora.push({ origem: `${REGISTRO}, linha ${l.n}`, motivo: "não é JSON" });
+          continue;
+        }
+        const r = checkinDe(obj);
+        if (!r.success) {
+          const i = r.error.issues[0];
+          de_fora.push({ origem: `${REGISTRO}, linha ${l.n}`, motivo: `${i?.path.join(".") || "linha"}: ${i?.message}` });
+          continue;
+        }
+        linhas.push({ origem: l.origem, ...r.data });
+      }
+    }
+
+    let importados = 0;
+    let registros = 0;
+    const repetidos: string[] = [];
+    transacao(db, () => {
+      for (const caminho of naoSao) marcarVista(db, "habitos", caminho, "ignorada", "não é hábito");
+      for (const { id, n } of lidas) {
+        const r = inserir(db, "habitos", { ...valoresDoHabito(id, n.fm, n.corpo), origem: n.caminho }, "OR IGNORE");
+        if (Number(r.changes) > 0) {
+          importados++;
+          marcarVista(db, "habitos", n.caminho, "importada");
+        } else {
+          repetidos.push(n.caminho); // um hábito criado na tela com o mesmo slug
+          marcarVista(db, "habitos", n.caminho, "repetida", `o hábito ${id} já está no banco`);
+        }
+      }
+      for (const l of linhas) if (Number(inserir(db, "habitos_registros", l, "OR IGNORE").changes) > 0) registros++;
+      if (lerRegistro) marcarVista(db, "habitos_registros", `arquivo:${REGISTRO}`, "lido", hashDe(texto));
+    });
+
+    const contagens = {
+      notas_lidas: novos.length,
+      habitos: lidas.length,
+      importados,
+      ja_no_banco: caminhos.length - novos.length,
+      repetidos: repetidos.length,
+      nao_sao_habito: naoSao.length,
+      linhas_lidas: linhasLidas,
+      registros_importados: registros,
+      de_fora: de_fora.length,
+    };
+    const detalhes: string[] = [];
+    if (importados + repetidos.length !== lidas.length) detalhes.push(`${lidas.length} hábitos nas notas, ${importados} importados.`);
+    if (registros !== linhas.length) detalhes.push(`${linhas.length} check-ins válidos no registro, ${registros} importados.`);
+    if (primeira) {
+      // as sequências, os números e o mapa de calor: das notas e do banco, têm de dar igual
+      const h = hojeNoFuso(ctx.config.fuso);
+      const antesDefs = await lerDefinicoesDoArquivo(c);
+      const antesCk = await lerCheckinsDoArquivo(c);
+      const depoisDefs = definicoes(db);
+      const depoisCk = lerCheckins(db);
+      const resumo = (x: HabitoApi) => JSON.stringify([x.id, x.seq, x.hoje, x.hist, x.numeros]);
+      const antes = antesDefs.map((n) => resumo(habitoParaApi(n, antesCk, h))).sort();
+      const depois = depoisDefs.map((n) => resumo(habitoParaApi(n, depoisCk, h))).sort();
+      const diferentes = antes.filter((x, i) => x !== depois[i]).length + Math.abs(antes.length - depois.length);
+      if (diferentes) detalhes.push(`${diferentes} hábitos com a sequência ou os números diferentes entre as notas e o banco.`);
+      const vivo = (n: NotaLida) => n.fm.arquivado !== true;
+      if (JSON.stringify(gradeDeHabitos(antesDefs.filter(vivo), antesCk, h)) !== JSON.stringify(gradeDeHabitos(depoisDefs.filter(vivo), depoisCk, h)))
+        detalhes.push("O mapa de calor dos hábitos ficou diferente.");
+    }
+    const ok = detalhes.length === 0;
+    if (ok) detalhes.push(`${importados} hábitos e ${registros} check-ins${primeira ? "; sequências e mapa de calor iguais aos das notas" : ""}.`);
+    const rel: Relatorio = { recurso: "habitos", quando: isoDoInstante(Date.now(), ctx.config.fuso), primeira, contagens, de_fora, conferencia: { ok, detalhes } };
+    if (primeira) {
+      guardarRelatorio(db, rel);
+      if (novos.length || linhasLidas || de_fora.length) {
+        const resumo = `${importados} hábitos e ${registros} check-ins importados${de_fora.length ? `; ${de_fora.length} ficaram de fora` : ""}. ${ok ? "As contagens e as sequências batem." : "Há diferença."}`;
+        await entregarRelatorio(ctx, "Hábitos no banco do LifeOS", resumo, mdDoRelatorio(rel, ROTULOS));
+      }
+    } else guardarRelatorio(db, { ...rel, recurso: "habitos:depois" });
+    return rel;
+  });
 }
 
 /** 52 semanas × 7 dias (segunda a domingo), a fração dos hábitos diários feitos em cada dia: o gráfico do Início. */
@@ -231,73 +459,82 @@ function validar(fm: Record<string, unknown>) {
 }
 
 export function criarServicoHabitos(ctx: Contexto) {
-  const cofre = () => cofreDe(ctx);
+  const db = ctx.db;
   const hoje = () => hojeNoFuso(ctx.config.fuso);
-
-  async function um(c: ServicoCofre, id: string) {
-    if (!/^[a-z0-9][a-z0-9-]*$/.test(id)) throw naoAchou("Hábito");
-    const n = await lerNotaSeExiste(c, `${PASTA}/${id}.md`);
-    if (!n || n.fm.tipo !== "habito") throw naoAchou("Hábito");
-    return n;
+  /** O cofre pronto e o que ainda estava só nas notas já no banco: toda operação começa aqui. */
+  async function pronto(): Promise<ServicoCofre> {
+    const c = cofreDe(ctx);
+    await importarHabitos(ctx);
+    return c;
   }
 
-  return {
+  function um(id: string): NotaLida {
+    if (!/^[a-z0-9][a-z0-9-]*$/.test(id)) throw naoAchou("Hábito");
+    const l = db.prepare("SELECT * FROM habitos WHERE id = ?").get(id) as unknown as LinhaHabito | undefined;
+    if (!l) throw naoAchou("Hábito");
+    return notaDaLinha(l);
+  }
+
+  const s = {
     async listar({ arquivados = false } = {}) {
-      const c = cofre();
-      const [defs, ck] = await Promise.all([lerDefinicoes(c), lerCheckins(c)]);
+      await pronto();
+      const ck = lerCheckins(db);
       const h = hoje();
-      return defs
+      return definicoes(db)
         .map((n) => habitoParaApi(n, ck, h))
         .filter((x) => arquivados || !x.arquivado)
         .sort((a, b) => String(a.criada ?? "").localeCompare(String(b.criada ?? "")) || a.nome.localeCompare(b.nome, "pt-BR"));
     },
 
     async grade() {
-      const c = cofre();
-      const [defs, ck] = await Promise.all([lerDefinicoes(c), lerCheckins(c)]);
+      await pronto();
       return gradeDeHabitos(
-        defs.filter((n) => n.fm.arquivado !== true),
-        ck,
+        definicoes(db).filter((n) => n.fm.arquivado !== true),
+        lerCheckins(db),
         hoje(),
       );
     },
 
     async obter(id: string) {
-      const c = cofre();
-      return habitoParaApi(await um(c, id), await lerCheckins(c), hoje());
+      await pronto();
+      return habitoParaApi(um(id), lerCheckins(db), hoje());
     },
 
     criar(campos: unknown, autor: Autor = VOCE) {
+      void autor;
       const e = EntradaHabito.parse(campos ?? {});
       if (!e.nome?.trim()) throw invalido("Dê um nome para o hábito.");
       return emFila("habitos", async () => {
-        const c = cofre();
+        const c = await pronto();
         const base = slug(e.nome!, "habito");
+        const ocupado = async (id: string) => id === "registro" || !!db.prepare("SELECT 1 FROM habitos WHERE id = ?").get(id) || (await c.existe(`${PASTA}/${id}.md`));
         let id = base;
-        for (let k = 2; await c.existe(`${PASTA}/${id}.md`); k++) id = `${base}-${k}`;
-        if (id === "registro") id = `${base}-2`;
+        for (let k = 2; await ocupado(id); k++) id = `${base}-${k}`;
         const fm = aplicar(
           { tipo: "habito", nome: "", repete: "dia", semanal: false, arquivado: false, tags: [], criada: isoDoInstante(Date.now(), ctx.config.fuso) },
           e,
         );
         validar(fm);
-        const caminho = `${PASTA}/${id}.md`;
-        const n = await c.gravarNota(caminho, { fm, corpo: "" }, autor);
-        const h = habitoParaApi({ ...n, fm: { ...fm, ...n.fm }, caminho }, await lerCheckins(c), hoje());
+        inserir(db, "habitos", valoresDoHabito(id, fm, ""));
+        const h = habitoParaApi(um(id), lerCheckins(db), hoje());
         emitir(ctx, "habitos", "criou", h.id, h);
         return h;
       });
     },
 
     atualizar(id: string, campos: unknown, autor: Autor = VOCE) {
+      void autor;
       const e = EntradaHabito.parse(campos ?? {});
       return emFila("habitos", async () => {
-        const c = cofre();
-        const atual = await um(c, id);
+        await pronto();
+        const atual = um(id);
         const fm = aplicar(atual.fm, e);
         validar(fm);
-        const n = await c.gravarNota(atual.caminho, { fm, corpo: atual.corpo }, autor);
-        const h = habitoParaApi({ ...n, fm: { ...fm, ...n.fm }, caminho: atual.caminho }, await lerCheckins(c), hoje());
+        const { id: _id, caminho: _c, ...valores } = valoresDoHabito(id, fm, atual.corpo);
+        void _id;
+        void _c;
+        atualizarLinha(db, "habitos", "id", id, valores);
+        const h = habitoParaApi(um(id), lerCheckins(db), hoje());
         emitir(ctx, "habitos", "mudou", h.id, h);
         return h;
       });
@@ -305,22 +542,60 @@ export function criarServicoHabitos(ctx: Contexto) {
 
     /** Marca (ou desmarca) um dia. Sem `feito` nem `valor`, alterna. Só até hoje, e só em dia do hábito. */
     checkin(id: string, campos: unknown, autor: Autor = VOCE) {
+      void autor;
       const e = EntradaCheckin.parse(campos ?? {});
       return emFila("habitos:registro", async () => {
-        const c = cofre();
-        const atual = await um(c, id);
+        await pronto();
+        const atual = um(id);
         const h = hoje();
         const data = e.data ?? h;
         if (data > h) throw invalido("Só dá para marcar até hoje.");
         if (!ehDia(atual.fm, data)) throw conflito("Não é dia deste hábito.");
-        const antes = (await lerCheckins(c)).get(id)?.get(data) ?? 0;
+        const antes = lerCheckins(db).get(id)?.get(data) ?? 0;
         const valor = e.valor !== undefined ? e.valor : e.feito !== undefined ? (e.feito ? 1 : 0) : antes > 0 ? 0 : 1;
         const linha = CheckinDeHabito.parse({ habito: id, data, valor, em: isoDoInstante(Date.now(), ctx.config.fuso) });
-        await c.acrescentarLinha(REGISTRO, linha, autor);
-        const r = habitoParaApi(atual, await lerCheckins(c), h);
+        inserir(db, "habitos_registros", linha);
+        const r = habitoParaApi(atual, lerCheckins(db), h);
         emitir(ctx, "habitos", "mudou", id, r);
         return r;
       });
     },
+
+    /** "Exportar para nota": os hábitos e todos os check-ins numa nota em `habitos/exportados/`. */
+    async exportar(autor: Autor = VOCE) {
+      const c = await pronto();
+      const lista = await s.listar({ arquivados: true });
+      const base = `${PASTA}/exportados/${carimbo(ctx.config.fuso)}`;
+      let caminho = `${base}.md`;
+      for (let k = 2; await c.existe(caminho); k++) caminho = `${base}-${k}.md`;
+      const regs = db.prepare("SELECT habito, data, valor, em FROM habitos_registros ORDER BY seq").all() as Array<Record<string, unknown>>;
+      const celula = (x: unknown) => String(x ?? "").replace(/\|/g, "\\|");
+      const corpo = [
+        "Os hábitos guardados no banco do LifeOS, como estavam ao exportar.",
+        "",
+        "| Hábito | Dias | Sequência | Melhor | Total | Arquivado |",
+        "|---|---|---|---|---|---|",
+        ...lista.map((x) => {
+          const dias = Array.isArray(x.dias) ? x.dias.map((d) => siglaDoIndiceDoFront(d)).join(", ") : x.repete === "uteis" ? "dias úteis" : "todo dia";
+          return `| ${celula(x.nome)} | ${dias} | ${x.numeros.atual} | ${x.numeros.melhor} | ${x.numeros.total} | ${x.arquivado ? "sim" : ""} |`;
+        }),
+        "",
+        "## Check-ins",
+        "",
+        "No formato do `registro.jsonl`, um por linha:",
+        "",
+        "```jsonl",
+        ...regs.map((r) => JSON.stringify({ habito: r.habito, data: r.data, valor: r.valor, em: r.em })),
+        "```",
+        "",
+      ].join("\n");
+      const fm = { tipo: "nota", titulo: `Hábitos exportados em ${caminho.split("/").pop()!.replace(/\.md$/, "")}`, tags: ["habitos"], criada: isoDoInstante(Date.now(), ctx.config.fuso) };
+      await c.gravarNota(caminho, { fm, corpo }, autor);
+      return { caminho, habitos: lista.length, registros: regs.length };
+    },
+
+    importar: () => importarHabitos(ctx),
+    relatorio: () => relatorioGuardado(db, "habitos"),
   };
+  return s;
 }
