@@ -81,7 +81,8 @@ O `Estado` de um bloco é `proposto`, `criado` ou `recusado`.
 ## Regras
 
 - Criar ou mover um evento age fora do LifeOS: numa rotina, para em Aprovações. Apagar evento: nunca.
-- Tarefas não moram aqui: estão em `tarefas/`. Hábitos, em `habitos/`.
+- Tarefas, hábitos e foco não moram aqui: estão no banco do LifeOS. Leia por `mcp__lifeos__tarefas_listar`,
+  `mcp__lifeos__habitos_listar` e `mcp__lifeos__foco_listar`.
 
 ## Regras ensinadas
 

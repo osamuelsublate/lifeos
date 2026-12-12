@@ -5,6 +5,7 @@ allowed-tools:
   - Read
   - Grep
   - Glob
+  - mcp__lifeos__tarefas_listar
   - mcp__lifeos__tarefas_atualizar
   - mcp__lifeos__entregar
 ---
@@ -17,7 +18,8 @@ Acha o melhor horário e marca o evento.
 
 - `CLAUDE.md` e `agenda/CLAUDE.md` (as regras de horário e as regras ensinadas)
 - `agenda/espelho/AAAA-MM.json` (o espelho dos eventos)
-- a tarefa de origem em `tarefas/`, se o pedido veio de uma tarefa
+- a tarefa de origem, se o pedido veio de uma tarefa, por `mcp__lifeos__tarefas_listar` (pelo `texto` do título): as
+  tarefas moram no banco do LifeOS, não em notas
 
 ## Escreve
 

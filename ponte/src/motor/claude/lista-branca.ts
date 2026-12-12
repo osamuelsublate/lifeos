@@ -21,6 +21,9 @@ export const LIFEOS_LIVRES = new Set([
   "mcp__lifeos__tarefas_atualizar",
   "mcp__lifeos__rotina_criar",
   "mcp__lifeos__app_ver",
+  "mcp__lifeos__tarefas_listar",
+  "mcp__lifeos__habitos_listar",
+  "mcp__lifeos__foco_listar",
 ]);
 
 const LEITURA = new Set(["Read", "Grep", "Glob"]);

@@ -137,7 +137,9 @@ existe, entra por `mcp__lifeos__skill_gravar({ nome, conteudo })`. É o que a sk
   ([`ponte/src/motor/claude/lista-branca.ts`](../ponte/src/motor/claude/lista-branca.ts)): `Read`, `Grep`, `Glob`;
   `Edit(/pasta/**)` e `Write(/pasta/**)` **com o caminho**, numa pasta do cofre fora das ocultas, sem `..`, sem
   curinga no primeiro nível e sem `CLAUDE.md`; e as ferramentas do LifeOS que só gravam dentro dele
-  (`entregar`, `notificar`, `propor`, `tarefas_criar`, `tarefas_atualizar`, `rotina_criar`). Curinga, conector,
+  (`entregar`, `notificar`, `propor`, `tarefas_criar`, `tarefas_atualizar`, `rotina_criar`), mais as que só leem o
+  banco do LifeOS (`tarefas_listar`, `habitos_listar`, `foco_listar`: tarefas, hábitos e foco não são notas desde as
+  ondas 6.3 e 6.4, e as skills os leem por elas). Curinga, conector,
   publicar, `Bash` e a web ficam de fora. Uma skill que o Claude escreve não precisa de `Bash` em `allowed-tools`
   para usar o terminal: num pedido seu ele já roda, e numa rotina deve parar em Aprovações.
 

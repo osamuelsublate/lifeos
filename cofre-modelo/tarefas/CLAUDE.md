@@ -1,10 +1,12 @@
 # Tarefas
 
-Uma nota por tarefa, numa pasta por lista. As listas são os domínios do LifeOS (Trabalho, Casa, Saúde…).
+As tarefas moram no **banco do LifeOS**, e não mais em notas (desde a onda 6.3). As listas são os domínios do LifeOS
+(Trabalho, Casa, Saúde…), cada uma com a sua pasta e o `_lista.md`.
 
-- **Dona:** a tela da Agenda › Tarefas (tipo A). O Claude cria e muda tarefas **só pelas ferramentas
-  `mcp__lifeos__tarefas_criar` e `mcp__lifeos__tarefas_atualizar`**, que validam o formato. Não edite estes arquivos
-  com `Edit` ou `Write`.
+- **Dona:** a tela da Agenda › Tarefas (tipo A). O Claude **lê** as tarefas por `mcp__lifeos__tarefas_listar`
+  (filtros: abertas ou feitas, prazo até, lista, texto) e cria e muda **só por `mcp__lifeos__tarefas_criar` e
+  `mcp__lifeos__tarefas_atualizar`**, que validam o formato. Não leia nem edite tarefas por arquivo: as notas que
+  sobraram em `tarefas/<lista>/` são as de antes da mudança, já importadas, e não mudam mais.
 - **Gaveta:** Registros. Na Memória, as notas abrem só para leitura.
 
 ## Arquivos
@@ -12,8 +14,8 @@ Uma nota por tarefa, numa pasta por lista. As listas são os domínios do LifeOS
 | Arquivo | O que é |
 |---|---|
 | `tarefas/<lista>/_lista.md` | a definição da lista |
-| `tarefas/<lista>/<id>.md` | uma tarefa |
-| `tarefas/caixa-de-entrada/<id>.md` | uma tarefa sem lista |
+| `tarefas/<lista>/<id>.md` | uma tarefa de antes do banco (já importada; não muda mais) |
+| `tarefas/exportadas/*.md` | o "Exportar para nota" da tela: um retrato das tarefas do banco |
 
 ## Formato da lista
 
@@ -28,7 +30,9 @@ arquivada: false
 ---
 ```
 
-## Formato da tarefa
+## Os campos da tarefa
+
+Os campos que `mcp__lifeos__tarefas_criar` e `mcp__lifeos__tarefas_atualizar` aceitam (no banco, na mesma forma):
 
 ```markdown
 ---
@@ -68,6 +72,6 @@ A descrição, em Markdown simples.
 
 ## Regras
 
-- O título é o `titulo` do frontmatter.
+- O título é o `titulo`.
 - Concluir é `feita: true` e `feita_em`; descartar é `descartada: true`. Nada se apaga.
 - Uma tarefa com `skill` pode ser rodada pelo Claude; agir fora do LifeOS a partir dela para em Aprovações.

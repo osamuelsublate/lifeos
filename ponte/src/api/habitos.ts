@@ -8,6 +8,9 @@ import type { ModuloDeRotas } from "../nucleo/contexto.ts";
 const rotas: ModuloDeRotas = (app, ctx) => {
   const h = criarServicoHabitos(ctx);
   const f = criarServicoFoco(ctx);
+  // para as ferramentas de leitura do Claude (habitos_listar e foco_listar): desde a onda 6.4, não há mais notas
+  ctx.servicos.set("habitos", h);
+  ctx.servicos.set("foco", f);
   fatia(app, ctx, "habitos", () => h.listar(), []);
   fatia(app, ctx, "grade_habitos", () => h.grade(), []);
   fatia(app, ctx, "foco", () => f.listar(), { sessoes: [], total: { pomos: 0, minutos: 0, sequencia: 0, hoje: { pomos: 0, minutos: 0 } } });

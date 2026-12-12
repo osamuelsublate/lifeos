@@ -34,7 +34,9 @@ Escreve o `SKILL.md` de uma skill nova (ou a versão nova de uma existente), tes
      pedido: é o que faz o modelo escolher a skill) e `allowed-tools` **só com o que é livre**: `Read`, `Grep`,
      `Glob`, `Edit(/<pasta>/**)` e `Write(/<pasta>/**)` **com o caminho** da pasta que ela escreve (nunca `Edit` ou
      `Write` sozinhos, nunca `.claude/`, `.lifeos/` nem `CLAUDE.md`), `mcp__lifeos__entregar`, `mcp__lifeos__propor`,
-     `mcp__lifeos__notificar`, `mcp__lifeos__tarefas_criar`, `mcp__lifeos__tarefas_atualizar`;
+     `mcp__lifeos__notificar`, `mcp__lifeos__tarefas_criar`, `mcp__lifeos__tarefas_atualizar` e as leituras
+     `mcp__lifeos__tarefas_listar`, `mcp__lifeos__habitos_listar` e `mcp__lifeos__foco_listar` (tarefas, hábitos e foco
+     moram no banco do LifeOS, não em notas);
    - **nunca `model`, `effort` nem `hooks`** no frontmatter, mesmo que a pessoa peça um modelo: o modelo é de quem
      dispara (o chat ou a rotina). Se ela pedir, diga isso na entrega e sugira criar uma rotina com aquele modelo;
    - **nunca** em `allowed-tools` o que age fora do LifeOS (enviar, pagar, comprar, criar ou mover evento, publicar),

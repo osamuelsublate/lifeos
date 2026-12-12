@@ -82,6 +82,10 @@ Tudo no LifeOS é de um de três tipos. Respeite o tipo:
 - **Notas de app** (a gaveta **Registros**: `agenda/`, `diario/`, `email/`, `entregas/`, `habitos/`, `foco/`,
   `tarefas/`, e as pastas dos apps, como `financas/` e `treino/`) têm uma skill dona, escrita no `CLAUDE.md` de cada
   pasta. Só a dona escreve ali. As outras skills leem.
+- **Tarefas, hábitos e foco não são notas:** moram no banco do LifeOS. Leia por `mcp__lifeos__tarefas_listar`,
+  `mcp__lifeos__habitos_listar` e `mcp__lifeos__foco_listar`; crie e mude tarefas por `mcp__lifeos__tarefas_criar` e
+  `mcp__lifeos__tarefas_atualizar`. Não leia `tarefas/`, `habitos/` nem `foco/` atrás delas: o que sobrou lá é de
+  antes da mudança (já importado) ou exportação.
 - Antes de escrever numa pasta, leia o `CLAUDE.md` dela: é onde ficam o formato, a dona e as regras que a pessoa
   ensinou.
 
@@ -142,7 +146,7 @@ Tudo em **português do Brasil**: entregas, notas, propostas, nomes de arquivo e
 |---|---|---|
 | **Notas** | `entrada/`, `ideias/`, `leituras/`, `pessoas/`, `casa/`, `trabalho/`, `viagens/` e as que a pessoa criar | a pessoa; você só propõe (ou acrescenta quando ela pede) |
 | **Artefatos** | `artefatos/<slug>/` | `/artefato` e `/ajustar-artefato` |
-| **Registros** | `agenda/`, `diario/`, `email/`, `entregas/`, `habitos/`, `foco/`, `tarefas/` e as pastas dos apps | a skill dona de cada pasta (ver o `CLAUDE.md` dela) e a tela |
+| **Registros** | `agenda/`, `diario/`, `email/`, `entregas/`, `habitos/`, `foco/`, `tarefas/` e as pastas dos apps | a skill dona de cada pasta (ver o `CLAUDE.md` dela) e a tela; tarefas, hábitos e foco moram no banco e entram pelas ferramentas `mcp__lifeos__…` |
 
 Toda nota tem frontmatter YAML com `tipo:`. A ponte valida o frontmatter quando você grava: se ela devolver um motivo,
 corrija a nota.
