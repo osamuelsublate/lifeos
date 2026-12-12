@@ -1,0 +1,14 @@
+{
+  "name": "exemplo-servidor",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "O servidor do app: a API em /api/ e a tela já construída, embaixo do prefixo do portão (LIFEOS_BASE).",
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning index.mjs"
+  },
+  "dependencies": {
+    "@fastify/static": "^11.0.0",
+    "fastify": "^5.12.9"
+  }
+}

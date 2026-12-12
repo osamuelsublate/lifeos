@@ -1,0 +1,4 @@
+# fora do contexto do build: o que o Dockerfile instala e gera lá dentro
+**/node_modules
+tela/dist
+.git

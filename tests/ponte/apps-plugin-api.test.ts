@@ -1,12 +1,14 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { createRequire } from "node:module";
+import { dirname, join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { abrirBanco } from "../../ponte/src/db/index.ts";
 import { lerConfig } from "../../ponte/src/nucleo/config.ts";
 import type { EventoGlobal } from "../../ponte/src/nucleo/eventos.ts";
 import { criarServidor } from "../../ponte/src/servidor.ts";
 import { subirOrigemIsolada } from "../../ponte/src/artefatos/origem.ts";
+import { PASTA_DO_KIT } from "../../ponte/src/artefatos/kit.ts";
 import { DatabaseSync } from "node:sqlite";
 import { esperar, pedirCru, pegar } from "./apps-projeto-ajuda.ts";
 
@@ -46,6 +48,9 @@ if (cmd === "build") process.exit(0);
 if (cmd === "up") {
   const pasta = path.dirname(path.dirname(args[args.indexOf("-f") + 1]));
   if (e[proj] && vivo(e[proj].pid) && !e[proj].parado) { if (!args.includes("--force-recreate")) process.exit(0); try { process.kill(e[proj].pid); } catch {} }
+  // o servidor do app (Fastify) acha as dependências nos node_modules do LifeOS (no container, o Dockerfile instala)
+  const nm = path.join(pasta, "servidor/node_modules");
+  if (fs.existsSync(path.join(pasta, "servidor/package.json")) && !fs.existsSync(nm)) fs.symlinkSync(process.env.DOCKER_FALSO_NODE_MODULES, nm, "dir");
   // o volume: /dados/app.db no container é <LIFEOS_PASTA_DADOS>/app.db na máquina
   const f = spawn(process.execPath, ["--disable-warning=ExperimentalWarning", path.join(pasta, "servidor/index.mjs")], { env: { ...process.env, PORT: process.env.LIFEOS_PORTA, LIFEOS_DB: path.join(process.env.LIFEOS_PASTA_DADOS, "app.db") }, detached: true, stdio: "ignore" });
   f.unref();
@@ -96,6 +101,7 @@ beforeAll(async () => {
   writeFileSync(join(falsoDir, "docker"), DOCKER_FALSO, { mode: 0o755 });
   process.env.LIFEOS_DOCKER = join(falsoDir, "docker");
   process.env.DOCKER_FALSO_DIR = falsoDir;
+  process.env.DOCKER_FALSO_NODE_MODULES = dirname(dirname(createRequire(import.meta.url).resolve("fastify/package.json")));
   // um app plugin com o contrato quebrado: entra em `invalidos`, sem derrubar a lista
   mkdirSync(join(apps, "quebrado/infra"), { recursive: true });
   writeFileSync(join(apps, "quebrado/lifeos-app.json"), JSON.stringify({ contrato: 1, slug: "quebrado", nome: "Quebrado", porta: 3000 }));
@@ -135,6 +141,7 @@ afterAll(async () => {
   }
   if (dockerAntes === undefined) delete process.env.LIFEOS_DOCKER;
   else process.env.LIFEOS_DOCKER = dockerAntes;
+  delete process.env.DOCKER_FALSO_NODE_MODULES;
   if (dirAntes === undefined) delete process.env.DOCKER_FALSO_DIR;
   else process.env.DOCKER_FALSO_DIR = dirAntes;
   rmSync(raiz, { recursive: true, force: true });
@@ -181,7 +188,10 @@ describe("apps plugin pela ponte", () => {
     expect(oi.corpo).toMatchObject({ ok: true, app: "exemplo", mensagem: "Oi do app de exemplo" });
     const pag = await pegar(`${PORTAO}/apps/exemplo/`);
     expect(pag.status).toBe(200);
-    expect(String(pag.corpo)).toMatch(/Eu sou o app de exemplo/);
+    // sem o Docker de verdade a tela não é construída: o servidor do modelo diz isso (o build está em apps-modelo-react)
+    expect(String(pag.corpo)).toMatch(/A tela de exemplo ainda não foi construída/);
+    // o kit foi para tela/vendor/lifeos-ui do app antes de subir (quando o kit está construído nesta máquina)
+    if (existsSync(join(PASTA_DO_KIT, "index.js"))) expect(existsSync(join(apps, "exemplo/tela/vendor/lifeos-ui/dist/kit.css"))).toBe(true);
     expect((await pedirCru(`${PORTAO}/apps/exemplo`, { host: `127.0.0.1:${PORTA + 1}` })).status).toBe(308);
     // um app que não existe continua 404
     expect((await pegar(`${PORTAO}/apps/nada/`)).status).toBe(404);

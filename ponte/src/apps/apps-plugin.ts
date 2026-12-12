@@ -8,6 +8,7 @@ import { ErroDaPonte, invalido } from "../nucleo/erros.ts";
 import { NOME_DO_CONTRATO, SLUG_DO_APP, validarContrato, type ContratoDoApp } from "./contrato.ts";
 import { prepararDados } from "./dados-app.ts";
 import { criarDocker, type ContainerDoApp, type Docker, type SituacaoDoDocker } from "./docker.ts";
+import { levarKitAoApp } from "./kit-do-app.ts";
 import { PREFIXO_DOS_APPS, type FonteDoPortao, type RotaDoPortao } from "./portao.ts";
 import type { EstadoDoProcesso } from "./processos.ts";
 
@@ -271,6 +272,12 @@ export function criarServicoAppsPlugin(ctx: Contexto, o: { docker?: Docker; agor
       vistos.delete(slug);
       avisar(slug);
       throw new ErroDaPonte(500, "dados_do_app", msg);
+    }
+    // o kit @lifeos/ui vai para tela/vendor/lifeos-ui do app (kit-do-app.ts), quando a tela dele pede
+    try {
+      levarKitAoApp(l.pasta);
+    } catch (e) {
+      console.warn(`[apps] não deu para pôr o kit em ${slug}: ${(e as Error).message}`);
     }
     subindo.set(slug, modo);
     errosDeSubir.delete(slug);

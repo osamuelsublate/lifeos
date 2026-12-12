@@ -1,0 +1,45 @@
+# O app no Docker (docs/reestruturacao/spec.md §4.1). Quem sobe é o LifeOS, com o projeto lifeos-<slug> e estas
+# variáveis:
+#   LIFEOS_PORTA  a porta em 127.0.0.1 que o portão usa (escolhida pelo LifeOS, nunca mostrada)
+#   LIFEOS_REDE   a rede só deste app (lifeos-<slug>-rede)
+#   LIFEOS_BASE   o prefixo do app no portão (/apps/<slug>/): a tela é construída com ele e o servidor responde embaixo
+#   LIFEOS_APP    o slug do app
+#   LIFEOS_PASTA_DADOS, LIFEOS_PASTA_ARQUIVOS  as pastas do app na máquina (~/.local/share/lifeos/apps/<slug>/dados e
+#                 arquivos), montadas em /dados e /arquivos; o banco é /dados/app.db (LIFEOS_DB), já migrado pelo LifeOS
+#   LIFEOS_UID, LIFEOS_GID  o dono das pastas: o container roda com ele para poder escrever nelas
+# O serviço que o portão chama se chama "app".
+services:
+  app:
+    build:
+      context: ..
+      dockerfile: infra/Dockerfile
+      args:
+        LIFEOS_BASE: ${LIFEOS_BASE:-/}
+    restart: unless-stopped
+    user: "${LIFEOS_UID:-1000}:${LIFEOS_GID:-1000}"
+    environment:
+      PORT: "8080"
+      LIFEOS_APP: ${LIFEOS_APP:-app}
+      LIFEOS_BASE: ${LIFEOS_BASE:-/}
+      LIFEOS_DB: ${LIFEOS_DB:-/dados/app.db}
+      LIFEOS_ARQUIVOS: ${LIFEOS_ARQUIVOS:-/arquivos}
+    volumes:
+      - "${LIFEOS_PASTA_DADOS:?o LifeOS dá a pasta de dados}:/dados"
+      - "${LIFEOS_PASTA_ARQUIVOS:?o LifeOS dá a pasta de arquivos}:/arquivos"
+    ports:
+      - "127.0.0.1:${LIFEOS_PORTA:?o LifeOS escolhe a porta}:8080"
+    networks: [rede]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080'+(process.env.LIFEOS_BASE||'/')+'api/oi').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 30s
+      start_interval: 1s
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 256m
+    cpus: 0.5
+
+networks:
+  rede:
+    name: ${LIFEOS_REDE:?o LifeOS dá o nome da rede}

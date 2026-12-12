@@ -1,8 +1,9 @@
-# O app de exemplo no Docker (docs/reestruturacao/spec.md §4.1). Quem sobe é o LifeOS, com o projeto
-# lifeos-<slug> e estas variáveis:
+# O app no Docker (docs/reestruturacao/spec.md §4.1). Quem sobe é o LifeOS, com o projeto lifeos-<slug> e estas
+# variáveis:
 #   LIFEOS_PORTA  a porta em 127.0.0.1 que o portão usa (escolhida pelo LifeOS, nunca mostrada)
 #   LIFEOS_REDE   a rede só deste app (lifeos-<slug>-rede)
-#   LIFEOS_BASE   o prefixo do app no portão (/apps/<slug>/)
+#   LIFEOS_BASE   o prefixo do app no portão (/apps/<slug>/): a tela é construída com ele e o servidor responde embaixo
+#   LIFEOS_APP    o slug do app
 #   LIFEOS_PASTA_DADOS, LIFEOS_PASTA_ARQUIVOS  as pastas do app na máquina (~/.local/share/lifeos/apps/<slug>/dados e
 #                 arquivos), montadas em /dados e /arquivos; o banco é /dados/app.db (LIFEOS_DB), já migrado pelo LifeOS
 #   LIFEOS_UID, LIFEOS_GID  o dono das pastas: o container roda com ele para poder escrever nelas
@@ -12,11 +13,14 @@ services:
     build:
       context: ..
       dockerfile: infra/Dockerfile
+      args:
+        LIFEOS_BASE: ${LIFEOS_BASE:-/}
     restart: unless-stopped
     user: "${LIFEOS_UID:-1000}:${LIFEOS_GID:-1000}"
     environment:
       PORT: "8080"
-      LIFEOS_BASE: ${LIFEOS_BASE:-/apps/exemplo/}
+      LIFEOS_APP: ${LIFEOS_APP:-app}
+      LIFEOS_BASE: ${LIFEOS_BASE:-/}
       LIFEOS_DB: ${LIFEOS_DB:-/dados/app.db}
       LIFEOS_ARQUIVOS: ${LIFEOS_ARQUIVOS:-/arquivos}
     volumes:
