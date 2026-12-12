@@ -661,7 +661,13 @@ function CartaoDoPlugin({ id, t }: { id: string; t: Tam }) {
           <b>{ESTADOS[e].nome}</b>
           <span className="p suave">container</span>
         </div>
-        {t === "p" && e === "ligado" ? null : <p className="p suave wd-pj-desc">{texto}</p>}
+        {e === "erro" && p?.erro ? (
+          <p className="pj-erro-msg" data-plugin-erro="">
+            {p.erro}
+          </p>
+        ) : t === "p" && e === "ligado" ? null : (
+          <p className="p suave wd-pj-desc">{texto}</p>
+        )}
         <div className="wd-pj-acoes">
           <a className="btn p pri" href={`#/apps/${encodeURIComponent(id)}`}>
             <Ic n="apps" />

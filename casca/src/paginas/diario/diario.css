@@ -91,7 +91,7 @@
 .dia-app { transition: grid-template-columns .2s ease; }
 .dia-app.sem-lado { grid-template-columns: 0 minmax(0, 1fr); }
 .dia-app.sem-lado .dia-lado { visibility: hidden; overflow: hidden; border-right: 0; }
-@media (max-width: 760px) { .dia-app.sem-lado .dia-lado { display: none; } .dia-alt { top: 8px; left: 8px; } }
+@media (max-width: 760px) { .dia-app.sem-lado .dia-lado { display: none; } .dia-alt { top: 18px; left: 8px; } .dia-topo { padding-left: 32px; min-height: 32px; } }
 
 /* o resumo do Claude (a seção "Resumo do Claude" da nota, escrita pelo /diario): só leitura, abaixo do seu texto */
 .dia-resumo { margin-top: 28px; padding: 14px 16px; border: 1px solid var(--borda-sutil); border-left: 3px solid var(--marca); border-radius: var(--r); background: var(--bg-sutil); font-size: 14px; line-height: 1.6; }

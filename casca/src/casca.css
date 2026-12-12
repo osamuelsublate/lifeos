@@ -209,3 +209,23 @@ body { overflow: hidden; }
 .topo { flex: none; }
 .conteudo { position: relative; flex: 1; min-height: 0; overflow: auto; }
 .menu { position: fixed; }
+
+/* com uma janela aberta, o chat sai da frente (ele ficava por cima do véu e cobria o pé da janela) */
+body:has(.veu) .chat, body:has(.veu) .chat-bolinha { display: none; }
+
+/* ------------------------------------------------------------------ o celular (onda 8.1) */
+@media (max-width: 640px) {
+  /* o topo: a marca, só o último pedaço da trilha (a aba acesa já diz a área) e os botões juntos */
+  .topo-barra { gap: 8px; padding: 10px 12px 6px; }
+  .topo-marca .logo { width: 28px; height: 28px; }
+  .topo-acoes { gap: 6px; }
+  .trilha { flex: 1; font-size: 13px; }
+  .trilha a { padding: 4px 2px; }
+  .trilha > *:not(:last-child), .trilha > span:last-child > .sep { display: none; }
+  .abas { padding: 0 8px; gap: 4px; }
+  /* o chat parado: sem o selo do contexto, para a frase caber; volta ao tocar */
+  .chat:not(.foco):not(.conversando) .chat-ctx { display: none; }
+  /* os avisos acima do chat (o kit já os põe na largura da tela) */
+  .toasts { bottom: 70px; }
+  body[data-area="agenda"] .toasts { bottom: 126px; }
+}

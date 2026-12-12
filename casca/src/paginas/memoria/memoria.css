@@ -479,7 +479,7 @@ a.mem-cartao:hover { border-color: var(--fg-fraco); text-decoration: none; }
   .mem-rever-i { flex-wrap: wrap; }
   .mem-rever-t { flex-basis: 100%; }
   .mem-pasta-cab { flex-wrap: wrap; }
-  .mem-pasta-cab > div { flex: 1 1 0; min-width: 0; }
+  .mem-pasta-cab > div { flex: 1 1 calc(100% - 42px); min-width: 0; }
   .mem-pasta-cab > .btn { margin-left: 42px; }
   .mem-captura { flex-wrap: wrap; }
   .mem-captura input { flex-basis: 60%; }
@@ -629,7 +629,7 @@ body.mem-puxando iframe, body.mem-puxando canvas { pointer-events: none; }
 .mem-sabe[open] summary { border-bottom: 1px solid var(--borda-sutil); }
 .mem-sabe .mem-md { padding: 12px 16px 4px; }
 .mem-casa-pe { font-size: 12px; color: var(--fg-fraco); margin: 0; }
-@media (max-width: 760px) { .mem-gav-g { grid-template-columns: 1fr; } .mem-cont-g { grid-template-columns: 1fr; } }
+@media (max-width: 760px) { .mem-gav-g, .mem-cont-g { grid-template-columns: minmax(0, 1fr); } }
 
 /* nota que é o dado de uma tela: só leitura aqui */
 .mem-dono { display: flex; align-items: center; gap: 10px; padding: 10px 12px; margin: 0 0 16px; border: 1px solid var(--borda); border-left: 3px solid var(--link); border-radius: var(--r); background: var(--bg-sutil); font-size: 13px; color: var(--fg-suave); }

@@ -314,7 +314,7 @@
 .agd-hab-num span { font-size: 11px; color: var(--fg-fraco); }
 
 /* foco */
-.agd-foco { flex: 1; min-height: 0; overflow-y: auto; display: grid; justify-items: center; align-content: center; gap: 22px; padding: 16px 20px 40px; text-align: center; }
+.agd-foco { flex: 1; min-height: 0; overflow-y: auto; display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; align-content: center; gap: 22px; padding: 16px 20px 40px; text-align: center; }
 .agd-foco-tarefa { display: inline-flex; align-items: center; gap: 8px; max-width: min(520px, 100%); height: 36px; padding: 0 14px; border: 1px solid var(--borda); border-radius: 999px; font-size: 14px; color: var(--fg-suave); }
 .agd-foco-tarefa span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .agd-foco-tarefa b { color: var(--fg); }
@@ -391,7 +391,8 @@
   .agd-hab-chk { width: 32px; height: 32px; }
   .agd-hab-sem { padding: 4px 4px; }
   .agd-hab-sem span { font-size: 11px; }
-  .agd-hab-sem small, .agd-hab-sem .c-nome { display: none; }
+  .agd-hab-sem small { display: none; }
+  .agd-hab-sem .c-nome { visibility: hidden; }
   .agd-hab-sem .c-chk { font-size: 10px; }
   .agd-pop { left: 8px; right: 8px; width: auto; }
   .agd-foco-bt .btn { min-width: 0; }

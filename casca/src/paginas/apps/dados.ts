@@ -68,6 +68,23 @@ export function estadoGeralDoPlugin(a: App): EstadoGeral {
   const e = estadoDoPlugin(a);
   return e === "ligado" && servicosDoPlugin(a).some((x) => x.estado !== "ligado") ? "parcial" : e;
 }
+/**
+ * O erro inteiro do app, para o cartão (onda 8.1): o do app quando ele está com erro; ligado em parte, o de cada serviço
+ * que caiu (`nome: erro`). `null` quando não há.
+ */
+export function erroDoPlugin(a: App): string | null {
+  if (!a.plugin) return null;
+  const e = estadoGeralDoPlugin(a);
+  if (e === "erro") return a.plugin.erro || servicosDoPlugin(a).find((x) => x.erro)?.erro || null;
+  if (e === "parcial")
+    return (
+      servicosDoPlugin(a)
+        .filter((x) => x.estado !== "ligado" && x.erro)
+        .map((x) => `${x.nome}: ${x.erro}`)
+        .join("\n") || null
+    );
+  return null;
+}
 /** Só um endereço do portão dos apps, no próprio computador, entra no iframe. */
 export function urlLocal(u: unknown): string | null {
   if (typeof u !== "string") return null;

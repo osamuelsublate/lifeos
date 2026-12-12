@@ -92,7 +92,7 @@ kbd { display: inline-block; padding: 1px 5px; font-size: 11px; line-height: 16p
 .item:hover { background: var(--bg-hover); }
 .item .lead { margin-top: 2px; }
 .item .corpo { flex: 1; min-width: 0; }
-.item .tit { font-size: 16px; font-weight: 600; color: var(--fg); }
+.item .tit { font-size: 16px; font-weight: 600; color: var(--fg); overflow-wrap: anywhere; }
 .item .tit:hover { color: var(--link); }
 .item.compacto { padding: 8px 16px; }
 .item.compacto .tit { font-size: 14px; }
@@ -200,6 +200,9 @@ textarea.entrada { resize: vertical; min-height: 80px; }
 }
 @media (max-width: 640px) {
   .titulo-pag { flex-wrap: wrap; }
+  .janela-pe { flex-wrap: wrap; }
+  .toasts { left: 12px; right: 12px; bottom: 12px; justify-items: stretch; }
+  .toast { max-width: none; }
   .titulo-pag .acoes { flex-wrap: wrap; margin-left: 0; max-width: 100%; }
   .rotulo { white-space: normal; height: auto; min-height: 20px; padding-block: 1px; border-radius: 10px; max-width: 100%; }
 }
