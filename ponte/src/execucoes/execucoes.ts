@@ -186,6 +186,11 @@ export class Execucoes implements ServicoExecucoes {
     return l ? (JSON.parse(l.dados) as Execucao) : undefined;
   }
 
+  /** Uma entrega no formato da loja (para as entregas da própria ponte, sem execução do Claude). */
+  entregaDaLoja(id: string) {
+    return this.entregas.daLoja(id);
+  }
+
   /** O que a API devolve: a execução com a entrega resolvida para o objeto da loja. */
   paraLoja(ex: Execucao): ExecucaoDaLoja {
     const copia = structuredClone(ex) as Execucao;

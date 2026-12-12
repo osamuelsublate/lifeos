@@ -49,7 +49,17 @@ const rotas: ModuloDeRotas = (app, ctx) => {
     return execucoes.listar(f).map((ex) => execucoes.paraLoja(ex));
   });
 
-  app.get("/api/execucoes/:id", async (req) => execucoes.paraLoja(doId(Id.parse(req.params).id)));
+  app.get("/api/execucoes/:id", async (req) => {
+    const { id } = Id.parse(req.params);
+    const ex = execucoes.obter(id);
+    if (ex) return execucoes.paraLoja(ex);
+    // uma entrega da própria ponte, sem execução do Claude (ex.: o relatório da migração de tarefas e hábitos para o
+    // banco, `execucao: "migracao-banco"`): a tela que busca a execução da entrega recebe uma execução "do LifeOS", feita
+    const l = ctx.db.prepare("SELECT id FROM entregas WHERE execucao = ? ORDER BY rowid DESC LIMIT 1").get(id) as { id: string } | undefined;
+    if (!l) throw naoAchou("Esta execução não existe.");
+    const entrega = execucoes.entregaDaLoja(l.id);
+    return { id, titulo: entrega?.titulo ?? "LifeOS", fluxo: "lifeos", origem: "sistema", gatilho: "LifeOS", modelo: null, esforco: null, estado: "feito", inicio: null, fim: null, custo: 0, tokens: 0, arquivos: [], etapas: [], entrega };
+  });
 
   app.post("/api/execucoes/:id/cancelar", async (req) => {
     const ex = doId(Id.parse(req.params).id);
