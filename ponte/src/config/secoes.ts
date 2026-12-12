@@ -71,8 +71,8 @@ export const RegraDeModelo = z.object({
   esforco: Esforco.optional(),
 });
 export const Modelos = z.object({
-  /** O modelo que o chat abre selecionado. */
-  padrao: Modelo.default("sonnet"),
+  /** O modelo que o chat abre selecionado (Opus no esforço padrão desde 12/12). */
+  padrao: Modelo.default("opus"),
   /** Ligado: as regras valem. Desligado: cada execução usa o modelo de quem disparou. */
   roteador: z.boolean().default(true),
   regras: z.array(RegraDeModelo).max(100).default([]),

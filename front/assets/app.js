@@ -329,8 +329,14 @@ function abrirCaptura(inicial = '') {
 // - Sem a ponte: o protótipo (o `VERBO` separa pedido de pergunta, `responder()` monta a resposta, o áudio é simulado).
 const MODELOS = LIGADA ? [['Sonnet', 'sonnet'], ['Opus', 'opus'], ['Haiku', 'haiku'], ['Fable', 'fable']]
   : [['Sonnet 5.5', 'sonnet'], ['Opus 5.5', 'opus'], ['Haiku 5.5', 'haiku'], ['Fable 5.2', 'fable']];
-let modeloPedido = 0;
-const nomeDoModelo = () => MODELOS[modeloPedido][0];
+// o modelo do chat: o que a pessoa trocou no botão; senão, o "Modelo padrão do chat" de Configurações (padrão Opus)
+let modeloEscolhido = null;
+const modeloDoChat = () => {
+  if (modeloEscolhido !== null) return modeloEscolhido;
+  const k = MODELOS.findIndex((m) => m[1] === (loja.estadoDaPonte?.config?.modelos?.padrao || 'opus'));
+  return k >= 0 ? k : 1;
+};
+const nomeDoModelo = () => MODELOS[modeloDoChat()][0];
 const CH = { comTela: true, conversa: [], aberto: false, foco: 0, itens: [], runs: new Map(), sessao: null, geracao: 0, abertos: [] };
 document.body.insertAdjacentHTML('beforeend', `<div class="chat" id="chat" data-tour="topo.comando">
   <section class="chat-painel" id="chat-painel" hidden aria-label="Conversa com o Claude">
@@ -596,7 +602,7 @@ async function conversarReal(q, { origem = 'voce', sessao = CH.sessao, balao = t
   }
   // a mensagem anterior desta conversa ainda roda: a ponte espera ela terminar e retoma a sessão em que ela acabou
   const anterior = CH.conversa.slice(0, -1).reverse().find((x) => x.run && x.exec && x.geracao === m.geracao && !TERMINAIS.has(x.run.estado));
-  const r = loja.criar(txt, { modelo: MODELOS[modeloPedido][1], origem, tela: ctx || undefined, contexto: [...(CH.comTela ? caminhosAbertos() : []), ...notas], anexos: caminhos, sessao, chat: true, depoisDe: anterior?.exec || null });
+  const r = loja.criar(txt, { modelo: MODELOS[modeloDoChat()][1], origem, tela: ctx || undefined, contexto: [...(CH.comTela ? caminhosAbertos() : []), ...notas], anexos: caminhos, sessao, chat: true, depoisDe: anterior?.exec || null });
   document.dispatchEvent(new CustomEvent('lifeos:feito', { detail: 'pedir' }));
   const x = await r.pronto;
   if (!x) { m.run.estado = 'erro'; m.run.erro = 'o pedido não chegou ao Claude.'; agendarConversa(); return; }
@@ -856,7 +862,9 @@ $('#chat-parar').addEventListener('click', () => { const m = rodandoNoChat(); if
 $('#chat-sug').addEventListener('mousedown', (e) => e.preventDefault());
 $('#chat-sug').addEventListener('click', (e) => { const b = e.target.closest('[data-k]'); if (b) completarSkill(+b.dataset.k); });
 $('#chat-ctx').addEventListener('click', () => { CH.comTela = !CH.comTela; desenharCtx(); sugestoes(); chatIn.focus(); });
-$('#chat-modelo').addEventListener('click', (e) => { modeloPedido = (modeloPedido + 1) % MODELOS.length; e.currentTarget.textContent = nomeDoModelo(); chatIn.focus(); });
+// o padrão chega com o estado da ponte, depois do chat desenhado: o rótulo se acerta ao focar
+chatIn.addEventListener('focus', () => { $('#chat-modelo').textContent = nomeDoModelo(); });
+$('#chat-modelo').addEventListener('click', (e) => { modeloEscolhido = (modeloDoChat() + 1) % MODELOS.length; e.currentTarget.textContent = nomeDoModelo(); chatIn.focus(); });
 $('#chat-min').addEventListener('click', () => { fecharSug(); chatIn.blur(); minimizar(true); });
 $('#chat-bolinha').addEventListener('click', () => { minimizar(false); if (CH.conversa.length) { CH.aberto = true; desenharConversa(); } chatIn.focus(); });
 $('#chat-nova').addEventListener('click', () => {
