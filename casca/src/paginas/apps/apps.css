@@ -284,3 +284,28 @@ a.apps-cartao:hover .tit { color: var(--link); }
 .dom { display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 2em; font-size: 12px; font-weight: 500; white-space: nowrap; border: 1px solid color-mix(in srgb, var(--dc, var(--neutro)) 45%, transparent); color: var(--dc, var(--fg-suave)); background: color-mix(in srgb, var(--dc, var(--neutro)) 10%, transparent); }
 .dom.trabalho { --dc: var(--link); } .dom.saude { --dc: var(--sucesso); } .dom.casa { --dc: var(--atencao); } .dom.financas { --dc: var(--feito); }
 .dom.pessoas { --dc: var(--marca); } .dom.estudos { --dc: var(--fg-suave); } .dom.lazer { --dc: var(--perigo); }
+
+/* ------------------------------------------------------------------ as mensagens de erro (onda 8.1) */
+/* o erro inteiro no cartão do app: sem cortar, quebrando onde precisar */
+.apps-erro { display: block; padding: 8px 10px; border-radius: var(--r); background: var(--perigo-sutil); color: var(--perigo); font-size: 12px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; text-align: left; }
+.v-cartoes .apps-abrir:has(.apps-erro) { grid-template-rows: auto 22px auto 1fr; }
+.v-cartoes .apps-erro { align-self: start; }
+.v-lista .apps-erro { grid-column: 2 / -1; }
+.wd-pj .pj-erro-msg { flex: 0 1 auto; min-height: 0; overflow: auto; font-family: var(--f); }
+/* o Docker ausente, parado ou sem permissão: o que houve, o "como" e o comando para copiar */
+.dk-faixa { align-items: flex-start; flex-wrap: wrap; }
+.dk-faixa > .ic { margin-top: 2px; flex: none; }
+.dk-texto { flex: 1 1 260px; min-width: 0; display: grid; gap: 4px; }
+.dk-faixa .acoes { align-self: center; }
+.dk-como { display: grid; gap: 8px; justify-items: start; min-width: 0; }
+.dk-como .p { margin: 0; color: var(--fg-suave); }
+.pj-vazio .dk-como { justify-items: center; max-width: 560px; }
+.dk-cmd { display: flex; align-items: center; gap: 6px; max-width: 100%; padding: 4px 4px 4px 12px; border: 1px solid var(--borda); border-radius: var(--r); background: var(--bg-inset); }
+.dk-cmd code { min-width: 0; padding: 0; border: 0; background: none; font-family: var(--m); font-size: 13px; color: var(--fg); overflow-wrap: anywhere; }
+/* o resumo da importação de um app recusado: cada perigo numa linha */
+.imp-perigos { margin: 6px 0 0; padding-left: 18px; display: grid; gap: 2px; list-style: disc; }
+.imp-perigos li { overflow-wrap: anywhere; }
+@media (max-width: 640px) {
+  .apps-lista.v-cartoes { grid-template-columns: minmax(0, 1fr); }
+  .v-lista .apps-novo { flex-wrap: wrap; }
+}

@@ -7,7 +7,8 @@ import { chatUi } from "../../chat/Chat.tsx";
 import { Ic } from "../../icones.tsx";
 import { loja } from "../../loja.ts";
 import { ponte } from "../../ponte.ts";
-import { ESTADOS, estadoGeralDoPlugin, fixados, fixar, instalarPlugin, listaDeApps, textoDoPlanejamento, type App, type EstadoGeral } from "./dados.ts";
+import { ESTADOS, erroDoPlugin, estadoGeralDoPlugin, fixados, fixar, instalarPlugin, listaDeApps, textoDoPlanejamento, type App, type EstadoGeral } from "./dados.ts";
+import { AvisoDoDocker } from "./Docker.tsx";
 import { AjudaDosApps, JanelaImportar } from "./Janelas.tsx";
 
 const VISTAS: Array<[string, string, string]> = [
@@ -58,20 +59,6 @@ function Pilula({ a }: { a: App }) {
   const d = sem(a.categoria);
   return DOMINIOS[d] ? <span className={`dom ${d}`}>{DOMINIOS[d]}</span> : <span className="rotulo">{a.categoria}</span>;
 }
-export function AvisoDoDocker() {
-  const d = listaDeApps.docker;
-  if (!d || d.ok) return null;
-  return (
-    <div className="aviso perigo" data-docker="parado" role="status">
-      <Ic n="info" className="st perigo" />
-      <div>
-        <b>{d.mensagem || "O Docker não está respondendo."}</b>
-        <div className="p suave">{d.como || "Abra o Docker Desktop e recarregue esta tela."}</div>
-      </div>
-    </div>
-  );
-}
-
 export function Apps() {
   useSyncExternalStore(listaDeApps.assinar, () => listaDeApps.versao);
   useSyncExternalStore(
@@ -117,6 +104,12 @@ export function Apps() {
     const novo = a.novo ? <span className="rotulo marca">novo</span> : null;
     const tr = k === 0 ? "apps.cartao" : undefined;
     const ponto = a.plugin ? <PontoDaLista e={estadoGeralDoPlugin(a)} plugin /> : a.projeto ? <PontoDaLista e={estadoDoProjeto(a.projeto)} /> : null;
+    const erro = erroDoPlugin(a);
+    const caixaDoErro = erro ? (
+      <span className="apps-erro" data-app-erro={a.id}>
+        {erro}
+      </span>
+    ) : null;
     const principal = a.projeto ? (a.projeto.processos || []).find((x: any) => x?.principal) || (a.projeto.processos || [])[0] : null;
     const vivo = a.planejamento
       ? textoDoPlanejamento(a)
@@ -130,7 +123,7 @@ export function Apps() {
     if (vista === "icones")
       return (
         <div key={a.id} className="apps-item" data-tour={tr}>
-          <a className="apps-abrir" href={href} title={a.desc}>
+          <a className="apps-abrir" href={href} title={erro ? `${ESTADOS.erro.nome}: ${erro}` : a.desc}>
             <span className="apps-ic g">
               <Ic n={a.ic} />
               {ponto}
@@ -164,6 +157,7 @@ export function Apps() {
                   ))}
             </span>
             <Pilula a={a} />
+            {caixaDoErro}
           </a>
           {alfinete(a, k)}
         </div>
@@ -191,6 +185,7 @@ export function Apps() {
             )}
           </span>
           <span className="apps-desc suave">{a.desc}</span>
+          {caixaDoErro}
         </a>
         {alfinete(a, k)}
       </div>

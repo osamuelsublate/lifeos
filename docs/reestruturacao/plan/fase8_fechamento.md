@@ -5,7 +5,26 @@ conferida e sem sobras do jeito antigo.
 Depende de: 7.
 
 ## Onda 8.1: telas no computador e no celular
-Status: pendente
+Status: concluída (12/12/2026)
+Feito:
+- Prints de cada tela da casca (40 rotas, com as de detalhe) em 1440, 1024 e 390 px, claro e escuro, contra uma ponte de
+  teste (motor simulado, cofre de demonstração), e da tela do modelo e do app de exemplo (com dados, vazio, erro e o
+  widget), com uma sonda de rolagem lateral, de elemento passando da tela e de texto cortado. Os testes de tela (e2e)
+  ficam para a rodada única do fim, como a pessoa pediu.
+- Celular: o topo mostra só o último pedaço da trilha (a aba acesa já diz a área); o chat parado sem o selo do
+  contexto e com a frase curta ("Pergunte ao Claude…"), para caber; os avisos acima do chat, na largura da tela; com
+  uma janela aberta o chat sai da frente (cobria o pé da janela). Corrigidos: a rolagem lateral do E-mail (a classe
+  `some-m`, perdida na migração, e as abas que encolhiam e se sobrepunham, também em 1024), o seletor do Foco passando
+  da tela, o cabeçalho dos Hábitos desalinhado, o ≡ do Diário em cima da data, o título da Triagem espremido, as
+  gavetas da Memória passando da tela e os cartões de Apps numa coluna só. No kit: o título do item quebra palavra longa
+  (estourava o app de exemplo no celular), o pé da janela quebra linha e os avisos ocupam a largura no celular.
+- Teclado: o Tab fica dentro da janela do kit (não escapa para a página por baixo) e toda parada do Tab nas telas
+  principais tem contorno visível (o campo de hora das Configurações ganhou o dele).
+- Erros (a tarefa 4): o resumo da importação mostra os `perigos` de um app recusado, um por linha, com o que fazer, e o
+  "Instalar" fica desligado; a recusa do "Instalar" aparece no resumo, não num aviso que some. O cartão do app (em
+  Apps, nos cartões e na lista, e no Início) mostra o erro inteiro; ligado em parte, o de cada serviço que caiu. A faixa
+  do Docker ausente, parado ou sem permissão mostra o que houve, o "como", o comando à parte para copiar e o "Conferir
+  de novo"; a tela do app usa o mesmo.
 Objetivo: todas as telas da casca e do template de app revisadas no computador e no modo celular do navegador.
 Depende de: 7.5.
 Ler antes: spec §8, §9; `docs/guia-de-estilo.md`.

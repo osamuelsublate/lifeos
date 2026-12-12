@@ -170,6 +170,28 @@ describe("Janela", () => {
     fireEvent.mouseDown(document.querySelector(".veu")!);
     expect(f).toHaveBeenCalledTimes(2);
   });
+  it("o Tab e o Shift+Tab giram dentro da janela (onda 8.1)", () => {
+    render(
+      <>
+        <button type="button">Atrás da janela</button>
+        <Janela aberta titulo="Novo item" aoFechar={() => {}} rodape={<><Botao>Cancelar</Botao><Botao variante="principal">Salvar</Botao></>}>
+          <input aria-label="Nome" />
+          <input aria-label="Escondido" hidden />
+        </Janela>
+      </>,
+    );
+    const fechar = screen.getByRole("button", { name: "Fechar" });
+    const salvar = screen.getByRole("button", { name: "Salvar" });
+    salvar.focus();
+    fireEvent.keyDown(document, { key: "Tab" });
+    expect(document.activeElement).toBe(fechar);
+    fireEvent.keyDown(document, { key: "Tab", shiftKey: true });
+    expect(document.activeElement).toBe(salvar);
+    // o foco na própria janela (ao abrir): o Shift+Tab vai para o último
+    screen.getByRole("dialog").focus();
+    fireEvent.keyDown(document, { key: "Tab", shiftKey: true });
+    expect(document.activeElement).toBe(salvar);
+  });
 });
 
 describe("Aviso (toast)", () => {

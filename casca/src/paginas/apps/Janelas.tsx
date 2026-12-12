@@ -96,6 +96,9 @@ const Linha = ({ titulo, children }: { titulo: string; children: ReactNode }) =>
   </div>
 );
 
+/** O que o compose escrito à mão pede de perigoso (`perigos` do resumo, onda 8.2): com algum, o "Instalar" recusa. */
+const perigosDe = (r: any): string[] => (Array.isArray(r?.perigos) ? r.perigos.filter((x: unknown) => typeof x === "string" && x) : []);
+
 /** A janela "Importar um app": nada é instalado antes de "Instalar"; fechar sem instalar descarta. */
 export function JanelaImportar({ aoFechar }: { aoFechar: () => void }) {
   const avisar = useAvisos();
@@ -104,6 +107,8 @@ export function JanelaImportar({ aoFechar }: { aoFechar: () => void }) {
   const [texto, setTexto] = useState("");
   const [resumo, setResumo] = useState<any>(null);
   const [erro, setErro] = useState("");
+  /** A recusa do "Instalar" (o compose perigoso, o contrato inválido…), mostrada no resumo e não num aviso que some. */
+  const [erroDoInstalar, setErroDoInstalar] = useState("");
   const [pedindo, setPedindo] = useState(false);
   const [soltando, setSoltando] = useState(false);
   const instalado = useRef(false);
@@ -129,6 +134,7 @@ export function JanelaImportar({ aoFechar }: { aoFechar: () => void }) {
     }
     setPedindo(true);
     setErro("");
+    setErroDoInstalar("");
     try {
       setResumo(await ponte.post("/api/apps/importar", corpo));
     } catch (e: any) {
@@ -138,8 +144,9 @@ export function JanelaImportar({ aoFechar }: { aoFechar: () => void }) {
     }
   }
   async function instalar() {
-    if (pedindo || !resumo) return;
+    if (pedindo || !resumo || perigosDe(resumo).length) return;
     setPedindo(true);
+    setErroDoInstalar("");
     try {
       const r = await ponte.post(`/api/apps/importar/${resumo.id}/instalar`);
       instalado.current = true;
@@ -160,12 +167,13 @@ export function JanelaImportar({ aoFechar }: { aoFechar: () => void }) {
         setErro(e.message);
         return;
       }
-      avisar(`Não deu para instalar: ${e.message}`, { erro: true, duracao: 8000 });
+      setErroDoInstalar(e.message || "A ponte não respondeu. Confira se o LifeOS está ligado e tente de novo.");
     }
   }
   const voltar = () => {
     descartar();
     setResumo(null);
+    setErroDoInstalar("");
   };
   let corpo: ReactNode;
   if (!resumo) {
@@ -261,8 +269,29 @@ export function JanelaImportar({ aoFechar }: { aoFechar: () => void }) {
   } else {
     const r = resumo;
     const outro = r.instalarComo?.slug !== r.slug;
+    const perigos = perigosDe(r);
+    // com perigos, o aviso longo da ponte repete a lista: ela vai só no bloco da recusa
+    const avisos = (Array.isArray(r.avisos) ? r.avisos : []).filter((a: string) => !(perigos.length && a.startsWith("O LifeOS não instala")));
     corpo = (
       <div className="pilha" data-imp="">
+        {perigos.length ? (
+          <div className="aviso perigo" role="alert" data-imp-perigos="" style={{ alignItems: "flex-start" }}>
+            <Ic n="flag" className="st perigo" />
+            <div style={{ minWidth: 0 }}>
+              <b>O LifeOS não instala este app.</b> O <code>infra/compose.yaml</code> dele, escrito à mão, pede ao Docker o que não é seguro:
+              <ul className="imp-perigos">
+                {perigos.map((x) => (
+                  <li key={x} data-imp-perigo="">
+                    {x}
+                  </li>
+                ))}
+              </ul>
+              <p className="p" style={{ margin: "6px 0 0" }}>
+                Peça a quem fez o app para tirar isso do compose e importe de novo.
+              </p>
+            </div>
+          </div>
+        ) : null}
         <div data-imp-resumo="">
           <h3 style={{ display: "flex", alignItems: "center", gap: 8, margin: 0 }}>
             <Ic n={r.icone || "apps"} />
@@ -358,12 +387,20 @@ export function JanelaImportar({ aoFechar }: { aoFechar: () => void }) {
           </Linha>
           <Linha titulo="Tamanho">{`${r.arquivos} ${r.arquivos === 1 ? "arquivo" : "arquivos"} (${tamanho(r.tamanho)})`}</Linha>
         </div>
-        {(r.avisos || []).map((a: string) => (
-          <div key={a} className="aviso atencao">
+        {avisos.map((a: string) => (
+          <div key={a} className="aviso atencao" data-imp-aviso="">
             <Ic n="flag" className="st atencao" />
-            <div>{a}</div>
+            <div style={{ whiteSpace: "pre-line", minWidth: 0, overflowWrap: "anywhere" }}>{a}</div>
           </div>
         ))}
+        {erroDoInstalar ? (
+          <div className="aviso perigo" role="alert" data-imp-erro-instalar="">
+            <Ic n="info" className="st perigo" />
+            <div style={{ whiteSpace: "pre-line", minWidth: 0, overflowWrap: "anywhere" }}>
+              <b>Não deu para instalar.</b> {erroDoInstalar}
+            </div>
+          </div>
+        ) : null}
       </div>
     );
   }
@@ -382,7 +419,14 @@ export function JanelaImportar({ aoFechar }: { aoFechar: () => void }) {
             <button className="btn" onClick={fechar}>
               Cancelar
             </button>
-            <button className="btn pri" data-imp-instalar="" disabled={pedindo} aria-busy={pedindo || undefined} onClick={() => void instalar()}>
+            <button
+              className="btn pri"
+              data-imp-instalar=""
+              disabled={pedindo || perigosDe(resumo).length > 0}
+              title={perigosDe(resumo).length ? "O LifeOS não instala um app que pede ao Docker o que não é seguro" : undefined}
+              aria-busy={pedindo || undefined}
+              onClick={() => void instalar()}
+            >
               <Ic n={pedindo ? "giro" : "plus"} className={pedindo ? "st gira" : undefined} />
               Instalar
             </button>

@@ -5,7 +5,8 @@
 import { useAvisos } from "@lifeos/ui";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Ic } from "../../icones.tsx";
-import { ESTADOS, SANDBOX, acaoNoPlugin, comTema, estadoDoPlugin, estadoGeralDoPlugin, listaDeApps, logsDoPlugin, recarregarApps, servicosDoPlugin, temaAgora, urlLocal, type App } from "./dados.ts";
+import { ESTADOS, SANDBOX, acaoNoPlugin, comTema, estadoDoPlugin, estadoGeralDoPlugin, listaDeApps, logsDoPlugin, servicosDoPlugin, temaAgora, urlLocal, type App } from "./dados.ts";
+import { TelaSemDocker } from "./Docker.tsx";
 import { JanelaInternet, JanelaPermissoes, JanelaSegredos, MenuExportar } from "./Janelas.tsx";
 
 const POLL_LOGS = 2000;
@@ -230,22 +231,7 @@ export function TelaDoPlugin({ app: a }: { app: App }) {
         </div>
       </div>
     );
-  else if (docker && !docker.ok)
-    area = (
-      <div className="pj-vazio pj-erro" data-pg-vazio="docker">
-        <span className="pj-icone e-erro">
-          <Ic n="xc" />
-        </span>
-        <h3>{docker.mensagem || "O Docker não está respondendo."}</h3>
-        <p>{docker.como || "Abra o Docker Desktop e recarregue esta tela."}</p>
-        <div className="pj-vazio-acoes">
-          <button type="button" className="btn pri" data-pg="recarregar" onClick={() => void recarregarApps()}>
-            <Ic n="refresh" />
-            Conferir de novo
-          </button>
-        </div>
-      </div>
-    );
+  else if (docker && !docker.ok) area = <TelaSemDocker />;
   else if (e === "ligando")
     area = (
       <div className="pj-vazio" data-pg-vazio="ligando">

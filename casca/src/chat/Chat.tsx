@@ -24,7 +24,17 @@ export interface PropsDoChat {
   contexto: string;
 }
 
+/** A tela é de celular. A frase do campo fica curta aqui e no chat parado (a longa não cabia ao lado do contexto). */
+const CELULAR = "(max-width: 640px)";
+const assinarCelular = (f: () => void) => {
+  const m = matchMedia(CELULAR);
+  m.addEventListener("change", f);
+  return () => m.removeEventListener("change", f);
+};
+const ehCelular = () => matchMedia(CELULAR).matches;
+
 export function Chat({ contexto }: PropsDoChat) {
+  const celular = useSyncExternalStore(assinarCelular, ehCelular);
   useSyncExternalStore(chat.assinar, () => chat.versao);
   useSyncExternalStore(
     (f) => loja.em("muda", f),
@@ -420,7 +430,7 @@ export function Chat({ contexto }: PropsDoChat) {
         <input
           id="chat-in"
           ref={entrada}
-          placeholder="Pergunte ao Claude ou peça algo…"
+          placeholder={celular || !(foco || painelAberto) ? "Pergunte ao Claude…" : "Pergunte ao Claude ou peça algo…"}
           spellCheck={false}
           aria-label="Mensagem para o Claude"
           value={texto}

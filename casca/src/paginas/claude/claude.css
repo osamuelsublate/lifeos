@@ -62,6 +62,7 @@
 .sk-editor-pe > span { flex: 1; min-width: 200px; }
 .sk-frente { border-collapse: collapse; font-size: 13px; margin-bottom: 8px; display: block; overflow-x: auto; }
 .sk-frente th, .sk-frente td { border: 1px solid var(--borda); padding: 6px 12px; text-align: left; }
+.sk-frente td { overflow-wrap: anywhere; }
 .sk-frente th { background: var(--bg-sutil); font-weight: 600; font-family: var(--m); font-size: 12px; white-space: nowrap; }
 .sk-arqs { display: grid; gap: 2px; }
 .sk-arqs .mono { word-break: break-all; }

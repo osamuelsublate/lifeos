@@ -13,7 +13,35 @@ export interface PropsDaJanela {
   grande?: boolean;
 }
 
-/** A janela sobre a página (`.veu > .janela`). Fecha no Esc, no × e clicando fora. */
+const FOCAVEIS = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+/** O Tab e o Shift+Tab giram dentro da janela de cima (o foco não escapa para a página por baixo). */
+function prenderOFoco(e: globalThis.KeyboardEvent, janela: HTMLElement | null) {
+  if (!janela) return;
+  const todas = document.querySelectorAll(".veu > .janela");
+  if (todas[todas.length - 1] !== janela) return;
+  const todos = Array.from(janela.querySelectorAll<HTMLElement>(FOCAVEIS)).filter((el) => !el.closest("[hidden]"));
+  // os que têm caixa na tela (sem os escondidos pelo CSS); sem nenhuma caixa (fora do navegador), todos
+  const comCaixa = todos.filter((el) => el.getClientRects().length > 0);
+  const focaveis = comCaixa.length ? comCaixa : todos;
+  const ativo = document.activeElement;
+  if (!focaveis.length) {
+    e.preventDefault();
+    janela.focus();
+    return;
+  }
+  const primeiro = focaveis[0]!;
+  const ultimo = focaveis[focaveis.length - 1]!;
+  const dentro = janela.contains(ativo) && ativo !== janela;
+  if (e.shiftKey && (!dentro || ativo === primeiro)) {
+    e.preventDefault();
+    ultimo.focus();
+  } else if (!e.shiftKey && (!dentro || ativo === ultimo)) {
+    e.preventDefault();
+    primeiro.focus();
+  }
+}
+
+/** A janela sobre a página (`.veu > .janela`). Fecha no Esc, no × e clicando fora; o Tab fica dentro dela. */
 export function Janela({ aberta, titulo, aoFechar, children, rodape, grande }: PropsDaJanela) {
   const id = useId();
   const ref = useRef<HTMLDivElement>(null);
@@ -25,6 +53,7 @@ export function Janela({ aberta, titulo, aoFechar, children, rodape, grande }: P
     ref.current?.focus();
     const tecla = (e: globalThis.KeyboardEvent) => {
       if (e.key === "Escape") fechar.current();
+      else if (e.key === "Tab") prenderOFoco(e, ref.current);
     };
     document.addEventListener("keydown", tecla);
     return () => {

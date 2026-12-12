@@ -12,6 +12,7 @@
 .cfg-ctrl { display: flex; justify-content: flex-end; align-items: center; min-width: 0; }
 .cfg-ctrl > .entrada, .cfg-ctrl > .cmd-box { flex: 1; min-width: 0; }
 .cfg-hora { width: auto !important; }
+.cfg-hora:focus, .cfg-hora:focus-within { border-color: var(--link); box-shadow: 0 0 0 1px var(--link); }
 .cfg-pe { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 16px; }
 .cfg-duas { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 12px; }
 .cfg-chave { position: relative; width: 40px; height: 22px; border-radius: 11px; background: var(--neutro-sutil); border: 1px solid var(--borda); flex: none; transition: background .15s; }
