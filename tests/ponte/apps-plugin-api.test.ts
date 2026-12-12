@@ -171,7 +171,7 @@ describe("apps plugin pela ponte", () => {
   it("instalar o exemplo copia o modelo, sobe o projeto lifeos-teste-exemplo e fica ligado; o portão leva à porta publicada", async () => {
     const r = await pedir("POST", "/api/apps/exemplo/instalar", {});
     expect(r.status).toBe(200);
-    expect(r.corpo).toMatchObject({ tipo: "plugin", slug: "exemplo", nome: "Exemplo", url: `${PORTAO}/apps/exemplo/` });
+    expect(r.corpo).toMatchObject({ tipo: "plugin", slug: "exemplo", nome: "Exemplo", url: `${PORTAO}/apps/exemplo/`, widget: `${PORTAO}/apps/exemplo/widget` });
     expect(["ligando", "ligado"]).toContain(r.corpo.estado);
     expect(existsSync(join(apps, "exemplo/lifeos-app.json"))).toBe(true);
     expect(existsSync(join(apps, "exemplo/infra/compose.yaml"))).toBe(true);

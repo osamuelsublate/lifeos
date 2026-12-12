@@ -46,6 +46,13 @@ const Rota = z
   .refine((s) => !sobe(s), "a rota não pode sair do endereço do app (..)")
   .refine((s) => !/^[a-z]+:/i.test(s), "a rota é um caminho, não um endereço completo");
 
+/**
+ * A rota do cartão do Início (`widget`): `/widget` ou `widget`, sempre relativa ao endereço do app (a barra do começo
+ * é tirada; o LifeOS mostra `/apps/<slug>/widget` pelo portão).
+ */
+const barraDoWidget = (v: unknown) => typeof v === "string" && /^\/[^/\\]/.test(v);
+const RotaDoWidget = z.preprocess((v) => (barraDoWidget(v) ? (v as string).slice(1) : v), Rota);
+
 const Nome = z.string().regex(/^[a-z][a-z0-9-]{0,29}$/, "use minúsculas, números e hífens, começando por letra");
 /** O nome de uma tabela ou coluna do banco do app (`memoria`). */
 const Coluna = z.string().regex(/^[A-Za-z_][A-Za-z0-9_]{0,59}$/, "o nome de uma tabela ou coluna do banco do app (letras, números e _)");
@@ -86,7 +93,7 @@ export const Contrato = z
       .max(10, "no máximo 10 serviços extras")
       .default([]),
     rotas: z.object({ publicas: z.array(Rota).max(30).default([]) }).strict().default({ publicas: [] }),
-    widget: Rota.nullable().default(null),
+    widget: RotaDoWidget.nullable().default(null),
     /**
      * O que entra na busca da Memória (§6.2, onda 5.2; `memoria-app.ts`): por tabela do banco do app, a coluna do
      * título, as colunas de texto e, se faltar a coluna `id`, a que identifica o registro (sem ela, o `rowid`).
@@ -131,7 +138,7 @@ function varrer(v: unknown, onde: string, motivos: string[]) {
     }
     return;
   }
-  if (typeof v === "string" && ehAbsoluto(v.trim()) && onde !== "descricao" && onde !== "nome")
+  if (typeof v === "string" && ehAbsoluto(v.trim()) && onde !== "descricao" && onde !== "nome" && !(onde === "widget" && barraDoWidget(v)))
     motivos.push(`${onde}: caminho absoluto não entra no contrato (use um caminho relativo à pasta do app)`);
 }
 

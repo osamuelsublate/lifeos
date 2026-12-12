@@ -21,7 +21,7 @@
   "rotas": {
     "publicas": []
   },
-  "widget": null,
+  "widget": "/widget",
   "memoria": [],
   "permissoes": [],
   "segredos": []

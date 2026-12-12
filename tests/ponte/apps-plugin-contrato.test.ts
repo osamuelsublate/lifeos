@@ -53,6 +53,19 @@ describe("contrato do app plugin", () => {
     expect(motivos({ ...exemplo(), servicos: [{ nome: "worker", command: "python w.py" }] }).join()).toMatch(/servicos.0.command: comando de máquina/);
   });
 
+  it("widget: /widget ou widget viram a rota relativa widget; endereço, // e .. são recusados", () => {
+    for (const w of ["/widget", "widget"]) {
+      const r = validarContrato({ ...exemplo(), widget: w }, "exemplo");
+      expect(r.ok && r.contrato.widget).toBe("widget");
+    }
+    const r = validarContrato(exemplo(), "exemplo");
+    expect(r.ok && r.contrato.widget).toBe("widget");
+    expect(motivos({ ...exemplo(), widget: "//outro.site/x" }).join()).toMatch(/widget: caminho absoluto/);
+    expect(motivos({ ...exemplo(), widget: "https://outro.site/x" }).join()).toMatch(/widget: a rota é um caminho/);
+    expect(motivos({ ...exemplo(), widget: "/../fora" }).join()).toMatch(/widget: a rota não pode sair/);
+    expect(motivos({ ...exemplo(), widget: null })).toEqual([]);
+  });
+
   it("o slug tem de bater com o nome da pasta", () => {
     expect(motivos(exemplo(), "outro").join()).toMatch(/não bate com o nome da pasta/);
     expect(motivos(exemplo(), "exemplo")).toEqual([]);

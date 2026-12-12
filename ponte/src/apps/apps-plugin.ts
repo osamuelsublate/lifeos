@@ -86,6 +86,8 @@ export interface AppPlugin {
   erro: string | null;
   /** O endereço do app no portão (`http://127.0.0.1:7731/apps/<slug>/`). */
   url: string;
+  /** O cartão do app no Início, pelo portão (`<url>widget`, da rota `widget` do contrato), ou `null` sem widget. */
+  widget: string | null;
 }
 
 export interface ListaDePlugins {
@@ -310,6 +312,7 @@ export function criarServicoAppsPlugin(
     estado: v.estado,
     erro: v.erro,
     url: urlDe(l.slug),
+    widget: l.contrato.widget ? urlDe(l.slug) + l.contrato.widget : null,
   });
 
   async function listar(): Promise<ListaDePlugins> {
