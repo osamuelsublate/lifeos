@@ -44,6 +44,11 @@ export interface Ambiente {
   foraDoCofre?: boolean;
   /** A execução já leu de um conector (um MCP que não é o `lifeos`; a web não conta). */
   leuDeConector?: boolean;
+  /**
+   * Pastas fora do cofre que as ferramentas de leitura (Read, Grep, Glob) leem em qualquer origem: a pasta dos apps
+   * plugin (código, spec e plan; onda 5.1). Escrever nelas segue a regra de fora do cofre; `.env*` e `.git/` não se leem.
+   */
+  pastasDeLeitura?: string[];
 }
 
 export interface Decisao {
@@ -66,7 +71,7 @@ export const FERRAMENTAS_DE_TERMINAL = new Set(["Bash", "BashOutput", "KillShell
  * O que, depois de a execução ler um conector, espera o ok mesmo num pedido seu: rodar comando, registrar um app (que
  * pode ligar um comando) e abrir um túnel para a internet. A escrita fora do cofre também (ver `decidirCom`).
  */
-export const ESPERAM_DEPOIS_DE_CONECTOR = new Set(["Bash", "mcp__lifeos__app_registrar", "mcp__lifeos__app_tunel"]);
+export const ESPERAM_DEPOIS_DE_CONECTOR = new Set(["Bash", "mcp__lifeos__app_registrar", "mcp__lifeos__app_tunel", "mcp__lifeos__app_alterar"]);
 
 /** Ferramentas internas do LifeOS que nunca pedem aprovação (só gravam dentro do LifeOS, validadas pela ponte). */
 export const SEMPRE_LIVRES = new Set([
@@ -78,6 +83,8 @@ export const SEMPRE_LIVRES = new Set([
   "mcp__lifeos__app_ver", // só lê: o print da vista de um app na origem isolada (ou do app de projeto no ar)
   "mcp__lifeos__app_projeto", // só liga, desliga e lê os logs dos processos já registrados de um app de projeto
   "mcp__lifeos__espelho_agenda_gravar", // só no /espelhar-agenda; só grava agenda/espelho/, convertido pela ponte
+  "mcp__lifeos__app_esquema", // só lê: as tabelas do banco de um app plugin (onda 5.1)
+  "mcp__lifeos__app_consultar", // só lê: o banco do app aberto em modo leitura, até 500 linhas (onda 5.1)
   "Read",
   "Grep",
   "Glob",
@@ -95,6 +102,7 @@ export const NUNCA_LIVRES = new Set([
   "mcp__lifeos__skill_gravar",
   "mcp__lifeos__lixeira",
   "mcp__lifeos__app_tunel", // põe um processo do app na internet
+  "mcp__lifeos__app_alterar", // muda os dados de um app plugin (onda 5.1): em Aprovações, com a prévia das linhas
 ]);
 
 /** As ferramentas que leem ou escrevem arquivo, e o campo da entrada com o caminho. */
@@ -166,7 +174,16 @@ export function travaDeCaminho(ferramenta: string, entrada: Record<string, unkno
   const rel = relativoAoCofre(valor, amb.raizDoCofre);
   if (rel === null && ferramenta === "Read" && amb.sessao && respostaGuardadaPeloClaudeCode(valor, amb.raizDoCofre, homedir(), amb.sessao)) return null;
   // num pedido seu com o terminal livre, fora do cofre vale (a escrita depois de ler um conector espera: decidirCom)
-  if (rel === null) return amb.foraDoCofre ? null : "Fora do cofre: o LifeOS só lê e escreve dentro da pasta do cofre.";
+  if (rel === null && amb.foraDoCofre) return null;
+  // a pasta dos apps plugin: só leitura, em qualquer origem (sem `.env*` nem `.git/`)
+  if (rel === null && !ESCREVE.has(ferramenta) && amb.pastasDeLeitura?.length) {
+    for (const pasta of amb.pastasDeLeitura) {
+      const dentro = relativoAoCofre(valor, pasta);
+      if (dentro === null) continue;
+      return LEITURA_PROTEGIDA.some((r) => r.test(dentro)) ? `Caminho protegido (${dentro}).` : null;
+    }
+  }
+  if (rel === null) return "Fora do cofre: o LifeOS só lê e escreve dentro da pasta do cofre.";
   if (ESCREVE.has(ferramenta) && ESCRITA_PROTEGIDA.some((r) => r.test(rel)))
     return `Caminho protegido (${rel}): use a ferramenta do LifeOS para isso, ou peça à pessoa.`;
   if (!ESCREVE.has(ferramenta) && LEITURA_PROTEGIDA.some((r) => r.test(rel))) return `Caminho protegido (${rel}).`;
@@ -318,7 +335,7 @@ export function decidirCom(
     return {
       veredito: "esperar",
       motivo:
-        "Esta conversa leu conteúdo de um conector (e-mail, agenda…): rodar comando, ler ou escrever fora do cofre, registrar um app ou abrir um túnel pede o seu ok.",
+        "Esta conversa leu conteúdo de um conector (e-mail, agenda…): rodar comando, ler ou escrever fora do cofre, registrar um app, abrir um túnel ou mudar os dados de um app pede o seu ok.",
     };
   }
   if (col === "livre") return { veredito: "liberar" };

@@ -37,6 +37,7 @@ import { baseDoProcesso, type LinhaDeLog } from "../../apps/processos.ts";
 import { homedir } from "node:os";
 import { mesesDasConsultas, montarEspelho, paginasQueFaltam, respostasDaTranscricao, transcricaoDaSessao, type ArquivoDoMes } from "../../integracoes/espelho-agenda.ts";
 import { real as realDoCofre } from "./trava.ts";
+import { alterarApp, consultarApp, esquemaDoApp, esquemaEmTexto, exigirAppSqlite, listarAppsDoClaude, tabelaEmTexto, ErroDoApp, LIMITE_DE_LINHAS, LINHAS_NA_PREVIA, type PastasDoClaude } from "../../apps/claude-app.ts";
 
 /**
  * O servidor MCP em processo `lifeos` (prompt §6.5), conferido em
@@ -70,6 +71,8 @@ export interface DependenciasDasFerramentas {
   pastaDosApps?: string;
   /** As portas do próprio LifeOS (um processo de app não fica com elas). */
   portasDaPonte?: number[];
+  /** A pasta de dados do LifeOS (`LIFEOS_DADOS`), com o banco de cada app plugin em `apps/<slug>/dados/app.db`. */
+  pastaDeDados?: string;
 }
 
 type Resultado = { content: Array<{ type: "text"; text: string }>; isError?: boolean };
@@ -693,7 +696,77 @@ export function criarFerramentas(d: DependenciasDasFerramentas): SdkMcpToolDefin
       }),
   );
 
-  return [entregar, notificar, propor, tarefasCriar, tarefasAtualizar, appRegistrar, appVer, appProjeto, appTunel, skillGravar, rotinaCriar, regraEnsinar, acaoResultado, publicar, lixeira, espelhoAgenda];
+  return [entregar, notificar, propor, tarefasCriar, tarefasAtualizar, appRegistrar, appVer, appProjeto, appTunel, skillGravar, rotinaCriar, regraEnsinar, acaoResultado, publicar, lixeira, espelhoAgenda, ...ferramentasDosDadosDeApp(d)];
+}
+
+// ------------------------------------------------------------------ o Claude dentro dos apps plugin (onda 5.1)
+
+/** As ferramentas sobre o banco de um app plugin (a lógica está em apps/claude-app.ts). */
+export const FERRAMENTAS_DOS_DADOS_DE_APP = ["app_esquema", "app_consultar", "app_alterar"];
+
+function ferramentasDosDadosDeApp(d: DependenciasDasFerramentas): SdkMcpToolDefinition<any>[] {
+  const slug = z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, "slug: só minúsculas, números e hífens").describe("O slug do app plugin");
+  const pastas = (): PastasDoClaude | null => (d.pastaDosApps && d.pastaDeDados ? { pastaDosApps: d.pastaDosApps, pastaDeDados: d.pastaDeDados } : null);
+  const semPastas = () => falha("A ponte não sabe onde ficam os apps plugin nesta execução. Não tente de outro jeito: diga isso na entrega.");
+  const comApp = async (f: () => Promise<Resultado> | Resultado): Promise<Resultado> => {
+    try {
+      return await f();
+    } catch (e) {
+      return falha(e instanceof ErroDoApp ? e.message : `Falhou: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  };
+
+  const appEsquema = tool(
+    "app_esquema",
+    "As tabelas de um app plugin (colunas e quantidade de linhas). Sem slug, lista os apps instalados e o banco de cada um. Só lê. Por enquanto, ainda só SQLite (TinyDB e Postgres vêm depois).",
+    { slug: slug.optional() },
+    async (a) =>
+      comApp(() => {
+        const p = pastas();
+        if (!p) return semPastas();
+        if (!a.slug) {
+          const apps = listarAppsDoClaude(p);
+          if (!apps.length) return ok("Nenhum app plugin instalado.");
+          return ok(apps.map((x) => `- ${x.nome} (${x.slug}): banco ${x.banco}${x.banco !== "sqlite" && x.banco !== "nenhum" ? " (ainda só SQLite nas ferramentas)" : ""}. Pasta: ${x.pasta}`).join("\n"));
+        }
+        const app = exigirAppSqlite(p, a.slug);
+        return ok(esquemaEmTexto(app, esquemaDoApp(app)));
+      }),
+  );
+
+  const appConsultar = tool(
+    "app_consultar",
+    `Consulta o banco de um app plugin só para leitura: um SELECT (ou WITH … SELECT, ou PRAGMA table_info(tabela)), até ${LIMITE_DE_LINHAS} linhas, com tempo máximo de 5 s. Veja as tabelas antes com mcp__lifeos__app_esquema. Ainda só SQLite.`,
+    { slug, sql: z.string().min(1).max(20_000).describe("Um comando SQL que só lê") },
+    async (a) =>
+      comApp(async () => {
+        const p = pastas();
+        if (!p) return semPastas();
+        const app = exigirAppSqlite(p, a.slug);
+        const r = await consultarApp(app, a.sql);
+        const n = r.linhas.length;
+        const cab = `${n} linha(s)${r.cortada ? ` (cortada em ${LIMITE_DE_LINHAS}: há mais; use LIMIT, um filtro ou count(*))` : ""}.`;
+        return ok(`${cab}\n${tabelaEmTexto(r.linhas, r.colunas)}`);
+      }),
+  );
+
+  // a regra de quem para em Aprovações é a da ponte (NUNCA_LIVRES e ESPERAM_DEPOIS_DE_CONECTOR): aqui o comando já passou
+  const appAlterar = tool(
+    "app_alterar",
+    "Muda os dados de um app plugin: um INSERT, UPDATE ou DELETE (sem RETURNING), numa transação. Num pedido da pessoa, roda; numa sugestão, rotina ou tarefa, ou depois de ler um conector, para em Aprovações com a prévia das linhas afetadas. Confira as linhas antes com mcp__lifeos__app_consultar. Ainda só SQLite.",
+    { slug, sql: z.string().min(1).max(20_000).describe("Um INSERT, UPDATE ou DELETE") },
+    async (a) =>
+      comApp(() => {
+        const p = pastas();
+        if (!p) return semPastas();
+        const app = exigirAppSqlite(p, a.slug);
+        const r = alterarApp(app, a.sql);
+        const verbo = r.tipo === "INSERT" ? "entraram" : r.tipo === "UPDATE" ? "mudaram" : "saíram";
+        return ok(`Feito no app ${app.nome}, tabela ${r.tabela}: ${r.afetadas} linha(s) ${verbo}.${r.afetadas ? `\n${tabelaEmTexto(r.linhas, undefined, LINHAS_NA_PREVIA)}` : ""}`);
+      }),
+  );
+
+  return [appEsquema, appConsultar, appAlterar];
 }
 
 /** Os nomes das ferramentas do servidor `lifeos` (sem o prefixo `mcp__lifeos__`). */
@@ -714,6 +787,7 @@ export const FERRAMENTAS_DO_LIFEOS = [
   "publicar_artefato",
   "lixeira",
   "espelho_agenda_gravar",
+  ...FERRAMENTAS_DOS_DADOS_DE_APP,
 ];
 
 /** Quanto as ferramentas dos apps de projeto esperam um processo ficar pronto antes de contar como ficou. */

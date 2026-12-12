@@ -222,6 +222,11 @@ export interface ExecucaoEmCurso {
    */
   leuDeConector?: boolean;
   /**
+   * Pastas fora do cofre que esta execução lê (Read, Grep, Glob) em qualquer origem: a pasta dos apps plugin (onda
+   * 5.1). O MotorClaude preenche; a trava consulta (`Ambiente.pastasDeLeitura`).
+   */
+  pastasDeLeitura?: string[];
+  /**
    * A sessão do Claude Code desta execução (do `system/init`). A trava usa para deixar ler a resposta grande de um
    * conector que o Claude Code guardou em `tool-results/` desta sessão (o `canUseTool` não recebe a sessão).
    */

@@ -2,7 +2,10 @@ import type { McpServerStatus, Options, SDKMessage, SDKResultMessage, SDKUserMes
 import type { ConectoresDescobertos, ServicoEspelhos } from "../../contrato/servicos.ts";
 import { ObservadorDaAgenda } from "./agenda-ao-vivo.ts";
 import { createRequire } from "node:module";
+import { existsSync } from "node:fs";
+import { homedir } from "node:os";
 import { dirname, join } from "node:path";
+import { listarAppsDoClaude, type AppDoClaude } from "../../apps/claude-app.ts";
 import type { EventoDoMotor, ExecucaoEmCurso, Motor, ServicosDoMotor } from "../../contrato/execucao.ts";
 import type { Contexto } from "../../nucleo/contexto.ts";
 import { origemDosArtefatos } from "../../nucleo/config.ts";
@@ -71,6 +74,8 @@ export interface OpcoesDoMotorClaude {
   exec?: Executor;
   /** `null` = só em memória; um caminho = JSON nesse arquivo. Padrão: a tabela `meta` do SQLite (ou o JSON na pasta de dados). */
   arquivoDeEstado?: string | null;
+  /** Os apps plugin que o prompt lista (onda 5.1). Os testes trocam; o padrão lê `config.pastaDosApps`. */
+  apps?: () => AppDoClaude[];
 }
 
 export interface EstadoDoClaude {
@@ -190,9 +195,12 @@ export class MotorClaude implements Motor {
       return !FERRAMENTAS_DE_TERMINAL.has(nome) && !FERRAMENTAS_DE_PUBLICAR.has(nome) && !ehFerramentaDeApagar(nome);
     });
     const livre = terminalLivre(ex);
+    // a pasta dos apps plugin é de leitura em qualquer origem (onda 5.1): o Claude Code também precisa deixar ler lá
+    const leitura = (ex.pastasDeLeitura ?? []).filter((p) => existsSync(p));
     const opcoes: Options = {
       cwd: this.o.ctx.config.pastaDoCofre,
-      systemPrompt: { type: "preset", preset: "claude_code", append: montarAppend(ex) },
+      systemPrompt: { type: "preset", preset: "claude_code", append: montarAppend(ex, this.appsDoPrompt()) },
+      ...(!livre && leitura.length ? { additionalDirectories: leitura } : {}),
       model: ex.pedido.modelo ?? ex.execucao.modelo,
       includePartialMessages: true,
       ...(this.teto(ex) !== undefined ? { maxBudgetUsd: this.teto(ex) } : {}),
@@ -216,6 +224,25 @@ export class MotorClaude implements Motor {
     if (ex.pedido.sessao) opcoes.resume = this.registro.sucessora(ex.pedido.sessao);
     if (ex.pedido.esforco) opcoes.effort = ex.pedido.esforco;
     return opcoes;
+  }
+
+  /** A pasta dos apps plugin, ou `null` nos testes que não a configuraram (nunca a `~/lifeos-apps` de verdade). */
+  private pastaDosAppsPlugin(): string | null {
+    const pasta = this.o.ctx.config.pastaDosApps;
+    if (!pasta) return null;
+    if (process.env.VITEST && pasta === join(homedir(), "lifeos-apps")) return null;
+    return pasta;
+  }
+
+  /** Os apps plugin instalados, para o prompt (onda 5.1). Um erro de leitura não para a execução. */
+  private appsDoPrompt(): AppDoClaude[] {
+    try {
+      if (this.o.apps) return this.o.apps();
+      const pastaDosApps = this.pastaDosAppsPlugin();
+      return pastaDosApps ? listarAppsDoClaude({ pastaDosApps, pastaDeDados: this.o.ctx.config.pastaDeDados }) : [];
+    } catch {
+      return [];
+    }
   }
 
   private async carregarQuery(): Promise<FuncaoQuery> {
@@ -252,6 +279,9 @@ export class MotorClaude implements Motor {
     else sinal.addEventListener("abort", aoAbortar, { once: true });
 
     const raiz = this.o.ctx.config.pastaDoCofre;
+    // a pasta dos apps plugin: leitura livre (código, spec, plan), menos nas execuções que leem conteúdo de terceiros
+    const pastaDosApps = this.pastaDosAppsPlugin();
+    if (pastaDosApps && !ex.opcoes?.ferramentas && !ex.colunas.escrita) ex.pastasDeLeitura = [pastaDosApps];
     const licencas = new Licencas();
     const ctxFerramentas = { servicos: this.o.ctx.servicos, ...(this.o.ctx.eventos ? { eventos: this.o.ctx.eventos } : {}), ...(this.o.ctx.db ? { db: this.o.ctx.db } : {}) };
     // `aprovacao` e `pergunta` são da ponte (Aprovacoes.parar e Execucoes.perguntar), com o id que a tela usa: o motor
@@ -286,6 +316,7 @@ export class MotorClaude implements Motor {
               origemDosArtefatos: origemDosArtefatos(this.o.ctx.config),
               sessao: () => tradutor.sessao,
               ...(this.o.ctx.config.pastaDosApps ? { pastaDosApps: this.o.ctx.config.pastaDosApps } : {}),
+              pastaDeDados: this.o.ctx.config.pastaDeDados,
               portasDaPonte: [this.o.ctx.config.porta, this.o.ctx.config.portaArtefatos],
             },
             this.o.ctx.versao,

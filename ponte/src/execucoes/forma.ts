@@ -193,6 +193,10 @@ export function rascunhoDaAcao(ferramenta: string, entrada: unknown): string | n
     const html = (entrada as { html?: unknown } | null)?.html;
     return typeof html === "string" ? html : null;
   }
+  // mudar os dados de um app (onda 5.1): o comando e as linhas afetadas
+  const previa = (entrada as { previa?: unknown } | null)?.previa;
+  const sql = (entrada as { sql?: unknown } | null)?.sql;
+  if (ferramenta === "mcp__lifeos__app_alterar" && typeof previa === "string") return typeof sql === "string" ? `${sql}\n\n${previa}` : previa;
   return rascunhoDe(entrada);
 }
 

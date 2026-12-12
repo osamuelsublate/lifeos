@@ -5,7 +5,9 @@ notas, e cada app só ver do LifeOS o que tem permissão.
 Depende de: 4.
 
 ## Onda 5.1: o Claude dentro dos apps
-Status: pendente
+Status: concluída (12/12/2026). Ficaram para depois: TinyDB e Postgres (as ferramentas respondem "ainda só SQLite") e
+`app_logs` (onda 4.3). A lógica está em `ponte/src/apps/claude-app.ts`; a leitura livre vale para a pasta dos apps
+(`LIFEOS_APPS_PASTA`), sem `.env*` nem `.git/`; a prévia entra na `entrada` mostrada em Aprovações (`previa`, `app`).
 Objetivo: o Claude vê as tabelas, consulta e (com aprovação quando preciso) altera o banco de um app, e lê código, spec, plan e logs dele.
 Depende de: 4.4.
 Ler antes: spec §6.1; `docs/integracao-com-o-claude.md` (aprovações e a trava de conector); `ponte/src/motor/claude/aprovacao.ts`, `trava.ts`.

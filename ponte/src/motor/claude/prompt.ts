@@ -1,3 +1,4 @@
+import { appsEmTexto, type AppDoClaude } from "../../apps/claude-app.ts";
 import type { ExecucaoEmCurso } from "../../contrato/execucao.ts";
 import { terminalLivre } from "./trava.ts";
 
@@ -48,7 +49,8 @@ export const TERMINAL_COM_APROVACAO = `# Terminal
 
 - Nesta execução, cada comando do terminal (Bash) para em Aprovações e as ferramentas de arquivo ficam dentro do cofre. Prefira as ferramentas da ponte.`;
 
-export function montarAppend(ex: ExecucaoEmCurso): string {
+/** `apps`: os apps plugin instalados (onda 5.1), listados para o Claude saber onde procurar os dados. */
+export function montarAppend(ex: ExecucaoEmCurso, apps: AppDoClaude[] = []): string {
   const ctx = blocoDeContexto(ex);
   const terminal = terminalLivre(ex) ? TERMINAL_LIVRE : TERMINAL_COM_APROVACAO;
   const origem =
@@ -57,7 +59,8 @@ export function montarAppend(ex: ExecucaoEmCurso): string {
       : ex.execucao.origem === "tarefa"
         ? "\n\nEsta execução é uma tarefa delegada a você."
         : "";
-  return REGRAS_DO_LIFEOS + origem + `\n\n${terminal}` + (ctx ? `\n\n# Contexto desta mensagem\n\n${ctx}` : "");
+  const doApps = appsEmTexto(apps);
+  return REGRAS_DO_LIFEOS + origem + `\n\n${terminal}` + (doApps ? `\n\n${doApps}` : "") + (ctx ? `\n\n# Contexto desta mensagem\n\n${ctx}` : "");
 }
 
 export function montarPrompt(ex: ExecucaoEmCurso, retomando: boolean): string {

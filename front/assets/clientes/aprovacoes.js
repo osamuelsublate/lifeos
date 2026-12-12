@@ -28,6 +28,7 @@ const D = {
   mover: { tipo: 'agendar', acao: 'Mudar evento', verbo: 'mudar o evento', ic: 'calendar', cls: 'sucesso', perm: 'Mudar eventos: requer aprovação' },
   publicar: { tipo: 'publicar', acao: 'Publicar por link', verbo: 'publicar', ic: 'globe', cls: 'feito', perm: 'Compartilhar: sempre requer aprovação' },
   pergunta: { tipo: 'pergunta', acao: 'Responder', verbo: 'responder', ic: 'ajuda', cls: 'feito', perm: 'Uma pergunta numa rotina: espera a sua resposta' },
+  banco: { tipo: 'outro', acao: 'Mudar os dados de um app', verbo: 'mudar os dados', ic: 'database', cls: 'atencao', perm: 'Mudar os dados de um app: numa rotina, requer aprovação' },
   outro: { tipo: 'outro', acao: 'Agir fora do LifeOS', verbo: 'seguir', ic: 'shield', cls: '', perm: 'Requer aprovação' },
 };
 
@@ -35,6 +36,7 @@ const D = {
 export function acaoDaFerramenta(ferramenta = '', tipo = 'acao', fluxo = '') {
   if (tipo === 'pergunta' || ferramenta === 'AskUserQuestion') return D.pergunta;
   if (tipo === 'publicar' || FERRAMENTAS_DE_PUBLICAR.has(ferramenta)) return D.publicar;
+  if (ferramenta === 'mcp__lifeos__app_alterar') return D.banco;
   const f = ferramenta.toLowerCase(), nome = f.replace(/^mcp__.+?__/, ''), srv = (/^mcp__(.+?)__/.exec(f) || [])[1] || '';
   if (/(send|enviar|reply|responder|forward)/.test(nome)) return /(mail|gmail|email|outlook)/.test(srv + nome) ? D.enviar : D.mensagem;
   if (/(pay|pagar|pagamento|boleto|transfer|pix)/.test(nome)) return D.pagar;
@@ -56,11 +58,14 @@ const ROTULOS = {
   description: 'Descrição', descricao: 'Descrição', attendees: 'Convidados', convidados: 'Convidados', calendarid: 'Agenda', agenda: 'Agenda',
   datetime: 'quando', date: 'dia', timezone: 'fuso',
   valor: 'Valor', amount: 'Valor', vencimento: 'Vencimento', due: 'Vencimento', beneficiario: 'Para quem', payee: 'Para quem', conta: 'Conta',
+  app: 'App', sql: 'O comando (SQL)', previa: 'As linhas afetadas',
   slug: 'Artefato', versao: 'Versão', validade: 'Validade', revisao: 'A revisão de privacidade', destino: 'Destino',
 };
 const CORPO = ['texto', 'rascunho', 'corpo', 'body', 'mensagem', 'message', 'text', 'conteudo'];
 const ENVELOPE = ['para', 'to', 'destinatario', 'destinatarios', 'recipient', 'recipients', 'cc', 'bcc', 'cco', 'assunto', 'subject'];
 const OCULTOS = new Set(['acao', 'resumo', 'html']);
+// a prévia de uma alteração no banco de um app (onda 5.1) é da ponte: aparece inteira e não se edita
+const FIXOS = new Set(['previa']);
 const escalar = (v) => typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean';
 const rotuloDe = (k) => ROTULOS[k.toLowerCase()] || k;
 /** Texto em que todas as linhas são "chave: valor" (o evento, o pagamento, o pedido). */
@@ -74,7 +79,10 @@ export function camposDe(entrada, { fixo = false } = {}) {
   const out = [];
   for (const [k, v] of Object.entries(entrada || {})) {
     if (OCULTOS.has(k) || v === null || v === undefined || v === '') continue;
+    // numa alteração de banco, o nome do app (`app`) já diz qual é; o slug não é de artefato
+    if (k === 'slug' && 'sql' in entrada && 'app' in entrada) continue;
     const kl = k.toLowerCase(), grupo = ENVELOPE.includes(kl) ? 'envelope' : 'dados';
+    if (FIXOS.has(kl) && typeof v === 'string') { out.push({ id: k, chave: k, rotulo: rotuloDe(k), valor: v, grupo: 'corpo', tipo: 'string', multi: true, fixo: true }); continue; }
     if (CORPO.includes(kl) && typeof v === 'string') {
       if (ehPares(v)) v.split('\n').filter(Boolean).forEach((l, i) => { const p = l.indexOf(': '); out.push({ id: `${k}#${i}`, chave: k, rotulo: l.slice(0, p), valor: l.slice(p + 2), grupo: 'pares', tipo: 'string', fixo }); });
       else out.push({ id: k, chave: k, rotulo: rotuloDe(k), valor: v, grupo: 'corpo', tipo: 'string', multi: true, fixo });

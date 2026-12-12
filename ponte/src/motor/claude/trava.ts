@@ -147,6 +147,7 @@ export function ambienteDaExecucao(ex: ExecucaoEmCurso, raiz: string, sessao?: s
     ...(sessao ? { sessao } : {}),
     ...(terminalLivre(ex) ? { foraDoCofre: true } : {}),
     ...(ex.leuDeConector ? { leuDeConector: true } : {}),
+    ...(ex.pastasDeLeitura?.length ? { pastasDeLeitura: ex.pastasDeLeitura.map(real) } : {}),
   };
 }
 

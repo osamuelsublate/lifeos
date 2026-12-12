@@ -1,3 +1,4 @@
+import { comPreviaDaAlteracao, FERRAMENTA_APP_ALTERAR } from "../apps/claude-app.ts";
 import { FERRAMENTAS_DE_PUBLICAR } from "../contrato/aprovacao.ts";
 import type { DecisaoDeAprovacao, EventoDaExecucao, Execucao } from "../contrato/execucao.ts";
 import type { ServicoAprovacoes } from "../contrato/servicos.ts";
@@ -118,7 +119,9 @@ export class Aprovacoes implements ServicoAprovacoes {
 
   async criarEEsperar(ex: Execucao, ferramenta: string, entrada: Record<string, unknown>, sinal: AbortSignal): Promise<DecisaoDeAprovacao> {
     const tipo: TipoDeAprovacao = FERRAMENTAS_DE_PUBLICAR.has(ferramenta) ? "publicar" : "acao";
-    const d = await this.parar(ex, tipo, ferramenta, entrada, resumoDaAcao(ferramenta, entrada), sinal);
+    // mudar os dados de um app (onda 5.1): a pessoa vê as linhas afetadas (a prévia roda e desfaz; nada muda aqui)
+    const mostrada = ferramenta === FERRAMENTA_APP_ALTERAR ? comPreviaDaAlteracao(this.ctx.config, entrada) : entrada;
+    const d = await this.parar(ex, tipo, ferramenta, mostrada, resumoDaAcao(ferramenta, entrada), sinal);
     return { aprovado: d.aprovado, ...(d.entradaEditada ? { entradaEditada: d.entradaEditada } : {}), ...(d.nota ? { nota: d.nota } : {}) };
   }
 

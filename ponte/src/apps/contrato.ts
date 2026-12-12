@@ -73,6 +73,7 @@ export const Contrato = z
       .default({ runtime: "nenhum" }),
     dados: z
       .object({
+        /** As ferramentas do Claude sobre o banco (app_esquema, app_consultar, app_alterar; onda 5.1): ainda só SQLite. */
         banco: z.enum(["sqlite", "tinydb", "postgres", "nenhum"], { error: "dados.banco: sqlite, tinydb, postgres ou nenhum" }).default("nenhum"),
         arquivos: z.boolean().default(false),
       })
