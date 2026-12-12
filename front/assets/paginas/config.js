@@ -82,7 +82,9 @@ function renderPrototipo(el, app) {
       <p class="p suave" style="margin-top:12px">Na primeira visita o painel segue o tema do seu sistema. Depois que você escolhe, a escolha fica guardada neste navegador.</p>
       <h2 class="cfg-h">Cenas 3D</h2>
       ${campo('Movimento', 'A esfera, o skyline dos hábitos, o pipeline e o grafo da memória giram sozinhos. Desligue para deixá-los parados (ainda dá para girar arrastando).', chave(!E.semMov, 'mov', 'Movimento das cenas 3D'), 'aparencia.movimento')}
-      <p class="p suave">Se o seu sistema pede menos movimento, as cenas já ficam paradas.</p>`; },
+      <p class="p suave">Se o seu sistema pede menos movimento, as cenas já ficam paradas.</p>
+      <h2 class="cfg-h">Guia de estilo</h2>
+      ${campo('Guia de estilo', 'As cores, as fontes e os componentes do LifeOS nos dois temas: os mesmos que os apps novos usam.', `<a class="btn" href="#/guia">${svg('book')}Abrir o guia de estilo</a>`, 'aparencia.guia')}`; },
 
     conectores: () => `<p class="suave cfg-intro">As portas do LifeOS para fora: de onde o Claude lê e por onde ele age. O que cada um pode fazer está em <a href="#/config/permissoes">Permissões</a>.</p>
       ${E.reconectado ? `<div class="aviso cfg-ok" data-tour="cfg.conectores.reexec" style="margin-bottom:16px">${svg('okc', 'st sucesso')}<div><b>Banco reconectado.</b> A execução #1037 (/check-financas) tinha falhado por causa do token.</div><div class="acoes"><button class="btn p" id="cfg-reexec">${svg('repetir')}Reexecutar</button></div></div>` : ''}
@@ -273,6 +275,7 @@ const TOUR_PROTOTIPO = {
     { sel: '[data-tour="cfg.aparencia"]', titulo: 'Aparência', tipo: ['A'], voce: 'Escolhe o tema do painel e se as cenas 3D se movem sozinhas.', claude: SO_FRONT },
     { sel: '[data-tour="cfg.aparencia.temas"]', titulo: 'Tema claro ou escuro', tipo: ['A'], voce: 'Clica no cartão do tema que quer: a troca é na hora e o cartão em uso ganha a etiqueta "em uso". O tema também troca pelo botão de sol e lua do cabeçalho e pelo menu do perfil. Na primeira visita o painel segue o tema do seu sistema.', claude: SO_FRONT, como: 'chave `lifeos-tema` do navegador (`claro` ou `escuro`): é a única configuração que sobrevive a recarregar a página', experimente: 'Clique no outro tema.' },
     { sel: '[data-tour="cfg.aparencia.movimento"]', titulo: 'Movimento das cenas 3D', tipo: ['A'], voce: 'Liga ou desliga o giro automático das cenas 3D (a esfera, o skyline, o pipeline, o grafo da memória e os anéis do Treino). Desligado, elas ficam paradas, mas ainda giram quando você arrasta. Se o seu sistema pede menos movimento, já ficam paradas.', claude: SO_FRONT, como: 'atributo `data-movimento="parado"` na página; em memória, volta a ligado ao recarregar' },
+    { sel: '[data-tour="cfg.aparencia.guia"]', titulo: 'Guia de estilo', tipo: ['A'], voce: 'Abre o Guia de estilo: as cores, as fontes, os espaços e os componentes do LifeOS nos dois temas, os mesmos que os apps novos usam.', claude: SO_FRONT, como: 'a página `#/guia`' },
 
     // ---------------------------------------------------------------- Conectores
     { sel: '[data-tour="cfg.conectores"]', titulo: 'Conectores', tipo: ['A', 'B'], voce: 'Liga, desliga e reconecta os serviços de fora (e-mail, agenda, banco). Vê o que cada um permite e quais skills o usam. O que cada conector pode fazer fica em Permissões (o link está no texto do topo).', claude: 'Só enxerga e age por conectores ligados. Se um token expira, a execução falha e ele avisa.', como: 'cada conector é um servidor MCP ligado ao Claude Code' },

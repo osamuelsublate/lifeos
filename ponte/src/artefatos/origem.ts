@@ -7,6 +7,7 @@ import type { Contexto } from "../nucleo/contexto.ts";
 import { lerArtefato, lerVersao, PASTA, SLUG } from "./galeria.ts";
 import { previaDoToken } from "./previas.ts";
 import { cspDasVistas, htmlDaTelaDoApp, rotaDeApp } from "../apps/vista-origem.ts";
+import { ehDoKit, tratarNoKit } from "./kit.ts";
 import { ehDoPortao, juntarFontes, tratarNoPortao, upgradeNoPortao, type FonteDoPortao, type OpcoesDoPortao } from "../apps/portao.ts";
 
 /**
@@ -26,6 +27,7 @@ import { ehDoPortao, juntarFontes, tratarNoPortao, upgradeNoPortao, type FonteDo
  *   `widget.html`), com o kit e só as notas da pasta do app injetados, e uma CSP sem CDN nenhuma
  *   (`apps/vista-origem.ts`, docs/apps-vista.md). No widget, `?largura=<cols>&altura=<linhas>`.
  * - `?tema=claro|escuro` em qualquer uma: o tema inicial (o app manda `postMessage({ tema })` quando ele muda).
+ * - `/apps/_kit/…` — o build do kit `@lifeos/ui` (`kit.ts`), só leitura, antes do portão.
  * - `/apps/<slug>/…` — o portão dos apps de projeto (`apps/portao.ts`): um proxy reverso (HTTP e WebSocket) para os
  *   processos de cada app, que ouvem em portas internas. É a única rota que aceita outro método, outro `Host` (o do
  *   túnel único, só para os processos que declararam `tunel`) e não leva a CSP dos artefatos (o app manda a dele).
@@ -211,6 +213,8 @@ const opcoesDoPortao = (ctx: Contexto): OpcoesDoPortao => ({
 /** O tratador da origem isolada (exportado para os testes, que chamam sem abrir porta). */
 export function tratadorDaOrigem(ctx: Contexto) {
   return (req: IncomingMessage, res: ServerResponse) => {
+    // o kit `@lifeos/ui` (`kit.ts`) antes do portão: `/apps/_kit/` nunca é um app
+    if (ehDoKit(req.url)) return tratarNoKit(req, res, ctx.config);
     if (ehDoPortao(req.url)) {
       void tratarNoPortao(req, res, opcoesDoPortao(ctx));
       return;

@@ -1,0 +1,43 @@
+{
+  "name": "@lifeos/ui",
+  "private": true,
+  "version": "0.1.0",
+  "description": "O kit de interface do LifeOS: os tokens (cores, fontes, raios, sombras, espaços).",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/tipos/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/tipos/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./tokens.css": "./dist/tokens.css",
+    "./tokens": {
+      "types": "./dist/tipos/tokens.d.ts",
+      "import": "./dist/tokens.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist"
+  ],
+  "sideEffects": [
+    "*.css"
+  ],
+  "scripts": {
+    "build": "vite build && tsc -p tsconfig.tipos.json",
+    "lint": "tsc -p tsconfig.json --noEmit"
+  },
+  "peerDependencies": {
+    "react": ">=19",
+    "react-dom": ">=19"
+  },
+  "devDependencies": {
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.2"
+  }
+}

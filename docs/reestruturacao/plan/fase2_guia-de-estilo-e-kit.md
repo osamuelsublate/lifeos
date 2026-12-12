@@ -5,7 +5,10 @@ feitos com o kit `@lifeos/ui`.
 Depende de: 1.
 
 ## Onda 2.1: os tokens e a página do guia
-Status: pendente
+Status: concluída (12/12/2026). Os tokens em `ui/src/tokens.css` (+ `--t-*` e `--e-*`, novos), espelho em `tokens.ts`;
+`ds.css` importa por `../../ui/src/tokens.css` (rota na ponte); guia em `#/guia` (área Configurações, link em Aparência);
+`ui/dist` em `127.0.0.1:7731/apps/_kit/` (`ponte/src/artefatos/kit.ts`), construído pelo `prestart` quando falta ou está velho.
+Prints de Início, Apps e E-mail antes e depois, nos dois temas: iguais.
 Objetivo: os tokens do LifeOS num pacote só e uma página "Guia de estilo" que mostra cores, tipografia, espaços, raios e sombras nos dois temas.
 Depende de: 1.3.
 Ler antes: spec §8; `docs/arquitetura.md` §12 (o design system de hoje); `front/assets/ds.css`.

@@ -1,0 +1,42 @@
+/* Os tokens do LifeOS (@lifeos/ui): o único lugar das cores, fontes, raios, sombras e espaços. Dois temas pelo atributo
+   data-tema="escuro|claro": no <html> (o tema da página inteira) ou num elemento (um trecho noutro tema, como no guia).
+   Sem o atributo, vale o escuro. O espelho tipado é tokens.ts; front/assets/ds.css importa este arquivo.
+   Regra: nenhuma cor fixa fora daqui. */
+:root, :root[data-tema="escuro"], [data-tema="escuro"] {
+  color-scheme: dark;
+  --bg: #0d1117; --bg-sutil: #151b23; --bg-inset: #010409; --bg-sobre: #1c232c; --bg-hover: rgba(177,186,196,.08);
+  --borda: #3d444d; --borda-sutil: #2a313c;
+  --fg: #f0f6fc; --fg-suave: #9198a1; --fg-fraco: #6e7681;
+  --marca: #ff6a2b; --marca-fg: #1a0800; --marca-sutil: rgba(255,106,43,.13); --marca-borda: rgba(255,106,43,.45);
+  --link: #4493f8;
+  --sucesso: #3fb950; --sucesso-sutil: rgba(46,160,67,.15);
+  --atencao: #d29922; --atencao-sutil: rgba(187,128,9,.15);
+  --perigo: #f85149; --perigo-sutil: rgba(248,81,73,.13);
+  --feito: #ab7df8; --feito-sutil: rgba(171,125,248,.15);
+  --neutro: #656c76; --neutro-sutil: rgba(101,108,118,.2);
+  --sombra: 0 8px 24px rgba(1,4,9,.7); --sombra-g: 0 16px 48px rgba(1,4,9,.85);
+  --heat0: #151b23; --heat1: #5a2a14; --heat2: #99421a; --heat3: #d95a22; --heat4: #ff8a4c;
+}
+:root[data-tema="claro"], [data-tema="claro"] {
+  color-scheme: light;
+  --bg: #ffffff; --bg-sutil: #f6f8fa; --bg-inset: #f6f8fa; --bg-sobre: #ffffff; --bg-hover: rgba(129,139,152,.1);
+  --borda: #d1d9e0; --borda-sutil: #e4e9ee;
+  --fg: #1f2328; --fg-suave: #59636e; --fg-fraco: #818b98;
+  --marca: #d4500f; --marca-fg: #ffffff; --marca-sutil: #fff1e8; --marca-borda: rgba(212,80,15,.4);
+  --link: #0969da;
+  --sucesso: #1a7f37; --sucesso-sutil: #dafbe1;
+  --atencao: #9a6700; --atencao-sutil: #fff8c5;
+  --perigo: #d1242f; --perigo-sutil: #ffebe9;
+  --feito: #8250df; --feito-sutil: #fbefff;
+  --neutro: #59636e; --neutro-sutil: #eaeef2;
+  --sombra: 0 8px 24px rgba(140,149,159,.2); --sombra-g: 0 16px 48px rgba(37,41,46,.24);
+  --heat0: #eff2f5; --heat1: #ffd8bf; --heat2: #ffac7d; --heat3: #f0733a; --heat4: #c2480c;
+}
+/* o que não muda com o tema: fontes, raios, a escala de texto e a de espaços */
+:root {
+  --f: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif;
+  --m: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  --r: 6px; --r-g: 12px;
+  --t-p: 12px; --t: 14px; --t-sub: 16px; --t-tit: 20px; --t-pag: 24px;
+  --e-1: 4px; --e-2: 8px; --e-3: 12px; --e-4: 16px; --e-5: 24px; --e-6: 32px; --e-7: 48px;
+}

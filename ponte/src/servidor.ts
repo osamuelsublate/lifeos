@@ -12,6 +12,8 @@ import { criarBarramento } from "./nucleo/eventos.ts";
 import { registrarSeguranca, tokenDaInstalacao, urlSemToken } from "./nucleo/seguranca.ts";
 
 const AQUI = dirname(fileURLToPath(import.meta.url));
+/** Os tokens do kit `@lifeos/ui` (ver `ui/`): de `src/` ou de `dist/`, a raiz do repositório fica dois níveis acima. */
+const TOKENS_DO_KIT = join(AQUI, "..", "..", "ui", "src", "tokens.css");
 const VERSAO = (JSON.parse(readFileSync(join(AQUI, "..", "package.json"), "utf8")) as { version: string }).version;
 
 export interface OpcoesDoServidor {
@@ -122,6 +124,10 @@ async function servirFront(app: FastifyInstance, ctx: Contexto) {
 
   app.get("/", mandarIndice);
   app.get("/index.html", mandarIndice);
+  // os tokens do kit (`ui/src/tokens.css`, a fonte, sem build): o `ds.css` os importa por `../../ui/src/tokens.css`
+  app.get("/ui/src/tokens.css", async (_req, res) =>
+    res.type("text/css; charset=utf-8").header("Cache-Control", "no-cache").send(readFileSync(TOKENS_DO_KIT, "utf8")),
+  );
   await app.register(fastifyStatic, {
     root: ctx.config.pastaDoFront,
     prefix: "/",
