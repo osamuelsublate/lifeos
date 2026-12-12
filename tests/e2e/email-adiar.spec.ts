@@ -23,7 +23,7 @@ test("adiar para uma data escolhida", async ({ page }) => {
   await page.locator("#gm-adiar-quando").fill(localISO(quando));
   await page.locator('.menu [data-ate="escolher"]').click();
   await expect(page).toHaveURL(/#\/email$/);
-  await expect(page.locator("#toasts")).toContainText("Adiado para");
+  await expect(page.locator(".toasts")).toContainText("Adiado para");
   await expect(linha(page, "escola-aurora")).toHaveCount(0);
   const e = await naPonte(ponte, "escola-aurora");
   expect(e.adiado).toBeTruthy();
@@ -43,7 +43,7 @@ test("adiar pela linha: amanhã, 08:00", async ({ page }) => {
   await l.hover();
   await l.locator('[data-um="adiar"]').click();
   await page.locator(".menu button", { hasText: "Amanhã" }).click();
-  await expect(page.locator("#toasts")).toContainText("Adiado para amanhã, 08:00");
+  await expect(page.locator(".toasts")).toContainText("Adiado para amanhã, 08:00");
   await expect(l).toHaveCount(0);
   expect((await naPonte(ponte, "marina-proposta")).adiado).toBe("amanhã, 08:00");
 });

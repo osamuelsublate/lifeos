@@ -44,7 +44,7 @@ test("com o Gmail: pendente até a fila confirmar; a falha desfaz com o aviso", 
     await m.locator("[data-estrela]").click();
     await expect(m.locator("[data-estrela]")).toHaveText("★");
     await expect(m.locator(".gm-et.pend")).toBeVisible();
-    await expect(page.locator("#toasts .toast.erro")).toContainText("Não deu para mudar a estrela", { timeout: 15000 });
+    await expect(page.locator(".toasts .toast.erro")).toContainText("Não deu para mudar a estrela", { timeout: 15000 });
     await expect(m.locator("[data-estrela]")).toHaveText("☆");
     await expect(m.locator(".gm-et.pend")).toHaveCount(0);
     expect((await naPonte(ponte, "marina-proposta")).estrela).toBe(false);

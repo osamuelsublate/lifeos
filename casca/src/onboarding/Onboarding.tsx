@@ -284,7 +284,8 @@ export function Onboarding() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  useEffect(() => {
+  // antes de pintar (layout): o Esc logo depois de o tour aparecer já o fecha (com o efeito comum, ele podia chegar antes do ouvinte)
+  useLayoutEffect(() => {
     if (!t) return;
     const tecla = (e: KeyboardEvent) => {
       if (e.key === "ArrowRight" || e.key === "Enter") {

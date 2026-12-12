@@ -91,8 +91,8 @@ test("máquina limpa: o assistente cria o cofre de demonstração e o menu do pe
   await expect(page.locator(".bv")).toHaveCount(0);
   await page.click("#btn-eu");
   await page.click("#m-guia");
-  await expect(page.locator(".guia-cap")).toHaveCount(42);
+  await expect(page.locator(".guia-cap")).toHaveCount(40);
   await page.click("#guia-ir");
   await expect(page.locator(".tour-card")).toBeVisible({ timeout: 20_000 });
-  await expect(page.locator(".guia-faixa")).toContainText("tela 1 de 42");
+  await expect(page.locator(".guia-faixa")).toContainText("tela 1 de 40");
 });

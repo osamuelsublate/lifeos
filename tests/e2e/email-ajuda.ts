@@ -104,6 +104,8 @@ export async function subirPonteDoEmail(porta: number, { gmail = false, agenda =
 export async function abrir(page: Page, ponte: PonteDoEmail, rota = "email") {
   await page.goto(`${ponte.url}/?semtour#/${rota}`);
   await page.locator("#abas a").first().waitFor();
+  // a loja hidratada (`body[data-pronta]`, como em casca-ajuda.ts): o primeiro /api/estado de um cofre novo demora
+  await page.waitForFunction(() => document.body.dataset.pronta === "1", undefined, { timeout: 30_000 });
   await page.locator("#gm-folha").waitFor();
 }
 

@@ -224,7 +224,7 @@ export function Email({ caminho, aoTitulo }: PropsDaArea) {
       <>
         <h4>Adiar até</h4>
         {ops.map(([n, h, t]) => (
-          <button key={n} type="button" onClick={() => ate(t)}>
+          <button key={n} type="button" data-ate={t} onClick={() => ate(t)}>
             <Ic n="clock" />
             <span>{n}</span>
             <small className="suave">{h}</small>
@@ -237,6 +237,7 @@ export function Email({ caminho, aoTitulo }: PropsDaArea) {
         </label>
         <button
           type="button"
+          data-ate="escolher"
           onClick={() => {
             const t = new Date((document.getElementById("gm-adiar-quando") as HTMLInputElement | null)?.value || "").getTime();
             if (!Number.isFinite(t) || t < Date.now() + 30e3) return avisar("Escolha uma data no futuro.");

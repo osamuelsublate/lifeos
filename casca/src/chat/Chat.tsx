@@ -458,13 +458,13 @@ export function Chat({ contexto }: PropsDoChat) {
         />
         <span className="chat-grava" id="chat-grava" hidden={!vozAtiva} data-voz={voz.estado}>
           <i />
-          <b>{mmss(tempo)}</b>
+          <b id="chat-grava-t">{mmss(tempo)}</b>
           <span className="chat-onda">
             {Array.from({ length: 14 }, (_, k) => (
               <em key={k} style={voz.estado === "gravando" ? { height: `${Math.round(3 + Math.min(1, (onda[k] ?? 0) * 4) * 14)}px` } : undefined} />
             ))}
           </span>
-          <span>{voz.estado === "gravando" ? (doModelo ? `gravando · ${doModelo}` : "gravando · clique no microfone (ou Enter) para transcrever") : doModelo || "transcrevendo…"}</span>
+          <span id="chat-grava-txt">{voz.estado === "gravando" ? (doModelo ? `gravando · ${doModelo}` : "gravando · clique no microfone (ou Enter) para transcrever") : doModelo || "transcrevendo…"}</span>
         </span>
         <button
           type="button"

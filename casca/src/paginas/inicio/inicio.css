@@ -144,7 +144,7 @@ body.wd-mexendo iframe { pointer-events: none; }
 .wd-art { width: 100%; height: 100%; border-radius: 0; }
 
 /* a janela "Widgets" */
-.wd-janela { width: min(560px, calc(100vw - 32px)); }
+.janela.wd-janela { width: min(560px, calc(100vw - 32px)); }
 .wd-cat { display: grid; gap: 14px; max-height: min(64vh, 560px); overflow: auto; }
 .wd-cat h4 { display: flex; align-items: baseline; gap: 8px; margin: 0 0 6px; font-size: 13px; }
 .wd-cat h4 small { font-weight: 400; }

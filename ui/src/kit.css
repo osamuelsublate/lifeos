@@ -30,7 +30,7 @@ kbd { display: inline-block; padding: 1px 5px; font-size: 11px; line-height: 16p
 .so-leitor { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 
 /* ------------------------------------------------------------------ página */
-.pagina { max-width: 1280px; margin: 0 auto; padding: 24px 32px 80px; animation: entra .25s ease both; }
+.pagina { max-width: 1280px; margin: 0 auto; padding: 24px 32px 80px; animation: entra .25s ease backwards; } /* backwards: sem transform depois de entrar (um transform faria da página o bloco dos filhos `position: fixed`, como o widget arrastado) */
 .pagina.larga { max-width: 1440px; }
 @keyframes entra { from { opacity: 0; transform: translateY(4px); } }
 @keyframes some { from { opacity: 0; } }

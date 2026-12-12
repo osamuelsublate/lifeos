@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { subirPonte, type PonteDeTeste } from "./casca-ajuda.ts";
+import { esperarCasca, subirPonte, type PonteDeTeste } from "./casca-ajuda.ts";
 
 /**
  * A casca (React) em `/`, numa ponte de teste (motor simulado, cofre de demonstração, porta 9640): cada aba abre
@@ -37,7 +37,7 @@ function vigiarConsole(page: Page) {
 
 async function abrir(page: Page, rota = "") {
   await page.goto(`${ponte.url}/?semtour#/${rota}`);
-  await page.locator("#abas a").first().waitFor();
+  await esperarCasca(page); // o selo da demonstração e os contadores vêm do /api/estado (a loja hidratada)
   await esperarPagina(page);
 }
 /** A página desenhada em `#conteudo`, sem iframe de compatibilidade e sem "Página não encontrada". */

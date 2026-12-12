@@ -553,6 +553,7 @@ function JanelaDosWidgets({ aberta, aoFechar, cat, aoMudar, aoRestaurar }: { abe
     <Janela
       aberta={aberta}
       aoFechar={aoFechar}
+      classe="wd-janela"
       titulo={
         <span className="linha-flex">
           <Ic n="dash" />
@@ -565,7 +566,7 @@ function JanelaDosWidgets({ aberta, aoFechar, cat, aoMudar, aoRestaurar }: { abe
             <Ic n="refresh" />
             Restaurar o arranjo original
           </button>
-          <button className="btn pri" onClick={aoFechar}>
+          <button className="btn pri" data-fechar="" onClick={aoFechar}>
             Pronto
           </button>
         </>

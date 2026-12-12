@@ -189,6 +189,6 @@ test("o Guia de estilo: os tokens com o valor do tema, as seções, o kit na ori
   await page.click(`#guia-tema [data-tema-k="${outro}"]`);
   await expect(page.locator(`#guia-tema [data-tema-k="${outro}"]`)).toHaveClass(/on/);
   await expect(marca).not.toHaveText(antes!);
-  await expect(page).toHaveTitle(/Guia de estilo · LifeOS/);
+  await expect(page).toHaveTitle(/^Guia de estilo · Configurações · LifeOS$/);
   expect(erros).toEqual([]);
 });

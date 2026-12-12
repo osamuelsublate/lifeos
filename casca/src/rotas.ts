@@ -54,6 +54,9 @@ export const MUDOU: Array<[RegExp, string]> = [
   [/^apps\/email(\/.*)?$/, "email$1"],
   [/^apps\/diario(\/.*)?$/, "diario$1"],
   [/^config\/tetos$/, "config/uso"],
+  // a Jardinagem virou Triagem; a nota do dia mora em memoria/diario/
+  [/^memoria\/jardim$/, "memoria/triagem"],
+  [/^memoria\/dia(\/.*)?$/, "memoria/diario$1"],
 ];
 
 /** O caminho do endereço atual (sem `#/` e sem o `?…` de dentro do hash). */

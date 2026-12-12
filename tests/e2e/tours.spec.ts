@@ -1,4 +1,4 @@
-// O onboarding: (1) o tour completo anda pelas 42 telas até o fim; (2) cobertura: em cada tela do roteiro, todo controle
+// O onboarding: (1) o tour completo anda pelas 40 telas até o fim; (2) cobertura: em cada tela do roteiro, todo controle
 // visível (botão, link, campo, seletor, item arrastável) está dentro de alguma região do tour daquela tela ou do tour da casca;
 // (3) toda região declarada com `data-tour` existe na tela; (4) o cartão do tour cabe na janela em cada passo.
 import { test } from "@playwright/test";

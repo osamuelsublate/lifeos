@@ -11,6 +11,8 @@ export interface PropsDaJanela {
   rodape?: ReactNode;
   /** 760 px em vez de 640. */
   grande?: boolean;
+  /** Uma classe a mais na `.janela` (a largura ou o estilo de uma janela da página, como `.wd-janela`). */
+  classe?: string;
 }
 
 const FOCAVEIS = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
@@ -42,7 +44,7 @@ function prenderOFoco(e: globalThis.KeyboardEvent, janela: HTMLElement | null) {
 }
 
 /** A janela sobre a página (`.veu > .janela`). Fecha no Esc, no × e clicando fora; o Tab fica dentro dela. */
-export function Janela({ aberta, titulo, aoFechar, children, rodape, grande }: PropsDaJanela) {
+export function Janela({ aberta, titulo, aoFechar, children, rodape, grande, classe }: PropsDaJanela) {
   const id = useId();
   const ref = useRef<HTMLDivElement>(null);
   const fechar = useRef(aoFechar);
@@ -64,7 +66,7 @@ export function Janela({ aberta, titulo, aoFechar, children, rodape, grande }: P
   if (!aberta) return null;
   return createPortal(
     <div className="veu" onMouseDown={(e) => e.target === e.currentTarget && aoFechar()}>
-      <div className={grande ? "janela g" : "janela"} role="dialog" aria-modal="true" aria-labelledby={`${id}-tit`} tabIndex={-1} ref={ref}>
+      <div className={["janela", grande && "g", classe].filter(Boolean).join(" ")} role="dialog" aria-modal="true" aria-labelledby={`${id}-tit`} tabIndex={-1} ref={ref}>
         <div className="janela-cab">
           <span id={`${id}-tit`}>{titulo}</span>
           <button type="button" className="btn-ic nu" aria-label="Fechar" title="Fechar" onClick={aoFechar}>

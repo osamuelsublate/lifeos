@@ -27,7 +27,7 @@ test("arquivar na demonstração e recarregar: continua arquivado", async ({ pag
   await expect(l).toBeVisible();
   await l.hover();
   await l.locator('[data-um="arquivar"]').click();
-  await expect(page.locator("#toasts")).toContainText("Arquivado. Continua em Todos os e-mails.");
+  await expect(page.locator(".toasts")).toContainText("Arquivado. Continua em Todos os e-mails.");
   await expect(l).toHaveCount(0);
   // na ponte e no arquivo da demonstração
   expect((await naPonte(ponte, "imobiliaria-lar")).arquivado).toBe(true);
@@ -52,7 +52,7 @@ test("a ponte recusa a ação: a tela desfaz e mostra o aviso", async ({ page })
   await page.route("**/api/email/acoes", (r) => r.fulfill({ status: 409, contentType: "application/json", body: JSON.stringify({ erro: { codigo: "conflito", mensagem: "Recusado pelo teste." } }) }));
   await l.hover();
   await l.locator('[data-um="arquivar"]').click();
-  await expect(page.locator("#toasts .toast.erro")).toContainText("Recusado pelo teste.");
+  await expect(page.locator(".toasts .toast.erro")).toContainText("Recusado pelo teste.");
   await expect(l).toBeVisible();
   expect((await naPonte(ponte, "escola-aurora")).arquivado).toBe(false);
 });
