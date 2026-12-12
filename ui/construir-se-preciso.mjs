@@ -14,7 +14,7 @@ const maisNovo = (p) => {
   return Math.max(0, ...readdirSync(p).map((f) => maisNovo(join(p, f))));
 };
 const fontes = Math.max(maisNovo(join(AQUI, "src")), ...["package.json", "vite.config.ts", "vite.guia.config.ts", "tsconfig.json", "tsconfig.tipos.json"].map((f) => mtime(join(AQUI, f))));
-const build = Math.min(mtime(join(AQUI, "dist", "index.js")), mtime(join(AQUI, "dist", "tokens.css")));
+const build = Math.min(...["index.js", "tokens.css", "kit.css", join("guia", "index.html")].map((f) => mtime(join(AQUI, "dist", f))));
 if (build && build >= fontes) process.exit(0);
 try {
   execFileSync("npm", ["run", "build", "--silent"], { cwd: AQUI, stdio: ["ignore", "ignore", "inherit"], timeout: 120000 });

@@ -1,4 +1,5 @@
-// O build da biblioteca: dist/index.js, dist/tokens.js e dist/tokens.css.
+// O build da biblioteca: dist/index.js (os componentes, sem o React dentro), dist/tokens.js, dist/tokens.css e
+// dist/kit.css (os tokens + as classes, o @lifeos/ui/css). O guia de demonstração é outro build (vite.guia.config.ts).
 import { readFileSync } from "node:fs";
 import { defineConfig } from "vite";
 
@@ -20,6 +21,7 @@ export default defineConfig({
       generateBundle() {
         const tokens = ler("./src/tokens.css");
         this.emitFile({ type: "asset", fileName: "tokens.css", source: tokens });
+        this.emitFile({ type: "asset", fileName: "kit.css", source: `${tokens}\n${ler("./src/kit.css")}` });
       },
     },
   ],

@@ -46,6 +46,13 @@ describe("tokens", () => {
     const pagina = ler("front/assets/paginas/guia.js");
     for (const nome of doCatalogo) expect(pagina, `--${nome} na página do guia`).toContain(`['${nome}', '`);
   });
+
+  it("o kit.css só usa variáveis que existem", () => {
+    const kit = ler("ui/src/kit.css");
+    const existem = new Set([...Object.keys(tokensDosTemas.escuro), ...Object.keys(tokensFixos)]);
+    const usadas = [...kit.matchAll(/var\(--([\w-]+)\)/g)].map((m) => m[1]!);
+    expect(usadas.filter((u) => !existem.has(u))).toEqual([]);
+  });
 });
 
 // ------------------------------------------------------------------ contraste (WCAG 2)

@@ -20,4 +20,6 @@
 .guia-raio, .guia-sombra { width: 220px; min-height: 96px; padding: 16px; display: grid; gap: 4px; align-content: start; }
 .guia-raio { border: 2px solid var(--marca-borda); background: var(--marca-sutil); }
 .guia-sombra { background: var(--bg-sobre); border: 1px solid var(--borda); border-radius: var(--r-g); }
+.guia-kit-moldura { border: 1px solid var(--borda); border-radius: var(--r-g); overflow: hidden; background: var(--bg); }
+.guia-kit-frame { display: block; width: 100%; height: max(600px, calc(100vh - 160px)); border: 0; background: var(--bg); }
 .guia-raio code, .guia-sombra code { justify-self: start; }
