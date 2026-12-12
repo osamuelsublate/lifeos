@@ -52,7 +52,7 @@ Teste da pessoa:
 3. Crie um registro novo: ele fica salvo depois de reiniciar o app.
 
 ## Onda 6.3: tarefas no banco
-Status: pendente
+Status: concluída
 Objetivo: as tarefas saem das notas e vão para o banco do LifeOS, com a tela de tarefas igual.
 Depende de: 6.2.
 Ler antes: spec §5 (assumido); `ponte/src/dominio/tarefas.ts`, `repeticao.ts`; `docs/cofre.md` (formato das tarefas).
@@ -74,6 +74,14 @@ Teste da pessoa:
 1. Abra as tarefas: estão todas lá.
 2. Crie uma tarefa com prazo amanhã e marque outra como feita.
 3. Reinicie o LifeOS: tudo continua igual.
+Feito (12/12/2026): tabela `tarefas` (migração `120-tarefas.sql`, com `importacao_origens` e `importacoes_cofre`);
+`dominio/tarefas.ts` lê e grava no banco; as listas continuam notas. A importação roda sozinha na primeira leitura,
+**só lê** o cofre (as notas ficam como estavam, sem marca: nada a commitar nem a desfazer), confere total, abertas e
+feitas, grava o relatório em `importacoes_cofre` e numa entrega ("Tarefas no banco do LifeOS"); nota que não dá
+para ler fica de fora e entra no relatório. Depois disso, cada leitura importa só caminhos novos (a triagem da caixa
+de entrada ainda escreve tarefa como nota); nota já importada não é relida. Excluir guarda a tarefa no banco
+(`excluida`), sem lixeira. "Exportar para nota": `POST /api/tarefas/exportar` grava `tarefas/exportadas/<data-hora>.md`.
+O serviço `tarefas` ganhou `listar` e `listas` (os lembretes e o e-mail leem do banco).
 
 ## Onda 6.4: hábitos e foco no banco
 Status: pendente

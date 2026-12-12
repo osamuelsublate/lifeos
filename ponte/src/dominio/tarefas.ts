@@ -1,7 +1,25 @@
+import type { SQLInputValue } from "node:sqlite";
 import { z } from "zod";
-import { Lista as SchemaLista, Tarefa as SchemaTarefa } from "../contrato/notas.ts";
+import { Lista as SchemaLista, Tarefa as SchemaTarefa, validarFrontmatter } from "../contrato/notas.ts";
 import type { Autor, NotaLida, ServicoCofre } from "../contrato/servicos.ts";
+import { transacao, type Banco } from "../db/index.ts";
 import type { Contexto } from "../nucleo/contexto.ts";
+import {
+  atualizarLinha,
+  carimbo,
+  deColunas,
+  entregarRelatorio,
+  guardarRelatorio,
+  inserir,
+  marcarVista,
+  mdDoRelatorio,
+  origensVistas,
+  paraColunas,
+  relatorioGuardado,
+  type Colunas,
+  type DeFora,
+  type Relatorio,
+} from "./banco.ts";
 import {
   VOCE,
   arquivosDe,
@@ -15,17 +33,19 @@ import {
   lerNotas,
   limpar,
   naoAchou,
+  normalizarValor,
   slug,
 } from "./comum.ts";
 import { repeteSimples, repeticaoDeEntrada } from "./repeticao.ts";
 import { dataValida, decHora, hoje, horaDec, horaValida, isoDoInstante } from "./tempo.ts";
 
 /**
- * Tarefas e listas (prompt §4.2; docs/03-agenda.md §6). Uma nota por tarefa em `tarefas/<lista>/<id>.md`; a lista é
- * `tarefas/<lista>/_lista.md`. A Caixa de entrada (tarefa sem lista) é a pasta `tarefas/caixa-de-entrada/`, como no
- * `tarefas/CLAUDE.md` do cofre-modelo. Ao ler, aceita também as formas desse modelo que diferem do schema (prioridade
- * `alta | media | baixa`, lembrete `na-hora | 5min | 30min | 1dia`, subtarefa com `texto`, título na linha `# …`);
- * ao gravar, usa a do schema (`contrato/notas.ts`).
+ * Tarefas e listas (prompt §4.2; docs/03-agenda.md §6). Desde a onda 6.3 da reestruturação, as tarefas moram na tabela
+ * `tarefas` do `lifeos.db`; as notas de antes (`tarefas/<lista>/<id>.md`) foram importadas na primeira leitura e
+ * ficaram no cofre como estavam. As listas continuam notas (`tarefas/<lista>/_lista.md`); a Caixa de entrada (tarefa
+ * sem lista) é a lista `caixa-de-entrada`. Ao importar, aceita as formas do cofre-modelo que diferem do schema
+ * (prioridade `alta | media | baixa`, lembrete `na-hora | 5min | 30min | 1dia`, subtarefa com `texto`, título na
+ * linha `# …`); ao gravar, usa a do schema (`contrato/notas.ts`).
  *
  * O que a API devolve tem os campos do cofre **e** os nomes que as páginas do protótipo já leem (`txt`, `dominio`,
  * `dia`, `inicio`, `fim`, `sub[].feito`, `repete` simples), para `dados/agenda.js` virar cliente sem mudar as páginas.
@@ -33,7 +53,7 @@ import { dataValida, decHora, hoje, horaDec, horaValida, isoDoInstante } from ".
 
 export const PASTA = "tarefas";
 export const CAIXA = "caixa-de-entrada";
-const RESERVADAS = new Set([CAIXA, "entrada", "anexos"]);
+const RESERVADAS = new Set([CAIXA, "entrada", "anexos", "exportadas"]);
 const ehCaixa = (l: unknown) => l === undefined || l === null || l === "" || l === CAIXA || l === "entrada";
 
 const PRIORIDADES: Record<string, number> = { alta: 3, media: 2, "média": 2, baixa: 1, nenhuma: 0 };
@@ -183,12 +203,10 @@ export function listaParaApi(n: NotaLida) {
 }
 export type ListaApi = ReturnType<typeof listaParaApi>;
 
-const ehArquivoDeTarefa = (c: string) => !c.endsWith("/_lista.md") && !c.startsWith(`${PASTA}/anexos/`) && !/\/CLAUDE\.md$/.test(c);
-
-export async function lerTarefas(cofre: ServicoCofre): Promise<NotaLida[]> {
-  const caminhos = (await arquivosDe(cofre, PASTA, ".md")).filter(ehArquivoDeTarefa);
-  return (await lerNotas(cofre, caminhos)).filter((n) => n.fm.tipo === "tarefa").map(normalizarTarefa);
-}
+const EXPORTADAS = "exportadas";
+/** Fora da importação: as listas, os anexos, os `CLAUDE.md` e as exportações (que são nota, e não tarefa). */
+const ehArquivoDeTarefa = (c: string) =>
+  !c.endsWith("/_lista.md") && !c.startsWith(`${PASTA}/anexos/`) && !c.startsWith(`${PASTA}/${EXPORTADAS}/`) && !/\/CLAUDE\.md$/.test(c);
 
 export async function lerListas(cofre: ServicoCofre): Promise<ListaApi[]> {
   const caminhos = (await arquivosDe(cofre, PASTA, "/_lista.md")).filter((c) => c.split("/").length === 3);
@@ -198,16 +216,184 @@ export async function lerListas(cofre: ServicoCofre): Promise<ListaApi[]> {
     .sort((a, b) => a.ordem - b.ordem || a.nome.localeCompare(b.nome, "pt-BR"));
 }
 
-async function acharTarefa(cofre: ServicoCofre, id: string): Promise<NotaLida> {
-  const caminhos = (await arquivosDe(cofre, PASTA, ".md")).filter(ehArquivoDeTarefa);
-  const peloNome = caminhos.find((c) => c.endsWith(`/${id}.md`));
-  if (peloNome) {
-    const n = await lerNotaSeExiste(cofre, peloNome);
-    if (n && n.fm.tipo === "tarefa") return normalizarTarefa(n);
-  }
-  const n = (await lerNotas(cofre, caminhos)).find((x) => x.fm.tipo === "tarefa" && String(x.fm.id) === id);
-  if (!n) throw naoAchou("Tarefa");
-  return normalizarTarefa(n);
+// ------------------------------------------------------------------ o banco (reestruturação, onda 6.3)
+
+/**
+ * As tarefas moram na tabela `tarefas` do `lifeos.db`. As colunas são os campos do schema; o que a nota tinha a mais
+ * (`nasceu_de`, `origem`, `criada_por`…) vai em `extras` e volta na leitura. `id`, `lista` e `titulo` têm coluna
+ * própria e obrigatória.
+ */
+const COLUNAS: Colunas = {
+  prioridade: "numero",
+  data: "texto",
+  hora: "texto",
+  duracao: "numero",
+  repete: "json",
+  lembrete: "numero",
+  feita: "bool",
+  feita_em: "texto",
+  descartada: "bool",
+  quando: "texto",
+  ordem: "numero",
+  skill: "texto",
+  tags: "json",
+  subtarefas: "json",
+  anexos: "json",
+  criada: "texto",
+  por: "texto",
+};
+
+interface Linha {
+  chave: number;
+  id: string;
+  lista: string;
+  caminho: string;
+  titulo: string;
+  descricao: string;
+  origem: string | null;
+  atualizada: number;
+  excluida: number | null;
+  [coluna: string]: unknown;
+}
+
+function notaDaLinha(l: Linha): NotaLida {
+  const fm = { ...deColunas(l, COLUNAS, "tarefa"), id: l.id, lista: l.lista, titulo: l.titulo };
+  return { caminho: l.caminho, fm, corpo: l.descricao, validacao: validarFrontmatter(fm), ligacoes: [], mtime: l.atualizada };
+}
+
+function valoresDaTarefa(fm: Record<string, unknown>, corpo: string, caminho: string): Record<string, SQLInputValue> {
+  const { valores, extras } = paraColunas(fm, COLUNAS, ["tipo", "id", "lista", "titulo"]);
+  return {
+    id: String(fm.id),
+    lista: typeof fm.lista === "string" && fm.lista ? fm.lista : CAIXA,
+    caminho,
+    titulo: String(fm.titulo ?? ""),
+    ...valores,
+    descricao: corpo,
+    extras,
+    atualizada: Date.now(),
+  };
+}
+
+const vivas = (db: Banco): Linha[] => db.prepare("SELECT * FROM tarefas WHERE excluida IS NULL ORDER BY chave").all() as unknown as Linha[];
+
+function acharLinha(db: Banco, id: string): Linha {
+  const fim = `/${id}.md`;
+  const r = db
+    .prepare("SELECT * FROM tarefas WHERE excluida IS NULL AND (id = ? OR substr(caminho, -length(?)) = ?) ORDER BY chave")
+    .all(id, fim, fim) as unknown as Linha[];
+  // como antes: primeiro a nota com o nome do id, depois o id do frontmatter
+  const l = r.find((x) => x.caminho.endsWith(fim)) ?? r.find((x) => x.id === id);
+  if (!l) throw naoAchou("Tarefa");
+  return l;
+}
+
+/** As tarefas (as do banco, já com as notas novas importadas), como notas: a Agenda monta os blocos com elas. */
+export async function lerTarefasDoBanco(ctx: Contexto): Promise<NotaLida[]> {
+  await importarTarefas(ctx);
+  return vivas(ctx.db).map(notaDaLinha);
+}
+
+const ROTULOS: Record<string, string> = {
+  notas_lidas: "Notas lidas em tarefas/",
+  tarefas: "Tarefas nas notas",
+  importadas: "Importadas",
+  ja_no_banco: "Já estavam no banco",
+  repetidas: "Repetidas (o mesmo id já estava no banco)",
+  nao_sao_tarefa: "Notas que não são tarefa",
+  de_fora: "Ficaram de fora (não deu para ler)",
+  abertas_antes: "Abertas nas notas",
+  feitas_antes: "Feitas nas notas",
+  abertas_depois: "Abertas no banco",
+  feitas_depois: "Feitas no banco",
+};
+
+/**
+ * Traz para o banco as notas de tarefa que ele ainda não viu, **sem mexer nelas**. Na primeira vez (a primeira subida
+ * depois da onda 6.3) importa todas, confere a contagem (total, abertas e feitas) e grava o relatório em
+ * `importacoes_cofre` e numa entrega. Depois disso, cada leitura só olha os caminhos novos: uma tarefa que a triagem
+ * da caixa de entrada ou outra ferramenta ainda escreva como nota entra no banco na próxima leitura. Uma nota já
+ * importada não é relida (o banco é a fonte da verdade); rodar de novo não duplica nada.
+ */
+export function importarTarefas(ctx: Contexto): Promise<Relatorio | null> {
+  return emFila("tarefas:importar", async () => {
+    const c = cofreDe(ctx);
+    const db = ctx.db;
+    const primeira = !relatorioGuardado(db, "tarefas");
+    const caminhos = (await arquivosDe(c, PASTA, ".md")).filter(ehArquivoDeTarefa);
+    const vistas = origensVistas(db, "tarefas");
+    const novos = caminhos.filter((x) => !vistas.has(x));
+    if (!primeira && !novos.length) return null;
+
+    const de_fora: DeFora[] = [];
+    const lidas: NotaLida[] = [];
+    const naoSao: string[] = [];
+    for (const caminho of novos) {
+      try {
+        const n = await c.lerNota(caminho);
+        const fm = normalizarValor(n.fm) as Record<string, unknown>;
+        // frontmatter quebrado: fica de fora e é tentado de novo na próxima leitura (se a pessoa consertar, entra)
+        if (fm.__frontmatter_invalido === true) de_fora.push({ origem: caminho, motivo: "o frontmatter não pôde ser lido (YAML quebrado)" });
+        else if (fm.tipo !== "tarefa") naoSao.push(caminho);
+        else lidas.push(normalizarTarefa({ ...n, fm }));
+      } catch (e) {
+        de_fora.push({ origem: caminho, motivo: e instanceof Error ? e.message : String(e) });
+      }
+    }
+
+    let importadas = 0;
+    const repetidas: string[] = [];
+    transacao(db, () => {
+      const idsVivos = new Set(vivas(db).map((l) => l.id));
+      for (const caminho of naoSao) marcarVista(db, "tarefas", caminho, "ignorada", "não é tarefa");
+      for (const n of lidas) {
+        const fm = { ...n.fm, id: String(n.fm.id ?? n.caminho.split("/").pop()!.replace(/\.md$/, "")) };
+        // depois da primeira, uma nota nova com o id de uma tarefa do banco é cópia (uma exportação, um arquivo movido)
+        if (!primeira && idsVivos.has(fm.id as string)) {
+          repetidas.push(n.caminho);
+          marcarVista(db, "tarefas", n.caminho, "repetida", `o id ${fm.id} já está no banco`);
+          continue;
+        }
+        const r = inserir(db, "tarefas", { ...valoresDaTarefa(fm, n.corpo, n.caminho), origem: n.caminho }, "OR IGNORE");
+        if (Number(r.changes) > 0) importadas++;
+        marcarVista(db, "tarefas", n.caminho, "importada");
+      }
+    });
+
+    const doLote = new Set(lidas.map((n) => n.caminho));
+    const noBanco = (db.prepare("SELECT * FROM tarefas WHERE origem IS NOT NULL").all() as unknown as Linha[]).filter((l) => l.origem && doLote.has(l.origem));
+    const feitaNota = (n: NotaLida) => n.fm.feita === true;
+    const feitaLinha = (l: Linha) => Number(l.feita) === 1;
+    const contagens = {
+      notas_lidas: novos.length,
+      tarefas: lidas.length,
+      importadas,
+      ja_no_banco: caminhos.length - novos.length,
+      repetidas: repetidas.length,
+      nao_sao_tarefa: naoSao.length,
+      de_fora: de_fora.length,
+      abertas_antes: lidas.filter((n) => !feitaNota(n) && !repetidas.includes(n.caminho)).length,
+      feitas_antes: lidas.filter((n) => feitaNota(n) && !repetidas.includes(n.caminho)).length,
+      abertas_depois: noBanco.filter((l) => !feitaLinha(l)).length,
+      feitas_depois: noBanco.filter(feitaLinha).length,
+    };
+    const detalhes: string[] = [];
+    if (contagens.importadas + contagens.repetidas !== contagens.tarefas) detalhes.push(`${contagens.tarefas} tarefas nas notas, ${contagens.importadas} importadas e ${contagens.repetidas} repetidas.`);
+    if (contagens.abertas_antes !== contagens.abertas_depois) detalhes.push(`Abertas: ${contagens.abertas_antes} nas notas, ${contagens.abertas_depois} no banco.`);
+    if (contagens.feitas_antes !== contagens.feitas_depois) detalhes.push(`Feitas: ${contagens.feitas_antes} nas notas, ${contagens.feitas_depois} no banco.`);
+    const ok = detalhes.length === 0;
+    if (ok) detalhes.push(`${contagens.importadas} tarefas (${contagens.abertas_depois} abertas, ${contagens.feitas_depois} feitas), as mesmas das notas.`);
+    const rel: Relatorio = { recurso: "tarefas", quando: isoDoInstante(Date.now(), ctx.config.fuso), primeira, contagens, de_fora, conferencia: { ok, detalhes } };
+
+    if (primeira) {
+      guardarRelatorio(db, rel);
+      if (novos.length) {
+        const resumo = `${importadas} de ${lidas.length} tarefas importadas das notas${de_fora.length ? `; ${de_fora.length} ficaram de fora` : ""}. ${ok ? "A contagem bate." : "A contagem não bate."}`;
+        await entregarRelatorio(ctx, "Tarefas no banco do LifeOS", resumo, mdDoRelatorio(rel, ROTULOS));
+      }
+    } else guardarRelatorio(db, { ...rel, recurso: "tarefas:depois" });
+    return rel;
+  });
 }
 
 // ------------------------------------------------------------------ escrita
@@ -275,31 +461,53 @@ function listaDaEntrada(e: EntradaTarefa): string | undefined {
   return ehCaixa(l) ? CAIXA : l;
 }
 
+
 export interface ServicoTarefasImpl {
   listar(filtro?: { lista?: string; feita?: boolean; de?: string; ate?: string }): Promise<TarefaApi[]>;
   obter(id: string): Promise<TarefaApi>;
   criar(campos: unknown, autor?: Autor): Promise<TarefaApi>;
   atualizar(id: string, campos: unknown, autor?: Autor): Promise<TarefaApi>;
-  excluir(id: string, autor?: Autor): Promise<{ id: string | number; idLixeira: string }>;
+  excluir(id: string, autor?: Autor): Promise<{ id: string | number; idLixeira: string | null }>;
   anexar(id: string, caminhos: string[], autor?: Autor): Promise<TarefaApi>;
   listas(opcoes?: { arquivadas?: boolean }): Promise<ListaApi[]>;
   criarLista(campos: unknown, autor?: Autor): Promise<ListaApi>;
   editarLista(id: string, campos: unknown, autor?: Autor): Promise<ListaApi>;
+  /** "Exportar para nota": uma nota com todas as tarefas, em `tarefas/exportadas/`. */
+  exportar(autor?: Autor): Promise<{ caminho: string; total: number }>;
+  /** A importação das notas (roda sozinha na primeira leitura; chamar de novo não duplica). */
+  importar(): Promise<Relatorio | null>;
+  relatorio(): Relatorio | null;
 }
 
 export function criarServicoTarefas(ctx: Contexto): ServicoTarefasImpl {
   const cofre = () => cofreDe(ctx);
+  const db = ctx.db;
 
-  async function proximoId(c: ServicoCofre): Promise<string> {
-    const todas = await lerTarefas(c);
+  /** O cofre pronto e as notas novas já no banco: toda operação começa aqui. */
+  async function pronto(): Promise<ServicoCofre> {
+    const c = cofre();
+    await importarTarefas(ctx);
+    return c;
+  }
+
+  function proximoId(): string {
+    const ids = db.prepare("SELECT id FROM tarefas").all() as Array<{ id: string }>;
     // o número do fim do id: `5` e também `t-0005` (o cofre de demonstração), para o novo nunca repetir um que existe
-    const max = Math.max(0, ...todas.map((n) => Number(/(\d+)$/.exec(String(n.fm.id ?? ""))?.[1] ?? NaN)).filter((x) => Number.isFinite(x)));
+    const max = Math.max(0, ...ids.map((r) => Number(/(\d+)$/.exec(r.id)?.[1] ?? NaN)).filter((x) => Number.isFinite(x)));
     return String(max + 1);
+  }
+
+  const daLinha = (chave: number | bigint) => tarefaParaApi(notaDaLinha(db.prepare("SELECT * FROM tarefas WHERE chave = ?").get(chave) as unknown as Linha));
+
+  function gravar(chave: number, fm: Record<string, unknown>, corpo: string, caminho: string) {
+    atualizarLinha(db, "tarefas", "chave", chave, valoresDaTarefa(fm, corpo, caminho));
+    return daLinha(chave);
   }
 
   const s: ServicoTarefasImpl = {
     async listar(f = {}) {
-      let r = (await lerTarefas(cofre())).map(tarefaParaApi);
+      await pronto();
+      let r = vivas(db).map((l) => tarefaParaApi(notaDaLinha(l)));
       if (f.lista !== undefined) r = r.filter((t) => t.lista === f.lista);
       if (f.feita !== undefined) r = r.filter((t) => t.feita === f.feita);
       if (f.de) r = r.filter((t) => t.data && t.data >= f.de!);
@@ -308,17 +516,18 @@ export function criarServicoTarefas(ctx: Contexto): ServicoTarefasImpl {
     },
 
     async obter(id) {
-      return tarefaParaApi(await acharTarefa(cofre(), id));
+      await pronto();
+      return tarefaParaApi(notaDaLinha(acharLinha(db, id)));
     },
 
     criar(campos, autor = VOCE) {
       const e = EntradaTarefa.parse(campos ?? {});
       if (!(e.titulo ?? e.txt)?.trim()) throw invalido("Dê um título para a tarefa.");
       return emFila("tarefas:id", async () => {
-        const c = cofre();
+        const c = await pronto();
         const lista = listaDaEntrada(e) ?? CAIXA;
         if (!(await listaExiste(c, lista))) throw invalido(`A lista "${lista}" não existe.`);
-        const id = await proximoId(c);
+        const id = proximoId();
         const base: Record<string, unknown> = {
           tipo: "tarefa",
           id,
@@ -335,57 +544,56 @@ export function criarServicoTarefas(ctx: Contexto): ServicoTarefasImpl {
         };
         const fm = limpar(aplicar(base, e, ctx));
         validar(fm);
-        const caminho = `${PASTA}/${lista}/${id}.md`;
-        const n = await c.gravarNota(caminho, { fm, corpo: (e.desc ?? e.descricao ?? "").trim() }, autor);
-        const t = tarefaParaApi({ ...n, fm: { ...fm, ...n.fm }, caminho });
+        const r = inserir(db, "tarefas", valoresDaTarefa(fm, (e.desc ?? e.descricao ?? "").trim(), `${PASTA}/${lista}/${id}.md`));
+        const t = daLinha(r.lastInsertRowid);
         emitir(ctx, "tarefas", "criou", t.id, t);
         return t;
       });
     },
 
     atualizar(id, campos, autor = VOCE) {
+      void autor;
       const e = EntradaTarefa.parse(campos ?? {});
       return emFila(`tarefa:${id}`, async () => {
-        const c = cofre();
-        const atual = await acharTarefa(c, id);
+        const c = await pronto();
+        const linha = acharLinha(db, id);
+        const atual = notaDaLinha(linha);
         const novaLista = listaDaEntrada(e);
         let caminho = atual.caminho;
         const fm = limpar(aplicar(atual.fm, e, ctx));
         if (novaLista !== undefined && novaLista !== (atual.fm.lista ?? CAIXA)) {
           if (!(await listaExiste(c, novaLista))) throw invalido(`A lista "${novaLista}" não existe.`);
           fm.lista = novaLista;
-          validar(fm);
-          const destino = `${PASTA}/${novaLista}/${caminho.split("/").pop()}`;
-          await c.mover(caminho, destino, autor);
-          caminho = destino;
-        } else validar(fm);
-        const corpo = e.desc ?? e.descricao ?? atual.corpo;
-        const n = await c.gravarNota(caminho, { fm, corpo }, autor);
-        const t = tarefaParaApi({ ...n, fm: { ...fm, ...n.fm }, caminho });
+          caminho = `${PASTA}/${novaLista}/${caminho.split("/").pop()}`;
+        }
+        validar(fm);
+        const t = gravar(linha.chave, fm, e.desc ?? e.descricao ?? atual.corpo, caminho);
         emitir(ctx, "tarefas", "mudou", t.id, t);
         return t;
       });
     },
 
+    /** A tarefa sai das listas e fica guardada no banco (`excluida`): nada se apaga de verdade. */
     excluir(id, autor = VOCE) {
+      void autor;
       return emFila(`tarefa:${id}`, async () => {
-        const c = cofre();
-        const atual = await acharTarefa(c, id);
-        const { idLixeira } = await c.excluir(atual.caminho, autor);
-        const pub = tarefaParaApi(atual).id;
-        emitir(ctx, "tarefas", "removeu", pub, { id: pub, idLixeira });
-        return { id: pub, idLixeira };
+        await pronto();
+        const linha = acharLinha(db, id);
+        db.prepare("UPDATE tarefas SET excluida = ? WHERE chave = ?").run(Date.now(), linha.chave);
+        const pub = tarefaParaApi(notaDaLinha(linha)).id;
+        emitir(ctx, "tarefas", "removeu", pub, { id: pub, idLixeira: null });
+        return { id: pub, idLixeira: null };
       });
     },
 
     anexar(id, caminhos, autor = VOCE) {
+      void autor;
       return emFila(`tarefa:${id}`, async () => {
-        const c = cofre();
-        const atual = await acharTarefa(c, id);
+        await pronto();
+        const linha = acharLinha(db, id);
+        const atual = notaDaLinha(linha);
         const anexos = [...new Set([...((atual.fm.anexos as string[] | undefined) ?? []), ...caminhos])];
-        const fm = { ...atual.fm, anexos };
-        const n = await c.gravarNota(atual.caminho, { fm, corpo: atual.corpo }, autor);
-        const t = tarefaParaApi({ ...n, fm: { ...fm, ...n.fm }, caminho: atual.caminho });
+        const t = gravar(linha.chave, { ...atual.fm, anexos }, atual.corpo, atual.caminho);
         emitir(ctx, "tarefas", "mudou", t.id, t);
         return t;
       });
@@ -449,13 +657,42 @@ export function criarServicoTarefas(ctx: Contexto): ServicoTarefasImpl {
         emitir(ctx, "listas", "mudou", l.id, l);
         // arquivar: a lista some e as tarefas dela voltam para a Caixa de entrada; nada é apagado
         if (arquivando) {
-          for (const t of (await lerTarefas(c)).filter((x) => x.fm.lista === id)) {
-            await s.atualizar(String(t.fm.id), { lista: CAIXA }, autor);
+          await importarTarefas(ctx);
+          for (const t of vivas(db).filter((x) => x.lista === id)) {
+            await s.atualizar(t.id, { lista: CAIXA }, autor);
           }
         }
         return l;
       });
     },
+
+    async exportar(autor = VOCE) {
+      const c = await pronto();
+      const todas = vivas(db).map((l) => tarefaParaApi(notaDaLinha(l)));
+      const nomes = new Map((await lerListas(c)).map((l) => [l.id, l.nome]));
+      const base = `${PASTA}/${EXPORTADAS}/${carimbo(ctx.config.fuso)}`;
+      let caminho = `${base}.md`;
+      for (let k = 2; await c.existe(caminho); k++) caminho = `${base}-${k}.md`;
+      const grupos = new Map<string, TarefaApi[]>();
+      for (const t of todas) grupos.set(t.lista, [...(grupos.get(t.lista) ?? []), t]);
+      const linhaDe = (t: TarefaApi) => {
+        const quando = [t.data, t.hora].filter(Boolean).join(" ");
+        const extra = [quando, t.prioridade ? `prioridade ${t.prioridade}` : "", t.descartada ? "descartada" : ""].filter(Boolean).join(" · ");
+        const subs = t.subtarefas.map((x) => `    - [${x.feita ? "x" : " "}] ${x.txt}`);
+        const desc = t.desc ? t.desc.split("\n").map((x) => `    ${x}`) : [];
+        return [`- [${t.feita ? "x" : " "}] ${t.titulo}${extra ? ` (${extra})` : ""} · id ${t.id}`, ...subs, ...desc].join("\n");
+      };
+      const corpo = [...grupos.entries()]
+        .sort(([a], [b]) => (a === CAIXA ? -1 : b === CAIXA ? 1 : (nomes.get(a) ?? a).localeCompare(nomes.get(b) ?? b, "pt-BR")))
+        .map(([lista, ts]) => `## ${lista === CAIXA ? "Caixa de entrada" : (nomes.get(lista) ?? capitalizar(lista))}\n\n${ts.map(linhaDe).join("\n")}\n`)
+        .join("\n");
+      const fm = { tipo: "nota", titulo: `Tarefas exportadas em ${caminho.split("/").pop()!.replace(/\.md$/, "")}`, tags: ["tarefas"], criada: isoDoInstante(Date.now(), ctx.config.fuso) };
+      await c.gravarNota(caminho, { fm, corpo: `As tarefas guardadas no banco do LifeOS, como estavam ao exportar.\n\n${corpo}` }, autor);
+      return { caminho, total: todas.length };
+    },
+
+    importar: () => importarTarefas(ctx),
+    relatorio: () => relatorioGuardado(db, "tarefas"),
   };
   return s;
 }
