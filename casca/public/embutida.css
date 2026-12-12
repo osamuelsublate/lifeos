@@ -1,0 +1,7 @@
+/* A casca de hoje (front/) aberta dentro da casca nova, num iframe, para as páginas ainda não reescritas (onda 7.1).
+   A ponte só põe este arquivo no index.html quando o endereço tem ?embutida=1. O topo e o chat ficam com a casca nova:
+   o topo antigo some; o chat antigo fica fora da tela (invisível, mas ainda focável: é por ele que a casca nova percebe
+   um "peça ao Claude" ou uma sugestão discutida vindos de uma página antiga e os leva para o chat novo). */
+#topo { display: none !important; }
+#chat, #chat[hidden] { display: flex !important; position: fixed !important; left: -10000px !important; top: 0 !important; bottom: auto !important; transform: none !important; opacity: 0 !important; pointer-events: none !important; }
+#chat-bolinha, #chat-bolinha[hidden] { display: none !important; }

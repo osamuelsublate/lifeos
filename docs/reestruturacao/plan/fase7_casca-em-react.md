@@ -7,7 +7,10 @@ Regra da fase: as regras de produto dos docs 01–10 continuam valendo; cada pá
 de tela dela (adaptados) e ficar igual no print antes de a antiga sair.
 
 ## Onda 7.1: a base da casca
-Status: pendente
+Status: concluída (12/12/2026)
+Nota: por segurança (o LifeOS está em uso real e o chat é o centro dele), a casca nova **não** substitui a de hoje
+nesta onda: ela fica em `127.0.0.1:7730/nova/`, para pré-visualizar, e a de hoje continua em `/`. A troca da padrão
+(e a de hoje indo para `/antiga/` ou saindo) fica para a 7.5.
 Objetivo: a casca nova (topo, abas, roteador, chat flutuante) no ar, abrindo as páginas antigas dentro dela.
 Depende de: 6.4.
 Ler antes: spec §9; `docs/arquitetura.md` §4–§10; `docs/01-navegacao-e-chat.md`.
@@ -24,9 +27,23 @@ Tarefas:
 5. Testes de tela: abrir cada aba, mandar mensagem no chat (motor falso), trocar tema.
 Aceite técnico:
 * Todas as abas abrem (as não reescritas pela compatibilidade); o chat funciona; sem erro no console.
-Entrega: a casca nova no ar.
+Entrega: a casca nova no ar, em `/nova/`.
+Como ficou:
+* `casca/` (React + TypeScript + Vite, kit `@lifeos/ui` direto da fonte): `ponte.ts` (token, API, SSE), `loja.ts`
+  (estado, contadores, SSE), `rotas.ts` (as mesmas rotas e os endereços antigos), `Casca.tsx` (topo, trilha, abas
+  com contadores e "Mais", sino, tema, perfil, atalhos, fora do ar), `chat/` (o chat flutuante) e `Compat.tsx`.
+* Compatibilidade: um iframe só, da casca de hoje na rota equivalente (`/?embutida=1#/<rota>`); trocar de rota só
+  troca o hash dele. Com `?embutida=1`, a ponte deixa a de hoje ser embutida pela própria origem (`frame-ancestors
+  'self'` e `X-Frame-Options: SAMEORIGIN`, que `nucleo/seguranca.ts` agora respeita) e põe `/nova/embutida.css`, que
+  esconde o topo e o chat dela. Os links de dentro da página antiga levam o endereço da nova junto; o título vira a
+  trilha; "/" e Ctrl+K, o `abrirPaleta` e as sugestões discutidas (`discutir`) das páginas antigas vêm para o chat novo.
+* O chat novo: fila por sessão (`depoisDe`), sessão guardada (`lifeos-casca-chat`, separada da de hoje), modelo padrão
+  de `config.modelos.padrao` (Opus sem config), Nova conversa, skills com `/`, Parar, pergunta com botões
+  (`AskUserQuestion`), anexos (arquivos, imagens, nota) e a voz (o gravador de `front/assets/clientes/voz.js`).
+* Build: `casca/construir-se-preciso.mjs`, no `prestart`/`predev` da raiz (só quando a fonte muda; nunca impede a
+  ponte de subir). Testes: `tests/ponte/casca-nova.test.ts` e `tests/e2e/casca-nova.spec.ts`.
 Teste da pessoa:
-1. Abra o LifeOS: o topo e as abas estão iguais.
+1. Abra `127.0.0.1:7730/nova/`: o topo e as abas estão iguais aos de `127.0.0.1:7730/`.
 2. Mande uma mensagem no chat: a resposta chega como antes.
 3. Navegue por todas as abas: todas abrem.
 

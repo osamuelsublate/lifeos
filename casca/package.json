@@ -1,0 +1,20 @@
+{
+  "name": "@lifeos/casca",
+  "private": true,
+  "version": "0.1.0",
+  "description": "A casca do LifeOS em React (topo, abas, roteador, chat flutuante), servida pela ponte em /nova/ até a onda 7.5.",
+  "type": "module",
+  "scripts": {
+    "build": "vite build",
+    "dev": "vite build --watch",
+    "lint": "tsc -p tsconfig.json --noEmit"
+  },
+  "devDependencies": {
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.2"
+  }
+}
