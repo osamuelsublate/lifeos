@@ -7,6 +7,7 @@ import type { Contexto } from "../nucleo/contexto.ts";
 import { lerArtefato, lerVersao, PASTA, SLUG } from "./galeria.ts";
 import { previaDoToken } from "./previas.ts";
 import { cspDasVistas, htmlDaTelaDoApp, rotaDeApp } from "../apps/vista-origem.ts";
+import { ehDoPortao, tratarNoPortao, upgradeNoPortao, type FonteDoPortao, type OpcoesDoPortao } from "../apps/portao.ts";
 
 /**
  * A origem isolada dos artefatos (prompt §8.7 e §13): um segundo servidor HTTP da ponte, em
@@ -25,6 +26,9 @@ import { cspDasVistas, htmlDaTelaDoApp, rotaDeApp } from "../apps/vista-origem.t
  *   `widget.html`), com o kit e só as notas da pasta do app injetados, e uma CSP sem CDN nenhuma
  *   (`apps/vista-origem.ts`, docs/apps-vista.md). No widget, `?largura=<cols>&altura=<linhas>`.
  * - `?tema=claro|escuro` em qualquer uma: o tema inicial (o app manda `postMessage({ tema })` quando ele muda).
+ * - `/apps/<slug>/…` — o portão dos apps de projeto (`apps/portao.ts`): um proxy reverso (HTTP e WebSocket) para os
+ *   processos de cada app, que ouvem em portas internas. É a única rota que aceita outro método, outro `Host` (o do
+ *   túnel único, só para os processos que declararam `tunel`) e não leva a CSP dos artefatos (o app manda a dele).
  *
  * Travas: `Host` só `127.0.0.1:<porta>` (421 no resto, contra DNS rebinding); CSP que bloqueia rede, exceto as CDNs do
  * design system, com `sandbox allow-scripts` (mesmo aberto fora do iframe, a página não ganha origem) e
@@ -194,12 +198,22 @@ function responder(res: ServerResponse, status: number, html: string, csp: strin
   res.end(cabeca ? undefined : html);
 }
 
+const opcoesDoPortao = (ctx: Contexto): OpcoesDoPortao => ({
+  hostLocal: `${HOST}:${ctx.config.portaArtefatos}`,
+  fonte: () => (ctx.servicos.get("projetos") as { portao?: FonteDoPortao } | undefined)?.portao,
+});
+
 /** O tratador da origem isolada (exportado para os testes, que chamam sem abrir porta). */
 export function tratadorDaOrigem(ctx: Contexto) {
   return (req: IncomingMessage, res: ServerResponse) => {
+    if (ehDoPortao(req.url)) {
+      void tratarNoPortao(req, res, opcoesDoPortao(ctx));
+      return;
+    }
     const csp = cspDosArtefatos(ctx.config);
     const host = `${HOST}:${ctx.config.portaArtefatos}`;
-    if (req.headers.host !== host) {
+    // um proxy (o túnel) põe X-Forwarded-For: fora do portão, só o navegador desta máquina
+    if (req.headers.host !== host || req.headers["x-forwarded-for"] !== undefined) {
       res.writeHead(421, { "Content-Type": "text/plain; charset=utf-8", "Content-Security-Policy": "default-src 'none'", "X-Content-Type-Options": "nosniff" });
       res.end(`Use http://${host}.`);
       return;
@@ -260,6 +274,19 @@ export function tratadorDaOrigem(ctx: Contexto) {
 export async function subirOrigemIsolada(ctx: Contexto): Promise<Server> {
   const srv = createServer(tratadorDaOrigem(ctx));
   srv.keepAliveTimeout = 5000;
+  // o portão repassa uploads grandes e respostas longas (SSE, download): sem prazo para o pedido inteiro
+  srv.requestTimeout = 0;
+  // um WebSocket aberto (o HMR de uma aba) sai do controle do servidor HTTP: o fechar da ponte derruba cada um
+  const abertos = new Set<import("node:stream").Duplex>();
+  srv.on("upgrade", (req: IncomingMessage, socket, cabeca: Buffer) => {
+    abertos.add(socket);
+    socket.once("close", () => abertos.delete(socket));
+    if (!ehDoPortao(req.url)) {
+      socket.end("HTTP/1.1 404 Not Found\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
+      return;
+    }
+    void upgradeNoPortao(req, socket, cabeca, opcoesDoPortao(ctx));
+  });
   await new Promise<void>((ok, falha) => {
     srv.once("error", falha);
     srv.listen(ctx.config.portaArtefatos, HOST, () => {
@@ -270,6 +297,7 @@ export async function subirOrigemIsolada(ctx: Contexto): Promise<Server> {
   ctx.aoFechar.push(
     () =>
       new Promise<void>((ok) => {
+        for (const s of abertos) s.destroy();
         srv.closeAllConnections?.();
         srv.close(() => ok());
       }),

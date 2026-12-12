@@ -10,7 +10,8 @@ import { criarFerramentas } from "../../ponte/src/motor/claude/ferramentas.ts";
 import { lerConfig } from "../../ponte/src/nucleo/config.ts";
 import type { EventoGlobal } from "../../ponte/src/nucleo/eventos.ts";
 import { criarServidor } from "../../ponte/src/servidor.ts";
-import { comandoDoServidor, esperar, ngrokFalso, pegar, projetoDeTeste } from "./apps-projeto-ajuda.ts";
+import { subirOrigemIsolada } from "../../ponte/src/artefatos/origem.ts";
+import { comandoDoServidor, esperar, ngrokFalso, pedirCru, pegar, projetoDeTeste } from "./apps-projeto-ajuda.ts";
 
 /**
  * Os apps de projeto pela ponte inteira (docs/apps-projeto.md): a API (`projeto` em `GET /api/apps`, ligar, desligar,
@@ -20,6 +21,8 @@ import { comandoDoServidor, esperar, ngrokFalso, pegar, projetoDeTeste } from ".
  */
 
 const PORTA = 7926;
+/** O portão dos apps (a origem isolada, PORTA + 1): os testes abrem os apps por ele, como a tela. */
+const PORTAO = `http://127.0.0.1:${PORTA + 1}`;
 const TOKEN = "b".repeat(64);
 let raiz: string;
 let cofre: string;
@@ -110,6 +113,7 @@ beforeAll(async () => {
   p = await criarServidor({ config: lerConfig(env), db: abrirBanco(":memory:"), token: TOKEN, registrar: false });
   p.ctx.eventos.ouvir((e) => eventos.push(e));
   await p.app.ready();
+  await subirOrigemIsolada(p.ctx);
 });
 
 afterAll(async () => {
@@ -142,7 +146,7 @@ describe("apps de projeto pela ponte", () => {
     expect(r.isError).toBeFalsy();
     const t = texto(r);
     expect(t).toMatch(/App registrado: Criativos/);
-    expect(t).toMatch(/- web \(principal\): ligado, porta 885\d, http:\/\/127\.0\.0\.1:885\d\/inicio/);
+    expect(t).toContain(`- web (principal): ligado, ${PORTAO}/apps/criativos/inicio (porta interna 885`);
     expect(t).toMatch(/- api: ligado/);
     expect(t).toMatch(/mcp__lifeos__app_ver/);
   });
@@ -156,11 +160,12 @@ describe("apps de projeto pela ponte", () => {
     expect(c.projeto).toMatchObject({
       pasta: join(apps, "criativos"),
       ligar_sozinho: true,
-      url: `http://127.0.0.1:${web.porta}/inicio`,
-      widget_url: `http://127.0.0.1:${web.porta}/widget`,
+      url: `${PORTAO}/apps/criativos/inicio`,
+      widget_url: `${PORTAO}/apps/criativos/widget`,
       tunel: { processo: "api", estado: "desligado", url: null, erro: null },
       ngrok: { instalado: true, autenticado: true },
     });
+    expect(c.projeto.processos.find((x: any) => x.nome === "api").url).toBe(`${PORTAO}/apps/criativos/api/`);
     expect(web).toMatchObject({ principal: true, estado: "ligado", pid: expect.any(Number), desde: expect.any(String), erro: null });
     const um = await pedir("GET", "/api/apps/criativos");
     expect(um.status).toBe(200);
@@ -168,8 +173,12 @@ describe("apps de projeto pela ponte", () => {
     expect(um.corpo.manifesto.projeto.processos[0].comando).toBe(comandoDoServidor()); // o manifesto continua o do disco
     expect(um.corpo.blocos).toEqual([]);
     expect((await pedir("GET", "/api/apps/clima")).corpo.projeto).toBeNull();
-    // o app no ar responde
-    expect((await pegar(c.projeto.url)).corpo.env.PORTA_API).toBe(String(c.projeto.processos.find((x: any) => x.nome === "api").porta));
+    // o app no ar responde pelo portão, com o prefixo repassado e o LIFEOS_BASE de cada processo
+    const pelaTela = (await pegar(c.projeto.url)).corpo;
+    expect(pelaTela.env.PORTA_API).toBe(String(c.projeto.processos.find((x: any) => x.nome === "api").porta));
+    expect(pelaTela).toMatchObject({ url: "/inicio", bruto: "/apps/criativos/inicio", host: `127.0.0.1:${web.porta}`, encaminhado: `127.0.0.1:${PORTA + 1}` });
+    expect(pelaTela.env).toMatchObject({ LIFEOS_BASE: "/apps/criativos/", LIFEOS_BASE_API: "/apps/criativos/api/", LIFEOS_URL: `${PORTAO}/apps/criativos/` });
+    expect((await pegar(`${PORTAO}/apps/criativos/api/x?y=1`)).corpo).toMatchObject({ url: "/x?y=1", bruto: "/apps/criativos/api/x?y=1" });
   });
 
   it("GET /api/apps/:slug?conferir=1 detecta o ngrok de novo na hora (o \"Conferir de novo\" depois de instalar)", async () => {
@@ -231,14 +240,24 @@ describe("apps de projeto pela ponte", () => {
     expect((await pedir("GET", "/api/apps/criativos/projeto/logs?linhas=0")).status).toBe(400);
   });
 
-  it("o túnel: liga pelo ngrok (o de mentira) para a porta do processo, devolve a URL; desliga", async () => {
+  it("o túnel único: liga o ngrok (o de mentira) para o portão inteiro, devolve a URL do app; só o processo do túnel passa; desliga", async () => {
     const r = await pedir("POST", "/api/apps/criativos/projeto/tunel", { ligar: true });
     expect(r.status).toBe(200);
-    const api = r.corpo.processos.find((x: any) => x.nome === "api");
-    expect(r.corpo.tunel).toEqual({ processo: "api", dominio: null, estado: "ligado", url: "https://abc123.ngrok-free.app", erro: null });
-    expect(JSON.parse(readFileSync(ngrok.args, "utf8"))).toEqual(["http", `127.0.0.1:${api.porta}`, "--log", "stdout", "--log-format", "json"]);
+    expect(r.corpo.tunel).toEqual({ processo: "api", dominio: null, estado: "ligado", url: "https://abc123.ngrok-free.app/apps/criativos/api/", erro: null });
+    expect(JSON.parse(readFileSync(ngrok.args, "utf8"))).toEqual(["http", `127.0.0.1:${PORTA + 1}`, "--log", "stdout", "--log-format", "json"]);
+    // pela internet (o Host do túnel, com o X-Forwarded-For do ngrok): o processo api passa, a tela e os artefatos não
+    const daInternet = (caminho: string) => pedirCru(`${PORTAO}${caminho}`, { host: "abc123.ngrok-free.app", "x-forwarded-for": "203.0.113.9" });
+    const ok = await daInternet("/apps/criativos/api/gancho");
+    expect(ok.status).toBe(200);
+    expect(JSON.parse(ok.corpo)).toMatchObject({ url: "/gancho", encaminhado: "abc123.ngrok-free.app" });
+    expect((await daInternet("/apps/criativos/")).status).toBe(404);
+    expect((await daInternet("/apps/clima/")).status).toBe(404);
+    expect((await daInternet("/v/qualquer/1")).status).toBe(421);
+    // outro Host qualquer (DNS rebinding) não entra nem no processo do túnel
+    expect((await pedirCru(`${PORTAO}/apps/criativos/api/gancho`, { host: "malvado.example" })).status).toBe(421);
     const d = await pedir("POST", "/api/apps/criativos/projeto/tunel", { ligar: false });
     expect(d.corpo.tunel.estado).toBe("desligado");
+    expect((await daInternet("/apps/criativos/api/gancho")).status).toBe(421);
     expect((await pedir("POST", "/api/apps/clima/projeto/tunel", { ligar: true })).status).toBe(409);
   });
 
@@ -252,7 +271,7 @@ describe("apps de projeto pela ponte", () => {
     expect(erro.isError).toBe(true);
     expect(texto(erro)).toMatch(/não é um app de projeto/);
     const t = await chamar("app_tunel", { slug: "criativos", ligar: true });
-    expect(texto(t)).toMatch(/Túnel ligado: https:\/\/abc123\.ngrok-free\.app → processo api/);
+    expect(texto(t)).toContain("Túnel ligado: https://abc123.ngrok-free.app/apps/criativos/api/ → processo api");
     expect(texto(await chamar("app_tunel", { slug: "criativos", ligar: false }))).toMatch(/desligado/);
   });
 
@@ -274,13 +293,12 @@ describe("apps de projeto pela ponte", () => {
     const novaPagina = vi.fn(async () => pagina);
     const chamar = ferramentas("voce", async () => ({ chromium: { launch: async () => ({ newPage: novaPagina, close: async () => {} }) } }));
     const r = await chamar("app_ver", { slug: "criativos", tela: "projeto" });
-    const web = (await projetos().estado("criativos"))!.processos.find((x) => x.nome === "web")!;
-    expect(visitas).toEqual([`http://127.0.0.1:${web.porta}/inicio`]);
+    expect(visitas).toEqual([`${PORTAO}/apps/criativos/inicio`]);
     expect(novaPagina).toHaveBeenCalledWith({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
     expect(r.content[0]).toMatchObject({ type: "image", data: Buffer.from("png").toString("base64") });
     expect(texto(r)).toMatch(/Erros \(1\):\n- console: Uncaught TypeError: x/);
     await chamar("app_ver", { slug: "criativos", tela: "projeto", caminho: "/widget" });
-    expect(visitas[1]).toBe(`http://127.0.0.1:${web.porta}/widget`);
+    expect(visitas[1]).toBe(`${PORTAO}/apps/criativos/widget`);
     // desligado: diz como ligar, sem abrir navegador
     await pedir("POST", "/api/apps/criativos/projeto/desligar", { processo: "web" });
     novaPagina.mockClear();
@@ -336,10 +354,14 @@ describe("apps de projeto pela ponte", () => {
     expect((await pedir("GET", "/api/apps/visto")).corpo.projeto.url).toBeNull();
     expect(projetos().supervisor.conhece("visto")).toBe(false);
 
-    // a CSP do LifeOS: a faixa das portas e a porta fixa do manifesto, nunca 127.0.0.1:* nem a da ponte
+    // a CSP do LifeOS: só a origem do portão (e dos artefatos), sem lista de portas, nem a fixa do manifesto
     const r = await p.app.inject({ method: "GET", url: "/", headers: { host: `127.0.0.1:${PORTA}` } });
     const fontes = /(?:^|; )frame-src ([^;]*)/.exec(String(r.headers["content-security-policy"]))![1]!.split(" ");
-    expect(fontes).toEqual([`http://127.0.0.1:${PORTA + 1}`, ...Array.from({ length: 9 }, (_, i) => `http://127.0.0.1:${8850 + i}`), "http://127.0.0.1:9123"]);
+    expect(fontes).toEqual([PORTAO]);
+    // desligado, pelo portão: a página que diz como ligar
+    const desligado = await fetch(`${PORTAO}/apps/visto/`);
+    expect(desligado.status).toBe(503);
+    expect(await desligado.text()).toContain("Visto está desligado");
 
     // mexido por fora: a pasta foi para dentro do cofre
     mkdirSync(join(cofre, "codigo-dentro"), { recursive: true });

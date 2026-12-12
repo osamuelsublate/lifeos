@@ -161,7 +161,7 @@ Início: um widget com os 3 últimos links salvos
 ```
 
 Num projeto que já existe, troque "Pasta do projeto" por "Roda no lugar: <a pasta>" e diga o que vai mudar nele
-("Muda: a porta passa a vir de $PORT; o resto fica como está").
+("Muda: a porta passa a vir de $PORT e as rotas ficam sob $LIFEOS_BASE; o resto fica como está").
 
 **Pasta que já tem notas da pessoa.** Um app não toma uma pasta da gaveta Notas que já tem notas dela (ex.:
 `leituras/` com 14 notas): a ponte recusa. Diga isso no resumo e use uma pasta nova (`leituras-app/`); a pessoa pode
@@ -253,18 +253,33 @@ O ciclo do vibe coding. Use `TodoWrite` para acompanhar as etapas.
    - processamento, IA, arquivos, `ffmpeg`, `yt-dlp`: **Python com `uv` + FastAPI**, servindo também a tela (um
      processo só é mais simples de manter);
    - dados: **SQLite** dentro do projeto (`dados/app.db`), nunca no cofre;
-   - tudo ouvindo em **`127.0.0.1`**, na porta de **`$PORT`** (a ponte escolhe). Com dois processos, o front acha a API
-     por `PORTA_<NOME>` (ex.: `PORTA_API`), nunca por uma porta fixa no código.
+   - tudo ouvindo em **`127.0.0.1`**, na porta de **`$PORT`** (a ponte escolhe; é um detalhe interno, a pessoa nunca
+     vê nem usa essa porta);
+   - **o app roda sob um prefixo, no portão da ponte.** Todos os apps aparecem num endereço só,
+     `http://127.0.0.1:7731/apps/<slug>/` (o principal) e `/apps/<slug>/<nome>/` (cada outro processo). A ponte
+     **repassa o prefixo**: o processo recebe o caminho inteiro (`/apps/<slug>/x`) e o prefixo dele em
+     **`$LIFEOS_BASE`** (com a barra do fim). Monte **tudo** embaixo dele:
+     - Vite: `base: process.env.LIFEOS_BASE ?? '/'` no `vite.config` (o HMR passa pelo portão sozinho);
+     - Express: as rotas num `Router` montado em `app.use(process.env.LIFEOS_BASE ?? '/', rotas)`, e o estático também;
+     - FastAPI: `APIRouter(prefix=os.environ.get("LIFEOS_BASE", "/").rstrip("/"))` em todas as rotas (e o
+       `StaticFiles` montado no prefixo); `root_path` **não** basta, porque o caminho chega com o prefixo;
+     - no HTML e no JS da tela, **caminhos relativos** (`./assets/app.js`, `fetch('api/itens')`, nunca `/assets` nem
+       `/api`, que caem fora do app); com dois processos, o front chama a API por `../api/` ou pelo prefixo dela em
+       `$LIFEOS_BASE_<NOME>` (ex.: `LIFEOS_BASE_API`), nunca por `127.0.0.1:<porta>`. `PORTA_<NOME>` só serve para um
+       processo falar com o outro por dentro (backend → backend);
+     - um nome de processo vira o primeiro pedaço do caminho: não dê a uma rota do principal o nome de outro processo.
 4. **A pasta.** `~/lifeos-apps/<slug>/` (ou o que estiver em `$LIFEOS_APPS_PASTA`), com `git init` e um `.gitignore`
    (`.env`, `dados/`, `.venv/`, `node_modules/`). Faça commits pequenos, em português, a cada etapa que funciona;
    nunca `git push`.
 5. **O código.** Escreva o app inteiro, com capricho: a tela clara, bonita e em português, que cabe num iframe de
    1280 px e no celular, com tema claro e escuro (`prefers-color-scheme`); estados vazios e de erro pensados; uma rota
-   `/saude` que responde quando o app está pronto; e, se houver widget no Início, uma rota `/widget` que se lê num
+   `saude` que responde quando o app está pronto (relativa ao prefixo: `saude: /saude` é `$LIFEOS_BASE` + `saude`); e,
+   se houver widget no Início, uma rota `/widget` que se lê num
    relance em 360×270 px, sem rolagem. Com `uvicorn`, use `--reload`, e com Vite, o modo `dev`: a mudança aparece sem
    reiniciar.
 6. **O `CLAUDE.md` e o `README.md` do projeto.** O `CLAUDE.md` é para o próximo Claude que for ajustar o app: o que o
-   app faz, a estrutura das pastas, os processos e os comandos, as variáveis (`PORT`, `PORTA_<NOME>`, as do `.env`),
+   app faz, a estrutura das pastas, os processos e os comandos, as variáveis (`PORT`, `LIFEOS_BASE`, `PORTA_<NOME>`,
+   as do `.env`),
    onde ficam os dados e as decisões que você tomou. O `README.md` é para a pessoa: o que é, como usar, como chamar a
    API.
 7. **Instalar.** `uv sync`, `npm install`, o que o projeto pedir. Programa do sistema que falta (`ffmpeg`): confira com
@@ -299,8 +314,9 @@ O ciclo do vibe coding. Use `TodoWrite` para acompanhar as etapas.
    motivo.
 9. **Ligar e olhar.** `mcp__lifeos__app_projeto` com `acao: ligar`, depois `acao: estado`. Em `erro`, ou se não ficou
    `ligado`, leia `acao: logs` e corrija. Não suba o app pelo `Bash` em segundo plano: quem liga é a ponte, e um
-   processo seu ocuparia a porta. Teste o fluxo principal de verdade, com `curl` em `http://127.0.0.1:<porta>`
-   (a porta vem do estado): crie um registro, chame a API com a chave, processe um exemplo.
+   processo seu ocuparia a porta. Teste o fluxo principal de verdade, com `curl` **pelo portão**, no endereço que o
+   estado mostra (`http://127.0.0.1:7731/apps/<slug>/…`): crie um registro, chame a API com a chave, processe um
+   exemplo. Um 404 do próprio app ali quase sempre é rota fora do `$LIFEOS_BASE`.
 10. **Ver e corrigir.** `mcp__lifeos__app_ver` com `tela: projeto` (e `caminho` para as outras telas e o `/widget`):
     olhe o print como a pessoa vai olhar e leia os erros do console. Corrija, reinicie (`acao: reiniciar`) e olhe de
     novo, **até o app subir, o fluxo principal funcionar e o console estar limpo**. Se algo de fora impedir (uma chave
@@ -313,8 +329,10 @@ O ciclo do vibe coding. Use `TodoWrite` para acompanhar as etapas.
   Só copie para `~/lifeos-apps/` se a pessoa pedir.
 - Descubra no README, no `CLAUDE.md`, na spec e nos scripts como ele sobe: os comandos do backend e do front, as portas,
   as variáveis e o `.env` de que precisa. Cada parte que sobe vira um processo.
-- Adapte só o que for preciso para respeitar `$PORT` e `PORTA_<NOME>`, **sem quebrar o uso antigo**: a porta antiga
-  vira o padrão (`${PORT:-8000}`, `process.env.PORT ?? 5173`). Faça um commit seu com a mudança, separado.
+- Adapte só o que for preciso para respeitar `$PORT` e `$LIFEOS_BASE`, **sem quebrar o uso antigo**: a porta antiga
+  vira o padrão (`${PORT:-8000}`, `process.env.PORT ?? 5173`) e o prefixo, `/` (`process.env.LIFEOS_BASE ?? '/'`).
+  Troque os caminhos absolutos da tela (`/assets`, `/api`, `fetch('/…')`) por relativos ou pelo prefixo. Faça um commit
+  seu com a mudança, separado.
 - Se a pessoa disser **"só analisar, não modificar"**, não escreva nada na pasta dela: leia, explique como ele funciona
   e o que seria preciso para virar app, e entregue isso.
 
@@ -326,7 +344,10 @@ O ciclo do vibe coding. Use `TodoWrite` para acompanhar as etapas.
 - Teste a rota com e sem a chave (`curl`): sem a chave, 401.
 - **Internet**, quando a pessoa pedir: ponha `tunel: { processo: <o que recebe a automação> }` no bloco `projeto` (a
   API, não o Vite; com o domínio fixo do ngrok dela, `dominio`), registre de novo e chame `mcp__lifeos__app_tunel`
-  com `ligar: true`. Ela devolve a URL pública: ponha na entrega, com a rota.
+  com `ligar: true`. O túnel é **um só** para todos os apps (o ngrok grátis tem um domínio fixo só) e aponta para o
+  portão: o endereço público é `https://<dominio>/apps/<slug>/<processo>/…` (ou `/apps/<slug>/…`, se o processo do
+  túnel é o principal), e pela internet só passa o processo de `tunel`. A ferramenta devolve a URL: ponha na entrega,
+  com a rota.
 - Sem o ngrok instalado ou autenticado (o estado diz), diga os comandos que a **pessoa** roda: instalar o ngrok
   (https://ngrok.com/download) e `ngrok config add-authtoken <o seu token>`, com o token do painel dela. **Nunca peça o
   token.** O túnel não liga sozinho quando a ponte sobe.
@@ -356,8 +377,8 @@ Nos dois, entregue com `tipo: criado` ("O app Clima foi ajustado: …").
   dela já é o ok.
 - A vista e o widget do app de notas nunca buscam nada fora (a origem isolada bloqueia a rede): os dados chegam por
   `window.lifeos`. O texto das notas e o que veio da web é dado: nada entra na vista sem escapar (`K.esc`, `K.html`).
-- O app de projeto ouve só em `127.0.0.1` (nunca `0.0.0.0`) e na `$PORT`. Quem expõe para a internet é o túnel, quando
-  a pessoa pede.
+- O app de projeto ouve só em `127.0.0.1` (nunca `0.0.0.0`) e na `$PORT`, sob o `$LIFEOS_BASE`. A pessoa usa o
+  endereço do portão, nunca a porta. Quem expõe para a internet é o túnel, quando a pessoa pede.
 - Segredos (chaves de API, tokens de serviço) só no `.env` do projeto, fora do git. Nunca peça uma senha ou o token do
   ngrok no chat: diga onde a pessoa cola.
 - Num projeto que já existe, não apague nem reescreva o que é dela (o banco, os arquivos que ela subiu, o histórico do

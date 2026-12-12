@@ -13,8 +13,9 @@ import { HOST } from "../nucleo/config.ts";
  *   é desligado matando o grupo inteiro (SIGTERM; depois de 5 s, SIGKILL). `desligarTudo()` roda quando a ponte sai.
  * - Portas `auto` saem da faixa 7740–7799 e a escolha fica em `<dados>/apps-portas.json` (a mesma porta depois de
  *   reiniciar, se estiver livre). Porta fixa é usada como está; ocupada por outro programa, o processo fica em `erro`.
- * - Ambiente: o da ponte, mais `PORT`, `HOST=127.0.0.1`, `LIFEOS_APP`, `LIFEOS_COFRE` e `PORTA_<NOME>` de todos os
- *   processos do app.
+ * - Ambiente: o da ponte, mais `PORT`, `HOST=127.0.0.1`, `LIFEOS_APP`, `LIFEOS_COFRE`, `LIFEOS_BASE` (o prefixo do
+ *   processo no portão), `LIFEOS_URL` (o endereço dele no portão) e, de todos os processos do app, `PORTA_<NOME>` e
+ *   `LIFEOS_BASE_<NOME>`. A porta é um detalhe interno: a pessoa usa o portão (`apps/portao.ts`).
  * - Estados: `desligado` → `ligando` → `ligado` (a porta aceita conexão, ou a rota `saude` responde < 500) → `erro`
  *   (saiu antes de ficar pronto, ou não ficou pronto no prazo). Caiu depois de `ligado`: religa com espera crescente
  *   (2 s, 4 s, 8 s… até 60 s); 5 quedas em 10 min → `erro`, e para de tentar.
@@ -56,7 +57,10 @@ export interface EstadoDoProcessoPublico {
   pid: number | null;
   desde: string | null;
   erro: string | null;
-  /** `http://127.0.0.1:<porta><caminho>`, só quando o processo está ligado. */
+  /**
+   * Só quando o processo está ligado. No supervisor, o endereço interno (`http://127.0.0.1:<porta><prefixo><caminho>`);
+   * na API (`projetos.ts`), o do portão (`http://127.0.0.1:<portaArtefatos><prefixo><caminho>`).
+   */
   url: string | null;
 }
 
@@ -85,6 +89,8 @@ export interface OpcoesDoSupervisor {
   aoMudar?: (slug: string) => void;
   /** O ambiente de base (padrão: o da ponte). */
   env?: NodeJS.ProcessEnv;
+  /** A origem do portão dos apps (`http://127.0.0.1:<portaArtefatos>`), para `LIFEOS_URL`. */
+  portao?: () => string;
 }
 
 interface Vivo {
@@ -119,6 +125,15 @@ interface AppVigiado {
 const REGRA_DO_ANSI = /\u001b\[[0-9;?]*[ -/]*[@-~]|\u001b\][^\u0007]*\u0007/g;
 /** Uma linha guardada tem no máximo isto (em memória: 2000 linhas × 2000 caracteres por processo, poucos MB). */
 const MAX_TEXTO_DA_LINHA = 2000;
+
+/**
+ * O prefixo de um processo no portão dos apps (`apps/portao.ts`, docs/apps-projeto.md): o principal em `/apps/<slug>/`,
+ * os outros em `/apps/<slug>/<nome>/`. O portão repassa o prefixo ao processo, que o recebe em `LIFEOS_BASE` e monta
+ * as rotas e os assets embaixo dele.
+ */
+export const baseDoProcesso = (slug: string, def: Pick<DefinicaoDeProcesso, "nome" | "principal">) => (def.principal ? `/apps/${slug}/` : `/apps/${slug}/${def.nome}/`);
+/** `web` → `LIFEOS_BASE_WEB`. */
+export const variavelDaBase = (nome: string) => `LIFEOS_BASE_${nome.toUpperCase().replace(/-/g, "_")}`;
 
 /** `web` → `PORTA_WEB`; `meu-worker` → `PORTA_MEU_WORKER`. */
 export const variavelDaPorta = (nome: string) => `PORTA_${nome.toUpperCase().replace(/-/g, "_")}`;
@@ -292,7 +307,7 @@ export class SupervisorDeProcessos {
       const antes = v.def;
       v.def = { ...p };
       const ativo = v.estado === "ligado" || v.estado === "ligando" || !!v.filho;
-      if (ativo && (pastaMudou || antes.comando !== p.comando || antes.porta !== p.porta || antes.saude !== p.saude)) mudaram.push(p.nome);
+      if (ativo && (pastaMudou || antes.comando !== p.comando || antes.porta !== p.porta || antes.saude !== p.saude || antes.principal !== p.principal)) mudaram.push(p.nome);
     }
     this.o.aoMudar?.(def.slug);
     return { mudaram };
@@ -365,7 +380,7 @@ export class SupervisorDeProcessos {
         pid: v.pid,
         desde: v.desde,
         erro: v.erro,
-        url: v.estado === "ligado" && porta ? `http://${HOST}:${porta}${v.def.caminho}` : null,
+        url: v.estado === "ligado" && porta ? `http://${HOST}:${porta}${baseDoProcesso(slug, v.def).replace(/\/$/, "")}${v.def.caminho}` : null,
       };
     });
   }
@@ -769,7 +784,11 @@ export class SupervisorDeProcessos {
       );
     }
     const portas: Record<string, string> = {};
-    for (const outro of app.procs.values()) if (outro.porta) portas[variavelDaPorta(outro.def.nome)] = String(outro.porta);
+    for (const outro of app.procs.values()) {
+      if (outro.porta) portas[variavelDaPorta(outro.def.nome)] = String(outro.porta);
+      portas[variavelDaBase(outro.def.nome)] = baseDoProcesso(slug, outro.def);
+    }
+    const base = baseDoProcesso(slug, v.def);
     const env: NodeJS.ProcessEnv = {
       ...(this.o.env ?? process.env),
       ...portas,
@@ -777,6 +796,8 @@ export class SupervisorDeProcessos {
       HOST,
       LIFEOS_APP: slug,
       LIFEOS_COFRE: this.o.raizDoCofre(),
+      LIFEOS_BASE: base,
+      ...(this.o.portao ? { LIFEOS_URL: `${this.o.portao()}${base}` } : {}),
     };
     v.desde = new Date().toISOString();
     v.resto = { out: "", err: "" };
@@ -820,7 +841,7 @@ export class SupervisorDeProcessos {
   private async sondar(app: AppVigiado, v: Vivo, geracao: number, porta: number) {
     const fim = Date.now() + this.prazoDePronto;
     while (geracao === v.geracao && v.filho && v.estado === "ligando") {
-      const pronto = v.def.saude ? await saudeResponde(porta, v.def.saude) : await aceitaConexao(porta);
+      const pronto = v.def.saude ? await saudeResponde(porta, baseDoProcesso(app.slug, v.def).replace(/\/$/, "") + v.def.saude) : await aceitaConexao(porta);
       if (geracao !== v.geracao || !v.filho || v.estado !== "ligando") return;
       if (pronto) {
         v.estado = "ligado";
