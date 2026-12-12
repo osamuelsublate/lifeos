@@ -78,7 +78,7 @@ export const FERRAMENTAS_DE_TERMINAL = new Set(["Bash", "BashOutput", "KillShell
  * O que, depois de a execução ler um conector, espera o ok mesmo num pedido seu: rodar comando, registrar um app (que
  * pode ligar um comando) e abrir um túnel para a internet. A escrita fora do cofre também (ver `decidirCom`).
  */
-export const ESPERAM_DEPOIS_DE_CONECTOR = new Set(["Bash", "mcp__lifeos__app_registrar", "mcp__lifeos__app_tunel", "mcp__lifeos__app_alterar", "mcp__lifeos__app_instalar"]);
+export const ESPERAM_DEPOIS_DE_CONECTOR = new Set(["Bash", "mcp__lifeos__app_registrar", "mcp__lifeos__app_tunel", "mcp__lifeos__app_alterar", "mcp__lifeos__app_subir", "mcp__lifeos__app_instalar"]);
 
 /** Ferramentas internas do LifeOS que nunca pedem aprovação (só gravam dentro do LifeOS, validadas pela ponte). */
 export const SEMPRE_LIVRES = new Set([
@@ -92,6 +92,7 @@ export const SEMPRE_LIVRES = new Set([
   "mcp__lifeos__espelho_agenda_gravar", // só no /espelhar-agenda; só grava agenda/espelho/, convertido pela ponte
   "mcp__lifeos__app_esquema", // só lê: as tabelas do banco de um app plugin (onda 5.1)
   "mcp__lifeos__app_consultar", // só lê: o banco do app aberto em modo leitura, até 500 linhas (onda 5.1)
+  "mcp__lifeos__app_logs", // só lê: o log dos containers de um app plugin e a saída da última subida que falhou (onda 4.3)
   "mcp__lifeos__tarefas_listar", // só lê: as tarefas do banco do LifeOS (onda 6.5)
   "mcp__lifeos__habitos_listar", // só lê: os hábitos, as sequências e os check-ins do banco (onda 6.5)
   "mcp__lifeos__foco_listar", // só lê: as sessões de foco do banco (onda 6.5)
@@ -110,7 +111,8 @@ export const NUNCA_LIVRES = new Set([
   "mcp__lifeos__regra_ensinar",
   "mcp__lifeos__app_registrar",
   "mcp__lifeos__app_novo", // cria a pasta e o git de um app novo (a entrevista do /spec-plan)
-  "mcp__lifeos__app_instalar", // sobe um app plugin no Docker: a imagem roda o código do app, como o terminal (onda 4.2)
+  "mcp__lifeos__app_subir", // sobe um app plugin no Docker: a imagem roda o código do app, como o terminal (onda 4.3)
+  "mcp__lifeos__app_instalar", // o apelido antigo do app_subir (onda 4.2)
   "mcp__lifeos__skill_gravar",
   "mcp__lifeos__lixeira",
   "mcp__lifeos__app_tunel", // põe um processo do app na internet

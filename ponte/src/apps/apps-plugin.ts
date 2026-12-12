@@ -217,6 +217,8 @@ export function criarServicoAppsPlugin(
   /** Os apps subindo agora (o `compose up` com build, o reconstruir ou o reiniciar), e o último erro de subir de cada um. */
   const subindo = new Map<string, "subir" | "reconstruir" | "reiniciar">();
   const errosDeSubir = new Map<string, string>();
+  /** A saída inteira do `docker compose` da última subida que falhou (o erro do build), para o `app_logs` (onda 4.3). */
+  const saidasDeSubir = new Map<string, string[]>();
   const vigias = new Map<string, ReturnType<typeof setTimeout>>();
   /** Desde quando o app está caindo e voltando, e desde quando está ligado sem parar. */
   const caindoDesde = new Map<string, number>();
@@ -470,13 +472,15 @@ export function criarServicoAppsPlugin(
     }
     subindo.set(slug, modo);
     errosDeSubir.delete(slug);
+    saidasDeSubir.delete(slug);
     caindoDesde.delete(slug);
     // a API do LifeOS para os apps (onda 5.3, `permissoes-app.ts`): o endereço e a chave deste app
     const env = { LIFEOS_PORTA: String(porta), LIFEOS_REDE: `${projetoDe(slug)}-rede`, LIFEOS_BASE: `${PREFIXO_DOS_APPS}${slug}/`, LIFEOS_APP: slug, ...dados.env, ...envDaApi(ctx.config, slug) };
     const arquivo = join(l.pasta, ARQUIVO_COMPOSE);
     const tarefa = (modo === "reconstruir" ? docker.reconstruir(projetoDe(slug), arquivo, env, l.pasta) : docker.subir(projetoDe(slug), arquivo, env, l.pasta))
-      .catch((e: Error) => {
+      .catch((e: Error & { saida?: string[] }) => {
         errosDeSubir.set(slug, `Não deu para ${modo === "reconstruir" ? "reconstruir" : "subir"} o app: ${e.message}`);
+        if (e.saida?.length) saidasDeSubir.set(slug, e.saida);
       })
       .finally(() => {
         subindo.delete(slug);
@@ -555,12 +559,21 @@ export function criarServicoAppsPlugin(
     return comoApi(l, v);
   }
 
-  /** As últimas linhas do log (de todos os serviços, ou só de `servico`) e os serviços do app. */
-  async function logs(slug: string, linhas = 200, servico?: string): Promise<{ linhas: string[]; servicos: string[] }> {
+  /**
+   * As últimas linhas do log (de todos os serviços, ou só de `servico`) e os serviços do app. `subida`: a saída do
+   * `docker compose` da última subida, se ela falhou (o erro do build, que não aparece no log dos containers).
+   */
+  async function logs(slug: string, linhas = 200, servico?: string): Promise<{ linhas: string[]; servicos: string[]; subida?: string[] }> {
     await exigir(slug);
     await exigirDocker();
-    const [ls, cs] = await Promise.all([docker.logs(projetoDe(slug), linhas, servico || undefined), docker.estado(projetoDe(slug)).catch(() => [] as ContainerDoApp[])]);
-    return { linhas: ls, servicos: [...new Set(cs.map((c) => c.servico).filter(Boolean))].sort() };
+    const subida = saidasDeSubir.get(slug);
+    // sem container (o build falhou), o log pode nem existir: vale a saída da subida
+    const doLog = docker.logs(projetoDe(slug), linhas, servico || undefined).catch((e: Error) => {
+      if (subida) return [] as string[];
+      throw e;
+    });
+    const [ls, cs] = await Promise.all([doLog, docker.estado(projetoDe(slug)).catch(() => [] as ContainerDoApp[])]);
+    return { linhas: ls, servicos: [...new Set(cs.map((c) => c.servico).filter(Boolean))].sort(), ...(subida ? { subida: subida.slice(-Math.max(1, linhas)) } : {}) };
   }
 
   /** Instala um modelo (`INSTALAVEIS`: o `exemplo` e o `exemplo-worker`): copia `modelos/<modelo>/` para a pasta de apps e sobe. */

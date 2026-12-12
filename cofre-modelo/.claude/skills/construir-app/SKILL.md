@@ -1,6 +1,6 @@
 ---
 name: construir-app
-description: 'Constrói a próxima onda do plano de um app do LifeOS: lê o plan/indice.md da pasta do app, executa só a onda ativa a partir do modelo de app do LifeOS, sobe o app pelo LifeOS, confere pelo print e pelos logs, marca a onda como concluída no plano, faz o commit no git do app e para com o "Teste da pessoa" da onda. Use quando a pessoa clicar em "Construir a próxima onda" num app, digitar /construir-app <app>, ou pedir "constrói a próxima parte do app…". Uma onda por vez; nunca começa a seguinte.'
+description: 'Constrói a próxima onda do plano de um app do LifeOS: lê o plan/indice.md da pasta do app, executa só a onda ativa a partir do modelo de app do LifeOS, sobe o app pelo LifeOS (com o /subir-app), confere pelo print e pelos logs, marca a onda como concluída no plano, faz o commit no git do app e para com o "Teste da pessoa" da onda. Use quando a pessoa clicar em "Construir a próxima onda" num app, digitar /construir-app <app>, ou pedir "constrói a próxima parte do app…". Uma onda por vez; nunca começa a seguinte.'
 allowed-tools:
   - Bash
   - BashOutput
@@ -14,7 +14,8 @@ allowed-tools:
   - TodoWrite
   - WebFetch
   - WebSearch
-  - mcp__lifeos__app_instalar
+  - mcp__lifeos__app_subir
+  - mcp__lifeos__app_logs
   - mcp__lifeos__app_ver
   - mcp__lifeos__app_esquema
   - mcp__lifeos__app_consultar
@@ -44,7 +45,7 @@ para, para a pessoa testar. Ela aprova antes da próxima: quem começa a próxim
   `servidor/migracoes/`, `infra/`, o `lifeos-app.json` e o `README.md`, só no que a onda pede
 - `<pasta do app>/plan/`: o status da onda, o "Onde estamos" do `plan/indice.md` e as notas do que foi feito
 - o commit no git do app (o terminal, `git -C <pasta do app>`); nunca `git push`
-- a subida do app no Docker: só por `mcp__lifeos__app_instalar` (ou `mcp__lifeos__app_subir`, quando existir), a ponte sobe
+- a subida do app no Docker: só por `mcp__lifeos__app_subir` (seguindo a skill `/subir-app`), a ponte sobe
 - a entrega: por `mcp__lifeos__entregar`, a ponte grava
 
 Nada no cofre: nem nota, nem `CLAUDE.md`. `spec/` só muda se a pessoa pedir.
@@ -84,17 +85,18 @@ Nada no cofre: nem nota, nem `CLAUDE.md`. `spec/` só muda se a pessoa pedir.
    vazia, o carregando e o erro). Caminhos sempre relativos a `LIFEOS_BASE` (o app mora em `/apps/<slug>/` no
    portão); `127.0.0.1`, nunca `localhost`; segredos só pelo contrato (`segredos`), nunca no código. Rode os testes do
    app no terminal, se houver.
-4. **Suba pelo LifeOS.** O app precisa do `infra/compose.yaml` (o modelo já traz; o `/subir-app` passa a gerar).
-   Com `infra/`, o app sai de "em planejamento" e aparece em Apps como app no container. Suba com
-   `mcp__lifeos__app_subir`, se existir; até lá, `mcp__lifeos__app_instalar` com o `slug` (`reconstruir: true` se o
-   `Dockerfile` ou as dependências mudaram). Ela espera o app ficar no ar e devolve o estado e as últimas linhas do
-   log; com `mcp__lifeos__app_logs`, quando existir, leia mais linhas. Se o app não ficou "ligado", corrija pelo log
-   e suba de novo.
+4. **Suba pelo LifeOS, seguindo o `/subir-app`.** Leia `.claude/skills/subir-app/SKILL.md` e faça os passos dele
+   (avaliar, ajustar o contrato, gerar o `infra/`, subir, conferir, corrigir até 3 rodadas), sem a entrega dele: quem
+   entrega é esta skill, no fim. Com `infra/`, o app sai de "em planejamento" e aparece em Apps como app no container.
+   A subida é por `mcp__lifeos__app_subir` com o `slug` (`reconstruir: true` se o `Dockerfile` ou as dependências
+   mudaram): ela gera o `infra/` que falta, espera o app ficar no ar e devolve a avaliação, o estado, o erro do build
+   (se houver) e as últimas linhas do log; com `mcp__lifeos__app_logs` (por `servico`), leia mais linhas. Se o app não
+   ficou "ligado", corrija pelo log e suba de novo.
 5. **Confira pelo print**: `mcp__lifeos__app_ver` com `tela: plugin` e o `caminho` da tela da onda (`/` é a
    inicial). Confira: carrega sem erro no console; a arrumação, a ação principal, as cores e as fontes batem com
    `spec/visual.md`; a operação da onda responde; os dados das ondas anteriores continuam lá
    (`mcp__lifeos__app_consultar`). Corrija e confira de novo, até 3 rodadas. Sem navegador na máquina, diga isso e
-   confira pela resposta HTTP (`curl` no endereço que `app_instalar` devolveu) e pelos logs.
+   confira pela resposta HTTP (`curl` no endereço que `app_subir` devolveu) e pelos logs.
 6. **Confira o aceite técnico** da onda, item por item. O que não fechou depois das 3 rodadas não vira "concluída":
    diga o que faltou.
 7. **Atualize o plano.** No arquivo da fase: `Status: concluída` na onda e, logo abaixo do "Teste da pessoa", um

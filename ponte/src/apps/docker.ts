@@ -176,6 +176,31 @@ export function resumoDoErro(r: SaidaDoDocker): string {
   return linhas.slice(-4).join(" · ").slice(0, 600) || `o docker saiu com o código ${r.codigo}`;
 }
 
+/** Quantas linhas da saída do docker o erro de subir guarda (o build inteiro costuma caber). */
+export const LINHAS_DA_SAIDA = 400;
+
+/**
+ * O erro de uma chamada do docker com a saída inteira (stdout e stderr, as últimas `LINHAS_DA_SAIDA` linhas): a
+ * mensagem é o resumo para a tela; `saida` é o que o Claude lê pelo `app_logs` (o erro do build, onda 4.3).
+ */
+export class ErroDoDocker extends Error {
+  readonly saida: string[];
+  constructor(r: SaidaDoDocker) {
+    super(resumoDoErro(r));
+    this.name = "ErroDoDocker";
+    this.saida = linhasDaSaida(r);
+  }
+}
+
+/** As últimas linhas da saída do docker (stdout e stderr juntos, sem as vazias). */
+export function linhasDaSaida(r: SaidaDoDocker, max = LINHAS_DA_SAIDA): string[] {
+  return `${r.saida}\n${r.erro}`
+    .split("\n")
+    .map((l) => l.replace(/\s+$/, ""))
+    .filter((l) => l.trim())
+    .slice(-max);
+}
+
 /** Um nome de serviço do compose (para os logs de um serviço só). */
 export const SERVICO = /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,62}$/;
 
@@ -195,7 +220,7 @@ export function criarDocker(o: { executar?: ExecutorDoDocker; ouvir?: OuvinteDoD
   async function subir(projeto: string, arquivoCompose: string, env: Record<string, string>, cwd?: string): Promise<void> {
     conferirProjeto(projeto);
     const r = await executar(["compose", "-p", projeto, "-f", arquivoCompose, "up", "-d", "--build", "--remove-orphans"], { env, ...(cwd ? { cwd } : {}), prazoMs: 10 * 60_000 });
-    if (r.codigo !== 0) throw new Error(resumoDoErro(r));
+    if (r.codigo !== 0) throw new ErroDoDocker(r);
   }
 
   /**
@@ -206,9 +231,9 @@ export function criarDocker(o: { executar?: ExecutorDoDocker; ouvir?: OuvinteDoD
     conferirProjeto(projeto);
     const o = { env, ...(cwd ? { cwd } : {}), prazoMs: 10 * 60_000 };
     const b = await executar(["compose", "-p", projeto, "-f", arquivoCompose, "build", "--no-cache"], o);
-    if (b.codigo !== 0) throw new Error(resumoDoErro(b));
+    if (b.codigo !== 0) throw new ErroDoDocker(b);
     const r = await executar(["compose", "-p", projeto, "-f", arquivoCompose, "up", "-d", "--force-recreate", "--remove-orphans"], o);
-    if (r.codigo !== 0) throw new Error(resumoDoErro(r));
+    if (r.codigo !== 0) throw new ErroDoDocker(r);
   }
 
   /** `compose stop`: para os containers (ficam lá, desligados). */

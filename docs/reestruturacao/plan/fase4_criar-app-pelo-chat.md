@@ -86,7 +86,7 @@ Feito (12/12/2026):
   aparece em Apps pela pasta).
 
 ## Onda 4.3: `/subir-app`
-Status: pendente
+Status: concluída
 Objetivo: o Claude avalia o app, gera a infraestrutura certa (simples ou guarda-chuva), sobe e entrega o endereço.
 Depende de: 4.2.
 Ler antes: spec §4.2, §7; `ponte/src/apps/infra.ts`.
@@ -107,6 +107,30 @@ Entrega: qualquer app no padrão sobe pelo chat.
 Teste da pessoa:
 1. No chat, peça "sobe o app Plantas de novo".
 2. O Claude deve dizer o que avaliou (simples, com SQLite), subir e mostrar o endereço.
+Feito (12/12/2026):
+* Skill `cofre-modelo/.claude/skills/subir-app/SKILL.md` (e no cofre real): avalia (contrato, dependências,
+  `spec/arquitetura.md`, `infra/`), decide simples ou guarda-chuva e ajusta o contrato (`servicos`, `dados.banco`,
+  `ferramentas: ["ffmpeg"]`), gera o `infra/` por `app_subir` com `apenas_infra`, sobe, confere (estado de cada
+  serviço, `app_logs`, `app_ver`) e corrige até 3 rodadas; depois, `tipo: problema` com o que falta. A seção "Projeto
+  que já existe" (para a 6.1, o Criativos): `rsync` sem `.git`, `node_modules`, `.venv`, `dist`, `.env*` e bancos para
+  `<pasta dos apps>/<slug>/`, `git init`, contrato, adaptação a `PORT`, `LIFEOS_BASE`, `LIFEOS_DB`, `LIFEOS_ARQUIVOS`,
+  `REDIS_URL`/`DATABASE_URL` e `segredos`, sem tocar no original.
+* `/construir-app` sobe pelos passos do `/subir-app` (sem a entrega dele) e usa `app_subir`/`app_logs`.
+* `app_subir` (em `ferramentas.ts`, `subirAppPlugin`): confere o contrato (os motivos), avalia e conta os serviços,
+  roda `prepararInfra` (gerado, em dia ou mantido à mão), sobe ou reconstrói pelo `apps-plugin`, espera a saúde do app
+  e de cada serviço e devolve estado, endereço, log e, se falhou, as últimas 60 linhas da saída do `docker compose`.
+  `app_instalar` virou apelido (o mesmo handler). Regras: `NUNCA_LIVRES` e `ESPERAM_DEPOIS_DE_CONECTOR`.
+* `app_logs` (por `servico`, até 2000 linhas): o `logs` do `apps-plugin`, com a lista dos serviços e a saída da última
+  subida que falhou. Em `SEMPRE_LIVRES`.
+* O erro do build chega ao Claude: `docker.ts` lança `ErroDoDocker` com a saída inteira (as últimas 400 linhas de
+  stdout e stderr) no `subir`/`reconstruir`; o `apps-plugin` guarda a da última subida que falhou (limpa na próxima) e
+  a devolve em `logs().subida` (mudança mínima, sem tocar em rotas nem portão).
+* Aceite com o Docker real (projeto `lifeos-teste-subir`, pasta temporária, portas 9610–9621): Dockerfile à mão com
+  `RUN comando-que-nao-existe` → `app_subir` e `app_logs` trazem o `not found` e o `failed to solve` → corrigido, sobe
+  e responde em `/apps/subir/`; tudo apagado no fim.
+* Assumido: a imagem gerada não roda o build da tela (a skill manda construir `tela/dist` antes ou escrever o
+  `Dockerfile.<runtime>` à mão, que o LifeOS mantém junto do compose gerado); os dados do projeto original não vêm na
+  conversão (passo à parte); `segredos` ainda não chegam ao container (a skill só declara os nomes).
 
 ## Onda 4.4: importar e exportar
 Status: pendente
