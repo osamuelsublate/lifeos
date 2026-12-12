@@ -293,6 +293,12 @@ const widgetDeApp = (a) => {
   const d = INSTALADOS[a.id] || {}, w = WAPP[a.id];
   // o app de projeto (docs/apps-projeto.md): a rota `widget` do próprio app, ou um cartão com o estado
   if (a.projeto && I.LIGADA) return widgetDeProjeto(a);
+  // o app plugin (docs/reestruturacao/spec.md §3): um cartão com o estado do container
+  if (a.plugin) {
+    return { id: 'app:' + a.id, nome: a.nome, ic: a.ic, de: 'app', rota: 'apps/' + a.id, tam: [3, 2], min: [3, 2], tour: 'inicio.app',
+      html: ({ app }) => { const e = a.plugin.estado || 'desligado', n = { ligado: 'Ligado', ligando: 'Ligando', desligado: 'Desligado', erro: 'Com erro' }[e] || 'Desligado';
+        return `<p class="wd-grande">${app.esc(n)}<small> · container</small></p><p class="p suave">${app.esc(a.desc)}</p>`; } };
+  }
   // o widget desenhado pelo Claude (`widget.html`, docs/apps-vista.md): o iframe da origem isolada preenche o cartão
   if (a.widgetVista && I.LIGADA && origemIsolada()) {
     return { id: 'app:' + a.id, nome: a.nome, ic: a.ic, de: 'app', rota: 'apps/' + a.id, tam: [3, 3], min: [3, 2], tour: 'inicio.app',

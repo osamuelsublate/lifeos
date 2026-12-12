@@ -31,6 +31,15 @@ export interface Config {
   pastaDosApps: string;
   /** A faixa das portas automáticas dos processos dos apps de projeto (`LIFEOS_APPS_PORTAS`, padrão `7740-7799`). */
   faixaDosApps: [number, number];
+  /**
+   * Apps plugin (docs/reestruturacao/spec.md §3, §4.1): a faixa das portas que os containers publicam em `127.0.0.1`
+   * (`LIFEOS_APPS_PORTAS_INTERNAS`, padrão `7800-7899`, fora da faixa dos apps de projeto). Nunca aparece na tela.
+   */
+  faixaDosContainers?: [number, number];
+  /** O começo do nome do projeto Compose de cada app (`LIFEOS_APPS_PREFIXO`, padrão `lifeos-`; os testes, `lifeos-teste-`). */
+  prefixoDosProjetos?: string;
+  /** Onde moram os modelos de app (`modelos/` do repo; `LIFEOS_MODELOS`). */
+  pastaDosModelos?: string;
   motor: Motor;
   fuso: string;
 }
@@ -49,13 +58,21 @@ function inteiro(valor: string | undefined, padrao: number): number {
 }
 
 /** `7740-7799` → `[7740, 7799]`. */
-function faixa(valor: string | undefined, padrao: [number, number]): [number, number] {
+function faixa(valor: string | undefined, padrao: [number, number], nome = "LIFEOS_APPS_PORTAS"): [number, number] {
   if (valor === undefined || valor.trim() === "") return padrao;
   const m = /^\s*(\d+)\s*-\s*(\d+)\s*$/.exec(valor);
   const de = m ? inteiro(m[1], 0) : 0;
   const ate = m ? inteiro(m[2], 0) : 0;
-  if (!m || de > ate) throw new Error(`LIFEOS_APPS_PORTAS inválido: ${valor} (use, por exemplo, 7740-7799)`);
+  if (!m || de > ate) throw new Error(`${nome} inválido: ${valor} (use, por exemplo, ${padrao[0]}-${padrao[1]})`);
   return [de, ate];
+}
+
+/** `lifeos-` (padrão) ou outro começo que também comece por `lifeos-` (os testes usam `lifeos-teste-`). */
+function prefixo(valor: string | undefined): string {
+  if (valor === undefined || valor.trim() === "") return "lifeos-";
+  const v = valor.trim();
+  if (!/^lifeos-(?:[a-z0-9]+-)*$/.test(v)) throw new Error(`LIFEOS_APPS_PREFIXO inválido: ${valor} (use, por exemplo, lifeos- ou lifeos-teste-)`);
+  return v;
 }
 
 /** O `<pastaDeConfig>/config.json` (instalação e Configurações → Servidor local), ou `{}`. */
@@ -96,6 +113,9 @@ export function lerConfig(env: NodeJS.ProcessEnv = process.env): Config {
     pastaDoFront: expandir(env.LIFEOS_FRONT ?? join(raizDoRepo, "front")),
     pastaDosApps: expandir(env.LIFEOS_APPS_PASTA ?? "~/lifeos-apps"),
     faixaDosApps: faixa(env.LIFEOS_APPS_PORTAS, [7740, 7799]),
+    faixaDosContainers: faixa(env.LIFEOS_APPS_PORTAS_INTERNAS, [7800, 7899], "LIFEOS_APPS_PORTAS_INTERNAS"),
+    prefixoDosProjetos: prefixo(env.LIFEOS_APPS_PREFIXO),
+    pastaDosModelos: expandir(env.LIFEOS_MODELOS ?? join(raizDoRepo, "modelos")),
     motor,
     fuso: env.LIFEOS_FUSO ?? doArquivoOuNada("fuso") ?? "America/Sao_Paulo",
   };

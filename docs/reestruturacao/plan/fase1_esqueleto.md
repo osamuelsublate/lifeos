@@ -5,7 +5,7 @@ dados num banco só dele, e ligá-lo, desligá-lo e ver os logs pela tela.
 Depende de: nada.
 
 ## Onda 1.1: o primeiro app em container, atrás do portão
-Status: pendente
+Status: concluída (12/12/2026)
 Objetivo: o LifeOS lê um contrato, sobe o app num container pelo Docker da máquina e mostra a tela dele em Apps.
 Depende de: nenhuma.
 Ler antes: spec §3.1, §3.2, §3.3, §4.1, §10; `docs/apps-projeto.md` ("O portão"); `ponte/src/apps/portao.ts`.

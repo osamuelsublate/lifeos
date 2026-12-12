@@ -2,7 +2,8 @@
 // própria; app é uma tela feita sob medida para uma parte da SUA vida. Aqui ficam o índice, a ajuda "?" e a entrevista
 // do "Novo app". A tela de cada app (o manifesto desenhado pelos blocos) fica em apps-novos.js.
 import { APPS, fixados, fixar } from './_apps.js';
-import { INVALIDOS, dominioDe } from '../clientes/apps.js';
+import { INVALIDOS, DOCKER, dominioDe, instalarPlugin } from '../clientes/apps.js';
+import { avisoDoDocker, estadoDoPlugin, pontoDoPlugin } from './_apps-plugin.js';
 import { pilulaDominio } from '../dados/dominios.js';
 import { estadoGeral, ESTADOS, pontoDaLista, principal } from './_apps-projeto.js';
 import { ponte } from '../ponte.js';
@@ -307,21 +308,25 @@ function indice(el, app) {
     const item = (a, k) => {
       const href = `#/apps/${esc(a.id)}`, novo = a.novo ? '<span class="rotulo marca">novo</span>' : '', tr = k === 0 ? ' data-tour="apps.cartao"' : '';
       // um app de projeto (docs/apps-projeto.md) mostra o ponto de estado dos processos, e na lista, o estado e a porta
-      const pj = a.projeto ? pontoDaLista(a.projeto) : '', pjp = a.projeto ? principal(a.projeto) : null;
-      const vivo = a.projeto ? `${ESTADOS[estadoGeral(a.projeto)].nome}${pjp?.porta ? ` · porta ${pjp.porta}` : ''}`
+      // um app plugin (docs/reestruturacao/spec.md §3) mostra o estado do container
+      const pj = a.plugin ? pontoDoPlugin(a) : a.projeto ? pontoDaLista(a.projeto) : '', pjp = a.projeto ? principal(a.projeto) : null;
+      const vivo = a.plugin ? `${ESTADOS[estadoDoPlugin(a)].nome} · container` : a.projeto ? `${ESTADOS[estadoGeral(a.projeto)].nome}${pjp?.porta ? ` · porta ${pjp.porta}` : ''}`
         : a.notas !== null && a.notas !== undefined ? `${a.notas} ${a.notas === 1 ? 'nota' : 'notas'} em ${a.pasta || a.id + '/'}` : '';
       if (vista === 'icones') return `<div class="apps-item"${tr}><a class="apps-abrir" href="${href}" title="${esc(a.desc)}"><span class="apps-ic g">${svg(a.ic)}${pj}</span><b>${esc(a.nome)}</b></a>${pino(a, k)}</div>`;
       if (vista === 'lista') return `<div class="apps-item"${tr}><a class="apps-abrir" href="${href}"><span class="apps-ic">${svg(a.ic)}</span><span class="apps-n"><b>${esc(a.nome)}</b>${pj}${novo}</span>
           <span class="apps-d suave">${esc(a.desc)}</span><span class="apps-v">${esc(vivo)}</span><span class="apps-s p fraco">${a.projeto ? '' : (a.skills || []).map((x) => `<code>${esc(x)}</code>`).join(' ')}</span>${pilula(a, esc)}</a>${pino(a, k)}</div>`;
-      return `<div class="apps-item"${tr}><a class="apps-abrir" href="${href}"><span class="apps-topo"><span class="apps-ic">${svg(a.ic)}</span><b>${esc(a.nome)}</b>${pj}${novo}</span>
-          <span class="apps-cat">${pilula(a, esc)}</span><span class="apps-desc suave">${esc(a.desc)}</span></a>${pino(a, k)}</div>`;
+      return `<div class="apps-item"${tr}${a.plugin ? ` data-plugin-app="${esc(a.id)}"` : ''}><a class="apps-abrir" href="${href}"><span class="apps-topo"><span class="apps-ic">${svg(a.ic)}</span><b>${esc(a.nome)}</b>${pj}${novo}</span>
+          <span class="apps-cat">${a.plugin ? `<span class="rotulo">${esc(ESTADOS[estadoDoPlugin(a)].nome)}</span>` : pilula(a, esc)}</span><span class="apps-desc suave">${esc(a.desc)}</span></a>${pino(a, k)}</div>`;
     };
     const novoItem = vista === 'icones' ? `<button class="apps-item apps-novo" data-tour="apps.novo-cartao" data-novo title="Novo app"><span class="apps-ic g">${svg('plus')}</span><b>Novo app</b></button>`
       : `<button class="apps-item apps-novo" data-tour="apps.novo-cartao" data-novo>${svg('plus')}<b>Novo app</b>${vista === 'lista' ? '<span class="p suave">O Claude faz uma entrevista rápida e cria a pasta, a tela e a skill.</span>' : ''}</button>`;
     const g = el.querySelector('#ap-grade'); g.className = 'apps-lista v-' + vista; g.innerHTML = APPS.map(item).join('') + novoItem;
     el.querySelector('#ap-conta').textContent = APPS.length;
+    // o Docker parado (só aparece com algum app plugin) e o botão do app de exemplo (onda 1.1)
+    el.querySelector('#ap-docker').innerHTML = DOCKER.situacao && !DOCKER.situacao.ok ? avisoDoDocker(svg, esc) : '';
+    const ex = el.querySelector('#ap-exemplo'); if (ex) ex.hidden = !ponte.ligada || APPS.some((a) => a.id === 'exemplo');
     el.querySelector('#ap-invalidos').innerHTML = INVALIDOS.length ? `<div class="aviso atencao" style="margin-top:12px">${svg('info', 'st atencao')}<div><b>${INVALIDOS.length === 1 ? 'Um manifesto não abriu' : `${INVALIDOS.length} manifestos não abriram`}</b>
-      ${INVALIDOS.map((x) => `<div class="p suave"><code>.lifeos/apps/${esc(x.slug)}/app.yaml</code>: ${esc(x.motivos.slice(0, 3).join('; '))}</div>`).join('')}</div></div>` : '';
+      ${INVALIDOS.map((x) => `<div class="p suave"><code>${x.tipo === 'plugin' ? `~/lifeos-apps/${esc(x.slug)}/lifeos-app.json` : `.lifeos/apps/${esc(x.slug)}/app.yaml`}</code>: ${esc(x.motivos.slice(0, 3).join('; '))}</div>`).join('')}</div></div>` : '';
     el.querySelectorAll('#ap-vista button').forEach((b) => { const on = b.dataset.v === vista; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); });
   };
   el.innerHTML = `
@@ -334,7 +339,9 @@ function indice(el, app) {
     <div class="pilha g">
       <section data-tour="apps.instalados">
         <div class="sec-tit">Seus apps <span class="contador" id="ap-conta"></span></div>
+        <div id="ap-docker" style="margin-bottom:12px"></div>
         <div id="ap-grade"></div><div id="ap-invalidos"></div>
+        <div style="margin-top:12px"><button class="btn" id="ap-exemplo" data-tour="apps.exemplo" hidden title="Instala um app mínimo no padrão novo: uma página e uma API, num container do Docker">${svg('plus')}Instalar o app de exemplo</button></div>
       </section>
     </div>`;
   desenhar();
@@ -342,6 +349,13 @@ function indice(el, app) {
     const alvo = (sel) => e.target.closest(sel);
     if (alvo('#ap-novo, [data-novo]')) return novoApp(app);
     if (alvo('#ap-ajuda')) return ajudaApps(app);
+    const ex = alvo('#ap-exemplo');
+    if (ex) {
+      ex.disabled = true;
+      instalarPlugin('exemplo').then(() => app.toast('Instalando o app de exemplo: ele fica <b>Ligado</b> em alguns segundos.'),
+        (err) => { ex.disabled = false; app.toast(`O app de exemplo não foi instalado: ${esc(err.message)}`, 8000, { erro: true }); });
+      return;
+    }
     const v = alvo('#ap-vista button'); if (v) { vista = v.dataset.v; try { localStorage.setItem('lifeos-apps-vista', vista); } catch { /* vale só nesta visita */ } return desenhar(); }
     const f = alvo('[data-fixar]');
     if (f) {
@@ -369,6 +383,7 @@ export const paginas = [
         { sel: '[data-tour="apps.anatomia"]', titulo: 'Do que um app é feito', tipo: ['A'], voce: 'Clica no "?" para abrir a ajuda: as três peças (uma pasta de notas, uma tela, uma ou mais skills), a escada **Nota → Artefato → App** e quando vale criar um app (as notas se repetem no mesmo formato e você olha para elas com frequência). Fecha em "Entendi", no ×, com Esc ou clicando fora.', claude: 'Só mexe na pasta de notas. A tela lê o que ele escreveu.', como: 'cada app é um manifesto `.lifeos/apps/<app>/app.yaml`: a tela é uma lista de blocos de uma biblioteca fixa, nunca código' },
         { sel: '[data-tour="apps.novo"]', titulo: 'Novo app: a entrevista', tipo: ['B'], voce: 'Clica para abrir a entrevista: você diz que parte da sua vida o app vai cuidar e o Claude pergunta o resto, uma coisa por vez (o que cada nota guarda, de onde vêm os dados, a tela, o que ele faz sozinho, com que frequência, o que pede o seu ok e o nome). No fim você confere o resumo do que será criado e clica em **Criar o app**. De qualquer tela, dá para pedir no chat ("quero um app para…").', claude: 'Faz as perguntas de verdade, com sugestões para o assunto, e depois do "Criar o app" cria a pasta com o CLAUDE.md dela, a skill, as rotinas (pausadas) e o manifesto. O resultado chega em Entregas como "App novo pronto", com o que ficou combinado; o app entra nesta lista e ganha um widget no Início.', como: 'a execução `/criar-app`: cada pergunta é o evento `pergunta` dela, e a resposta vai por `POST /api/execucoes/<id>/responder`; o manifesto entra por `mcp__lifeos__app_registrar`', experimente: 'Clique em "Novo app", escolha a ideia "Leituras" e vá respondendo com "Você decide".' },
         { sel: '[data-tour="apps.instalados"]', titulo: 'Seus apps', tipo: ['A', 'C'], voce: 'Vê todos os seus apps e, no fim, o cartão tracejado "Novo app". O número ao lado do título conta os apps. Um app recém-criado entra aqui sozinho, com a etiqueta "novo", e continua aqui depois de recarregar. Um manifesto com problema aparece embaixo, com o motivo.', claude: 'Mantém os dados de cada app em dia: as skills rodam a pedido ou por rotina e escrevem nas notas que a tela lê. Quando termina de criar um app, ele aparece aqui sem recarregar a página.', como: '`GET /api/apps` lê os manifestos de `.lifeos/apps/*/app.yaml`' },
+        { sel: '[data-tour="apps.exemplo"]', titulo: 'Instalar o app de exemplo', tipo: ['A'], voce: 'Clica para instalar um app mínimo no padrão novo (uma página e uma API) que roda num container do Docker do seu computador. Ele entra na lista como "Exemplo", fica "Ligado" em alguns segundos e a tela dele abre aqui.', claude: 'Nada: quem copia o app e sobe o container é o LifeOS.', como: '`POST /api/apps/exemplo/instalar` copia `modelos/app-exemplo/` para `~/lifeos-apps/exemplo/` e sobe o projeto Compose `lifeos-exemplo`; o Docker precisa estar ligado' },
         { sel: '[data-tour="apps.cartao"]', titulo: 'O cartão de um app', tipo: ['A'], voce: 'Clica em qualquer ponto do cartão para abrir o app. No formato Cartões ele mostra o ícone, o título, a categoria (a pílula) e a descrição. No formato Lista entram também quantas notas a pasta tem e as skills; no formato de ícones ficam só o ícone e o nome.', claude: 'Nada no cartão: ele só leva à tela do app.', experimente: 'Abra o Finanças e volte pela aba Apps.' },
         { sel: '[data-tour="apps.fixar"]', titulo: 'Fixar no menu principal', tipo: ['A'], voce: 'Passa o mouse no cartão e clica no alfinete do canto: o app vira uma aba do menu principal, logo antes da aba Apps. Fixado, o alfinete fica laranja e sempre à vista; clicando de novo, o app sai do menu (e continua aqui). Em telas de toque o alfinete aparece sempre.', claude: 'Nada: é um atalho seu.', como: '`PATCH /api/apps/<app>` grava a lista em `.lifeos/preferencias.json`, na chave `apps_fixados`, na ordem em que você fixou: vale em qualquer navegador', experimente: 'Fixe o Treino e veja a aba nova no menu.' },
         { sel: '#abas [data-fixado]', titulo: 'O app fixado no menu', tipo: ['A'], voce: 'Clica na aba para abrir o app direto, de qualquer tela. Dentro dele, é a aba do app que fica acesa, e não a aba Apps. Para tirar, volte a Apps e clique no alfinete.', claude: 'Nada: é navegação.' },

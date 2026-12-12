@@ -4,14 +4,14 @@ A especificação é `../spec.md`. Cada sessão de construção lê só a sua on
 
 ## Onde estamos
 Fase ativa: 1
-Onda ativa: 1.1
-Última onda concluída: nenhuma
+Onda ativa: 1.2
+Última onda concluída: 1.1
 Atualizado em: 12/12/2026
 
 ## Fases
 | Fase | Nome | O que a pessoa consegue fazer ao final | Status | Ondas |
 |---|---|---|---|---|
-| 1 | Esqueleto | Abrir em Apps um app de exemplo no padrão novo, rodando num container que o LifeOS subiu, guardando dados num banco só dele | pendente | 1.1, 1.2, 1.3 |
+| 1 | Esqueleto | Abrir em Apps um app de exemplo no padrão novo, rodando num container que o LifeOS subiu, guardando dados num banco só dele | em andamento | 1.1, 1.2, 1.3 |
 | 2 | Guia de estilo e kit | Ver o guia de estilo dentro do LifeOS e o app de exemplo com a mesma cara do LifeOS, no claro e no escuro | pendente | 2.1, 2.2, 2.3, 2.4 |
 | 3 | Guarda-chuva e internet | Ter um app com vários serviços (banco, worker) e mandar pedidos da internet para a rota pública dele, com segredos preenchidos pela tela | pendente | 3.1, 3.2, 3.3, 3.4 |
 | 4 | Criar app pelo chat | Pedir um app no chat e passar por entrevista, plano, construção onda a onda e subida, e importar ou exportar um app | pendente | 4.1, 4.2, 4.3, 4.4 |

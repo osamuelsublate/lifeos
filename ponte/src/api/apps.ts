@@ -1,5 +1,6 @@
 import type { FastifyError } from "fastify";
 import { z } from "zod";
+import { criarServicoAppsPlugin } from "../apps/apps-plugin.ts";
 import { criarServicoProjetos } from "../apps/projetos.ts";
 import { criarServicoApps } from "../apps/servico.ts";
 import { fatia } from "../dominio/rotas.ts";
@@ -25,6 +26,15 @@ import { lerMultipart } from "./anexos.ts";
  * - `GET /api/apps/:slug/projeto/logs?processo=<nome>&linhas=200` → `{ linhas: [{ t, processo, fluxo, texto }] }`
  * - `POST /api/apps/:slug/projeto/tunel` `{ ligar }` → o `projeto`
  * - o SSE `app-projeto` `{ slug, projeto }` a cada mudança de estado
+ *
+ * Apps plugin (docs/reestruturacao/spec.md §3, §10; `apps/apps-plugin.ts`): `GET /api/apps` traz também os apps de
+ * `<LIFEOS_APPS_PASTA>/*\/lifeos-app.json` com `tipo: "plugin"` e o estado vindo do Docker, e `docker` (a situação do
+ * Docker, quando há algum app plugin; `null` sem nenhum). `GET /api/apps/:slug` devolve o app plugin quando não há
+ * manifesto com esse slug. E:
+ * - `POST /api/apps/:slug/instalar` → copia o modelo (nesta onda, só `exemplo`) para a pasta de apps e sobe
+ * - `POST /api/apps/:slug/ligar` · `/desligar` → o app plugin, com o estado
+ * - `GET /api/apps/:slug/logs?linhas=200` → `{ linhas: [texto] }`
+ * - mudança de estado: o SSE `muda` `{ recurso: "apps", id: slug, op: "mudou" }`
  */
 
 const Slug = z.object({ slug: z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, "slug: só minúsculas, números e hífens") });
@@ -47,6 +57,7 @@ const NomeDoProcesso = z.string().regex(/^[a-z][a-z0-9-]{0,19}$/, "processo: o n
 const DoProcesso = z.object({ processo: NomeDoProcesso.optional() }).strict();
 const Logs = z.object({ processo: NomeDoProcesso.optional(), linhas: z.coerce.number().int().min(1).max(2000).default(200) });
 const DoTunel = z.object({ ligar: z.boolean() }).strict();
+const LogsDoPlugin = z.object({ linhas: z.coerce.number().int().min(1).max(2000).default(200) });
 
 export const MAX_EXTRATO = 5 * 1024 * 1024;
 
@@ -62,6 +73,9 @@ const rotas: ModuloDeRotas = async (app, ctx) => {
   ctx.servicos.set("apps", apps);
   const projetos = criarServicoProjetos(ctx);
   ctx.servicos.set("projetos", projetos);
+  const plugins = criarServicoAppsPlugin(ctx);
+  ctx.servicos.set("apps-plugin", plugins);
+  ctx.aoFechar.push(() => plugins.fechar());
   // a ponte de verdade (a que escuta) liga os apps com `ligar_sozinho`; os testes por `inject` não ligam nada
   app.addHook("onListen", async () => {
     projetos.subir().catch((e) => app.log.error(e, "apps de projeto: ligar na subida"));
@@ -76,14 +90,34 @@ const rotas: ModuloDeRotas = async (app, ctx) => {
 
   /** A lista, com o estado de cada app de projeto no lugar do bloco `projeto` do manifesto. */
   const listar = async () => {
-    const r = await apps.listar();
-    return { ...r, apps: await Promise.all(r.apps.map(async (a) => ({ ...a, projeto: a.projeto ? await projetos.estado(a.slug, a.projeto) : null }))) };
+    const [r, pl] = await Promise.all([apps.listar(), plugins.listar()]);
+    const deNotas: Array<Record<string, unknown>> = await Promise.all(r.apps.map(async (a) => ({ ...a, projeto: a.projeto ? await projetos.estado(a.slug, a.projeto) : null })));
+    // um app plugin com o slug de um app que já existe não entra (o que existe continua valendo, também no portão)
+    const ocupados = new Set(r.apps.map((a) => a.slug));
+    const repetidos = pl.apps.filter((a) => ocupados.has(a.slug)).map((a) => ({ slug: a.slug, tipo: "plugin", motivos: ["já existe um app com esse slug: mude o slug (e a pasta) do app plugin"] }));
+    return {
+      ...r,
+      apps: [...deNotas, ...pl.apps.filter((a) => !ocupados.has(a.slug))],
+      invalidos: [...r.invalidos, ...pl.invalidos.map((x) => ({ ...x, tipo: "plugin" })), ...repetidos],
+      docker: pl.docker,
+    };
   };
-  fatia(app, ctx, "apps", listar, { apps: [], invalidos: [] });
+  fatia(app, ctx, "apps", listar, { apps: [], invalidos: [], docker: null });
 
   app.get("/api/apps", listar);
   app.get("/api/apps/:slug", async (req) => {
-    const r = await apps.obter(ler(Slug, req.params).slug);
+    const { slug } = ler(Slug, req.params);
+    let r: Awaited<ReturnType<typeof apps.obter>>;
+    try {
+      r = await apps.obter(slug);
+    } catch (e) {
+      // sem manifesto com esse slug: talvez seja um app plugin
+      if (e instanceof ErroDaPonte && e.status === 404) {
+        const p = await plugins.obter(slug);
+        if (p) return p;
+      }
+      throw e;
+    }
     // `?conferir=1`: o ngrok é detectado de novo agora (a pessoa acabou de instalar ou autenticar)
     const conferir = (req.query as Record<string, unknown> | undefined)?.conferir === "1";
     return { ...r, projeto: r.manifesto.projeto ? await projetos.estado(r.manifesto.slug, r.manifesto.projeto, { conferir }) : null };
@@ -101,6 +135,11 @@ const rotas: ModuloDeRotas = async (app, ctx) => {
     return projetos.logs(slug, q.processo, q.linhas);
   });
   app.post("/api/apps/:slug/projeto/tunel", async (req) => projetos.tunel(ler(Slug, req.params).slug, ler(DoTunel, req.body).ligar));
+  // apps plugin: instalar (só o exemplo, nesta onda), ligar, desligar e os logs
+  app.post("/api/apps/:slug/instalar", async (req) => plugins.instalar(ler(Slug, req.params).slug));
+  app.post("/api/apps/:slug/ligar", async (req) => plugins.ligar(ler(Slug, req.params).slug));
+  app.post("/api/apps/:slug/desligar", async (req) => plugins.desligar(ler(Slug, req.params).slug));
+  app.get("/api/apps/:slug/logs", async (req) => plugins.logs(ler(Slug, req.params).slug, ler(LogsDoPlugin, req.query).linhas));
   app.patch("/api/apps/:slug", async (req) => apps.fixar(ler(Slug, req.params).slug, ler(Fixar, req.body)));
   // excluir o app inteiro (manifesto, pasta, skill dona, rotinas): tudo para a lixeira, restaurável
   app.delete("/api/apps/:slug", async (req) => apps.excluir(ler(Slug, req.params).slug));

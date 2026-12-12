@@ -16,6 +16,8 @@ import { INSTALADOS, EXEMPLO } from '../dados/apps.js';
 const TELAS = new Map(); // slug → { estado: 'carregando' | 'pronto' | 'erro', dado, erro, promessa }
 const PROJETOS = new Map(); // slug → o `projeto` mais novo (processos, túnel, ngrok)
 export const INVALIDOS = [];
+/** A situação do Docker (os apps plugin): `{ ok, mensagem, como }`, ou `null` sem nenhum app plugin. */
+export const DOCKER = { situacao: null };
 /** Os slugs criados nesta visita (a etiqueta "novo"). */
 const NOVOS = new Set();
 
@@ -25,7 +27,7 @@ function porLista(manifestos) {
   for (const m of manifestos) if (m?.slug && m.projeto && typeof m.projeto === 'object') PROJETOS.set(m.slug, m.projeto);
   APPS.splice(0, APPS.length, ...manifestos.map((m) => ({ ...appDoManifesto(m), novo: NOVOS.has(m.slug), projeto: PROJETOS.get(m.slug) || null })));
   for (const k of Object.keys(INSTALADOS)) if (!APPS.some((a) => a.id === k)) delete INSTALADOS[k];
-  for (const m of manifestos) INSTALADOS[m.slug] = { ...(INSTALADOS[m.slug] || {}), pasta: m.pasta, skills: m.skills?.length ? m.skills : [m.skill], dominio: dominioDe(m.categoria), notas: m.notas ?? 0, entrevista: m.combinado || null };
+  for (const m of manifestos) if (m?.tipo !== 'plugin') INSTALADOS[m.slug] = { ...(INSTALADOS[m.slug] || {}), pasta: m.pasta, skills: m.skills?.length ? m.skills : [m.skill], dominio: dominioDe(m.categoria), notas: m.notas ?? 0, entrevista: m.combinado || null };
   return APPS.filter((a) => !antes.has(a.id));
 }
 const sem = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
@@ -38,6 +40,7 @@ if (ponte.ligada) {
       const f = fatia && typeof fatia === 'object' ? fatia : { apps: [] };
       porLista(Array.isArray(f.apps) ? f.apps : []);
       INVALIDOS.splice(0, INVALIDOS.length, ...(Array.isArray(f.invalidos) ? f.invalidos : []));
+      DOCKER.situacao = f.docker && typeof f.docker === 'object' ? f.docker : null;
       TELAS.clear();
     },
     aplicar({ op, id, dado }) {
@@ -65,6 +68,7 @@ async function recarregarLista() {
   recarregando ||= ponte.get('/api/apps').then((r) => {
     const novos = porLista(r?.apps || []);
     INVALIDOS.splice(0, INVALIDOS.length, ...(r?.invalidos || []));
+    DOCKER.situacao = r?.docker && typeof r.docker === 'object' ? r.docker : null;
     loja.avisar('muda', { recurso: 'apps', op: 'recarregar' });
     // um app novo entra no Início com o widget (a casca do Início desenha quando abrir)
     if (novos.length) import('../paginas/_widgets.js').then((w) => w.completar?.()).catch(() => {});
@@ -169,3 +173,37 @@ export async function conferirProjeto(slug) {
   if (d?.projeto) aplicarProjeto(slug, d.projeto);
   return d?.projeto || null;
 }
+
+// ------------------------------------------------------------------ apps plugin (docs/reestruturacao/spec.md §3)
+/** Um estado novo de um app plugin (a resposta de um botão): troca na lista e avisa quem desenha. */
+function aplicarPlugin(r) {
+  if (!r || r.tipo !== 'plugin' || !r.slug) return;
+  const novo = appDoManifesto(r), k = APPS.findIndex((x) => x.id === r.slug);
+  if (k >= 0) APPS[k] = { ...APPS[k], ...novo }; else APPS.push(novo);
+  loja.avisar('muda', { recurso: 'apps', id: r.slug, op: 'plugin' });
+}
+
+/** Instala um app plugin pelo modelo (nesta onda, só o `exemplo`): a ponte copia e sobe; o estado chega pelo SSE. */
+export async function instalarPlugin(slug) {
+  const r = await ponte.post(`/api/apps/${encodeURIComponent(slug)}/instalar`, {});
+  aplicarPlugin(r);
+  recarregarLista();
+  return r;
+}
+
+/** Ligar ou desligar um app plugin. Devolve o app com o estado novo, já aplicado. */
+export async function acaoNoPlugin(slug, acao) {
+  if (!['ligar', 'desligar'].includes(acao)) throw new Error('Ação desconhecida.');
+  const r = await ponte.post(`/api/apps/${encodeURIComponent(slug)}/${acao}`, {});
+  aplicarPlugin(r);
+  return r;
+}
+
+/** As últimas linhas do log do app plugin (texto do `docker compose logs`). */
+export async function logsDoPlugin(slug, linhas = 200) {
+  const r = await ponte.get(`/api/apps/${encodeURIComponent(slug)}/logs?linhas=${linhas}`);
+  return Array.isArray(r?.linhas) ? r.linhas : [];
+}
+
+/** Pede a lista de novo à ponte (recarregar o estado do Docker). */
+export const recarregarApps = () => recarregarLista();

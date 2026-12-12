@@ -7,7 +7,7 @@ import type { Contexto } from "../nucleo/contexto.ts";
 import { lerArtefato, lerVersao, PASTA, SLUG } from "./galeria.ts";
 import { previaDoToken } from "./previas.ts";
 import { cspDasVistas, htmlDaTelaDoApp, rotaDeApp } from "../apps/vista-origem.ts";
-import { ehDoPortao, tratarNoPortao, upgradeNoPortao, type FonteDoPortao, type OpcoesDoPortao } from "../apps/portao.ts";
+import { ehDoPortao, juntarFontes, tratarNoPortao, upgradeNoPortao, type FonteDoPortao, type OpcoesDoPortao } from "../apps/portao.ts";
 
 /**
  * A origem isolada dos artefatos (prompt §8.7 e §13): um segundo servidor HTTP da ponte, em
@@ -200,7 +200,12 @@ function responder(res: ServerResponse, status: number, html: string, csp: strin
 
 const opcoesDoPortao = (ctx: Contexto): OpcoesDoPortao => ({
   hostLocal: `${HOST}:${ctx.config.portaArtefatos}`,
-  fonte: () => (ctx.servicos.get("projetos") as { portao?: FonteDoPortao } | undefined)?.portao,
+  // os apps de projeto primeiro (o que já existe vale), depois os apps plugin (a porta publicada do container)
+  fonte: () =>
+    juntarFontes(
+      (ctx.servicos.get("projetos") as { portao?: FonteDoPortao } | undefined)?.portao,
+      (ctx.servicos.get("apps-plugin") as { portao?: FonteDoPortao } | undefined)?.portao,
+    ),
 });
 
 /** O tratador da origem isolada (exportado para os testes, que chamam sem abrir porta). */

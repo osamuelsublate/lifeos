@@ -76,6 +76,9 @@ porta; cada app subir numa porta diferente não é escalável"). `ponte/src/apps
   do LifeOS volta a ter em `frame-src` só a origem 7731.
 - Os apps dividem a mesma origem entre si (e com os artefatos, que rodam em origem opaca e não alcançam nada): um app
   vê o `localStorage` e os cookies do outro. Todos são código que a pessoa pediu ao Claude, que já lê o disco inteiro.
+- **Apps plugin** (docs/reestruturacao/spec.md §3.3, onda 1.1): o mesmo portão leva `/apps/<slug>/` à porta que o
+  container do app publicou em `127.0.0.1` (faixa `LIFEOS_APPS_PORTAS_INTERNAS`, padrão 7800–7899), pela fonte
+  `ponte/src/apps/apps-plugin.ts` (`tipo: "container"` em `RotaDoPortao`). Os apps de projeto são consultados primeiro.
 - **Pedido local** = `Host` exato `127.0.0.1:7731` e sem `X-Forwarded-For`. Fora do portão (os artefatos, as vistas),
   só o pedido local passa (421 no resto).
 

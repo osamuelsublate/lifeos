@@ -1,0 +1,32 @@
+# O app de exemplo no Docker (docs/reestruturacao/spec.md §4.1). Quem sobe é o LifeOS, com o projeto
+# lifeos-<slug> e estas variáveis:
+#   LIFEOS_PORTA  a porta em 127.0.0.1 que o portão usa (escolhida pelo LifeOS, nunca mostrada)
+#   LIFEOS_REDE   a rede só deste app (lifeos-<slug>-rede)
+#   LIFEOS_BASE   o prefixo do app no portão (/apps/<slug>/)
+# O serviço que o portão chama se chama "app".
+services:
+  app:
+    build:
+      context: ..
+      dockerfile: infra/Dockerfile
+    restart: unless-stopped
+    environment:
+      PORT: "8080"
+      LIFEOS_BASE: ${LIFEOS_BASE:-/apps/exemplo/}
+    ports:
+      - "127.0.0.1:${LIFEOS_PORTA:?o LifeOS escolhe a porta}:8080"
+    networks: [rede]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080'+(process.env.LIFEOS_BASE||'/')+'api/oi').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 30s
+      start_interval: 1s
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 256m
+    cpus: 0.5
+
+networks:
+  rede:
+    name: ${LIFEOS_REDE:?o LifeOS dá o nome da rede}

@@ -5,10 +5,11 @@ import { HOST } from "../nucleo/config.ts";
 import type { EstadoDoProcesso } from "./processos.ts";
 
 /**
- * O portão dos apps de projeto (docs/apps-projeto.md, "O portão"): um proxy reverso só, na origem dos artefatos
+ * O portão dos apps (docs/apps-projeto.md, "O portão"; os apps plugin, docs/reestruturacao/spec.md §3.3): um proxy reverso só, na origem dos artefatos
  * (`127.0.0.1:<portaArtefatos>`, 7731), em `/apps/<slug>/…`. Nenhum app fica na origem do LifeOS (7730): lá o
  * `index.html` tem o token e a API inteira responde.
  *
+ * - Um app plugin vai inteiro para a porta que o container dele publicou em `127.0.0.1` (`tipo: "container"`).
  * - `/apps/<slug>/<nome>/…` → o processo `<nome>` (quando o app tem um processo com esse nome);
  *   `/apps/<slug>/…` (o resto) → o processo principal. `/apps/<slug>/<principal>/x` vira `/apps/<slug>/x`.
  * - O prefixo é **repassado**: o processo recebe o caminho inteiro (`/apps/<slug>/x`) e monta as rotas e os assets
@@ -42,6 +43,18 @@ export type RotaDoPortao =
       /** Este processo pode ser alcançado pela internet agora (declarou `tunel` e o túnel do app está ligado). */
       naInternet: boolean;
       erro: string | null;
+    }
+  | {
+      /** Um app plugin (docs/reestruturacao/spec.md §3.3): a porta que o container publicou em `127.0.0.1`. */
+      tipo: "container";
+      nome: string;
+      app: string;
+      porta: number | null;
+      estado: EstadoDoProcesso;
+      /** O prefixo do app (`/apps/<slug>/`). */
+      base: string;
+      naInternet: boolean;
+      erro: string | null;
     };
 
 export interface FonteDoPortao {
@@ -49,6 +62,26 @@ export interface FonteDoPortao {
   rota(slug: string, segmento: string | null): Promise<RotaDoPortao>;
   /** O `Host` público do túnel ligado (`abc.ngrok-free.app`), ou `null`. */
   hostDoTunel(): string | null;
+}
+
+/**
+ * Junta várias fontes (os apps plugin e os apps de projeto): a primeira que conhece o slug decide; o `Host` do túnel é
+ * o da primeira que tem um.
+ */
+export function juntarFontes(...fontes: Array<FonteDoPortao | undefined>): FonteDoPortao | undefined {
+  const ativas = fontes.filter((f): f is FonteDoPortao => !!f);
+  if (!ativas.length) return undefined;
+  if (ativas.length === 1) return ativas[0];
+  return {
+    async rota(slug, segmento) {
+      for (const f of ativas) {
+        const r = await f.rota(slug, segmento);
+        if (r.tipo !== "nenhum") return r;
+      }
+      return { tipo: "nenhum" };
+    },
+    hostDoTunel: () => ativas.map((f) => f.hostDoTunel()).find((h) => !!h) ?? null,
+  };
 }
 
 export interface OpcoesDoPortao {
@@ -107,8 +140,10 @@ async function decidir(req: IncomingMessage, o: OpcoesDoPortao): Promise<Decisao
   if (!local && !internet) return { ok: false, status: 421, titulo: "Endereço errado", msg: `Use http://${o.hostLocal}${PREFIXO_DOS_APPS}.` };
   const p = partesDoCaminho(req.url ?? "/");
   if (!fonte || !p.slug || !SLUG.test(p.slug)) return { ok: false, status: 404, titulo: "Nada aqui", msg: NADA };
-  const r = await fonte.rota(p.slug, p.segmento);
-  if (r.tipo === "nenhum" || (internet && !r.naInternet)) return { ok: false, status: 404, titulo: "Nada aqui", msg: NADA };
+  const achada = await fonte.rota(p.slug, p.segmento);
+  if (achada.tipo === "nenhum" || (internet && !achada.naInternet)) return { ok: false, status: 404, titulo: "Nada aqui", msg: NADA };
+  // um container é um destino só (o serviço `app`): é como o processo principal, sem rota pelo nome
+  const r = achada.tipo === "container" ? { ...achada, principal: true, peloNome: false } : achada;
   // sem a barra do fim, os caminhos relativos do app quebram: `/apps/x` → `/apps/x/`, `/apps/x/api` → `/apps/x/api/`
   if (!p.barra || (r.peloNome && !p.resto.startsWith("/"))) {
     const alvo = `${PREFIXO_DOS_APPS}${p.slug}/${r.peloNome ? `${p.segmento}/` : ""}${p.consulta}`;
@@ -161,7 +196,7 @@ export async function tratarNoPortao(req: IncomingMessage, res: ServerResponse, 
     volta.on("error", () => res.destroy());
   });
   ida.on("error", () => {
-    if (!res.headersSent) pagina(res, 502, "O app não respondeu", "O processo está ligado mas não atendeu o pedido. Veja os logs em Apps.");
+    if (!res.headersSent) pagina(res, 502, "O app não respondeu", "O app está ligado mas não atendeu o pedido. Veja os logs em Apps.");
     else res.destroy();
   });
   // a pessoa fechou a aba (ou cancelou o upload): o pedido ao app cai junto

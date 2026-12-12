@@ -1,0 +1,150 @@
+import { z } from "zod";
+
+/**
+ * O contrato de um app plugin, `lifeos-app.json` (docs/reestruturacao/spec.md §3.1, §3.2), versão 1. O mesmo
+ * validador vale para instalar, importar e o Claude conferir.
+ *
+ * Nada de caminho absoluto, porta ou comando de máquina no contrato: a porta é do LifeOS (escolhida e nunca mostrada),
+ * os comandos ficam no `infra/` (Dockerfile e compose.yaml) e todo caminho é relativo à pasta do app.
+ */
+
+export const NOME_DO_CONTRATO = "lifeos-app.json";
+export const SLUG_DO_APP = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
+/** Chaves que nunca entram no contrato, em qualquer nível, com o porquê. */
+const CHAVES_PROIBIDAS: Record<string, string> = {
+  porta: "a porta é escolhida pelo LifeOS (o app recebe na variável PORT do compose)",
+  portas: "a porta é escolhida pelo LifeOS (o app recebe na variável PORT do compose)",
+  port: "a porta é escolhida pelo LifeOS (o app recebe na variável PORT do compose)",
+  ports: "a porta é escolhida pelo LifeOS (o app recebe na variável PORT do compose)",
+  comando: "comando de máquina não entra no contrato (fica no infra/: Dockerfile e compose.yaml)",
+  comandos: "comando de máquina não entra no contrato (fica no infra/: Dockerfile e compose.yaml)",
+  command: "comando de máquina não entra no contrato (fica no infra/: Dockerfile e compose.yaml)",
+  cmd: "comando de máquina não entra no contrato (fica no infra/: Dockerfile e compose.yaml)",
+  script: "comando de máquina não entra no contrato (fica no infra/: Dockerfile e compose.yaml)",
+  scripts: "comando de máquina não entra no contrato (fica no infra/: Dockerfile e compose.yaml)",
+};
+
+/** Um caminho absoluto (Unix, Windows, `~`) ou com `..`: recusado em qualquer valor de texto do contrato. */
+const ehAbsoluto = (s: string) => s.startsWith("/") || s.startsWith("~") || s.startsWith("\\") || /^[A-Za-z]:[\\/]/.test(s);
+const sobe = (s: string) => s.split(/[\\/]/).includes("..");
+
+/** Um caminho dentro da pasta do app (`servidor/index.mjs`, `tela`). */
+const Caminho = z
+  .string()
+  .min(1, "não pode ser vazio")
+  .max(200, "longo demais")
+  .refine((s) => !ehAbsoluto(s), "use um caminho relativo à pasta do app, nunca absoluto")
+  .refine((s) => !sobe(s), "o caminho não pode sair da pasta do app (..)");
+
+/** Uma rota relativa ao prefixo do app (`api/webhook`, `widget`): sem a barra do começo. */
+const Rota = z
+  .string()
+  .min(1, "não pode ser vazia")
+  .max(200, "longa demais")
+  .refine((s) => !s.startsWith("/") && !ehAbsoluto(s), "a rota é relativa ao endereço do app (sem a barra do começo, ex.: api/webhook)")
+  .refine((s) => !sobe(s), "a rota não pode sair do endereço do app (..)")
+  .refine((s) => !/^[a-z]+:/i.test(s), "a rota é um caminho, não um endereço completo");
+
+const Nome = z.string().regex(/^[a-z][a-z0-9-]{0,29}$/, "use minúsculas, números e hífens, começando por letra");
+
+export const Contrato = z
+  .object({
+    contrato: z.literal(1, { error: "contrato: a versão aceita é 1" }),
+    slug: z.string().regex(SLUG_DO_APP, "só minúsculas, números e hífens (ex.: meu-app)").max(40, "no máximo 40 letras"),
+    nome: z.string().trim().min(1, "o app precisa de um nome").max(60, "no máximo 60 letras"),
+    descricao: z.string().max(300, "no máximo 300 letras").default(""),
+    icone: z.string().regex(/^[a-z0-9-]{1,30}$/, "o nome de um ícone do LifeOS (ex.: apps, film)").default("apps"),
+    versao: z.string().regex(/^\d+\.\d+\.\d+$/, "no formato 1.0.0").default("0.1.0"),
+    tela: z
+      .object({
+        /** `servidor`: o servidor do app serve a tela; `estatico`: arquivos prontos em `pasta`; `build`: o comando padrão do template gera `pasta`. */
+        modo: z.enum(["servidor", "estatico", "build"], { error: "tela.modo: servidor, estatico ou build" }),
+        pasta: Caminho.optional(),
+      })
+      .strict()
+      .default({ modo: "servidor" }),
+    servidor: z
+      .object({
+        runtime: z.enum(["node", "python", "nenhum"], { error: "servidor.runtime: node, python ou nenhum" }),
+        entrada: Caminho.optional(),
+      })
+      .strict()
+      .default({ runtime: "nenhum" }),
+    dados: z
+      .object({
+        banco: z.enum(["sqlite", "tinydb", "postgres", "nenhum"], { error: "dados.banco: sqlite, tinydb, postgres ou nenhum" }).default("nenhum"),
+        arquivos: z.boolean().default(false),
+      })
+      .strict()
+      .default({ banco: "nenhum", arquivos: false }),
+    servicos: z
+      .array(z.object({ nome: Nome, descricao: z.string().max(200).optional(), rota: z.boolean().default(false) }).strict())
+      .max(10, "no máximo 10 serviços extras")
+      .default([]),
+    rotas: z.object({ publicas: z.array(Rota).max(30).default([]) }).strict().default({ publicas: [] }),
+    widget: Rota.nullable().default(null),
+    memoria: z
+      .array(z.object({ tabela: Nome, titulo: z.string().max(60), texto: z.array(z.string().max(60)).max(10).default([]), link: Rota.optional() }).strict())
+      .max(20)
+      .default([]),
+    permissoes: z.array(z.string().regex(/^[a-z]+(?::[a-z0-9/_-]+)?$/, "uma permissão do LifeOS (ex.: agenda, notas:financas)")).max(30).default([]),
+    segredos: z.array(z.string().regex(/^[A-Z][A-Z0-9_]{0,59}$/, "o nome de uma variável (MAIÚSCULAS e _), nunca o valor")).max(30).default([]),
+  })
+  .strict();
+
+export type ContratoDoApp = z.infer<typeof Contrato>;
+
+export type ResultadoDoContrato = { ok: true; contrato: ContratoDoApp } | { ok: false; motivos: string[] };
+
+/** Procura chaves proibidas e caminhos absolutos em qualquer nível (antes do esquema, com mensagens melhores). */
+function varrer(v: unknown, onde: string, motivos: string[]) {
+  if (Array.isArray(v)) {
+    v.forEach((x, i) => varrer(x, `${onde}.${i}`, motivos));
+    return;
+  }
+  if (v && typeof v === "object") {
+    for (const [k, x] of Object.entries(v)) {
+      const caminho = onde ? `${onde}.${k}` : k;
+      const proibida = CHAVES_PROIBIDAS[k.toLowerCase()];
+      if (proibida) motivos.push(`${caminho}: ${proibida}`);
+      else varrer(x, caminho, motivos);
+    }
+    return;
+  }
+  if (typeof v === "string" && ehAbsoluto(v.trim()) && onde !== "descricao" && onde !== "nome")
+    motivos.push(`${onde}: caminho absoluto não entra no contrato (use um caminho relativo à pasta do app)`);
+}
+
+/**
+ * Valida o conteúdo de um `lifeos-app.json` (o texto ou o objeto já lido). `slugDaPasta`: o nome da pasta do app, que
+ * tem de ser igual ao `slug`.
+ */
+export function validarContrato(entrada: unknown, slugDaPasta?: string): ResultadoDoContrato {
+  let bruto = entrada;
+  if (typeof entrada === "string") {
+    try {
+      bruto = JSON.parse(entrada);
+    } catch (e) {
+      return { ok: false, motivos: [`${NOME_DO_CONTRATO} não é um JSON válido: ${(e as Error).message}`] };
+    }
+  }
+  if (!bruto || typeof bruto !== "object" || Array.isArray(bruto)) return { ok: false, motivos: [`${NOME_DO_CONTRATO} tem de ser um objeto JSON ({ … })`] };
+  const motivos: string[] = [];
+  varrer(bruto, "", motivos);
+  if (motivos.length) return { ok: false, motivos };
+  const r = Contrato.safeParse(bruto);
+  if (!r.success) {
+    return {
+      ok: false,
+      motivos: r.error.issues.map((i) => {
+        const onde = i.path.join(".");
+        if (i.code === "unrecognized_keys") return `${onde ? `${onde}: ` : ""}campo desconhecido: ${i.keys.join(", ")}`;
+        if (i.code === "invalid_type" && i.input === undefined) return `${onde}: falta este campo`;
+        return `${onde || "contrato"}: ${i.message}`;
+      }),
+    };
+  }
+  if (slugDaPasta !== undefined && r.data.slug !== slugDaPasta) return { ok: false, motivos: [`slug: "${r.data.slug}" não bate com o nome da pasta do app ("${slugDaPasta}")`] };
+  return { ok: true, contrato: r.data };
+}

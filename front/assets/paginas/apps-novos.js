@@ -9,6 +9,7 @@ import { telaDoApp, projetoDe } from '../clientes/apps.js';
 import { DESENHISTAS, AJUDA_PADRAO, tourDe, textoDoDia } from './apps-vida.js';
 import { iframeDaVista, ligarVista, origemIsolada } from './_apps-vista.js';
 import { montarProjeto, processos, REGIOES_DO_PROJETO } from './_apps-projeto.js';
+import { montarPlugin } from './_apps-plugin.js';
 
 /** O tour desta rota: um objeto só, cujas regiões são trocadas pelas do app aberto (a casca guarda a referência). */
 const TOUR = { nome: 'Um app', resumo: '', regioes: [] };
@@ -24,6 +25,7 @@ const REGIOES_FIXAS = {
   vista: { titulo: 'A tela do app', tipo: ['A', 'B'], voce: 'Usa a tela que o Claude desenhou para este app, com os dados das notas da pasta. Os botões dela pedem ao LifeOS: rodar a skill do app, abrir uma nota da pasta na Memória ou pedir um ajuste. Ela se atualiza sozinha quando uma nota da pasta muda.', claude: 'Desenhou esta tela em HTML com o kit do LifeOS, a partir da entrevista; muda quando você pede um ajuste.', como: 'a `vista.html` do app (`.lifeos/apps/<app>/`), servida pela origem isolada (`/app/<app>/vista`) num iframe sem acesso ao app nem à API; ela só lê as notas da pasta, que a ponte injeta' },
   ajustar: { titulo: 'Ajustar com o Claude', tipo: ['B'], voce: 'Abre o chat flutuante já com "Ajustar o app …:". Diga o que mudar na tela ou no widget: o Claude faz a versão nova.', claude: 'Redesenha a tela (e o widget) com o kit e registra o app de novo; o git guarda as versões anteriores.' },
   menu: { titulo: 'Mais ações do app', tipo: ['A'], voce: 'Abre o menu do app. "Excluir app" mostra o que vai para a lixeira (o app, a pasta das notas, a skill e as rotinas) e pede a sua confirmação.', claude: 'Nada: excluir é seu, na tela.', como: '`DELETE /api/apps/<app>`: tudo vai para `.lixeira/` e se restaura em Memória › Lixeira' },
+  plugin: { titulo: 'O app no container', tipo: ['A'], voce: 'Usa o app: a tela é o próprio app, rodando num container que o LifeOS subiu no Docker do seu computador. A barra mostra o estado (verde ligado, amarelo ligando, cinza desligado, vermelho com erro), liga e desliga, abre numa aba nova e mostra os logs.', claude: 'Nada sozinho nesta onda: o LifeOS sobe o container e o Docker religa se ele cair.', como: 'o projeto Compose `lifeos-<app>` com a pasta `~/lifeos-apps/<app>/` (o contrato `lifeos-app.json` e o `infra/compose.yaml`), atrás do portão `/apps/<app>/` na origem 7731' },
   info: { titulo: 'Do que este app é feito', tipo: ['A'], voce: 'Abre e fecha o painel com as peças do app (a pasta, a tela, as skills, o widget) e o que ficou combinado na entrevista.', claude: 'Nada: são as peças que ele criou.' },
 };
 const regiao = (sel, r) => ({ sel, ...r });
@@ -128,11 +130,16 @@ function render(el, app) {
   const pararVista = () => { vista?.lig.parar(); vista = null; };
   let projeto = null; // { slug, ctl }: a barra e o iframe do app de projeto ficam de um desenho para o outro
   const pararProjeto = () => { projeto?.ctl.parar(); projeto = null; el.classList.remove('pj-pagina'); };
-  const pararTelas = () => { pararVista(); pararProjeto(); };
+  let plugin = null; // { slug, ctl }: a barra e o iframe do app plugin ficam de um desenho para o outro
+  const pararPlugin = () => { plugin?.ctl.parar(); plugin = null; el.classList.remove('pj-pagina'); };
+  const pararTelas = () => { pararVista(); pararProjeto(); pararPlugin(); };
   const limpar = () => { limpezas.forEach((f) => { try { f(); } catch { /* ok */ } }); limpezas = []; };
 
   function desenhar() {
     const a = APPS.find((x) => x.id === slug);
+    // o app plugin (docs/reestruturacao/spec.md §3): o estado já vem na lista, e a tela é o iframe do portão
+    if (a?.plugin) return montarDoPlugin(a);
+    if (plugin) pararPlugin();
     const t = telaDoApp(slug);
     if (!a && (t.estado !== 'carregando')) {
       limpar(); pararTelas();
@@ -241,6 +248,18 @@ function render(el, app) {
     for (const b of blocos) { const f = DESENHISTAS[b.bloco]?.depois?.(el, b, c); if (f) limpezas.push(f); }
     c.blocos = blocos;
     el._apCtx = c;
+  }
+  // o app plugin: o título e, embaixo, a barra e o próprio app (o container, pelo portão)
+  function montarDoPlugin(a) {
+    if (plugin && plugin.slug === a.id && el.querySelector('[data-plugin]')) { plugin.ctl.atualizar(a); return; }
+    limpar(); pararVista(); pararProjeto(); pararPlugin(); ultimo = null;
+    trocarTour(a.nome, a.desc, [regiao('[data-tour="app.titulo"]', REGIOES_FIXAS.titulo), regiao('[data-tour="app.plugin.barra"]', REGIOES_FIXAS.plugin)]);
+    el.innerHTML = `
+      <div class="titulo-pag ap-vista-titulo pj-titulo"><div data-tour="app.titulo"><h1>${svg(a.ic || 'apps')} ${esc(a.nome)}</h1><p class="suave">${esc(a.desc || '')}</p></div></div>
+      <div class="pj-raiz"></div>`;
+    el.classList.add('pj-pagina');
+    plugin = { slug: a.id, ctl: montarPlugin(el.querySelector('.pj-raiz'), { app, app_: a }) };
+    el._apCtx = null;
   }
   // o app de projeto (docs/apps-projeto.md): o título, o painel ⓘ e, embaixo, a barra e o próprio app web
   function montarDoProjeto(dado, a) {

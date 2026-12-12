@@ -9,14 +9,24 @@ import { ponte } from '../ponte.js';
 
 export const APPS = [];
 
-/** Um manifesto na forma da lista. */
-export const appDoManifesto = (m) => ({
+/** Um manifesto na forma da lista. Um app plugin (docs/reestruturacao/spec.md §3) vem com `tipo: 'plugin'`. */
+export const appDoManifesto = (m) => (m?.tipo === 'plugin' ? appDoPlugin(m) : {
   id: m.slug, nome: m.nome, ic: m.icone || 'apps', desc: m.descricao, skill: m.skill, categoria: m.categoria || '', pasta: m.pasta,
   skills: m.skills?.length ? m.skills : [m.skill], notas: m.notas ?? null, manifesto: m,
   // a tela e o widget desenhados pelo Claude (docs/apps-vista.md): `vista.html` e `widget.html` do app
   vista: !!m.vista, widgetVista: !!(m.widget_vista ?? m.widgetVista),
   // o app de projeto (docs/apps-projeto.md): o estado dos processos e do túnel; `null` num app de notas
   projeto: m.projeto && typeof m.projeto === 'object' ? m.projeto : null,
+});
+
+/**
+ * Um app plugin na forma da lista: um container que o LifeOS subiu, com a tela atrás do portão. `plugin` traz o estado
+ * (`ligado` | `ligando` | `desligado` | `erro`), o erro e o endereço no portão (`url`).
+ */
+export const appDoPlugin = (m) => ({
+  id: m.slug, nome: m.nome, ic: m.icone || 'apps', desc: m.descricao || '', skill: null, skills: [], categoria: '', pasta: null, notas: null,
+  manifesto: m, vista: false, widgetVista: false, projeto: null,
+  plugin: { estado: m.estado || 'desligado', erro: m.erro || null, url: m.url || null, versao: m.versao || '' },
 });
 
 // apps fixados no menu principal (entram antes da aba Apps). Com a ponte, a lista mora nas preferências
