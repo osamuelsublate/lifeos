@@ -76,7 +76,7 @@ export function Casca() {
     return () => removeEventListener("hashchange", ler);
   }, []);
   const area = areaDe(caminho);
-  const nova = PAGINAS_NOVAS.find((p) => p.rota === caminho);
+  const nova = PAGINAS_NOVAS.find((p) => p.area === area && p.casa(caminho));
   useEffect(() => {
     chat.caminho = caminho;
     document.body.dataset.area = area || "inicio";
@@ -111,7 +111,8 @@ export function Casca() {
     // o pedido feito pelo chat avisa no próprio chat; os outros, num aviso (a página antiga já avisa por conta própria)
     const pararEntrega = loja.em("entrega", (e) => {
       const d = e.detail as { id: string; entrega: { titulo: string } };
-      if (!PAGINAS_NOVAS.length || caminhoAtual() === `entregas/${d.id}`) return;
+      const c = caminhoAtual();
+      if (!PAGINAS_NOVAS.some((p) => p.area === areaDe(c) && p.casa(c)) || c === `entregas/${d.id}`) return;
       avisar(
         <>
           <b>{d.entrega.titulo}</b> <a href={`#/entregas/${encodeURIComponent(d.id)}`}>Abrir</a>
@@ -407,7 +408,9 @@ export function Casca() {
         </nav>
       </header>
       <main className={nova ? "conteudo" : "conteudo compat"} id="conteudo">
-        {nova ? null : (
+        {nova ? (
+          <nova.Pagina caminho={caminho} aoTitulo={setTitulo} />
+        ) : (
           <Compat
             caminho={caminho}
             ganchos={{

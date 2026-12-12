@@ -1,5 +1,9 @@
 // O roteador por hash da casca nova: as mesmas rotas da casca de hoje (docs/arquitetura.md §5). A rota é o que vem
 // depois de `#/`; tudo depois de um `?` dentro do hash é descartado.
+import type { ComponentType } from "react";
+import { Agenda, casaAgenda } from "./paginas/agenda/Agenda.tsx";
+import { Diario } from "./paginas/diario/Diario.tsx";
+import { Email } from "./paginas/email/Email.tsx";
 
 export interface Area {
   id: string;
@@ -65,12 +69,26 @@ export function ir(caminho: string) {
 /** O caminho de uma rota da casca de hoje: só caminhos do app (`entregas/1051`), nunca um endereço de fora. */
 export const rotaSegura = (r: unknown) => (typeof r === "string" && /^[\w\-/.%À-ÿ ]*$/.test(r) && !r.includes("//") ? r : "");
 
+/** O que a casca passa a uma página nova. */
+export interface PropsDaPagina {
+  /** O caminho inteiro da rota (`agenda/dia/2026-12-12`). */
+  caminho: string;
+  /** O título no formato da casca de hoje (`[...item, área, 'LifeOS'].join(' · ')`): vira a trilha e o contexto do chat. */
+  aoTitulo: (titulo: string) => void;
+}
+
 /**
  * As páginas já reescritas em React (a partir da onda 7.2). Uma rota que não casa com nenhuma abre a página antiga,
- * pela compatibilidade (`Compat.tsx`). Na 7.1, nenhuma.
+ * pela compatibilidade (`Compat.tsx`). `casa` diz se a página nova cuida do caminho (uma parte da área pode continuar
+ * na antiga).
  */
 export interface PaginaNova {
-  rota: string;
   area: string;
+  casa: (caminho: string) => boolean;
+  Pagina: ComponentType<PropsDaPagina>;
 }
-export const PAGINAS_NOVAS: PaginaNova[] = [];
+export const PAGINAS_NOVAS: PaginaNova[] = [
+  { area: "agenda", casa: casaAgenda, Pagina: Agenda },
+  { area: "diario", casa: (c) => c === "diario" || c.startsWith("diario/"), Pagina: Diario },
+  { area: "email", casa: (c) => c === "email" || c.startsWith("email/"), Pagina: Email },
+];

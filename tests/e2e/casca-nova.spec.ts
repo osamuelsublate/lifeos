@@ -41,10 +41,20 @@ async function abrir(page: Page, rota = "") {
   await esperarPagina(page);
 }
 const quadro = (page: Page) => page.frameLocator("iframe.compat-quadro");
-/** A página antiga desenhada dentro do iframe (a casca de hoje põe `.pagina` dentro de `#conteudo`). */
+/** As áreas já reescritas em React (onda 7.4): abrem sem o iframe da compatibilidade. */
+const NOVAS = /^#\/(agenda|diario|email)(\/|\?|$)/;
+const ehNova = (page: Page) => NOVAS.test(new URL(page.url()).hash);
+/** A página desenhada: a nova, direto em `#conteudo`, ou a antiga dentro do iframe (a casca de hoje põe `.pagina` dentro de `#conteudo`). */
 async function esperarPagina(page: Page) {
+  if (ehNova(page)) {
+    await expect(page.locator("iframe.compat-quadro")).toHaveCount(0);
+    await expect(page.locator("#conteudo > *").first()).toBeVisible();
+    return;
+  }
   await expect(quadro(page).locator("#conteudo .pagina").first()).toBeVisible();
 }
+/** A área que a página aberta diz ser (a nova marca o `body` da casca; a antiga, o do iframe). */
+const areaAberta = (page: Page) => (ehNova(page) ? page.locator("body") : quadro(page).locator("body")).getAttribute("data-area");
 const enviar = async (page: Page, texto: string) => {
   await page.locator("#chat-in").fill(texto);
   await page.locator("#chat-in").press("Escape"); // fecha a lista de skills, se o texto começa com "/"
@@ -52,7 +62,7 @@ const enviar = async (page: Page, texto: string) => {
 };
 const ultimaResposta = (page: Page) => page.locator("#chat-msgs .chat-m.claude[data-exec]").last();
 
-test("cada aba abre, pela compatibilidade, com o topo e os contadores da casca nova", async ({ page, browser }) => {
+test("cada aba abre (as não reescritas pela compatibilidade) com o topo e os contadores da casca nova", async ({ page, browser }) => {
   const erros = vigiarConsole(page);
   await abrir(page);
   // o topo antigo some dentro do iframe; o chat antigo fica fora da tela
@@ -67,7 +77,7 @@ test("cada aba abre, pela compatibilidade, com o topo e os contadores da casca n
     await expect(page).toHaveURL(new RegExp(`/nova/\\?semtour#/${area}${area ? "(/.*)?" : ""}$`));
     await expect(page.locator(`#abas a[data-area="${area}"]`)).toHaveClass(/on/);
     // a página antiga da mesma rota, sem "Página não encontrada"
-    await expect.poll(() => quadro(page).locator("body").getAttribute("data-area")).toBe(area || "inicio");
+    await expect.poll(() => areaAberta(page)).toBe(area || "inicio");
     await esperarPagina(page);
     await expect(quadro(page).locator("text=Página não encontrada")).toHaveCount(0);
   }
