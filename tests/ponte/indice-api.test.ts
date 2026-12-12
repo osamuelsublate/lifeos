@@ -53,10 +53,10 @@ describe("rotas do índice", () => {
     expect(notas.gavetas.map((g: any) => g.nome)).toEqual(["Notas", "Artefatos", "Registros"]);
     const [gNotas, gArt, gReg] = notas.gavetas;
     // entrada/ e ideias/ vêm primeiro em Notas, nesta ordem; o resto por nome
-    expect(gNotas.pastas.map((p: any) => p.nome)).toEqual(["entrada", "ideias", "pessoas", "trabalho", "viagens"]);
+    expect(gNotas.pastas.map((p: any) => p.nome)).toEqual(["entrada", "ideias", "leituras", "pessoas", "trabalho", "viagens"]);
     expect(gNotas.pastas.find((p: any) => p.nome === "trabalho").n).toBe(2);
-    // a pasta de um app (pelo manifesto) é Registros
-    expect(gReg.pastas.map((p: any) => p.nome)).toEqual(["diario", "financas", "leituras", "tarefas"]);
+    // Registros são as pastas fixas das telas (os manifestos dos apps de notas saíram: leituras/ é Notas)
+    expect(gReg.pastas.map((p: any) => p.nome)).toEqual(["diario", "financas", "tarefas"]);
     expect(gArt.artefatos).toEqual([
       expect.objectContaining({ id: "gastos", titulo: "Gastos de novembro", tipo: "grafico", nota: "artefatos/gastos/artefato.md" }),
     ]);
@@ -126,8 +126,7 @@ describe("rotas do índice", () => {
     expect(corpos[0]).toMatchObject({ id: "claude", tipo: "claude" });
     expect(por("skill:/diario")).toMatchObject({ tipo: "skill", rota: "skills/diario", desc: expect.stringContaining("Fecha o dia") });
     expect(por("rotina:Diário")).toMatchObject({ tipo: "rotina", desc: "22:30 · todo dia", rota: "rotinas/diario" });
-    expect(por("app:Leituras")).toMatchObject({ tipo: "app", rota: "apps/leituras" });
-    expect(por("appnota:leituras/Por que nós dormimos.md")).toMatchObject({ pai: "app:Leituras", rota: "memoria/leituras/Por que nós dormimos.md" });
+    expect(por("app:Leituras")).toBeUndefined(); // os apps de notas (manifestos) saíram; na galáxia, só os nativos
     expect(por("app:Diário")).toBeDefined();
     expect(por("appnota:diario/2026-11-24.md")).toMatchObject({ pai: "app:Diário", desc: "Hoje foi um dia bom, treinei cedo e dormi bem." });
     expect(por("artefato:gastos")).toMatchObject({ nome: "Gastos de novembro", grupo: "grafico", rota: "memoria/artefatos/gastos/artefato.md" });

@@ -53,8 +53,6 @@ const CorpoDaNota = z.object({
   corpo: z.string().default(""),
   /** O `mtime` que o front leu: se a nota mudou depois (fora do app), a gravação é recusada. */
   mtime: z.number().optional(),
-  /** "Editar o arquivo mesmo assim" (docs/07-memoria.md §4.18), numa nota de app. */
-  mesmoAssim: z.boolean().optional(),
 });
 const NovaNota = z.object({
   caminho: z.string().optional(),
@@ -82,14 +80,13 @@ const rotas: ModuloDeRotas = (app, ctx) => {
     if (/\.md$/i.test(rel)) return cofre.lerNota(rel);
     const texto = await cofre.lerTexto(rel);
     const { mtimeMs } = await stat(cofre.resolver(rel));
-    return { caminho: rel, texto, mtime: mtimeMs, donoApp: await cofre.donoApp(rel) };
+    return { caminho: rel, texto, mtime: mtimeMs };
   });
 
   app.put("/api/nota", async (req) => {
     const rel = cofre.relativo(c(req.query));
     const b = CorpoDaNota.parse(req.body ?? {});
-    await conferirMexer(cofre, rel, { mesmoAssim: b.mesmoAssim });
-    if (!(await cofre.existe(rel))) throw new ErroDaPonte(404, "nao_encontrado", "Essa nota não existe. Para criar, use Nova nota.");
+        if (!(await cofre.existe(rel))) throw new ErroDaPonte(404, "nao_encontrado", "Essa nota não existe. Para criar, use Nova nota.");
     if (b.mtime !== undefined) {
       const atual = await cofre.lerNota(rel);
       if (Math.abs(atual.mtime - b.mtime) >= 1) throw conflito("A nota mudou fora do app enquanto você editava. Recarregue para ver a versão nova.");
@@ -116,15 +113,13 @@ const rotas: ModuloDeRotas = (app, ctx) => {
       fm ??= { tipo: "nota", titulo: nome, tags: [nomeDe(pasta) || "notas"], criada: hoje, atualizada: hoje };
       corpo ??= `# ${nome}\n`;
     }
-    await conferirMexer(cofre, rel);
     if (await cofre.existe(rel)) throw conflito(`Já existe uma nota ${nomeDe(rel)} em ${pastaDe(rel) || "a raiz do cofre"}.`);
     const nota = await cofre.gravarNota(rel, { fm: fm ?? {}, corpo: corpo ?? "" }, { tipo: "voce" });
     return res.code(201).send(nota);
   });
 
   const mover = async (de: string, para: string) => {
-    await conferirMexer(cofre, de, { estrutura: true });
-    await conferirMexer(cofre, para);
+    conferirMexer(de, { estrutura: true });
     const r = await cofre.mover(de, para, { tipo: "voce" });
     await acompanharFavoritos(ctx, cofre, de, para);
     const nota = /\.md$/i.test(para) ? await cofre.lerNota(para).catch(() => null) : null;
@@ -157,14 +152,13 @@ const rotas: ModuloDeRotas = (app, ctx) => {
     const nome = (b.nome ?? "").trim().replace(/[/\\]/g, "-");
     const rel = b.caminho ? cofre.relativo(b.caminho) : juntar(cofre.relativo(b.pai ?? ""), nome);
     if (!rel) throw invalido("Dê um nome para a pasta.");
-    await conferirMexer(cofre, rel);
     return res.code(201).send(await cofre.criarPasta(rel, { tipo: "voce" }));
   });
 
   app.post("/api/excluir", async (req) => {
     const b = z.object({ c: Caminho }).parse(req.body ?? {});
     const rel = cofre.relativo(b.c);
-    if (!ehClaudeDaRaiz(rel)) await conferirMexer(cofre, rel, { estrutura: true });
+    if (!ehClaudeDaRaiz(rel)) conferirMexer(rel, { estrutura: true });
     const r = await cofre.excluir(rel, { tipo: "voce" });
     await acompanharFavoritos(ctx, cofre, rel, null);
     const item = (await cofre.listarLixeira()).find((i) => i.id === r.idLixeira) ?? null;

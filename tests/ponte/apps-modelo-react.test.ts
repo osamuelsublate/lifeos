@@ -10,7 +10,7 @@ import { PASTA_DO_KIT } from "../../ponte/src/artefatos/kit.ts";
 import { validarContrato } from "../../ponte/src/apps/contrato.ts";
 import { migrarBancoDoApp } from "../../ponte/src/apps/dados-app.ts";
 import { appUsaOKit, KIT_NO_APP, levarKitAoApp } from "../../ponte/src/apps/kit-do-app.ts";
-import { esperar } from "./apps-projeto-ajuda.ts";
+import { esperar } from "./apps-ajuda.ts";
 
 /**
  * O modelo de app com o kit (onda 2.3; docs/reestruturacao/spec.md §3.1, §3.3, §8): `modelos/app-react/` e o exemplo

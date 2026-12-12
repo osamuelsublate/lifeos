@@ -6,9 +6,8 @@ import type { CofreDoDisco } from "../../ponte/src/cofre/cofre.ts";
 import { escrever, montar, type Montagem } from "./cofre-ajuda.ts";
 
 /**
- * Achado 9: a nota de um app saía junto quando a pasta-mãe era excluída ou movida, e uma captura podia ir para dentro
- * da pasta de um app. Achado 12 (parte da caixa de entrada): o destino e o alvo de "juntar" vêm do Claude, e podiam
- * cair num caminho protegido (`CLAUDE.md`, `.lifeos/`, `.claude/`…).
+ * Achado 12 (parte da caixa de entrada): o destino e o alvo de "juntar" vêm do Claude, e podiam cair num caminho
+ * protegido (`CLAUDE.md`, `.lifeos/`, `.claude/`…). (O achado 9, as notas dos apps de notas, saiu com eles na onda 6.2.)
  */
 
 const ler = (m: Montagem, rel: string) => readFileSync(join(m.cofre, rel), "utf8");
@@ -18,49 +17,6 @@ async function capturar(m: Montagem, texto: string): Promise<string> {
   expect(r.status).toBe(201);
   return r.corpo.caminho as string;
 }
-
-describe("a pasta de um app não sai pela pasta-mãe (achado 9)", () => {
-  let m: Montagem;
-  beforeEach(async () => {
-    m = await montar();
-    escrever(m.cofre, ".lifeos/apps/leituras/app.yaml", "slug: leituras\nnome: Leituras\npasta: vida/leituras\n");
-    escrever(m.cofre, "vida/leituras/livro.md", "---\ntipo: leitura\n---\n# Livro\n");
-    escrever(m.cofre, "vida/outra.md", "# outra\n");
-  });
-  afterEach(() => m.fechar());
-
-  it("excluir a pasta-mãe é recusado", async () => {
-    const r = await m.pedir("POST", "/api/excluir", { c: "vida" });
-    expect(r.status).toBe(403);
-    expect(existsSync(join(m.cofre, "vida/leituras/livro.md"))).toBe(true);
-  });
-
-  it("mover e renomear a pasta-mãe são recusados", async () => {
-    expect((await m.pedir("POST", "/api/mover", { de: "vida", para: "arquivo/vida" })).status).toBe(403);
-    expect((await m.pedir("POST", "/api/renomear", { c: "vida", nome: "Vida" })).status).toBe(403);
-    expect(existsSync(join(m.cofre, "vida/leituras/livro.md"))).toBe(true);
-  });
-
-  it("e pelo serviço também", async () => {
-    const cofre = m.ctx.servicos.get("cofre") as CofreDoDisco;
-    await expect(cofre.excluir("vida")).rejects.toMatchObject({ status: 403 });
-    await expect(cofre.mover("vida", "outro")).rejects.toMatchObject({ status: 403 });
-    await expect(cofre.mover("vida/leituras", "outro")).rejects.toMatchObject({ status: 403 });
-  });
-
-  it("uma nota comum da mesma pasta-mãe continua saindo", async () => {
-    expect((await m.pedir("POST", "/api/mover", { de: "vida/outra.md", pasta: "arquivo" })).status).toBe(200);
-  });
-
-  it("uma captura não vai para dentro da pasta de um app", async () => {
-    const c = await capturar(m, "Terminar o livro");
-    const r = await m.pedir("POST", `/api/entrada/${encodeURIComponent(c.slice("entrada/".length).replace(/\.md$/, ""))}/destino`, { destino: "vida/leituras" });
-    expect(r.status).toBe(403);
-    expect(existsSync(join(m.cofre, c))).toBe(true);
-    const cofre = m.ctx.servicos.get("cofre") as CofreDoDisco;
-    await expect(aplicarDestino(cofre, "America/Sao_Paulo", c, { destino: "vida/leituras/sub" })).rejects.toMatchObject({ status: 403 });
-  });
-});
 
 describe("a caixa de entrada não escreve em caminho protegido (achado 12)", () => {
   let m: Montagem;

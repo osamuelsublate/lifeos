@@ -12,8 +12,6 @@ import { z } from "zod";
  */
 
 export const FREQUENCIAS = ["diaria", "dias_uteis", "semanal", "mensal", "horas", "manual"] as const;
-export type Frequencia = (typeof FREQUENCIAS)[number];
-
 /** Domingo = 0, como no cron. */
 const DIA_DA_SEMANA: Record<string, number> = { dom: 0, seg: 1, ter: 2, qua: 3, qui: 4, sex: 5, sab: 6 };
 const SIGLAS = ["dom", "seg", "ter", "qua", "qui", "sex", "sab"] as const;

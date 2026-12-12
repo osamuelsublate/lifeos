@@ -12,7 +12,7 @@ import { ARQUIVO_COMPOSE, arquivosDaInfra, decidirInfra, gerarCompose, gerarDock
 import { lerConfig } from "../../ponte/src/nucleo/config.ts";
 import type { Contexto } from "../../ponte/src/nucleo/contexto.ts";
 import { criarBarramento, type EventoGlobal } from "../../ponte/src/nucleo/eventos.ts";
-import { esperar } from "./apps-projeto-ajuda.ts";
+import { esperar } from "./apps-ajuda.ts";
 
 /**
  * O guarda-chuva de serviços (docs/reestruturacao/plan/fase3_guarda-chuva-e-internet.md, onda 3.1): o `infra/` gerado

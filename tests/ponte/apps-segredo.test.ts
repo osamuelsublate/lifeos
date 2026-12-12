@@ -11,7 +11,7 @@ import { arquivoDosSegredos, gravarSegredos, lerLinhaDoEnv, linhaDoEnv, mensagem
 import { abrirBanco } from "../../ponte/src/db/index.ts";
 import { lerConfig } from "../../ponte/src/nucleo/config.ts";
 import { criarServidor } from "../../ponte/src/servidor.ts";
-import { esperar } from "./apps-projeto-ajuda.ts";
+import { esperar } from "./apps-ajuda.ts";
 
 /**
  * Os segredos dos apps plugin (docs/reestruturacao/plan/fase3_guarda-chuva-e-internet.md, onda 3.4;

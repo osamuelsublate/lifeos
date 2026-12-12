@@ -25,8 +25,6 @@ import { z } from "zod";
  * baixo. O que é só do cofre (tarefa, nota, diário, evento `local`) continua 100% tipo A.
  */
 
-export const RecursoDeAcao = z.enum(["evento", "email", "agenda"]);
-
 export const OperacaoDeAcao = z.enum([
   // agenda
   "evento.criar",

@@ -802,7 +802,7 @@ O que só aparece depois de um clique (a janela do cartão, o seletor de data, o
 
 ## 16. Com a ponte (o produto)
 
-O que o protótipo simulava e agora é real (`front/assets/clientes/agenda.js`; as rotas em `ponte/src/api/agenda.ts`, `tarefas.ts` e `habitos.ts`; o formato de cada arquivo no `CLAUDE.md` de `agenda/`, `tarefas/`, `habitos/` e `foco/` do cofre). Tudo é tipo A, menos o que fala com o Google: lá a ação é A na tela e B por baixo (a fila de ações, `ponte/src/contrato/acoes.ts`).
+O que o protótipo simulava e agora é real (no front antigo, `front/assets/clientes/agenda.js`; desde a fase 7, `casca/src/paginas/agenda/modelo.ts`; as rotas em `ponte/src/api/agenda.ts`, `tarefas.ts` e `habitos.ts`; o formato de cada arquivo no `CLAUDE.md` de `agenda/`, `tarefas/`, `habitos/` e `foco/` do cofre). Tudo é tipo A, menos o que fala com o Google: lá a ação é A na tela e B por baixo (a fila de ações, `ponte/src/contrato/acoes.ts`).
 
 | O quê | Como |
 | --- | --- |

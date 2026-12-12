@@ -84,26 +84,15 @@ describe("gravar e ler notas", () => {
     expect(r.corpo.erro.codigo).toBe("invalido");
   });
 
-  it("nota de app é somente leitura pela API do usuário", async () => {
+  it("um manifesto antigo de app de notas não trava mais as notas da pasta (os apps de notas saíram na onda 6.2)", async () => {
     escrever(m.cofre, ".lifeos/apps/leituras/app.yaml", "nome: Leituras\nslug: leituras\npasta: leituras/\n");
     escrever(m.cofre, "leituras/duna.md", "---\ntitulo: Duna\nstatus: lendo\n---\n");
-    escrever(m.cofre, "leituras/CLAUDE.md", "# regras\n");
     const lida = await m.pedir("GET", `/api/nota?c=${enc("leituras/duna.md")}`);
-    expect(lida.corpo.donoApp).toBe("leituras");
-
-    const put = await m.pedir("PUT", `/api/nota?c=${enc("leituras/duna.md")}`, { fm: { titulo: "x" }, corpo: "" });
-    expect(put.status).toBe(403);
-    expect(put.corpo.erro.codigo).toBe("somente_leitura");
-    expect((await m.pedir("POST", "/api/nota", { caminho: "leituras/nova.md" })).status).toBe(403);
-    expect((await m.pedir("POST", "/api/excluir", { c: "leituras/duna.md" })).status).toBe(403);
-    expect((await m.pedir("POST", "/api/mover", { de: "leituras/duna.md", pasta: "ideias" })).status).toBe(403);
-
-    // o CLAUDE.md da pasta do app não é do app
-    const regras = await m.pedir("GET", `/api/nota?c=${enc("leituras/CLAUDE.md")}`);
-    expect(regras.corpo.donoApp).toBeNull();
-    // "Editar o arquivo mesmo assim"
-    const mesmoAssim = await m.pedir("PUT", `/api/nota?c=${enc("leituras/duna.md")}`, { fm: { titulo: "Duna" }, corpo: "relido\n", mesmoAssim: true });
-    expect(mesmoAssim.status).toBe(200);
+    expect(lida.corpo).not.toHaveProperty("donoApp");
+    expect((await m.pedir("PUT", `/api/nota?c=${enc("leituras/duna.md")}`, { fm: { titulo: "Duna" }, corpo: "relido\n" })).status).toBe(200);
+    expect((await m.pedir("POST", "/api/nota", { caminho: "leituras/nova.md" })).status).toBe(201);
+    expect((await m.pedir("POST", "/api/mover", { de: "leituras/duna.md", pasta: "ideias" })).status).toBe(200);
+    expect((await m.pedir("POST", "/api/excluir", { c: "leituras" })).status).toBe(200);
   });
 
   it("cria pasta com CLAUDE.md dentro", async () => {

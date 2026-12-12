@@ -1,5 +1,5 @@
 import { createSdkMcpServer, tool, type McpSdkServerConfigWithInstance, type SdkMcpToolDefinition } from "@anthropic-ai/claude-agent-sdk";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { z } from "zod";
@@ -506,7 +506,7 @@ export function criarFerramentas(d: DependenciasDasFerramentas): SdkMcpToolDefin
     async (a) =>
       protegido(async () => {
         const alvo = a.alvo.trim().replace(/^\/+/, "");
-        const cofre = talvez<ServicoCofre & { relativo?(c: string): string; donoApp?(c: string): Promise<string | null> }>(ctx, "cofre");
+        const cofre = talvez<ServicoCofre & { relativo?(c: string): string }>(ctx, "cofre");
         if (a.tipo === "nota" || a.tipo === "pasta") {
           if (!cofre) return semServico("cofre");
           if (alvo.split("/").some((p) => p.startsWith(".") || p === "..")) return falha("Isso não é uma nota: para uma rotina ou uma skill, use o tipo certo.");
@@ -517,7 +517,7 @@ export function criarFerramentas(d: DependenciasDasFerramentas): SdkMcpToolDefin
           const st = await stat(cofre.resolver(rel)).catch(() => null);
           const ehPasta = st?.isDirectory() ?? false;
           if (st && ehPasta !== (a.tipo === "pasta")) return falha(ehPasta ? `${rel} é uma pasta: use o tipo pasta.` : `${rel} não é uma pasta: use o tipo nota.`);
-          await conferirMexer(cofre, rel, { estrutura: true, mesmoAssim: a.tipo === "nota" });
+          conferirMexer(rel, { estrutura: true });
           const r = await cofre.excluir(rel, autor);
           return ok(`Foi para a lixeira: ${rel} (item ${r.idLixeira}). Dá para restaurar em Memória › Lixeira.`);
         }
@@ -938,24 +938,6 @@ export const FERRAMENTAS_DO_LIFEOS = [
   ...FERRAMENTAS_DOS_DADOS_DE_APP,
   ...FERRAMENTAS_DE_LEITURA,
 ];
-
-/** O caminho como está no disco, achando cada parte sem diferenciar maiúsculas (`Leituras/` = `leituras/`), ou `null`. */
-export function semCaixa(raiz: string, rel: string): string | null {
-  const partes = rel.split("/").filter(Boolean);
-  const achadas: string[] = [];
-  for (const p of partes) {
-    let nomes: string[];
-    try {
-      nomes = readdirSync(join(raiz, ...achadas));
-    } catch {
-      return null;
-    }
-    const n = nomes.find((x) => x === p) ?? nomes.find((x) => x.toLowerCase() === p.toLowerCase());
-    if (!n) return null;
-    achadas.push(n);
-  }
-  return achadas.join("/");
-}
 
 /** Os modelos de uma rotina (os quatro aliases). Desde 12/12 a rotina não tem teto de uso (`teto_usd` saiu). */
 export const MODELOS_DE_ROTINA = ["haiku", "sonnet", "opus", "fable"] as const;

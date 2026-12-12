@@ -7,7 +7,7 @@ import type { ContainerDoApp, Docker, EventoDoDocker } from "../../ponte/src/app
 import { lerConfig } from "../../ponte/src/nucleo/config.ts";
 import type { Contexto } from "../../ponte/src/nucleo/contexto.ts";
 import { criarBarramento, type EventoGlobal } from "../../ponte/src/nucleo/eventos.ts";
-import { esperar } from "./apps-projeto-ajuda.ts";
+import { esperar } from "./apps-ajuda.ts";
 
 /**
  * O ciclo de vida dos apps plugin (docs/reestruturacao/plan/fase1_esqueleto.md, onda 1.3), no serviço, com um Docker

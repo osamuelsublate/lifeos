@@ -6,13 +6,36 @@ num agendador local. O app é a vista de tudo isso, no navegador, em `http://127
 
 É um projeto de uso pessoal: cada pessoa roda o LifeOS na própria máquina, com o próprio login.
 
-## As quatro peças
+## O que há de novo (reestruturação de 12/12/2026)
+
+- **Apps como plugins, no Docker.** Um app é uma pasta (`~/lifeos-apps/<slug>/`) com um contrato (`lifeos-app.json`),
+  uma tela e um servidor. Quem põe no ar é o próprio LifeOS: cada app vira um projeto do Docker Compose, com rede
+  própria, atrás do portão `127.0.0.1:7731/apps/<slug>/`. Simples (um container com SQLite) ou guarda-chuva (vários
+  serviços: banco, worker, redis). Dá para exportar um app em `.zip` e importar o de um amigo.
+- **Dados em banco.** Notas onde é nota (diário, ideias, pessoas, entregas, no cofre); banco onde é app (um banco por
+  app, que só ele vê). Tarefas, hábitos e foco moram no SQLite do LifeOS.
+- **Memória unificada.** A busca da Memória e o Claude enxergam as notas e os registros que cada app declara, numa busca
+  só; o Claude consulta o banco de um app (`app_esquema`, `app_consultar`) e muda os dados com a prévia (`app_alterar`).
+- **O kit `@lifeos/ui`** (`ui/`): os tokens e os componentes React do LifeOS, os mesmos para a casca e para os apps (com
+  `@lifeos/ui/css` para quem não usa React). Regras em [`docs/guia-de-estilo.md`](docs/guia-de-estilo.md).
+- **A casca em React** (`casca/`): a tela inteira em React + TypeScript + Vite, com as mesmas regras de produto.
+- **Três skills para fazer um app pelo chat:** `/spec-plan` (a entrevista que vira `spec/` e `plan/`), `/construir-app`
+  (constrói a onda ativa do plano e para para você testar) e `/subir-app` (avalia, monta o `infra/` e sobe). Começa
+  pelo botão **Novo app** ou por "quero um app para…" ([`docs/08-apps.md`](docs/08-apps.md),
+  [`docs/skills.md`](docs/skills.md)).
+
+A especificação e o plano da reestruturação: [`docs/reestruturacao/spec.md`](docs/reestruturacao/spec.md) e
+[`docs/reestruturacao/plan/indice.md`](docs/reestruturacao/plan/indice.md).
+
+## As peças
 
 ```
 navegador ──HTTP + SSE (127.0.0.1)──▶ ponte (Node 22) ──Agent SDK──▶ Claude Code
    casca/ (React, kit ui/)               ponte/src/                    skills, CLAUDE.md, MCP "lifeos"
                                             │                                 │
-                                            └──── lê e grava (tipo A) ────▶ cofre (~/lifeos, com git)
+                                            ├──── lê e grava (tipo A) ────▶ cofre (~/lifeos, com git)
+                                            └──── docker compose ─────────▶ apps plugin (~/lifeos-apps, um container
+                                                                             ou mais por app, atrás do portão 7731)
 ```
 
 | Peça | O que é | Onde |
@@ -21,6 +44,7 @@ navegador ──HTTP + SSE (127.0.0.1)──▶ ponte (Node 22) ──Agent SDK�
 | **A ponte** | O único processo que o navegador conhece. Fastify em `127.0.0.1`, com a API, o SSE, o SQLite operacional, o agendador, a fila de ações das integrações e o motor. | `ponte/src/` |
 | **O motor** | O Claude Agent SDK rodando dentro da ponte, com o cofre como pasta de trabalho. Tem um gêmeo, o motor **simulado**, que anda sem o Claude e é o da demonstração e dos testes. | `ponte/src/motor/` |
 | **O cofre** | A pasta de notas: a memória e a fonte da verdade do conteúdo. O modelo dela está em `cofre-modelo/`. | `~/lifeos` |
+| **Os apps** | Plugins com tela, servidor e banco próprios, que a ponte sobe no Docker da máquina. Os modelos de app (`app-react`, `app-python`, o de exemplo e o guarda-chuva) estão em `modelos/`. | `~/lifeos-apps` |
 
 Cada coisa na tela é de um tipo, e o tipo diz quem trabalha: **A**, só a tela (a ponte grava o arquivo, sem o
 Claude e sem custo); **B**, você pede e o Claude faz; **C**, o Claude faz sozinho, numa rotina.
@@ -33,8 +57,10 @@ Claude e sem custo); **B**, você pede e o Claude faz; **C**, o Claude faz sozin
 - **Claude Code com login**, para o motor de verdade. O pacote `@anthropic-ai/claude-agent-sdk` já traz o Claude
   Code; o login é o da sua conta (`claude` no terminal, uma vez). Sem login, o cofre de demonstração roda com o motor
   simulado.
+- **Docker com Compose**, para os apps (no WSL: o Docker Desktop com a integração do WSL, ou o Docker Engine no WSL;
+  seu usuário no grupo `docker`). Sem Docker, o LifeOS funciona, e a tela de Apps diz o que fazer.
 - **Opcional:** os conectores do claude.ai para Google Agenda e Gmail, ligados na sua conta do Claude. A ponte não
-  tem OAuth próprio.
+  tem OAuth próprio. O `ngrok` (instalado e autenticado por você), só para pôr as rotas públicas de um app na internet.
 - Linux, WSL ou macOS.
 
 Detalhes, o login e os problemas comuns: [`docs/instalacao.md`](docs/instalacao.md).
@@ -96,7 +122,15 @@ Nenhuma é obrigatória.
 | Variável | Padrão | Para quê |
 |---|---|---|
 | `LIFEOS_PORTA` | `7730` | A porta do app (sempre em `127.0.0.1`). |
-| `LIFEOS_PORTA_ARTEFATOS` | `7731` | A origem isolada que serve os artefatos. |
+| `LIFEOS_PORTA_ARTEFATOS` | `7731` | A origem isolada que serve os artefatos e o portão dos apps (`/apps/<slug>/`). Nunca a mesma da `LIFEOS_PORTA`. |
+| `LIFEOS_APPS_PASTA` | `~/lifeos-apps` | Onde moram as pastas dos apps plugin. |
+| `LIFEOS_APPS_PORTAS_INTERNAS` | `7800-7899` | A faixa das portas internas dos containers (em `127.0.0.1`, atrás do portão; ninguém as usa direto). |
+| `LIFEOS_APPS_API_PORTA` | `7732` | A API do LifeOS para os apps (`/_lifeos/v1/`), só no endereço do host na rede do Docker. |
+| `LIFEOS_APPS_API_HOST` | o gateway da rede `bridge` | O endereço dessa API (sem ele, o LifeOS pergunta ao Docker). |
+| `LIFEOS_APPS_PREFIXO` | `lifeos-` | O começo do nome do projeto Compose de cada app (os testes usam `lifeos-teste-`). |
+| `LIFEOS_DOCKER` | `docker` do `PATH` | O binário do Docker. |
+| `LIFEOS_NGROK` | `ngrok` do `PATH` | O binário do ngrok (o túnel único dos apps). |
+| `LIFEOS_MODELOS` | `modelos/` do repositório | Os modelos de app (o `/construir-app` começa deles). |
 | `LIFEOS_COFRE` | o do `config.json`, senão `~/lifeos` | A pasta do cofre. Vence a escolha do assistente. |
 | `LIFEOS_DADOS` | `~/.local/share/lifeos` | O SQLite operacional (`lifeos.db`) e os modelos de voz (`modelos/`). |
 | `LIFEOS_CONFIG` | `~/.config/lifeos` | O token, o `config.json` da máquina. Fora do cofre, permissão 600. |
@@ -132,7 +166,8 @@ processo do Claude Code de cada execução; `LIFEOS_URL` é do gerador do tutori
 4. **Sugestão se resolve no chat**, com os botões de aplicar ali mesmo.
 5. **Manipulação direta:** arrastar, puxar a borda e soltar, com prévia.
 6. **Skill não tem modelo.** O modelo é de quem dispara (o seletor do chat ou o campo da rotina).
-7. **O Claude propõe, você decide, nas suas notas.** Notas de app são só leitura na Memória; quem escreve é a skill dona.
+7. **O Claude propõe, você decide, nas suas notas.** Dado estruturado de app mora no banco do app, e não em notas; o
+   Claude muda esse banco só com a prévia (`app_alterar`), e numa rotina para em Aprovações.
 8. **Nota, artefato, app.** O artefato é o único que sai do LifeOS. O app é um app plugin: um programa com tela,
    servidor e banco próprios, num container, que nasce da entrevista do `/spec-plan` ([`docs/08-apps.md`](docs/08-apps.md)).
 9. **Nada se apaga de verdade pelo app:** excluir manda para a lixeira do cofre. O `CLAUDE.md` da raiz não se exclui.
@@ -176,7 +211,7 @@ Mais em [`docs/arquitetura.md`](docs/arquitetura.md) §25 e em [`docs/contrato.m
 
 | Comando | O quê |
 |---|---|
-| `npm test` | A ponte (vitest, `tests/ponte/`): rotas por `app.inject`, cofre temporário, motor simulado. |
+| `npm test` | A ponte e o kit (vitest, `tests/ponte/` e `tests/ui/`): rotas por `app.inject`, cofre temporário, motor simulado, um Docker falso (os testes com o Docker de verdade usam projetos `lifeos-teste-` e apagam o que criaram). |
 | `npm run lint` | O `tsc` da ponte, sem emitir (`npm run lint -w casca`, o da casca). |
 | `npm run test:e2e` | Os testes de navegador (Playwright, `tests/e2e/`) contra uma ponte isolada em `127.0.0.1:8200`, com o cofre de demonstração e o motor simulado. Um arquivo: `npm run test:e2e -- calendario`. |
 | `npx playwright test --config tests/e2e/<frente>.config.ts` | Os testes de uma frente, cada arquivo com a sua ponte: `casca`, `claude`, `email`, `entregas`, `uso` (o uso do plano em %, com um motor do Claude de teste que responde o
@@ -195,14 +230,17 @@ chromium`); `LIFEOS_CHROME` aponta outro executável.
 |---|---|
 | [`docs/instalacao.md`](docs/instalacao.md) | Requisitos, o login, os conectores, o Telegram, a voz, os problemas comuns. |
 | [`docs/cofre.md`](docs/cofre.md) | A estrutura do cofre, os tipos de nota, as convenções, o git, a lixeira, os espelhos. |
-| [`docs/skills.md`](docs/skills.md) | Como escrever uma skill do LifeOS. |
-| [`docs/arquitetura.md`](docs/arquitetura.md) | A casca (React, `casca/`, `ui/`) por dentro, a ponte, o SQLite, o motor, a fila de ações, a segurança. |
+| [`docs/skills.md`](docs/skills.md) | Como escrever uma skill do LifeOS, e as três skills dos apps. |
+| [`docs/08-apps.md`](docs/08-apps.md) | Os apps plugin: o contrato, o Docker, o portão, os dados, a internet, importar e exportar. |
+| [`docs/guia-de-estilo.md`](docs/guia-de-estilo.md) | O kit `@lifeos/ui`: tokens, componentes, padrões de tela e as regras. |
+| [`docs/reestruturacao/spec.md`](docs/reestruturacao/spec.md) | A especificação da reestruturação (apps como plugins, dados em banco, casca em React) e o [plano](docs/reestruturacao/plan/indice.md). |
+| [`docs/arquitetura.md`](docs/arquitetura.md) | A casca (React, `casca/`, `ui/`) por dentro, a ponte, o SQLite, o motor, a fila de ações, os apps plugin, a segurança. |
 | [`docs/integracao-com-o-claude.md`](docs/integracao-com-o-claude.md) | O que foi feito com o Claude Agent SDK, o que ficou de fora, e o que foi conferido na documentação. |
-| [`docs/contrato.md`](docs/contrato.md) | As decisões do usuário e o combinado entre as frentes que construíram o LifeOS. |
+| [`docs/contrato.md`](docs/contrato.md) | As decisões do usuário, as portas e a API dos apps, e o combinado entre as frentes que construíram o LifeOS. |
 | [`docs/01-navegacao-e-chat.md`](docs/01-navegacao-e-chat.md) … [`docs/10-configuracoes.md`](docs/10-configuracoes.md) | Uma tela por documento: Navegação e chat, Início, Agenda, Diário, E-mail, Entregas e Aprovações, Memória, Apps, Claude, Configurações. Cada um tem a seção "Com a ponte" e os limites conhecidos. |
 | [`docs/onboarding.md`](docs/onboarding.md) | As boas-vindas, o tour de cada tela, o tour completo e os primeiros passos. |
 | [`docs/dados-de-exemplo.md`](docs/dados-de-exemplo.md) | Os dados de exemplo do protótipo, de onde sai o cofre de demonstração. |
-| [`docs/frentes-do-front.md`](docs/frentes-do-front.md) | Histórico: o combinado para ligar uma área do front antigo à ponte. |
+| [`docs/frentes-do-front.md`](docs/frentes-do-front.md), [`docs/apps-projeto.md`](docs/apps-projeto.md), [`docs/apps-vista.md`](docs/apps-vista.md) | Histórico: o front antigo, os apps de projeto e os apps de notas com vista, que saíram na reestruturação. |
 
 ## Licença
 

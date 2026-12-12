@@ -150,7 +150,7 @@ const ORDEM = ["nome", "descricao", "tipo", "skill", "quando", "cron", "modelo",
 export class RepositorioDeRotinas {
   readonly pasta: string;
 
-  constructor(private readonly raizDoCofre: string) {
+  constructor(raizDoCofre: string) {
     this.pasta = join(raizDoCofre, ".lifeos", "rotinas");
   }
 

@@ -4,10 +4,9 @@
 > `infra.ts`, `dados-app.ts`, `novo-app.ts`, `pacote.ts`, `internet.ts`, `tunel.ts`, `portao.ts`, `segredo-app.ts`,
 > `permissoes-app.ts`, `api-dos-apps.ts`, `memoria-app.ts`, `claude-app.ts`, `ver.ts`, `converter-notas.ts`), as
 > skills `/spec-plan`, `/construir-app` e `/subir-app` do cofre (`cofre-modelo/.claude/skills/`), os modelos
-> `modelos/app-react/`, `modelos/app-python/`, `modelos/app-exemplo/` e `modelos/app-guarda-chuva/`, e, na casca de
-> hoje, `front/assets/paginas/apps.js` (o índice), `apps-novos.js` (a tela de um app), `_apps.js` (a lista e os
-> fixados), `_apps-plugin.js` (a barra e o iframe do app plugin), `_apps-importar.js`, `_apps-segredo.js` e
-> `_apps-permissoes.js`. A especificação completa está em `docs/reestruturacao/spec.md` §3 a §10.
+> `modelos/app-react/`, `modelos/app-python/`, `modelos/app-exemplo/` e `modelos/app-guarda-chuva/`, e, na casca
+> em React, `casca/src/paginas/apps/` (`Apps.tsx`, a lista e os fixados; `App.tsx`, a tela de um app; `Plugin.tsx`, a
+> barra e o iframe do app plugin; `Janelas.tsx`, importar, segredos e permissões; `dados.ts`). A especificação completa está em `docs/reestruturacao/spec.md` §3 a §10.
 
 ## 1. O que é um app
 

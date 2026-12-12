@@ -20,7 +20,6 @@ describe("a fonte de uma nota (modo Edição)", () => {
     expect(r.corpo.texto).toContain("tags:\n  - sono");
     expect(r.corpo.texto).toContain("Dormir cedo.");
     expect(typeof r.corpo.mtime).toBe("number");
-    expect(r.corpo.donoApp).toBeNull();
   });
 
   it("grava o texto editado, lendo o frontmatter, e emite muda", async () => {
@@ -64,13 +63,7 @@ describe("a fonte de uma nota (modo Edição)", () => {
     expect(readFileSync(join(m.cofre, "ideias/sono.md"), "utf8")).toContain("Mudado no editor.");
   });
 
-  it("nota de app só com mesmoAssim; e não abre o que não é .md", async () => {
-    escrever(m.cofre, ".lifeos/apps/leituras/app.yaml", "slug: leituras\nnome: Leituras\npasta: leituras\n");
-    escrever(m.cofre, "leituras/livro.md", "---\ntipo: nota\n---\n\n# Livro\n");
-    const nao = await m.pedir("PUT", url("leituras/livro.md"), { texto: "# Livro\n\nmudei\n" });
-    expect(nao.status).toBe(403);
-    const sim = await m.pedir("PUT", url("leituras/livro.md"), { texto: "# Livro\n\nmudei\n", mesmoAssim: true });
-    expect(sim.status).toBe(200);
+  it("não abre o que não é .md, nem nota que não existe", async () => {
     escrever(m.cofre, "treino/cargas.csv", "data,carga\n");
     expect((await m.pedir("GET", url("treino/cargas.csv"))).status).toBe(400);
     expect((await m.pedir("PUT", url("ideias/nao-existe.md"), { texto: "x" })).status).toBe(404);

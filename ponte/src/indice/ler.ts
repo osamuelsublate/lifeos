@@ -23,7 +23,8 @@ const DOMINIO_DA_PASTA: Record<string, string> = {
 /** O tamanho máximo de corpo que vai para a busca (o resto do arquivo continua no cofre). */
 const MAX_CORPO = 512 * 1024;
 
-export type TipoDeComponente = "skill" | "rotina" | "app";
+/** Os componentes do LifeOS que o índice conhece. (O "app" dos manifestos `app.yaml` dos apps de notas saiu na onda 8.3.) */
+export type TipoDeComponente = "skill" | "rotina";
 
 /** Normaliza o caminho: `/`, sem `./` no começo nem `/` no fim. (O nome fica como está no disco.) */
 export function normalizarCaminho(c: string): string {
@@ -47,8 +48,6 @@ export function componenteDe(caminho: string): { tipo: TipoDeComponente; slug: s
   if (m) return { tipo: "skill", slug: m[1]! };
   m = /^\.lifeos\/rotinas\/([^/]+)\.ya?ml$/.exec(caminho);
   if (m) return { tipo: "rotina", slug: m[1]! };
-  m = /^\.lifeos\/apps\/([^/]+)\/app\.ya?ml$/.exec(caminho);
-  if (m) return { tipo: "app", slug: m[1]! };
   return null;
 }
 
@@ -285,26 +284,12 @@ export function lerComponente(caminho: string, tipo: TipoDeComponente, slug: str
     return { caminho, tipo, slug, nome: "/" + nome.replace(/^\//, ""), descricao: texto(f.description) || resumoDe(corpo), dados: {} };
   }
   const y = lerYaml(conteudo) ?? {};
-  if (tipo === "rotina") {
-    return {
-      caminho,
-      tipo,
-      slug,
-      nome: texto(y.nome) || slug,
-      descricao: texto(y.descricao),
-      dados: { skill: texto(y.skill) || null, quando: quandoTxt(y.quando), ligada: y.ligada === true },
-    };
-  }
-  // app: a pasta de notas (`pasta`, ou `pastas`), sem a barra do fim; sem pasta, a do slug
-  const pastas = (Array.isArray(y.pastas) ? y.pastas : [y.pasta ?? slug])
-    .filter((p): p is string => typeof p === "string" && !!p.trim())
-    .map((p) => normalizarCaminho(p));
   return {
     caminho,
     tipo,
     slug,
     nome: texto(y.nome) || slug,
-    descricao: texto(y.descricao) || texto(y.desc),
-    dados: { pastas, icone: texto(y.icone) || null, categoria: texto(y.categoria) || null, skill: texto(y.skill) || null },
+    descricao: texto(y.descricao),
+    dados: { skill: texto(y.skill) || null, quando: quandoTxt(y.quando), ligada: y.ligada === true },
   };
 }

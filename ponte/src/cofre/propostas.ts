@@ -204,11 +204,8 @@ export async function aceitarProposta(
     case "ligar":
     case "solta": {
       const [a, b] = par(p, dados);
-      let de = await existente(cofre, a, "a primeira nota");
-      let para = await existente(cofre, b, p.tipo === "solta" ? "a nota sugerida" : "a segunda nota");
-      // a ligação é escrita na nota de Notas; um registro (nota de app) só é apontado
-      if ((await cofre.donoApp(de)) && !(await cofre.donoApp(para))) [de, para] = [para, de];
-      if (await cofre.donoApp(de)) throw new ErroDaPonte(403, "somente_leitura", "As duas notas são de apps: a ligação não pode ser escrita.");
+      const de = await existente(cofre, a, "a primeira nota");
+      const para = await existente(cofre, b, p.tipo === "solta" ? "a nota sugerida" : "a segunda nota");
       conferirEscrita(de);
       const escreveu = await escreverVerTambem(cofre, de, para);
       resultado = { em: de, para, escreveu };

@@ -1097,8 +1097,9 @@ Estão no código hoje. Ficam registrados para quem for continuar. A regra em si
 # Parte 7 · Com a ponte (o produto)
 
 Tudo acima descreve também o modo sem ponte (a página aberta por outro servidor), que segue igual ao protótipo. Com a
-ponte, as execuções, as entregas, as aprovações e os avisos são dela (`ponte/src/execucoes/`); o front lê o cache da
-`loja` (`front/assets/loja.js`) e os clientes `front/assets/clientes/entregas.js` e `aprovacoes.js`.
+ponte, as execuções, as entregas, as aprovações e os avisos são dela (`ponte/src/execucoes/`); a casca lê o cache da
+`loja` (`casca/src/loja.ts`) e as áreas `casca/src/paginas/entregas/` e `casca/src/paginas/aprovacoes/` (no front
+antigo, `front/assets/loja.js` e os clientes `entregas.js` e `aprovacoes.js`).
 
 ## 7.1 A execução
 

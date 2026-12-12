@@ -650,7 +650,7 @@ A rota `''` tem um tour com 26 regiões (em `inicio.js`): a saudação e o estad
 
 ## 13. Com a ponte (o produto)
 
-O que o protótipo simulava e agora é real (`front/assets/clientes/inicio.js`):
+O que o protótipo simulava e agora é real (no front antigo, `front/assets/clientes/inicio.js`; desde a fase 7, `casca/src/paginas/inicio/dados.ts`):
 
 | Widget ou parte | De onde vem |
 |---|---|

@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { subirOrigemIsolada } from "../../ponte/src/artefatos/origem.ts";
 import { partesDoCaminho, type FonteDoPortao, type RotaDoPortao } from "../../ponte/src/apps/portao.ts";
 import type { Contexto } from "../../ponte/src/nucleo/contexto.ts";
-import { pedirCru } from "./apps-projeto-ajuda.ts";
+import { pedirCru } from "./apps-ajuda.ts";
 
 /**
  * O portão dos apps (docs/08-apps.md): o proxy reverso em `/apps/<slug>/…` da origem isolada, com HTTP (fluxo, corpo

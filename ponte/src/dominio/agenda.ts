@@ -65,7 +65,6 @@ function conferirAcao<T extends { estado: string; erro: string | null }>(a: T): 
 export const ARQ_AGENDAS = "agenda/agendas.yaml";
 export const PASTA_EVENTOS = "agenda/eventos";
 export const PASTA_ESPELHO = "agenda/espelho";
-export const PASTA_ANEXOS = "agenda/anexos";
 const JANELA_MAX = 800;
 
 // ------------------------------------------------------------------ agendas
@@ -1026,8 +1025,6 @@ export function criarServicoAgenda(ctx: Contexto) {
   };
   return s;
 }
-export type ServicoAgendaImpl = ReturnType<typeof criarServicoAgenda>;
-
 /** Uma cor que pode ir para o front: `#rgb`…`#rrggbbaa`, `var(--nome)` ou um nome da paleta (letras). O resto vira a neutra. */
 export function corValida(c: unknown): string {
   const n = typeof c === "string" ? c.trim() : "";

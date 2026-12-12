@@ -2,7 +2,8 @@
 
 > Para quem vai mexer no código. A **Parte 1** (seções 1 a 13) é a tela: a casca em React (`casca/`), feita com o kit
 > `@lifeos/ui` (`ui/`), que a ponte serve em `127.0.0.1:7730/`. A **Parte 2** (seções 20 a 26) é a ponte: o servidor
-> local, o SQLite, o motor, a fila de ações das integrações, a segurança e a origem isolada dos artefatos.
+> local, o SQLite, o motor, a fila de ações das integrações, os apps plugin no Docker, a segurança e a origem isolada dos
+> artefatos e o portão dos apps.
 >
 > Documentos vizinhos: [01-navegacao-e-chat.md](01-navegacao-e-chat.md) (a casca vista por quem usa),
 > [onboarding.md](onboarding.md), [guia-de-estilo.md](guia-de-estilo.md), [dados-de-exemplo.md](dados-de-exemplo.md),
@@ -40,6 +41,7 @@ Parte 2 · A ponte
 24. [A fila de ações das integrações](#24-a-fila-de-ações-das-integrações)
 25. [A segurança](#25-a-segurança)
 26. [A origem isolada dos artefatos](#26-a-origem-isolada-dos-artefatos)
+27. [Os apps plugin](#27-os-apps-plugin)
 
 ---
 
@@ -329,7 +331,7 @@ ganham o cartão do app (o iframe do portão); os artefatos podem virar widget p
 # Parte 2 · A ponte
 
 Esta parte descreve o que roda por trás da tela: a ponte, o SQLite, o motor, a fila de ações das integrações, a
-segurança e a origem isolada dos artefatos. O que é cada tela com a ponte está na seção "Com a ponte" de cada documento
+segurança, a origem isolada dos artefatos e os apps plugin. O que é cada tela com a ponte está na seção "Com a ponte" de cada documento
 de área.
 
 ## 20. A ponte
@@ -340,7 +342,10 @@ navegador ──HTTP + SSE──▶ ponte (Fastify, 127.0.0.1:7730) ──┬─
                                                               ├─ execuções ── motor claude │ simulado
                                                               ├─ agendador (croner) e lembretes
                                                               ├─ fila de ações das integrações
-                          iframe ──▶ origem isolada (127.0.0.1:7731), só o HTML dos artefatos
+                                                              └─ apps plugin ── docker compose (um projeto por app)
+                          iframe ──▶ origem isolada (127.0.0.1:7731): o HTML dos artefatos e o portão /apps/<slug>/
+                                         └─ proxy ──▶ container do app (127.0.0.1:7800–7899, interna)
+              container do app ──▶ API dos apps (/_lifeos/v1/, 7732, só no endereço do host na rede do Docker)
 ```
 
 Node 22 e TypeScript estrito (`ponte/src/`), rodado pelo `tsx` em `npm run dev` e `npm start`, ou construído com
@@ -356,19 +361,22 @@ Node 22 e TypeScript estrito (`ponte/src/`), rodado pelo `tsx` em `npm run dev` 
 | Ao vivo | `nucleo/eventos.ts`, `api/eventos.ts` | Um barramento em memória com número de sequência. `GET /api/eventos` é o SSE global (`muda`, `entrega`, `notif`, `execucao`, `aprovacao`), com `Last-Event-ID` para não perder o que passou durante uma queda, e um pulso a cada 15 s. Cada execução tem o seu SSE (`/api/execucoes/:id/eventos`). |
 | O cofre | `cofre/` | Ler, gravar, mover com reescrita das ligações, lixeira, git (`cofre/git.ts`), o observador de mudanças feitas fora (`fs.watch` por pasta, sem dependência), a instalação. Toda gravação emite `muda`. |
 | O índice | `indice/` | FTS5 no SQLite sobre título, propriedades e corpo; as ligações, as menções, o grafo e a galáxia leem dele. É cache: `npx lifeos reindexar` o refaz. |
-| Domínio | `dominio/` | Tarefas, listas, hábitos, foco, diário, agenda local, repetição, preferências: tudo tipo A, direto nos arquivos. |
+| Domínio | `dominio/` | Tarefas, listas, hábitos, foco, diário, agenda local, repetição, preferências: tudo tipo A. Tarefas, listas, hábitos e foco moram no SQLite do LifeOS desde a onda 6.4 (`dominio/banco.ts`, migrações 120 e 130; exportar para nota a pedido); o diário e a agenda local seguem em arquivos. |
 | Execuções | `execucoes/` | A fila (no máximo 2 rodando ao mesmo tempo), o histórico, as etapas, as aprovações, as entregas e as notificações. |
 | Agendador | `agendador/` | As rotinas de `.lifeos/rotinas/*.yaml` no croner, no fuso da pessoa; recarrega quando um arquivo muda; o horário perdido segue o campo `perdida` (o padrão roda uma vez se a hora passou há menos de 12 h). Os lembretes de tarefa e a volta dos e-mails adiados. |
 | Integrações | `integracoes/` | Os espelhos, a fila de ações (§24), a caixa de demonstração, os conectores descobertos. |
-| Apps, artefatos, skills, uso, config, voz | `apps/`, `artefatos/`, `skills/`, `uso/`, `config/`, `voz/` | Os apps plugin (o contrato, o Docker, o portão, os dados, importar e exportar: [08-apps.md](08-apps.md)), a galeria e a origem isolada (§26), as skills do cofre, o uso do plano, as seções de Configurações, a transcrição local (Whisper do transformers.js, baixado no primeiro uso para `<LIFEOS_DADOS>/modelos/`). |
+| Apps, artefatos, skills, uso, config, voz | `apps/`, `artefatos/`, `skills/`, `uso/`, `config/`, `voz/` | Os apps plugin (o contrato, o Docker, o portão, os dados, importar e exportar: §27 e [08-apps.md](08-apps.md)), a galeria e a origem isolada (§26), as skills do cofre, o uso do plano, as seções de Configurações, a transcrição local (Whisper do transformers.js, baixado no primeiro uso para `<LIFEOS_DADOS>/modelos/`). |
 | Demonstração | `demonstracao/`, `api/semente.ts` | O gerador do cofre de demonstração (`semente/gerar.ts`, que abre o protótipo congelado num chromium do Playwright) e as execuções semeadas no SQLite. |
 
 ### 20.1 Duas verdades
 
 | O quê | Mora em |
 |---|---|
-| Conteúdo: notas, tarefas, diário, hábitos, foco, entregas, artefatos, apps, skills, rotinas, regras, Configurações que viajam com o cofre | Arquivos no cofre (`docs/cofre.md`). |
-| Operação: execuções e eventos, aprovações pendentes, notificações, "lida", uso, índice, fila de ações, publicações | SQLite, fora do cofre. |
+| Conteúdo: notas, diário, entregas, artefatos, skills, rotinas, regras, Configurações que viajam com o cofre | Arquivos no cofre (`docs/cofre.md`). |
+| Tarefas, listas, hábitos e foco (dado estruturado do LifeOS) | SQLite do LifeOS (desde a onda 6.4). |
+| Operação: execuções e eventos, aprovações pendentes, notificações, "lida", uso, índice (com os registros dos apps), fila de ações, publicações | SQLite, fora do cofre. |
+| Os apps plugin: o código, `spec/`, `plan/`, `infra/` | `~/lifeos-apps/<slug>/` (`LIFEOS_APPS_PASTA`), um git por app. |
+| Os dados de cada app: o banco, os arquivos, os segredos, a chave | `~/.local/share/lifeos/apps/<slug>/` (o banco de um app só ele vê). |
 | A máquina: o token, a pasta do cofre, o motor, o fuso | `~/.config/lifeos/` (permissão 600). |
 | Preferências de tela | `localStorage`, com cópia em `.lifeos/preferencias.json`. |
 
@@ -380,8 +388,8 @@ compilar, e a instalação limpa precisa funcionar sem ferramentas de build. O N
 `npm run dev`, `npm start` e `npx lifeos` o calam.
 
 As migrações são `db/migracoes/NNN-<nome>.sql`, aplicadas em ordem de nome, uma vez cada, com uma faixa por módulo
-(000 núcleo, 100 cofre e índice, 200 execuções, aprovações, entregas, notificações e publicações, 300 agendador, 400
-integrações, 500 uso, 600 artefatos, 700 configuração). O `npm run build` copia as migrações para `ponte/dist/`.
+(000 núcleo, 100 cofre, índice, tarefas, hábitos e foco, 200 execuções, aprovações, entregas, notificações e
+publicações, 300 agendador, 400 integrações, 500 uso, 600 artefatos e o índice dos apps, 700 configuração). O `npm run build` copia as migrações para `ponte/dist/`.
 
 Os testes abrem o banco em `:memory:`. Apagar o arquivo (ou Configurações → Zona de perigo → Apagar os dados
 operacionais) perde a Atividade, as aprovações e os números de uso, e nenhuma nota.
@@ -519,7 +527,8 @@ relê sem mandar mensagem ao modelo). Configurações → Conectores mostra o es
 | Cabeçalhos | `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY`, `Cache-Control: no-store` na API. |
 | CSP do app | `default-src 'self'`; scripts só da ponte e do three.js pelo caminho exato da CDN, sem `'unsafe-inline'` (o tema antes de pintar é `tema.js`, sem script em linha); `connect-src 'self'`; `frame-src` só a origem isolada; `frame-ancestors 'none'`. Texto do cofre nunca vira HTML nem CSS. |
 | Caminhos | Toda rota que recebe um caminho o normaliza e confere (`cofre/caminhos.ts`): relativo ao cofre, sem `..`, sem `\`, sem link simbólico para fora, nunca `.git/` nem `.lixeira/`. |
-| O Claude | A trava de caminho (`decidirCom`): ferramenta de arquivo fora do cofre é negada para qualquer origem; escrita em `.git/`, `.lixeira/`, `.lifeos/`, `.claude/`, `.mcp.json` e em qualquer `CLAUDE.md` é negada; ler `.env*` é negado. O motor resolve links simbólicos antes de decidir. **Sem `Bash`**: o que precisa de comando (git, gist) é ferramenta da ponte, por `execFile`. Sem `bypassPermissions`; um commit por execução. |
+| O Claude | A trava de caminho (`decidirCom`): ferramenta de arquivo fora do cofre é negada numa sugestão, rotina ou tarefa (num pedido seu, vale fora do cofre, para construir apps); escrita em `.git/`, `.lixeira/`, `.lifeos/`, `.claude/`, `.mcp.json` e em qualquer `CLAUDE.md` é negada; ler `.env*` é negado. O motor resolve links simbólicos antes de decidir. **O terminal (`Bash`) só num pedido seu**: numa sugestão, rotina ou tarefa, e depois que a execução leu um conector, ele para em Aprovações. O que o LifeOS faz por comando (git do cofre, gist) é ferramenta da ponte, por `execFile`. Sem `bypassPermissions`; um commit por execução. |
+| Os apps plugin | Containers sem `privileged`, sem o socket do Docker, sem o cofre (só os volumes do app), rede por app, portas só em `127.0.0.1`; o `infra/` escrito à mão passa por `docker compose config` antes de cada subida (`apps/seguranca-infra.ts`); contrato validado antes de subir; zip slip recusado na importação; segredos fora do código e dos logs. O portão nunca serve na 7730. §27. |
 | Mudar o próprio LifeOS | Skills só por `skill_gravar`, rotinas só por `rotina_criar` (sempre pausadas), regras só por `regra_ensinar`, apps novos só por `app_novo` (fora do cofre), cada uma conferida pela ponte (a lista branca de `motor/claude/lista-branca.ts`). As três primeiras de "mudar o LifeOS" nunca ficam livres numa rotina. |
 | Publicar | Sempre para em Aprovações, com a prévia do HTML revisado; aprovado, a ponte roda `gh gist create` (secreto) por `execFile`. Despublicar é ação da tela, e só apaga gists que a ponte criou. |
 | Texto de fora | O `append` do sistema e o `email/CLAUDE.md` dizem que e-mail, página e anexo são dado, e não ordem. O HTML de um e-mail nunca é desenhado. |
@@ -547,8 +556,31 @@ origem opaca, sem cookie, sem token e sem nenhuma rota da API. A origem isolada 
 também no cabeçalho (aberto fora do iframe, a página continua sem origem), `frame-ancestors` só o app e
 `Cross-Origin-Resource-Policy: same-origin`; nunca `Set-Cookie`, nunca CORS.
 
-`mcp__lifeos__app_ver` (livre, só lê; `apps/ver.ts`) abre essas rotas num Chromium sem janela (o `playwright`, carregado
-na hora: é `optionalDependencies` da ponte e dependência da semente), espera a rede ociosa e devolve o PNG (vista:
-1280 px de largura, a altura do conteúdo até 2400; widget: 120 px por coluna e 90 por linha da grade) e os erros do
-console. Sem o pacote ou sem o Chromium, devolve só um texto; o navegador fecha sempre, com 30 s no total. Se a porta estiver ocupada, a ponte sobe
-assim mesmo e o registro avisa que os artefatos não vão aparecer.
+`mcp__lifeos__app_ver` (livre, só lê; `apps/ver.ts`) abre um app no ar pelo portão num Chromium sem janela (o
+`playwright`, carregado na hora: é `optionalDependencies` da ponte e dependência da semente), espera o `load` e um
+instante, e devolve o PNG (1280 px de largura, a altura do conteúdo até 2400) e os erros do console. Sem o pacote ou
+sem o Chromium, devolve só um texto; o navegador fecha sempre. Se a porta estiver ocupada, a ponte sobe assim mesmo e
+o registro avisa que os artefatos e os apps não vão aparecer.
+
+## 27. Os apps plugin
+
+Um app é um plugin ([reestruturacao/spec.md](reestruturacao/spec.md) §3; o uso em [08-apps.md](08-apps.md)): uma pasta
+em `~/lifeos-apps/<slug>/` (`LIFEOS_APPS_PASTA`) com o contrato `lifeos-app.json`, `tela/`, `servidor/`, `spec/`,
+`plan/` e `infra/`. A ponte é quem põe no ar:
+
+| Módulo (`ponte/src/apps/`) | O quê |
+|---|---|
+| `contrato.ts` | O validador do `lifeos-app.json` (versão 1): o mesmo para instalar, importar e o Claude conferir. |
+| `docker.ts` | O `docker` e o `docker compose` da máquina (`LIFEOS_DOCKER` troca o binário; os testes usam um falso): subir, parar, reconstruir, logs, estado, `docker events`. Cada app é o projeto `lifeos-<slug>`, com a rede `lifeos-<slug>-rede`. |
+| `infra.ts`, `seguranca-infra.ts` | Gera o `infra/` (`compose.yaml` e os Dockerfiles: simples, com SQLite, ou guarda-chuva, com `postgres`, `redis`, `worker`…) e confere o escrito à mão antes de cada subida. |
+| `apps-plugin.ts` | O serviço: a lista, o estado vindo do Docker, ligar, desligar, reiniciar, reconstruir, logs, religar os ligados quando a ponte sobe, a porta interna de cada container (7800–7899, `LIFEOS_APPS_PORTAS_INTERNAS`). |
+| `portao.ts` | O proxy reverso da 7731 (`/apps/<slug>/`, HTTP e WebSocket), que repassa o prefixo (`LIFEOS_BASE`). |
+| `internet.ts`, `tunel.ts` | O túnel único do ngrok para o portão; por ele só passam as `rotas.publicas` dos apps com a internet ligada, com a chave do app. |
+| `dados-app.ts`, `segredo-app.ts` | As pastas de dados (`~/.local/share/lifeos/apps/<slug>/`), as migrações do banco, a senha do Postgres, os segredos (`segredos.env`, 600). |
+| `permissoes-app.ts`, `api-dos-apps.ts` | O que o app pediu e a pessoa concedeu, e a API do LifeOS para os apps (`/_lifeos/v1/`, na 7732, só na rede do Docker, com a chave do app). |
+| `claude-app.ts`, `memoria-app.ts` | `app_esquema`, `app_consultar` e `app_alterar` (o SQL do Claude sobre o banco do app) e a busca unificada (os registros declarados em `memoria` entram no índice com as notas). |
+| `novo-app.ts`, `pacote.ts`, `kit-do-app.ts`, `ver.ts` | O app novo (a pasta da entrevista do `/spec-plan`), importar e exportar, o kit `@lifeos/ui` (servido em `/apps/_kit/` e copiado para `tela/vendor/lifeos-ui/` antes de cada subida), o print. |
+| `converter-notas.ts` | O conversor de um app de notas antigo para app plugin (`npm run converter-app -w ponte`). |
+
+A rota é `ponte/src/api/apps*.ts` ([contrato.md](contrato.md) §2.1). Os três jeitos de o Claude mexer num app são as
+skills `/spec-plan`, `/construir-app` e `/subir-app` ([skills.md](skills.md)).

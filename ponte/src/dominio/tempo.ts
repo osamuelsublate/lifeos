@@ -134,24 +134,6 @@ export function diasDe(de: string, ate: string): string[] {
   return Array.from({ length: Math.max(0, n + 1) }, (_, k) => somarDias(de, k));
 }
 
-/** Meses (`AAAA-MM`) que a janela toca. */
-export function mesesDe(de: string, ate: string): string[] {
-  const r: string[] = [];
-  let [a, m] = de.split("-").map(Number) as [number, number];
-  const fim = mesDe(ate);
-  for (let i = 0; i < 600; i++) {
-    const s = `${a}-${dois(m)}`;
-    r.push(s);
-    if (s >= fim) break;
-    m++;
-    if (m > 12) {
-      m = 1;
-      a++;
-    }
-  }
-  return r;
-}
-
 export const SIGLAS = ["dom", "seg", "ter", "qua", "qui", "sex", "sab"] as const;
 export type Sigla = (typeof SIGLAS)[number];
 /** O front conta a semana de segunda (0) a domingo (6); o schema usa siglas. */

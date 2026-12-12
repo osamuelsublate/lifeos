@@ -47,8 +47,6 @@ export function linhaDoPedido(metodo: string, url: string, status: number, ms: n
 }
 
 export const PALAVRAS = { "apagar-dados": "apagar", demonstracao: "recomeçar", "trocar-cofre": "trocar" } as const;
-export type AcaoDePerigo = keyof typeof PALAVRAS;
-
 export const PedidoDePerigo = z.object({
   acao: z.enum(["apagar-dados", "demonstracao", "trocar-cofre"]),
   confirmacao: z.string().default(""),

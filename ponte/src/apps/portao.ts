@@ -58,26 +58,6 @@ export interface FonteDoPortao {
   hostDoTunel(): string | null;
 }
 
-/**
- * Junta várias fontes: a primeira que conhece o slug decide; o `Host` do túnel é
- * o da primeira que tem um.
- */
-export function juntarFontes(...fontes: Array<FonteDoPortao | undefined>): FonteDoPortao | undefined {
-  const ativas = fontes.filter((f): f is FonteDoPortao => !!f);
-  if (!ativas.length) return undefined;
-  if (ativas.length === 1) return ativas[0];
-  return {
-    async rota(slug, segmento, caminho) {
-      for (const f of ativas) {
-        const r = await f.rota(slug, segmento, caminho);
-        if (r.tipo !== "nenhum") return r;
-      }
-      return { tipo: "nenhum" };
-    },
-    hostDoTunel: () => ativas.map((f) => f.hostDoTunel()).find((h) => !!h) ?? null,
-  };
-}
-
 export interface OpcoesDoPortao {
   /** `127.0.0.1:<portaArtefatos>`: o único `Host` de um pedido local. */
   hostLocal: string;

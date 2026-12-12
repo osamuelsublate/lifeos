@@ -52,8 +52,6 @@ const ARQUIVOS_FORA = new Set([".env", "segredos.env", ".DS_Store"]);
 /** O que um zip feito no Mac traz e não é do app. */
 const LIXO_DO_ZIP = new Set(["__MACOSX", ".DS_Store"]);
 
-const GIT_AUTOR = ["-c", "user.name=LifeOS", "-c", "user.email=lifeos@127.0.0.1"];
-
 const mb = (n: number) => `${Math.round(n / 1024 / 1024)} MB`;
 const recusar = (motivo: string) => new ErroDaPonte(422, "pacote_invalido", motivo);
 /** O fim das recusas do zip: o que fazer. */

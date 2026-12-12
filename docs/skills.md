@@ -2,7 +2,7 @@
 
 Uma skill é um `SKILL.md` em `<cofre>/.claude/skills/<nome>/`, no formato de skills do Claude Code
 (https://code.claude.com/docs/en/skills.md), com algumas convenções do LifeOS por cima. O Claude Code carrega as
-skills do cofre sozinho (a ponte roda o Agent SDK com o cofre como pasta de trabalho). O LifeOS vem com 23, em
+skills do cofre sozinho (a ponte roda o Agent SDK com o cofre como pasta de trabalho). O LifeOS vem com 25, em
 [`cofre-modelo/.claude/skills/`](../cofre-modelo/.claude/skills/): leia duas ou três antes de escrever a sua.
 
 A tela Claude → Skills lê os arquivos (sem gastar nada), mostra as seções `## Lê` e `## Escreve`, as permissões, as
@@ -156,7 +156,21 @@ constroem e sobem código fora do cofre; a `/spec-plan` escreve só em `spec/` e
 por `app_novo`. Isso só pré-aprova: o gancho `PreToolUse` da ponte roda antes e continua parando em Aprovações o que deve parar (numa
 rotina, ou depois de ler um conector). Pela `skill_gravar` elas não seriam aceitas; ajuste à mão, se precisar.
 
-## 6. As skills de manutenção
+## 6. As três skills dos apps
+
+Um app do LifeOS é um plugin ([08-apps.md](08-apps.md), [reestruturacao/spec.md](reestruturacao/spec.md) §7), e
+nasce, cresce e sobe por três skills, nesta ordem:
+
+| Skill | O que faz | Quando |
+|---|---|---|
+| `/spec-plan` | A entrevista guiada (em etapas, `etapas/` ao lado do `SKILL.md`): transforma a ideia em `spec/` (com a interface decidida por uma mesa redonda de especialistas em design) e `plan/` (fases e ondas, com o "Teste da pessoa" de cada onda), na pasta do app, que ela cria por `mcp__lifeos__app_novo`. A arquitetura vem fixa do contrato do LifeOS (React com `@lifeos/ui`, servidor Node ou Python, SQLite ou guarda-chuva). Não constrói. | O botão "Novo app", "quero um app para…", ou para continuar a entrevista de onde parou. |
+| `/construir-app` | Lê `plan/indice.md`, executa **só a onda ativa** a partir do modelo (`modelos/app-react/`, `LIFEOS_MODELOS`), sobe pelo `/subir-app`, confere pelo print (`app_ver`) e pelos logs (`app_logs`), marca a onda no plano, faz o commit no git do app e para com o "Teste da pessoa". | "Construir a próxima onda", na página do app em planejamento ou pelo chat. |
+| `/subir-app` | Avalia o app (contrato, dependências, `spec/arquitetura.md`), decide entre simples e guarda-chuva, gera ou ajusta o `infra/`, sobe por `app_subir`, confere a saúde, o print e os logs e corrige até subir (no máximo 3 rodadas). Também traz um projeto que já existe em outra pasta para o LifeOS. | "Sobe o app…", no fim de cada onda do `/construir-app`, ou num app importado. |
+
+A antiga `/criar-app` (os apps de notas e os apps de projeto) saiu na onda 6.2; um app de notas antigo vira app plugin
+pelo conversor (`npm run converter-app -w ponte`).
+
+## 7. As skills de manutenção
 
 Três skills são da ponte, e não resultado para a pessoa (`SKILLS_DE_MANUTENCAO`, em
 [`ponte/src/contrato/execucao.ts`](../ponte/src/contrato/execucao.ts)):
@@ -171,7 +185,7 @@ Elas têm `disable-model-invocation: true` (o Claude não as escolhe sozinho), n
 nem aviso, e `skill_gravar` recusa reescrevê-las. A ponte as abre com o modelo Haiku, um teto baixo, poucas ferramentas
 (`tools`) e escrita só na pasta do espelho.
 
-## 7. Conferir antes de usar
+## 8. Conferir antes de usar
 
 - Abra a skill em Claude → Skills: as seções `Lê` e `Escreve` aparecem? As permissões estão na coluna certa?
 - Rode uma vez pelo chat (`/nome-da-skill`), com o motor simulado ou com o modelo mais barato, e leia a entrega.

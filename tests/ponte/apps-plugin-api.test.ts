@@ -10,7 +10,7 @@ import { criarServidor } from "../../ponte/src/servidor.ts";
 import { subirOrigemIsolada } from "../../ponte/src/artefatos/origem.ts";
 import { PASTA_DO_KIT } from "../../ponte/src/artefatos/kit.ts";
 import { DatabaseSync } from "node:sqlite";
-import { esperar, pedirCru, pegar } from "./apps-projeto-ajuda.ts";
+import { esperar, pedirCru, pegar } from "./apps-ajuda.ts";
 
 /**
  * Os apps plugin pela ponte inteira (docs/reestruturacao/spec.md §3, §4.1; onda 1.1): `GET /api/apps` com `tipo:

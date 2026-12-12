@@ -1216,8 +1216,9 @@ uma pasta.
 
 Já corrigidos no código (e descritos acima como funcionam hoje): renomear nota e pasta; mover a nota aberta leva ao endereço novo; uma nota não vai mais para a raiz do cofre; "Nova nota" lista as pastas e subpastas de Notas; o `CLAUDE.md` não pode ser excluído; o itálico é interpretado; a gaveta dos painéis abre no celular; os textos da galeria e da caixa de entrada.
 
-Limites com a ponte: as notas de um app são só leitura pela Memória (403 "Esta nota é do app …"), a não ser por
-"Editar o arquivo mesmo assim"; a lixeira não se esvazia pela tela (é a pasta `.lixeira/` do cofre, fora do git); e
+Limites com a ponte: as notas de app (as da gaveta Registros) são só leitura pela Memória por decisão da tela, a não
+ser por "Editar o arquivo mesmo assim" (a ponte não recusa mais: a trava por manifesto, dos apps de notas, saiu na onda
+8.3); a lixeira não se esvazia pela tela (é a pasta `.lixeira/` do cofre, fora do git); e
 numa pasta do Windows aberta pelo WSL (`/mnt/c/…`) o observador não vê o que muda fora do app, então essas mudanças só
 aparecem quando a nota é lida de novo.
 
@@ -1233,10 +1234,10 @@ recusar, volta ao que era e aparece o aviso de erro.
 |---|---|
 | A árvore | A fatia `notas` de `GET /api/estado` (o mesmo que `GET /api/arvore`): cada nota `.md` e `.csv` fora das pastas ocultas, com título, tipo, gaveta, propriedades, tags, tamanho e se é válida, sem o corpo; e as gavetas com as pastas. Com o cofre recém-instalado e o índice ainda sendo feito, a tela relê a árvore até o total parar de mudar e só então passa ao cofre. |
 | O índice | É cache: ao ligar, a ponte o refaz se está vazio ou é de outra versão, e o mantém em dia a cada `muda` de `nota` (de quem grava ou do observador). |
-| Ler uma nota | O corpo chega quando a nota abre: `GET /api/nota?c=<caminho>` (o frontmatter, o corpo, o `mtime`, a validação pelo tipo e o app dono). Um CSV vem como texto. |
+| Ler uma nota | O corpo chega quando a nota abre: `GET /api/nota?c=<caminho>` (o frontmatter, o corpo, o `mtime` e a validação pelo tipo). Um CSV vem como texto. |
 | Editar | As propriedades e as caixas `- [ ]` gravam na hora por `PUT /api/nota?c=` `{ fm, corpo, mtime }`. O modo Edição é o arquivo inteiro: `GET /api/nota/fonte?c=` e `PUT /api/nota/fonte?c=` `{ texto, mtime }`; um bloco de propriedades que não se lê como YAML é recusado e nada muda. Uma nota que não passa no schema do tipo é gravada mesmo assim, com o aviso e o motivo, e entra em "Para rever" (`GET /api/para-rever`). A propriedade `atualizada`, se existe, ganha a data de hoje. |
 | Conflito | Se a nota mudou fora do app depois que a tela a leu (o `mtime` não bate), a gravação é recusada (409) em vez de sobrescrever; com a nota aberta em edição, a tela avisa assim que a mudança de fora chega. |
-| Notas de app e pastas fixas | Uma nota da pasta de um app é só leitura (403), a não ser com `mesmoAssim` ("Editar o arquivo mesmo assim"). `entrada/` e `ideias/` não saem do lugar nem vão para a lixeira; nenhum `CLAUDE.md` sai do lugar, e o da raiz também não pode ser excluído. A pasta de um app não se move nem se exclui. |
+| Notas de app e pastas fixas | Uma nota de app (gaveta Registros) é só leitura na tela, a não ser por "Editar o arquivo mesmo assim"; a ponte não recusa (a trava por manifesto `.lifeos/apps/<slug>/app.yaml`, com o 403 e o `mesmoAssim`, saiu na onda 8.3, com os apps de notas). `entrada/` e `ideias/` não saem do lugar nem vão para a lixeira; nenhum `CLAUDE.md` sai do lugar, e o da raiz também não pode ser excluído. |
 | Nova nota | `POST /api/nota` `{ pasta, nome }`: a ponte faz `<pasta>/<nome-em-slug>.md` com `tipo: nota`, `titulo`, `tags` (o nome da pasta), `criada` e `atualizada`, e o corpo `# <nome>`. "Criar esta nota" (um link para uma nota que não existe) manda `{ caminho, fm, corpo }`. Nome que já existe: 409. "Pedir ao Claude" na janela é um pedido `Guardar nota em <pasta>/: …` (Haiku). |
 | Nova pasta | `POST /api/pasta` `{ pai, nome }`: a pasta nasce com um `CLAUDE.md` dentro (uma pasta existe enquanto tem um arquivo). |
 | Mover e renomear | `POST /api/mover` `{ de, para }` (ou `{ de, pasta }`) e `POST /api/renomear` `{ c, nome }`. A ponte move no disco e **reescreve as `[[ligações]]` das outras notas** que apontavam para o que mudou de lugar (no texto, nas propriedades e no `de:` dos artefatos), com a mesma resolução do índice; devolve as notas reescritas, que a tela lê de novo. Movida para uma pasta (`{ de, pasta }`), uma nota não vai para a raiz do cofre. Os favoritos acompanham. Tudo entra num commit só, feito na hora. |

@@ -73,7 +73,8 @@ describe("busca do índice", () => {
 
   it("domínio e gaveta", () => {
     expect(caminhos("", { dominio: "pessoas" })).toEqual(["pessoas/ana.md"]);
-    expect(caminhos("sono", { gaveta: "registros" }).sort()).toEqual(["diario/2026-11-25.md", "leituras/Por que nós dormimos.md"]);
+    expect(caminhos("sono", { gaveta: "registros" }).sort()).toEqual(["diario/2026-11-25.md"]);
+    expect(caminhos("sono", { gaveta: "notas" })).toContain("leituras/Por que nós dormimos.md");
   });
 
   it("conta o total mesmo com limite", () => {

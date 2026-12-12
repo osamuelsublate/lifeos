@@ -2,7 +2,9 @@
 
 O protótipo era só o front, com tudo o que o Claude faria simulado em `assets/loja.js`, e este documento era o guia
 para trocar a simulação pelo Claude de verdade. Agora ele descreve o que **foi feito**, peça por peça, e o que ficou de
-fora. A arquitetura por dentro está em [arquitetura.md](arquitetura.md) (Parte 2); cada tela com a ponte, na seção "Com
+fora. Desde a reestruturação de 12/12/2026 ([reestruturacao/spec.md](reestruturacao/spec.md)), a tela é a casca em
+React e os apps são plugins no Docker, que o Claude cria, constrói e sobe pelas três skills dos apps e pelas
+ferramentas `app_*` (seção 10). A arquitetura por dentro está em [arquitetura.md](arquitetura.md) (Parte 2); cada tela com a ponte, na seção "Com
 a ponte" do documento da área.
 
 Os fatos sobre o Claude Code e o Claude Agent SDK foram conferidos na documentação oficial (https://code.claude.com/docs)
@@ -32,8 +34,9 @@ e nos tipos do pacote instalado, com a data, na seção [Conferido na construç�
 
 | Peça | O que é | Onde |
 |---|---|---|
-| **O front** | O protótipo, sem build, agora cliente da ponte: a `loja` é hidratada por `GET /api/estado` e mantida pelo SSE. | `front/` |
-| **O cofre** | A pasta de notas em Markdown, com git (`~/lifeos`). O front lê pela ponte; o Claude lê e escreve. | [cofre.md](cofre.md) |
+| **A casca** | A tela em React (o kit `@lifeos/ui`), cliente da ponte: a `loja` é hidratada por `GET /api/estado` e mantida pelo SSE. (O front sem build do protótipo, `front/`, saiu na onda 7.5.) | `casca/`, `ui/` |
+| **O cofre** | A pasta de notas em Markdown, com git (`~/lifeos`). A casca lê pela ponte; o Claude lê e escreve. | [cofre.md](cofre.md) |
+| **Os apps plugin** | Programas com tela, servidor e banco próprios (`~/lifeos-apps/<slug>/`), que a ponte sobe no Docker. O Claude lê a pasta, consulta o banco e sobe pelas ferramentas `app_*`. | [08-apps.md](08-apps.md) |
 | **O motor** | O Claude Agent SDK dentro da ponte (`MotorClaude`), com o cofre como `cwd`. Ou o `MotorSimulado`, que anda sem o Claude. | `ponte/src/motor/` |
 | **A ponte** | Node 22 + Fastify em `127.0.0.1:7730`: a API, o SSE, o SQLite operacional, o agendador, a fila de ações. | `ponte/src/` |
 
@@ -233,6 +236,8 @@ toda execução. Cada ferramenta é validada pela ponte e grava como "o Claude, 
 | `habitos_listar` | Os hábitos com a sequência e os check-ins dos últimos N dias, do banco (onda 6.4). | Livre (só lê) |
 | `foco_listar` | As sessões de foco de um período e os totais, do banco (onda 6.4). | Livre (só lê) |
 | `rotina_criar` | Uma rotina, sempre pausada. | Livre (a ponte confere) |
+| `lixeira` | Manda para a lixeira o que a pessoa pediu para excluir (nota, pasta, rotina, skill, tarefa, evento), com a mesma conferência da rota `/api/excluir`. | Nunca livre |
+| `espelho_agenda_gravar` | Só no `/espelhar-agenda`: a ponte converte as respostas do Google da sessão no espelho `agenda/espelho/AAAA-MM.json`. | Livre (manutenção) |
 | `acao_resultado` | O resultado de cada ação do lote `/aplicar-acoes`. | Livre |
 | `regra_ensinar` | Uma linha em `## Regras ensinadas` de um `CLAUDE.md` de pasta. | Nunca livre |
 | `skill_gravar` | O `SKILL.md` de uma skill, conferido (cabeçalho e lista branca). | Nunca livre |

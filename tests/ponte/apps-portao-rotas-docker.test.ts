@@ -10,7 +10,7 @@ import { tratarNoPortao, upgradeNoPortao, type OpcoesDoPortao } from "../../pont
 import { lerConfig } from "../../ponte/src/nucleo/config.ts";
 import type { Contexto } from "../../ponte/src/nucleo/contexto.ts";
 import { criarBarramento } from "../../ponte/src/nucleo/eventos.ts";
-import { esperar } from "./apps-projeto-ajuda.ts";
+import { esperar } from "./apps-ajuda.ts";
 
 /**
  * O aceite técnico da onda 3.2 com o Docker de verdade (só com `LIFEOS_TESTE_DOCKER=1`): o guarda-chuva do exemplo com

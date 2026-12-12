@@ -14,8 +14,8 @@ import { HOST } from "../nucleo/config.ts";
  * - Ligar: `ngrok http 127.0.0.1:<porta> --log stdout --log-format json` (com `--url https://<dominio>` se houver), e a
  *   URL pública sai do log (`"url":"https://…"`). Erro do ngrok → `erro`, com a mensagem dele. Desligar = matar o
  *   processo (o grupo). Nunca liga sozinho: só pela tela ou pela ferramenta.
- * - O túnel único (`TunelUnico`, no fim deste arquivo; onda 3.3) usa um `GerenteDeTuneis` com uma chave só: o ngrok
- *   para o portão inteiro, dividido pelos apps plugin.
+ * - O túnel único (`TunelUnico`, no fim deste arquivo; onda 3.3) usa um `GerenteDoNgrok` (um processo só): o ngrok
+ *   para o portão inteiro, dividido pelos apps plugin. (O túnel por app, dos apps de projeto, saiu na onda 6.2.)
  */
 
 export type EstadoDoTunel = "desligado" | "ligando" | "ligado" | "erro";
@@ -38,7 +38,7 @@ export interface OpcoesDoTunel {
   prazoMs?: number;
   /** Por quanto tempo a detecção (instalado, autenticado) vale (padrão 30 s). */
   cacheMs?: number;
-  aoMudar?: (slug: string) => void;
+  aoMudar?: () => void;
 }
 
 interface Tunel extends SituacaoDoTunel {
@@ -118,10 +118,13 @@ export function lerLinhaDoNgrok(linha: string): { url?: string; erro?: string } 
   return {};
 }
 
-export class GerenteDeTuneis {
-  private tuneis = new Map<string, Tunel>();
-  /** Um `ligar` por app de cada vez: dois cliques juntos não sobem dois ngrok. */
-  private filas = new Map<string, Promise<unknown>>();
+/**
+ * O processo do ngrok: um só, ligado e desligado pelo `TunelUnico`. Um `ligar` de cada vez (dois cliques juntos não
+ * sobem dois ngrok), e um `desligar` no meio vence.
+ */
+export class GerenteDoNgrok {
+  private t: Tunel = { estado: "desligado", url: null, erro: null, filho: null, saida: null, porta: 0, geracao: 0, desligados: 0 };
+  private fila: Promise<unknown> = Promise.resolve();
   private cache: { em: number; valor: SituacaoDoNgrok } | null = null;
   private detectando: Promise<SituacaoDoNgrok> | null = null;
   private readonly env: NodeJS.ProcessEnv;
@@ -158,57 +161,42 @@ export class GerenteDeTuneis {
     return { instalado: true, autenticado: arquivos.some((a) => existsSync(a) && temAuthtoken(a)) };
   }
 
-  estado(slug: string): SituacaoDoTunel {
-    const t = this.tuneis.get(slug);
-    return t ? { estado: t.estado, url: t.url, erro: t.erro } : { estado: "desligado", url: null, erro: null };
+  estado(): SituacaoDoTunel {
+    const t = this.t;
+    return { estado: t.estado, url: t.url, erro: t.erro };
   }
 
-  private mudou(slug: string) {
-    this.o.aoMudar?.(slug);
+  private mudou() {
+    this.o.aoMudar?.();
   }
 
-  /** O registro do túnel do app (um só por app, a vida toda: a `geracao` só cresce). */
-  private registro(slug: string): Tunel {
-    let t = this.tuneis.get(slug);
-    if (!t) {
-      t = { estado: "desligado", url: null, erro: null, filho: null, saida: null, porta: 0, geracao: 0, desligados: 0 };
-      this.tuneis.set(slug, t);
-    }
-    return t;
-  }
-
-  private naFila<T>(slug: string, f: () => Promise<T>): Promise<T> {
-    const agora = (this.filas.get(slug) ?? Promise.resolve()).then(f, f);
-    const fim = agora.catch(() => {});
-    this.filas.set(slug, fim);
-    void fim.then(() => {
-      if (this.filas.get(slug) === fim) this.filas.delete(slug);
-    });
+  private naFila<T>(f: () => Promise<T>): Promise<T> {
+    const agora = this.fila.then(f, f);
+    this.fila = agora.catch(() => {});
     return agora;
   }
 
   /**
-   * Liga o túnel do app para a porta e espera a URL pública (ou o erro, ou o prazo). Já ligado na mesma porta e domínio:
+   * Liga o túnel para a porta e espera a URL pública (ou o erro, ou o prazo). Já ligado na mesma porta e domínio:
    * devolve o que está. Um `desligar` no meio vence: o ngrok que este `ligar` abriu morre.
    */
-  ligar(slug: string, porta: number, dominio?: string): Promise<SituacaoDoTunel> {
+  ligar(porta: number, dominio?: string): Promise<SituacaoDoTunel> {
     // quantos desligar já houve quando este ligar entrou na fila: um desligar depois dele vence, mesmo esperando
-    const desligados = this.registro(slug).desligados;
-    return this.naFila(slug, () => this.ligarJa(slug, porta, dominio, desligados));
+    const desligados = this.t.desligados;
+    return this.naFila(() => this.ligarJa(porta, dominio, desligados));
   }
 
-  private async ligarJa(slug: string, porta: number, dominio: string | undefined, desligados: number): Promise<SituacaoDoTunel> {
-    // o app foi removido enquanto este ligar esperava a fila: não recria nada
-    const t = this.tuneis.get(slug);
-    if (!t || t.desligados !== desligados) return this.estado(slug);
-    if (t.filho && t.porta === porta && t.dominio === dominio && t.estado === "ligado") return this.estado(slug);
+  private async ligarJa(porta: number, dominio: string | undefined, desligados: number): Promise<SituacaoDoTunel> {
+    const t = this.t;
+    if (t.desligados !== desligados) return this.estado();
+    if (t.filho && t.porta === porta && t.dominio === dominio && t.estado === "ligado") return this.estado();
     // a geração deste ligar, lida no começo: se mudar depois de uma espera (desligar, outro ligar), este desiste
     const geracao = ++t.geracao;
     const anterior = t.filho;
     if (anterior) await this.matar(anterior, t.saida); // trocar de porta ou domínio: o ngrok de antes morre
     t.filho = null;
     t.saida = null;
-    if (t.geracao !== geracao) return this.estado(slug);
+    if (t.geracao !== geracao) return this.estado();
     t.estado = "ligando";
     t.url = null;
     t.erro = null;
@@ -216,16 +204,16 @@ export class GerenteDeTuneis {
     if (dominio) t.dominio = dominio;
     else delete t.dominio;
     const falhar = (erro: string) => {
-      if (t.geracao !== geracao) return this.estado(slug);
+      if (t.geracao !== geracao) return this.estado();
       t.estado = "erro";
       t.erro = erro;
       t.url = null;
-      this.mudou(slug);
-      return this.estado(slug);
+      this.mudou();
+      return this.estado();
     };
-    this.mudou(slug);
+    this.mudou();
     const situacao = await this.ngrok(true);
-    if (t.geracao !== geracao) return this.estado(slug);
+    if (t.geracao !== geracao) return this.estado();
     if (!situacao.instalado) return falhar(COMO_INSTALAR);
     if (!situacao.autenticado) return falhar(COMO_AUTENTICAR);
     const bin = binarioDoNgrok(this.env)!;
@@ -252,7 +240,7 @@ export class GerenteDeTuneis {
           t.estado = "ligado";
           t.url = l.url;
           t.erro = null;
-          this.mudou(slug);
+          this.mudou();
         }
       }
     };
@@ -273,26 +261,25 @@ export class GerenteDeTuneis {
       t.estado = "erro";
       t.url = null;
       t.erro = antes === "ligado" ? `O túnel caiu${ultimoErro ? `: ${ultimoErro}` : ` (o ngrok saiu com o código ${codigo ?? "?"})`}.` : (ultimoErro ?? `O ngrok saiu com o código ${codigo ?? "?"} sem abrir o túnel.`);
-      this.mudou(slug);
+      this.mudou();
     });
     const fim = Date.now() + (this.o.prazoMs ?? 30_000);
     while (t.estado === "ligando" && t.geracao === geracao && Date.now() < fim) await new Promise((r) => setTimeout(r, 50));
     if (t.geracao !== geracao) {
       // desligaram (ou trocaram) no meio: este ngrok não fica vivo
       await this.matar(filho, saida);
-      return this.estado(slug);
+      return this.estado();
     }
     if (t.estado === "ligando") {
       await this.matar(filho, saida);
       return falhar(`O ngrok não abriu o túnel em ${Math.round((this.o.prazoMs ?? 30_000) / 1000)} s${ultimoErro ? `: ${ultimoErro}` : "."}`);
     }
-    return this.estado(slug);
+    return this.estado();
   }
 
   /** Desliga já (sem esperar um `ligar` na fila: ele confere a geração e desiste, matando o que abriu). */
-  async desligar(slug: string): Promise<SituacaoDoTunel> {
-    const t = this.tuneis.get(slug);
-    if (!t) return this.estado(slug);
+  async desligar(): Promise<SituacaoDoTunel> {
+    const t = this.t;
     const mudar = t.estado !== "desligado";
     t.geracao++;
     t.desligados++;
@@ -303,24 +290,15 @@ export class GerenteDeTuneis {
     const saida = t.saida;
     t.filho = null;
     t.saida = null;
-    if (mudar) this.mudou(slug);
+    if (mudar) this.mudou();
     if (filho) await this.matar(filho, saida);
-    return this.estado(slug);
+    return this.estado();
   }
 
+  /** Desliga e espera um `ligar` que ainda estava na fila acabar (e matar o que abriu) antes de a ponte sair. */
   async desligarTudo(): Promise<void> {
-    await Promise.all([...this.tuneis.keys()].map((s) => this.desligar(s)));
-    // um ligar que ainda estava na fila acaba (e mata o que abriu) antes de a ponte sair
-    await Promise.all([...this.filas.values()]);
-  }
-
-  /** Esquece o túnel do app (desligando antes). */
-  async remover(slug: string): Promise<void> {
-    await this.desligar(slug);
-    await (this.filas.get(slug) ?? Promise.resolve());
-    // o que entrou na fila enquanto esperava também cai
-    await this.desligar(slug);
-    this.tuneis.delete(slug);
+    await this.desligar();
+    await this.fila;
   }
 
   private async matar(filho: ChildProcess, saida: Promise<void> | null) {
@@ -344,9 +322,6 @@ export class GerenteDeTuneis {
   }
 }
 
-/** A chave do túnel único no `GerenteDeTuneis` de dentro do `TunelUnico`. */
-const CHAVE_DO_TUNEL_UNICO = "portao";
-
 export interface OpcoesDoTunelUnico extends Omit<OpcoesDoTunel, "aoMudar"> {
   /** A porta do portão dos apps (a origem dos artefatos, 7731): o ngrok aponta para ela inteira. */
   porta: () => number;
@@ -364,13 +339,13 @@ export interface OpcoesDoTunelUnico extends Omit<OpcoesDoTunel, "aoMudar"> {
  * ngrok der. Quem decide o que passa é o portão.
  */
 export class TunelUnico {
-  readonly gerente: GerenteDeTuneis;
+  private readonly gerente: GerenteDoNgrok;
   /** Cada dono, com o domínio que ele pediu, na ordem em que chegou. */
   private donos = new Map<string, string | undefined>();
   private ouvintes = new Set<() => void>();
 
   constructor(private readonly o: OpcoesDoTunelUnico) {
-    this.gerente = new GerenteDeTuneis({ ...o, aoMudar: () => this.avisar() });
+    this.gerente = new GerenteDoNgrok({ ...o, aoMudar: () => this.avisar() });
   }
 
   /** Avisa a cada mudança do túnel (ligou, caiu, desligou). Devolve como parar de ouvir. */
@@ -395,7 +370,7 @@ export class TunelUnico {
 
   /** O túnel (o mesmo para todos os donos). */
   estado(): SituacaoDoTunel {
-    return this.gerente.estado(CHAVE_DO_TUNEL_UNICO);
+    return this.gerente.estado();
   }
 
   /** O `Host` público do túnel ligado (`abc.ngrok-free.app`), ou `null`. */
@@ -433,20 +408,20 @@ export class TunelUnico {
   /** O dono passa a segurar o túnel: liga o ngrok (se ainda não está no ar) e espera a URL pública ou o erro. */
   async segurar(dono: string, dominio?: string): Promise<SituacaoDoTunel> {
     this.donos.set(dono, dominio || undefined);
-    return this.gerente.ligar(CHAVE_DO_TUNEL_UNICO, this.o.porta(), await this.dominio());
+    return this.gerente.ligar(this.o.porta(), await this.dominio());
   }
 
   /** O dono solta o túnel; sem nenhum dono, o ngrok desliga. */
   async soltar(dono: string): Promise<void> {
     const tinha = this.donos.delete(dono);
-    if (this.donos.size === 0) await this.gerente.desligar(CHAVE_DO_TUNEL_UNICO);
+    if (this.donos.size === 0) await this.gerente.desligar();
     else if (tinha) this.avisar();
   }
 
   /** O domínio mudou (Configurações): com o túnel segurado, o ngrok volta com o domínio novo. */
   async reaplicar(): Promise<SituacaoDoTunel> {
     if (!this.donos.size) return this.estado();
-    return this.gerente.ligar(CHAVE_DO_TUNEL_UNICO, this.o.porta(), await this.dominio());
+    return this.gerente.ligar(this.o.porta(), await this.dominio());
   }
 
   async desligarTudo(): Promise<void> {

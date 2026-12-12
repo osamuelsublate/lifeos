@@ -30,7 +30,6 @@ export const COFRE_DE_TESTE: Record<string, string> = {
   ".claude/skills/diario/SKILL.md": "---\nname: diario\ndescription: Fecha o dia no diário sem tocar no que a pessoa escreveu.\n---\n# Diário\n",
   ".lifeos/rotinas/diario.yaml":
     'nome: Diário\nskill: /diario\nquando:\n  frequencia: diaria\n  dias: [seg, ter, qua, qui, sex, sab, dom]\n  hora: "22:30"\ncron: "30 22 * * *"\nligada: false\n',
-  ".lifeos/apps/leituras/app.yaml": "nome: Leituras\nicone: book\ncategoria: estudos\ndescricao: Os livros que li e o que tirei deles.\npasta: leituras/\n",
   ".git/HEAD": "ref: refs/heads/main\n",
   ".git/coracao.md": "coração escondido no git\n",
   ".lixeira/velha.md": "# Velha\n\nUma nota velha sobre o coração.\n",

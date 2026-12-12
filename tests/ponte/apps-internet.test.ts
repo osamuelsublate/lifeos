@@ -20,7 +20,7 @@ import { lerConfig } from "../../ponte/src/nucleo/config.ts";
 import type { Contexto } from "../../ponte/src/nucleo/contexto.ts";
 import { criarBarramento } from "../../ponte/src/nucleo/eventos.ts";
 import { criarServidor } from "../../ponte/src/servidor.ts";
-import { esperar, ngrokFalso, pedirCru } from "./apps-projeto-ajuda.ts";
+import { esperar, ngrokFalso, pedirCru } from "./apps-ajuda.ts";
 
 /**
  * A internet pelo túnel único (docs/reestruturacao/plan/fase3_guarda-chuva-e-internet.md, onda 3.3): um ngrok só para o

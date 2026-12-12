@@ -66,7 +66,26 @@ Teste da pessoa:
 2. Desligue o Docker e abra Apps: deve aparecer o que fazer.
 
 ## Onda 8.3: limpeza e documentação
-Status: pendente
+Status: concluída (12/12/2026), adiantada junto com a 8.1 (a 8.3 não mexeu em `casca/`, `ui/` nem `modelos/*/tela`,
+que são da 8.1). Os testes de tela ficam para a rodada única do fim da fase.
+Feito:
+- Ponte sem as sobras do jeito antigo: saiu a leitura dos manifestos `.lifeos/apps/*/app.yaml` (`appsDoCofre`,
+  `donoApp`, `appsEm` e a trava das notas e pastas de app no `cofre.ts`, na Memória, na caixa de entrada e nas
+  propostas; o `mesmoAssim` das rotas de nota e o `donoApp` das respostas); o componente "app" do índice (os
+  manifestos não fazem mais a pasta virar Registros nem aparecem na galáxia; `VERSAO_DO_INDICE` 2, a ponte reindexa
+  sozinha ao ligar); o `tunel.ts` sem as partes por app (o
+  `GerenteDeTuneis` de várias chaves virou o `GerenteDoNgrok`, um processo só, usado pelo `TunelUnico`); o
+  `juntarFontes` do portão (das fontes de projeto e plugin); exports órfãos (`htmlDaPrevia`, `mesesDe`, `semCaixa`,
+  `PASTA_ANEXOS`, `RecursoDeAcao` e tipos sem uso) e variáveis sem leitura. O conversor dos apps de notas
+  (`converter-notas.ts`) fica: ele é o caminho de quem ainda tem um app de notas antigo.
+- Testes: o helper `apps-projeto-ajuda.ts` virou `apps-ajuda.ts`, sem o servidor e o dorminhoco dos apps de projeto;
+  saíram os testes das notas de app só de leitura (achado 9), trocados por um que confere que um manifesto antigo não
+  trava mais nada.
+- Docs: README (o LifeOS novo), `arquitetura.md` (§20, §20.1, §21, §25 e a §27 nova, os apps plugin), `contrato.md`
+  (as decisões de 12/12, as portas e a §2.1 com a API dos apps), `integracao-com-o-claude.md` (a casca, os apps e as
+  ferramentas `lixeira` e `espelho_agenda_gravar` na tabela), `skills.md` (as três skills dos apps, sem `criar-app`) e
+  as referências ao `front/` e à trava das notas de app que restavam nos docs das áreas. Nenhum link relativo quebrado
+  nos docs.
 Objetivo: sem código morto, docs atualizados, e o plano marcado como concluído.
 Depende de: 8.2.
 Ler antes: spec inteira; `docs/` inteiro.

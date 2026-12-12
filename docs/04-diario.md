@@ -366,7 +366,7 @@ Tipo **B** (você pede, o Claude faz): não há nenhum na tela. Para pedir algo 
 
 ## 10. Com a ponte (o produto)
 
-O que o protótipo simulava e agora é real (`front/assets/clientes/diario.js`):
+O que o protótipo simulava e agora é real (no front antigo, `front/assets/clientes/diario.js`; desde a fase 7, `casca/src/paginas/diario/dados.ts`):
 
 | O quê | Como |
 | --- | --- |

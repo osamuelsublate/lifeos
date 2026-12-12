@@ -39,8 +39,6 @@ export interface NotaLida {
   /** As ligações `[[...]]` do corpo, já resolvidas para caminhos quando possível. */
   ligacoes: string[];
   mtime: number;
-  /** Nota que pertence a um app: só a skill dona escreve. */
-  donoApp?: string | null;
 }
 
 /** `ctx.servicos.get("git")` — frente cofre. */

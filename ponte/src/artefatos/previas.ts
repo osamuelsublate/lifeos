@@ -37,12 +37,6 @@ export function tokenDaPrevia(db: Banco, aprovacao: string): string {
   return (db.prepare("SELECT token FROM artefatos_previas WHERE aprovacao = ?").get(aprovacao) as { token: string }).token;
 }
 
-/** O `html` da entrada (o retrato revisado), se o token é de uma aprovação de publicar ainda pendente. */
-export function htmlDaPrevia(db: Banco, token: string): string | null {
-  const p = previaDoToken(db, token);
-  return p && p.html ? p.html : null;
-}
-
 /**
  * O que o token aponta: `null` se não é de uma publicação pendente; `{ html: null }` se é, mas a entrada não trouxe o
  * HTML (as publicações de exemplo da demonstração e do motor simulado). Nesse caso a origem isolada responde uma página

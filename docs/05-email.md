@@ -651,7 +651,7 @@ Permissões da skill `/triagem-email` no conector: ler e buscar, livre; criar ra
 
 ## 18. Com a ponte (o produto)
 
-O que o protótipo simulava e agora é real (`front/assets/clientes/email.js`; as rotas em `ponte/src/api/integracoes.ts`, a caixa em `ponte/src/integracoes/email.ts`; o formato no `email/CLAUDE.md` do cofre). O LifeOS não tem acesso próprio ao Google: o Gmail é o conector da conta do Claude (claude.ai → Configurações → Conectores), e a ponte só lê o espelho e põe as ações numa fila que o Claude aplica (`ponte/src/contrato/acoes.ts`).
+O que o protótipo simulava e agora é real (no front antigo, `front/assets/clientes/email.js`; desde a fase 7, `casca/src/paginas/email/caixa.ts`; as rotas em `ponte/src/api/integracoes.ts`, a caixa em `ponte/src/integracoes/email.ts`; o formato no `email/CLAUDE.md` do cofre). O LifeOS não tem acesso próprio ao Google: o Gmail é o conector da conta do Claude (claude.ai → Configurações → Conectores), e a ponte só lê o espelho e põe as ações numa fila que o Claude aplica (`ponte/src/contrato/acoes.ts`).
 
 | O quê | Como |
 | --- | --- |

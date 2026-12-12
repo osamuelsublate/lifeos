@@ -8,7 +8,7 @@ do protótipo (lido pelo `gh api`, nunca clonado), com as decisões abaixo valen
 
 | Tema | Decisão |
 |---|---|
-| Front | O código do protótipo, sem build e sem framework. |
+| Front | O código do protótipo, sem build e sem framework. **Trocado em 12/12/2026** (reestruturação, fase 7): a casca é React + TypeScript + Vite (`casca/`), com o kit `@lifeos/ui` (`ui/`). O `front/` saiu na onda 7.5. |
 | Uso | Pessoal, com o login do Claude Code do próprio usuário. |
 | Cofre | `~/lifeos`, novo. Sem adotar Obsidian. |
 | Endereço | **Só `127.0.0.1`**. A ponte recusa `Host: localhost` (421). Links, OAuth, testes e o navegador usam `http://127.0.0.1:<porta>`. |
@@ -20,6 +20,8 @@ do protótipo (lido pelo `gh api`, nunca clonado), com as decisões abaixo valen
 | Pagamentos e compras | Só preparar e parar em Aprovações. |
 | Licença | MIT. |
 | Revisão | O usuário não revisa PRs. Agentes de teste e revisão rodam em loop até passar. |
+| Apps (12/12/2026) | **Apps como plugins** ([`reestruturacao/spec.md`](reestruturacao/spec.md)): cada app é uma pasta em `~/lifeos-apps/<slug>/` com o contrato `lifeos-app.json`, tela e servidor, que o LifeOS sobe como um projeto do Docker Compose, com rede e banco próprios. Os apps de notas e de projeto saíram na onda 6.2. |
+| Dados (12/12/2026) | Notas onde é nota (o cofre), banco onde é app (um por app); tarefas, hábitos e foco no SQLite do LifeOS. |
 
 ## 2. Peças e portas
 
@@ -64,6 +66,27 @@ do protótipo (lido pelo `gh api`, nunca clonado), com as decisões abaixo valen
 LIFEOS_PORTA=77x0 LIFEOS_CONFIG=$(mktemp -d) LIFEOS_DADOS=$(mktemp -d) LIFEOS_COFRE=$(mktemp -d) LIFEOS_MOTOR=simulado LIFEOS_LOG=warn npm start
 ```
 
+### 2.1 A API dos apps plugin
+
+Na 7730, com o token (`ponte/src/api/apps*.ts`; detalhe em [08-apps.md](08-apps.md)):
+
+| Rota | O quê |
+|---|---|
+| `GET /api/apps` | `{ apps, invalidos, docker }`: os apps de `<LIFEOS_APPS_PASTA>/*/lifeos-app.json`, com o estado vindo do Docker, e os em planejamento. |
+| `GET /api/apps/:slug` · `PATCH /api/apps/:slug` | Um app; fixar no menu e mudar a ordem (`{ fixado?, posicao? }`). |
+| `POST /api/apps/:slug/instalar` · `/ligar` · `/desligar` · `/reiniciar` · `/reconstruir` | O ciclo de vida (ligar, reiniciar e reconstruir voltam "ligando"). |
+| `GET /api/apps/:slug/logs?linhas=&servico=` | `{ linhas, servicos }`, até 2000 linhas. |
+| `GET\|PUT /api/apps/:slug/segredos` | Só os nomes e se estão preenchidos; o valor nunca volta. |
+| `GET\|PUT /api/apps/:slug/permissoes` | O que o app pediu no contrato e o que a pessoa concedeu. |
+| `GET\|POST /api/apps/:slug/internet` | As rotas públicas do app pelo túnel único (`{ ligar }`). |
+| `GET /api/apps/:slug/plano` | O `plan/indice.md` de um app em planejamento. |
+| `GET /api/apps/:slug/exportar?dados=1` | O `.zip` do app (com `dados=1`, o banco e os arquivos). |
+| `POST /api/apps/importar` · `POST /api/apps/importar/:id/instalar` · `DELETE /api/apps/importar/:id` | Importar um `.zip`, uma pasta ou um endereço git: o resumo primeiro, instalar depois do ok. |
+
+A mudança de estado chega pelo SSE `app` `{ slug, app }`. Na 7732, só para os containers, com a chave do app e
+conforme as permissões (`ponte/src/apps/api-dos-apps.ts`): `GET /_lifeos/v1/`, `notas`, `notas/ler`, `agenda`,
+`email`, `POST email/rascunhos`, `POST claude`, `POST avisos` e `POST memoria/avisar`.
+
 ## 3. Como uma frente se encaixa sem mexer no arquivo das outras
 
 | Ponto | Como |
@@ -71,17 +94,17 @@ LIFEOS_PORTA=77x0 LIFEOS_CONFIG=$(mktemp -d) LIFEOS_DADOS=$(mktemp -d) LIFEOS_CO
 | Rotas | Um arquivo por grupo em `ponte/src/api/<grupo>.ts`, com `export default` uma `ModuloDeRotas`. O servidor carrega sozinho. Não edite `servidor.ts`. |
 | Serviços entre módulos | Interfaces em `ponte/src/contrato/servicos.ts`. Registre a sua implementação em `ctx.servicos.set("<chave>", impl)` dentro do seu `api/<grupo>.ts`. Pegue a das outras com `servico<T>(ctx, "<chave>")`. Nos testes, use um dublê da interface. |
 | Estado inicial | Contribua com a sua fatia de `GET /api/estado` com `registrarFatia(ctx, "<recurso>", f)` (`ponte/src/api/estado.ts`). |
-| Mudanças ao vivo | `ctx.eventos.mudou({ recurso, id, op, dado })`. No front, `loja.recurso('<recurso>', { carregar, aplicar })`. |
+| Mudanças ao vivo | `ctx.eventos.mudou({ recurso, id, op, dado })`. Na casca, a loja (`casca/src/loja.ts`) ouve o SSE e cada página se inscreve no recurso dela. |
 | Banco | Migrações `ponte/src/db/migracoes/NNN-<nome>.sql`, na faixa da frente: 100 cofre/índice · 200 execuções · 300 agendador · 400 integrações · 500 uso/notificações · 600 apps/artefatos · 700 config/instalação. |
 | Tipos e schemas | `ponte/src/contrato/` (notas, execução, aprovação, ações, serviços). Precisou mudar um contrato? Mude o mínimo e diga no relatório. |
 | Formato de nota | `ponte/src/cofre/formato.ts` (`analisarNota`, `escreverNota`, `acharLigacoes`, `reescreverLigacoes`). |
-| Front | Cada área cria `front/assets/clientes/<area>.js` e mexe só nas próprias páginas (`front/assets/paginas/<area>*`). `app.js`, `loja.js`, `ponte.js`, `ds.css` e `onboarding.*` são da frente casca. |
+| Casca | Cada área mexe só nas próprias páginas (`casca/src/paginas/<area>/`). `Casca.tsx`, `loja.ts`, `ponte.ts`, `rotas.ts`, o chat e o onboarding são da base; os componentes e os tokens vêm de `@lifeos/ui` (`ui/`, [guia-de-estilo.md](guia-de-estilo.md)). |
 | Testes | Unidade e integração da ponte em `tests/ponte/<frente>-*.test.ts` (vitest, `app.inject`). Navegador em `tests/e2e/*.spec.ts`. Rode só os da sua frente durante o trabalho, e `npm test` inteiro antes de entregar. |
 
-**A forma dos dados que a API devolve é a mesma que a `loja` e os módulos de `assets/dados/` do protótipo já usam**
-(ex.: uma execução tem `id, titulo, fluxo, gatilho, modelo, esforco, estado, inicio, fim, custo, tokens, arquivos,
-etapas[]`, como `montar()` em `semente/fonte/loja.js`). Assim as páginas mudam o mínimo. O evento SSE `entrega` leva a
-execução com o campo `entrega` preenchido (`{ titulo, resumo, … }`), como o `app.js` espera.
+**A forma dos dados que a API devolve nasceu da que o protótipo já usava** (ex.: uma execução tem `id, titulo, fluxo,
+gatilho, modelo, esforco, estado, inicio, fim, custo, tokens, arquivos, etapas[]`, como `montar()` em
+`semente/fonte/loja.js`), e a casca em React segue a mesma. O evento SSE `entrega` leva a execução com o campo
+`entrega` preenchido (`{ titulo, resumo, … }`).
 
 ## 4. Integrações pelo Claude
 

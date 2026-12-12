@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { ModuloDeRotas } from "../nucleo/contexto.ts";
-import { ErroDaPonte, conflito, invalido, naoAchou } from "../nucleo/erros.ts";
+import { conflito, invalido, naoAchou } from "../nucleo/erros.ts";
 import { analisarNota } from "../cofre/formato.ts";
 import { partesDaData } from "../cofre/entrada.ts";
 import { prepararCofre } from "../cofre/index.ts";
@@ -20,8 +20,6 @@ const Corpo = z.object({
   texto: z.string().max(2_000_000),
   /** O `mtime` que a tela leu: se a nota mudou depois (fora do app), a gravação é recusada. */
   mtime: z.number().optional(),
-  /** "Editar o arquivo mesmo assim", numa nota de app. */
-  mesmoAssim: z.boolean().optional(),
 });
 
 const rotas: ModuloDeRotas = (app, ctx) => {
@@ -36,8 +34,8 @@ const rotas: ModuloDeRotas = (app, ctx) => {
   app.get("/api/nota/fonte", async (req) => {
     const rel = nota(req.query);
     const texto = await cofre.lerTexto(rel);
-    const { mtime, donoApp } = await cofre.lerNota(rel);
-    return { caminho: rel, texto, mtime, donoApp: donoApp ?? null };
+    const { mtime } = await cofre.lerNota(rel);
+    return { caminho: rel, texto, mtime };
   });
 
   app.put("/api/nota/fonte", async (req) => {
@@ -45,9 +43,6 @@ const rotas: ModuloDeRotas = (app, ctx) => {
     const b = Corpo.parse(req.body ?? {});
     if (!(await cofre.existe(rel))) throw naoAchou("Essa nota não existe mais. Para criar, use Nova nota.");
     const atual = await cofre.lerNota(rel);
-    if (atual.donoApp && !b.mesmoAssim) {
-      throw new ErroDaPonte(403, "somente_leitura", `Esta nota é do app ${atual.donoApp}: mude por lá ou peça ao Claude.`);
-    }
     if (b.mtime !== undefined && Math.abs(atual.mtime - b.mtime) >= 1) {
       throw conflito("A nota mudou fora do app enquanto você editava. Copie o que escreveu e abra de novo para ver a versão nova.");
     }

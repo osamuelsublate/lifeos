@@ -961,8 +961,8 @@ ponte: uma rotina só roda com a ponte ligada (o horário perdido há mais de 12
 
 Tudo acima descreve também o modo sem ponte (a página aberta por outro servidor), que segue com os dados de exemplo e a
 simulação de `loja.js`. Com a ponte, as skills e as rotinas vêm do cofre, as execuções são as da ponte e o uso é o que o
-Claude Code informa. O cliente é `front/assets/clientes/claude.js` (skills, rotinas, atividade) e
-`front/assets/clientes/uso.js` (o uso); as escritas tipo A são otimistas e voltam, com o aviso de erro, se a ponte
+Claude Code informa. O cliente é a área `casca/src/paginas/claude/` com a `loja` da casca (no front antigo, `front/assets/clientes/claude.js`
+e `uso.js`); as escritas tipo A são otimistas e voltam, com o aviso de erro, se a ponte
 recusar.
 
 ### 9.1 O uso: em % do plano (o mesmo do /usage)

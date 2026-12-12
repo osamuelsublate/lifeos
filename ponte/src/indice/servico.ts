@@ -31,7 +31,7 @@ import { escaparHtml, linhasComTermos, termosDe } from "./texto.ts";
  */
 
 /** Suba quando o que se grava por nota mudar: a ponte reindexa sozinha ao ligar. */
-export const VERSAO_DO_INDICE = "1";
+export const VERSAO_DO_INDICE = "2"; // 2: sem os componentes "app" dos manifestos antigos (onda 8.3)
 
 export type Gaveta = "notas" | "artefatos" | "registros" | "raiz";
 
@@ -114,7 +114,6 @@ export class IndiceDoCofre implements ServicoIndice {
   }
   private resolvedor = new Resolvedor();
   private resolvedorPronto = false;
-  private pastasDeApps: Set<string> | null = null;
   private fila: Promise<unknown> = Promise.resolve();
   private fechado = false;
 
@@ -138,7 +137,6 @@ export class IndiceDoCofre implements ServicoIndice {
       transacao(this.db, () => {
         for (const t of ["indice_notas", "indice_tags", "indice_ligacoes", "indice_fts", "indice_componentes"]) this.db.exec(`DELETE FROM ${t}`);
         for (const k of componentes) if (k) this.gravarComponente(k);
-        this.pastasDeApps = null;
         this.resolvedor.limpar();
         const validas = notas.filter((n): n is NotaDoIndice => !!n);
         for (const n of validas) this.resolvedor.adicionar(n.caminho);
@@ -223,19 +221,14 @@ export class IndiceDoCofre implements ServicoIndice {
     if (!tipo) return;
     const k = await this.lerComponenteDoDisco(c);
     if (!k) return this.removerJa(c);
-    transacao(this.db, () => {
-      this.gravarComponente(k);
-      if (k.tipo === "app") this.recalcularGavetas();
-    });
+    transacao(this.db, () => this.gravarComponente(k));
   }
 
   private removerJa(c: string) {
     this.garantirResolvedor();
     transacao(this.db, () => {
-      let app = false;
-      for (const k of this.db.prepare("SELECT caminho, tipo FROM indice_componentes WHERE caminho = ? OR substr(caminho, 1, ?) = ?").all(c, c.length + 1, c + "/") as Linha[]) {
+      for (const k of this.db.prepare("SELECT caminho FROM indice_componentes WHERE caminho = ? OR substr(caminho, 1, ?) = ?").all(c, c.length + 1, c + "/") as Linha[]) {
         this.db.prepare("DELETE FROM indice_componentes WHERE caminho = ?").run(k.caminho as string);
-        if (k.tipo === "app") app = true;
       }
       const notas = this.db.prepare("SELECT id, caminho, nome FROM indice_notas WHERE caminho = ? OR substr(caminho, 1, ?) = ?").all(c, c.length + 1, c + "/") as Linha[];
       const nomes = new Set<string>();
@@ -249,7 +242,6 @@ export class IndiceDoCofre implements ServicoIndice {
         nomes.add(n.nome as string);
       }
       for (const nome of nomes) this.reresolver(nome);
-      if (app) this.recalcularGavetas();
     });
   }
 
@@ -322,35 +314,13 @@ export class IndiceDoCofre implements ServicoIndice {
          ON CONFLICT (caminho) DO UPDATE SET tipo = excluded.tipo, slug = excluded.slug, nome = excluded.nome, descricao = excluded.descricao, dados = excluded.dados`,
       )
       .run(k.caminho, k.tipo, k.slug, k.nome, k.descricao, JSON.stringify(k.dados));
-    if (k.tipo === "app") this.pastasDeApps = null;
-  }
-
-  /** As pastas de primeiro nível que algum app declara: as notas delas são Registros. */
-  private appsPastas(): Set<string> {
-    if (!this.pastasDeApps) {
-      this.pastasDeApps = new Set();
-      for (const r of this.db.prepare("SELECT dados FROM indice_componentes WHERE tipo = 'app'").all() as Linha[]) {
-        for (const p of json<{ pastas?: string[] }>(r.dados, {}).pastas ?? []) if (p) this.pastasDeApps.add(p.split("/")[0]!);
-      }
-    }
-    return this.pastasDeApps;
   }
 
   private gavetaDe(pasta: string, caminho: string): Gaveta {
     if (!caminho.includes("/")) return "raiz";
     if (pasta === "artefatos") return "artefatos";
-    if (REGISTROS_FIXOS.includes(pasta) || this.appsPastas().has(pasta)) return "registros";
+    if (REGISTROS_FIXOS.includes(pasta)) return "registros";
     return "notas";
-  }
-
-  private recalcularGavetas() {
-    this.pastasDeApps = null;
-    const mudar = this.db.prepare("UPDATE indice_notas SET gaveta = ? WHERE pasta = ? AND caminho LIKE '%/%' AND gaveta != ?");
-    for (const r of this.db.prepare("SELECT DISTINCT pasta FROM indice_notas WHERE pasta != ''").all() as Linha[]) {
-      const pasta = r.pasta as string;
-      const g = this.gavetaDe(pasta, pasta + "/x");
-      mudar.run(g, pasta, g);
-    }
   }
 
   // ================================================================ disco
@@ -677,10 +647,7 @@ export class IndiceDoCofre implements ServicoIndice {
       });
     }
 
-    const apps = [
-      ...APPS_NATIVOS,
-      ...comps("app").map((a) => ({ nome: a.nome, rota: "apps/" + a.slug, desc: a.desc, pastas: (a.dados.pastas as string[] | undefined) ?? [a.slug] })),
-    ];
+    const apps = APPS_NATIVOS;
     const luas = this.db.prepare(
       `SELECT caminho, titulo, resumo FROM indice_notas
        WHERE (caminho LIKE '%.md') AND substr(caminho, 1, ?) = ? AND caminho NOT LIKE '%CLAUDE.md'
@@ -743,7 +710,7 @@ const ordemFixa = (nome: string) => {
   return i < 0 ? FIXAS.length : i;
 };
 
-/** Das pastas ocultas, só descemos nas da raiz que guardam skills (`.claude`), rotinas e apps (`.lifeos`). */
+/** Das pastas ocultas, só descemos nas da raiz que guardam skills (`.claude`) e rotinas (`.lifeos`). */
 const podeTerComponente = (c: string) => c === ".claude" || c === ".lifeos";
 
 /** Separa `tag:x` e `path:y` do texto livre (os operadores do painel Buscar, §4.26). */

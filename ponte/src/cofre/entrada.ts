@@ -236,8 +236,6 @@ export async function aplicarDestino(
       conferirEscrita(pasta);
       const para = cofre.livre(juntar(pasta, nomeDe(rel)));
       conferirEscrita(para);
-      const dono = await cofre.donoApp(para);
-      if (dono) throw new ErroDaPonte(403, "somente_leitura", `A pasta ${pasta} é do app ${dono}: uma captura não vai para lá. Peça ao app ou ao Claude.`);
       await marcar(pasta);
       await cofre.mover(rel, para);
       return { captura: await cofre.lerNota(para), destino: pasta };

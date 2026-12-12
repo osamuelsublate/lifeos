@@ -6,7 +6,7 @@ import { validarFrontmatter } from "../contrato/notas.ts";
 import type { Autor, NotaLida, ServicoCofre } from "../contrato/servicos.ts";
 import { ErroDaPonte, conflito, naoAchou } from "../nucleo/erros.ts";
 import type { Barramento, Operacao } from "../nucleo/eventos.ts";
-import { PASTAS_FIXAS, PASTA_LIXEIRA, ehIgnorado, juntar, nomeDe, normalizar, pastaDe, resolverNoCofre } from "./caminhos.ts";
+import { PASTAS_FIXAS, PASTA_LIXEIRA, ehIgnorado, juntar, nomeDe, pastaDe, resolverNoCofre } from "./caminhos.ts";
 import { chaveDoAlvo, ehNota as ehNotaDoIndice } from "../indice/ler.ts";
 import { Resolvedor } from "../indice/resolver.ts";
 import { acharLigacoes, analisarNota, escreverNota, reescreverLigacoesCom } from "./formato.ts";
@@ -64,18 +64,12 @@ export const ehClaudeDaRaiz = (rel: string) => rel.toLowerCase() === "claude.md"
 export const ehClaudeMd = (rel: string) => nomeDe(rel).toLowerCase() === "claude.md";
 
 /**
- * O que não sai do lugar nem vai para a lixeira por fora do app dono: notas de app (salvo `mesmoAssim`), as pastas
- * fixas (`entrada/`, `ideias/`) e todo `CLAUDE.md` (com `estrutura`). A rota `/api/excluir` e a ferramenta
- * `mcp__lifeos__lixeira` passam pela mesma conferência (revisão de 30/11: a ferramenta pulava esta). Sem diferenciar
- * maiúsculas: no macOS e em `/mnt/c`, `Entrada/` é a mesma pasta que `entrada/`.
+ * O que não sai do lugar nem vai para a lixeira: as pastas fixas (`entrada/`, `ideias/`) e todo `CLAUDE.md` (com
+ * `estrutura`). A rota `/api/excluir` e a ferramenta `mcp__lifeos__lixeira` passam pela mesma conferência (revisão de
+ * 30/11: a ferramenta pulava esta). Sem diferenciar maiúsculas: no macOS e em `/mnt/c`, `Entrada/` é a mesma pasta que
+ * `entrada/`. (As notas dos apps de notas, só de leitura, saíram com eles na onda 6.2.)
  */
-export async function conferirMexer(
-  cofre: { donoApp?(caminho: string): Promise<string | null> },
-  rel: string,
-  o: { estrutura?: boolean; mesmoAssim?: boolean } = {},
-): Promise<void> {
-  const dono = typeof cofre.donoApp === "function" ? await cofre.donoApp(rel) : null;
-  if (dono && !o.mesmoAssim) throw new ErroDaPonte(403, "somente_leitura", `Esta nota é do app ${dono}: mude por lá ou peça ao Claude.`);
+export function conferirMexer(rel: string, o: { estrutura?: boolean } = {}): void {
   if (o.estrutura) {
     const r = rel.replace(/\/+$/, "").toLowerCase();
     if (PASTAS_FIXAS.has(r)) {
@@ -91,7 +85,6 @@ export class CofreDoDisco implements ServicoCofre {
   private nomes: { porCaminho: Map<string, string>; porNome: Map<string, string[]> } | null = null;
   private montandoNomes: Promise<NonNullable<CofreDoDisco["nomes"]>> | null = null;
   private geracaoDosNomes = 0;
-  private apps: Array<{ slug: string; pasta: string }> | null = null;
 
   constructor(private readonly op: OpcoesDoCofre) {}
 
@@ -159,7 +152,7 @@ export class CofreDoDisco implements ServicoCofre {
       delete fm.__frontmatter_invalido;
     }
     const ligacoes = await this.resolverLigacoes(acharLigacoes(bruta.corpo));
-    return { caminho: rel, fm, corpo: bruta.corpo, validacao, ligacoes, mtime, donoApp: await this.donoApp(rel) };
+    return { caminho: rel, fm, corpo: bruta.corpo, validacao, ligacoes, mtime };
   }
 
   /**
@@ -232,76 +225,6 @@ export class CofreDoDisco implements ServicoCofre {
     return saida.sort();
   }
 
-  // ───────────────────────── apps ─────────────────────────
-
-  /** Os apps do cofre (`.lifeos/apps/<slug>/app.yaml` com `pasta:`). Cache; cai quando algo em `.lifeos/apps` muda. */
-  async appsDoCofre(): Promise<Array<{ slug: string; pasta: string }>> {
-    if (this.apps) return this.apps;
-    const lista: Array<{ slug: string; pasta: string }> = [];
-    const pastaApps = join(this.raiz, ".lifeos", "apps");
-    let slugs: string[] = [];
-    try {
-      slugs = (await readdir(pastaApps, { withFileTypes: true })).filter((d) => d.isDirectory()).map((d) => d.name);
-    } catch {
-      /* sem apps */
-    }
-    for (const s of slugs) {
-      try {
-        const yaml = await readFile(join(pastaApps, s, "app.yaml"), "utf8");
-        const { fm } = analisarNota(`---\n${yaml}\n---\n`);
-        const pastas = Array.isArray(fm.pasta) ? fm.pasta : [fm.pasta];
-        for (const p of pastas) {
-          if (typeof p !== "string" || !p.trim()) continue;
-          try {
-            lista.push({ slug: typeof fm.slug === "string" ? fm.slug : s, pasta: normalizar(p.trim()) });
-          } catch {
-            /* pasta inválida no manifesto: ignora */
-          }
-        }
-      } catch {
-        /* app sem manifesto legível */
-      }
-    }
-    this.apps = lista;
-    return lista;
-  }
-
-  /** O app dono da nota, ou null. O `CLAUDE.md` da pasta do app não é do app (abre como nota comum). */
-  async donoApp(caminho: string): Promise<string | null> {
-    const rel = normalizar(caminho);
-    for (const a of await this.appsDoCofre()) {
-      if (!a.pasta) continue;
-      if (rel === a.pasta || rel.startsWith(a.pasta + "/")) {
-        if (rel === `${a.pasta}/CLAUDE.md`) return null;
-        return a.slug;
-      }
-    }
-    return null;
-  }
-
-  /** Os apps cuja pasta é `rel` ou fica dentro dela (sem diferenciar maiúsculas). */
-  async appsEm(rel: string): Promise<string[]> {
-    const r = normalizar(rel).toLowerCase();
-    const slugs = new Set<string>();
-    for (const a of await this.appsDoCofre()) {
-      const p = a.pasta.toLowerCase();
-      if (p && (!r || p === r || p.startsWith(r + "/"))) slugs.add(a.slug);
-    }
-    return [...slugs];
-  }
-
-  /** Uma pasta que é (ou contém) a pasta de um app não sai do lugar nem vai para a lixeira: as notas do app iriam junto. */
-  private async conferirPastaDeApp(rel: string, acao: "movida" | "excluída") {
-    const apps = await this.appsEm(rel);
-    if (!apps.length) return;
-    const quais = apps.join(", ");
-    throw new ErroDaPonte(
-      403,
-      "somente_leitura",
-      `A pasta ${rel} tem as notas do app ${quais}: ela não pode ser ${acao}. Mude o app por lá ou peça ao Claude.`,
-    );
-  }
-
   // ───────────────────────── escrita ─────────────────────────
 
   /** O observador pergunta: esta mudança fui eu que fiz? */
@@ -338,7 +261,6 @@ export class CofreDoDisco implements ServicoCofre {
       this.montandoNomes = null;
       this.geracaoDosNomes++;
     }
-    if (rel === ".lifeos" || rel.startsWith(".lifeos/apps") || rel === ".lifeos/apps") this.apps = null;
   }
 
   private async gravarAtomico(rel: string, texto: string) {
@@ -431,7 +353,6 @@ export class CofreDoDisco implements ServicoCofre {
     }
     const stOrigem = await stat(this.abs(origem));
     const ehPasta = stOrigem.isDirectory();
-    if (ehPasta) await this.conferirPastaDeApp(origem, "movida");
     // só a caixa mudou num disco que não diferencia maiúsculas (macOS, /mnt/c): o destino "existe", mas é o mesmo
     // arquivo. Num disco que diferencia, `Plano.md` e `plano.md` são duas notas: aí é conflito.
     const stDestino = await stat(this.abs(destino)).catch(() => null);
@@ -576,7 +497,6 @@ export class CofreDoDisco implements ServicoCofre {
     const abs = this.abs(rel);
     if (!existsSync(abs)) throw naoAchou("Essa nota não existe mais.");
     const ehPasta = (await stat(abs)).isDirectory();
-    if (ehPasta) await this.conferirPastaDeApp(rel, "excluída");
     const arquivos = ehPasta ? await this.listarTudo(rel) : [rel];
     const id = `${new Date().toISOString().replace(/[-:T]/g, "").slice(0, 14)}-${randomBytes(3).toString("hex")}`;
     const pastaDoItem = join(this.raiz, PASTA_LIXEIRA, id);
