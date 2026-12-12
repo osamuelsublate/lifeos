@@ -45,7 +45,7 @@ Feito (12/12/2026):
   ainda não existe (vem na 2.3).
 
 ## Onda 4.2: `/construir-app`
-Status: pendente
+Status: concluída
 Objetivo: o Claude constrói a onda ativa do plano de um app, confere pelo print e pelos logs e para para a pessoa testar.
 Depende de: 4.1.
 Ler antes: spec §7; `docs/reestruturacao/plan/indice.md` (o formato de "Onde estamos"); `modelos/app-react/GUIA.md`.
@@ -67,6 +67,23 @@ Teste da pessoa:
 1. No app Plantas, clique em "Construir a próxima onda".
 2. O Claude trabalha e, no fim, mostra o print e o "Teste da pessoa" da onda 1.1.
 3. Abra o app em Apps e faça o teste: deve funcionar como descrito.
+Feito (12/12/2026):
+* Skill `cofre-modelo/.claude/skills/construir-app/SKILL.md` (e no cofre real): lê o "Onde estamos", só a onda ativa,
+  parte de `modelos/app-react/` (ou `app-python/`; sem eles, `app-exemplo/`, em `$LIFEOS_MODELOS`), sobe, confere com
+  `app_ver` (`tela: plugin`) e os logs, marca a onda e o "Onde estamos", faz o commit no git do app e entrega o "Teste
+  da pessoa". O motor passa `LIFEOS_MODELOS` ao Claude Code.
+* `app_ver` com `tela: plugin`: print pelo portão (`http://127.0.0.1:<portaArtefatos>/apps/<slug>/<caminho>`,
+  `urlDoPortao`/`verPlugin` em `apps/ver.ts`); recusa o app fora do ar, dizendo para subir.
+* `app_instalar` (mínima, até o `app_subir` da 4.3): sobe ou reconstrói um app da pasta dos apps pelo serviço
+  `apps-plugin` que já existia (`ligar`/`reconstruir`, sem mudar `apps-plugin.ts`), espera a saúde e devolve o estado,
+  o endereço e as últimas linhas do log. Em `NUNCA_LIVRES` e `ESPERAM_DEPOIS_DE_CONECTOR` (roda o código do app).
+* A onda ativa: `ondaDoPlano` em `apps/novo-app.ts`; `planejamento.onda` na lista; `GET /api/apps/:slug/plano` vale
+  também para o app em construção (com `infra/` e `plan/`) e traz `fase`, `onda`, `ultima` e `construcao`.
+* Tela (`apps-novos.js`): "Construir a próxima onda · N.M" no app em planejamento com o plano pronto e no título do
+  app plugin com plano e onda ativa; abre o chat com `/construir-app <slug>`.
+* Assumido: com `infra/` (vindo do modelo na primeira onda) o app sai de "em planejamento" e vira app no container; o
+  commit da onda é da skill (o `Stop` só faz commit no app em planejamento); "registrar" não existe à parte (o app
+  aparece em Apps pela pasta).
 
 ## Onda 4.3: `/subir-app`
 Status: pendente

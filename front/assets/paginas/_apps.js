@@ -32,12 +32,13 @@ export const appDoPlugin = (m) => ({
 /**
  * Um app em planejamento (onda 4.1): a pasta `~/lifeos-apps/<slug>/` com `spec/` e sem `infra/` (a entrevista do
  * `/spec-plan` ainda não acabou, ou o app ainda não foi construído). `planejamento` traz a etapa da entrevista (1 a 7)
- * e se o `plan/indice.md` já existe; a tela do app mostra o plano (`GET /api/apps/:slug/plano`).
+ * e se o `plan/indice.md` já existe (com a onda ativa dele, onda 4.2); a tela do app mostra o plano
+ * (`GET /api/apps/:slug/plano`) e o botão "Construir a próxima onda".
  */
 export const appEmPlanejamento = (m) => ({
   id: m.slug, nome: m.nome, ic: m.icone || 'apps', desc: m.descricao || '', skill: null, skills: [], categoria: '', pasta: null, notas: null,
   manifesto: m, vista: false, widgetVista: false, projeto: null, plugin: null,
-  planejamento: { etapa: Number(m.planejamento?.etapa) || 1, plano: !!m.planejamento?.plano },
+  planejamento: { etapa: Number(m.planejamento?.etapa) || 1, plano: !!m.planejamento?.plano, onda: m.planejamento?.onda || null },
 });
 
 /** "em planejamento · etapa 3 de 7" ou "em planejamento · plano pronto". */

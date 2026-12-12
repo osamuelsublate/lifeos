@@ -29,6 +29,7 @@ const NOMES_DO_LIFEOS: Record<string, string> = {
   app_registrar: "Registrar o app",
   app_novo: "Criar a pasta do app novo",
   app_ver: "Ver a tela do app",
+  app_instalar: "Subir o app",
   app_esquema: "Ver as tabelas do app",
   app_consultar: "Consultar os dados do app",
   app_alterar: "Mudar os dados do app",

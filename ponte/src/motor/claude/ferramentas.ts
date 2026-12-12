@@ -31,7 +31,8 @@ import { analisarNota } from "../../cofre/formato.ts";
 import { conferirMexer, ehClaudeMd } from "../../cofre/cofre.ts";
 import { talvez, type LeitorDeFoco, type LeitorDeHabitos, type LeitorDeTarefas, type ServicoTarefas } from "./servicos.ts";
 import { caminhoDaTela, claudeMdDoAjuste, gravarNoCofre, motivoDoHtmlDaTela } from "../../apps/vista.ts";
-import { verApp, verProjeto } from "../../apps/ver.ts";
+import { verApp, verPlugin, verProjeto } from "../../apps/ver.ts";
+import type { ServicoAppsPlugin } from "../../apps/apps-plugin.ts";
 import { motivosDoProjeto, type ServicoProjetos } from "../../apps/projetos.ts";
 import { baseDoProcesso, type LinhaDeLog } from "../../apps/processos.ts";
 import { homedir } from "node:os";
@@ -386,15 +387,27 @@ export function criarFerramentas(d: DependenciasDasFerramentas): SdkMcpToolDefin
   // a revisão por print: só lê (abre a origem isolada num Chromium sem janela), então é livre
   const appVer = tool(
     "app_ver",
-    "Tira um print da vista (1280 px de largura, até 2400 de altura) ou do widget (o tamanho da grade do Início) de um app, como a pessoa vai ver, e lista os erros do console. Com tela: projeto, o print do app de projeto no ar (o processo principal; caminho escolhe a rota, ex.: /widget). Só lê. Sem navegador na máquina, devolve um texto dizendo isso.",
+    "Tira um print da vista (1280 px de largura, até 2400 de altura) ou do widget (o tamanho da grade do Início) de um app, como a pessoa vai ver, e lista os erros do console. Com tela: plugin, o print de um app plugin no ar (a pasta dos apps, o container), pelo portão (http://127.0.0.1:<porta dos artefatos>/apps/<slug>/<caminho>), o mesmo endereço que a pessoa abre em Apps. Com tela: projeto, o print do app de projeto no ar (o processo principal). Em plugin e projeto, caminho escolhe a rota (ex.: /, /plantas). Só lê. Sem navegador na máquina, devolve um texto dizendo isso.",
     {
       slug: z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, "slug: só minúsculas, números e hífens"),
-      tela: z.enum(["vista", "widget", "projeto"]),
-      caminho: z.string().max(400).regex(/^\/[^\s]*$/, "caminho começa com / (ex.: /, /widget)").optional().describe("Só com tela: projeto. A rota do app (padrão: a do processo principal)"),
+      tela: z.enum(["vista", "widget", "projeto", "plugin"]),
+      caminho: z.string().max(400).regex(/^\/[^\s]*$/, "caminho começa com / (ex.: /, /widget)").optional().describe("Só com tela: plugin ou projeto. A rota do app, relativa à base dele (padrão: /)"),
       tema: z.enum(["claro", "escuro"]).optional(),
     },
     async (a) => {
       try {
+        if (a.tela === "plugin") {
+          if (!d.origemDosArtefatos) return falha("A origem isolada (o portão dos apps) não está disponível nesta ponte: não dá para tirar o print. Siga sem a revisão por print.");
+          const plugins = talvez<ServicoAppsPlugin>(ctx, "apps-plugin");
+          let nome = a.slug;
+          if (plugins) {
+            const p = await plugins.obter(a.slug);
+            if (!p) return falha(`O app ${a.slug} não é um app plugin (falta a pasta com o lifeos-app.json e o infra/compose.yaml).`);
+            nome = p.nome;
+            if (p.estado !== "ligado") return falha(`O app ${p.nome} não está no ar (${p.estado}${p.erro ? `: ${p.erro}` : ""}). Suba com mcp__lifeos__app_instalar e confira os logs que ela devolve.`);
+          }
+          return await verPlugin({ origem: d.origemDosArtefatos, slug: a.slug, nome, ...(a.caminho ? { caminho: a.caminho } : {}), ...(d.navegador ? { carregar: d.navegador } : {}) });
+        }
         if (a.tela === "projeto") {
           const projetos = talvez<ServicoProjetos>(ctx, "projetos");
           if (!projetos) return semServico("projetos");
@@ -411,11 +424,42 @@ export function criarFerramentas(d: DependenciasDasFerramentas): SdkMcpToolDefin
           const url = a.caminho ? `${new URL(noPortao).origin}${baseDoProcesso(a.slug, principal).replace(/\/$/, "")}${a.caminho.startsWith("/") ? "" : "/"}${a.caminho}` : noPortao;
           return await verProjeto({ url, nome: a.slug, ...(d.navegador ? { carregar: d.navegador } : {}) });
         }
-        return await verApp({ origem: d.origemDosArtefatos, raiz: d.raiz, slug: a.slug, tela: a.tela as "vista" | "widget", ...(a.tema ? { tema: a.tema } : {}), ...(d.navegador ? { carregar: d.navegador } : {}) });
+        return await verApp({ origem: d.origemDosArtefatos, raiz: d.raiz, slug: a.slug, tela: a.tela, ...(a.tema ? { tema: a.tema } : {}), ...(d.navegador ? { carregar: d.navegador } : {}) });
       } catch (e) {
         return falha(`Não deu para tirar o print: ${e instanceof Error ? e.message : String(e)}`);
       }
     },
+  );
+
+  // subir um app plugin da pasta dos apps (onda 4.2, mínima até o app_subir da 4.3): o Docker constrói a imagem com o
+  // código do app, então é como o terminal (NUNCA_LIVRES e ESPERAM_DEPOIS_DE_CONECTOR): livre só num pedido seu
+  const appInstalar = tool(
+    "app_instalar",
+    "Sobe (ou reconstrói) um app plugin que já está na pasta dos apps (<pasta dos apps>/<slug>/, com o lifeos-app.json válido e o infra/compose.yaml): o LifeOS prepara o banco, roda o docker compose up --build e espera o app ficar no ar. Não há registro à parte: o app aparece em Apps pela pasta. Devolve o estado, o endereço no portão e as últimas linhas do log. Para conferir a tela, mcp__lifeos__app_ver (tela: plugin).",
+    {
+      slug: z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, "slug: só minúsculas, números e hífens"),
+      reconstruir: z.boolean().optional().describe("Refaz a imagem do zero e recria o container (os dados ficam). Padrão: só sobe, reconstruindo o que mudou"),
+    },
+    async (a) =>
+      protegido(async () => {
+        const plugins = talvez<ServicoAppsPlugin>(ctx, "apps-plugin");
+        if (!plugins) return semServico("apps-plugin");
+        let e = a.reconstruir ? await plugins.reconstruir(a.slug, { esperar: true }) : await plugins.ligar(a.slug, { esperar: true });
+        // a verificação de saúde: espera sair de "ligando", até o prazo
+        const fim = Date.now() + PRAZO_DA_FERRAMENTA_MS;
+        while (e.estado === "ligando" && Date.now() < fim) {
+          await new Promise((r) => setTimeout(r, 1000));
+          e = (await plugins.obter(a.slug)) ?? e;
+        }
+        const bem = e.estado === "ligado";
+        const linhas = await plugins
+          .logs(a.slug, bem ? 15 : 40)
+          .then((x) => x.linhas)
+          .catch(() => [] as string[]);
+        const log = linhas.length ? `\nÚltimas linhas do log:\n${linhas.join("\n")}` : "\nSem linhas de log.";
+        const texto = `${e.nome}: ${e.estado}${e.erro ? ` (${e.erro})` : ""}. Endereço: ${e.url}${log}${bem ? "\nConfira a tela com mcp__lifeos__app_ver (tela: plugin)." : "\nCorrija pelo log e chame de novo."}`;
+        return bem ? ok(texto) : falha(texto);
+      }),
   );
 
   // os processos de um app de projeto: só liga, desliga e lê o que já foi registrado (o comando vem do manifesto), livre
@@ -747,7 +791,7 @@ export function criarFerramentas(d: DependenciasDasFerramentas): SdkMcpToolDefin
       }),
   );
 
-  return [entregar, notificar, propor, tarefasCriar, tarefasAtualizar, appRegistrar, appNovo, appVer, appProjeto, appTunel, skillGravar, rotinaCriar, regraEnsinar, acaoResultado, publicar, lixeira, espelhoAgenda, ...ferramentasDosDadosDeApp(d), ...ferramentasDeLeitura(d)];
+  return [entregar, notificar, propor, tarefasCriar, tarefasAtualizar, appRegistrar, appNovo, appVer, appInstalar, appProjeto, appTunel, skillGravar, rotinaCriar, regraEnsinar, acaoResultado, publicar, lixeira, espelhoAgenda, ...ferramentasDosDadosDeApp(d), ...ferramentasDeLeitura(d)];
 }
 
 // ------------------------------------------------------------------ o Claude dentro dos apps plugin (onda 5.1)
@@ -973,6 +1017,7 @@ export const FERRAMENTAS_DO_LIFEOS = [
   "app_registrar",
   "app_novo",
   "app_ver",
+  "app_instalar",
   "app_projeto",
   "app_tunel",
   "skill_gravar",

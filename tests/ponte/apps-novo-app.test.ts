@@ -242,11 +242,11 @@ describe("uma entrevista simulada (motor falso) grava spec/ e plan/ na pasta do 
         // em Apps: "Plantas · em planejamento", com o plano (e não como inválido por falta do infra/)
         const lista = await pedir("/api/apps");
         expect(lista.status).toBe(200);
-        expect(lista.corpo.apps.find((a: any) => a.slug === "plantas")).toMatchObject({ tipo: "plugin", nome: "Plantas", estado: "planejamento", planejamento: { etapa: 7, plano: true } });
+        expect(lista.corpo.apps.find((a: any) => a.slug === "plantas")).toMatchObject({ tipo: "plugin", nome: "Plantas", estado: "planejamento", planejamento: { etapa: 7, plano: true, onda: "1.1" } });
         expect(lista.corpo.invalidos.find((x: any) => x.slug === "plantas")).toBeUndefined();
         expect((await pedir("/api/apps/plantas")).corpo).toMatchObject({ slug: "plantas", estado: "planejamento" });
         const plano = await pedir("/api/apps/plantas/plano");
-        expect(plano.corpo).toEqual({ slug: "plantas", nome: "Plantas", etapa: 7, indice: INDICE });
+        expect(plano.corpo).toEqual({ slug: "plantas", nome: "Plantas", etapa: 7, indice: INDICE, construcao: false, fase: "1", onda: "1.1", ultima: null });
         expect((await pedir("/api/apps/nada/plano")).status).toBe(404);
       } finally {
         await p.app.close();
@@ -261,7 +261,7 @@ describe("uma entrevista simulada (motor falso) grava spec/ e plan/ na pasta do 
       writeFileSync(join(pasta, "spec/visao.md"), "# Visão\n");
       writeFileSync(join(pasta, "spec/usuarios.md"), "# Usuários\n");
       const a = (await pedir("/api/apps")).corpo.apps.find((x: any) => x.slug === "plantas");
-      expect(a.planejamento).toEqual({ etapa: 3, plano: false });
+      expect(a.planejamento).toEqual({ etapa: 3, plano: false, onda: null });
       expect((await pedir("/api/apps/plantas/plano")).corpo.indice).toBeNull();
     } finally {
       await p.app.close();
