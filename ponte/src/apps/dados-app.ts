@@ -1,4 +1,5 @@
-import { existsSync, mkdirSync, readdirSync } from "node:fs";
+import { randomBytes } from "node:crypto";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { migrar } from "../db/index.ts";
@@ -14,6 +15,11 @@ import type { ContratoDoApp } from "./contrato.ts";
  * O banco SQLite do app (`dados.banco: "sqlite"`) recebe as migrações de `servidor/migracoes/NNN-nome.sql` antes de o
  * app subir, uma vez cada, registradas na tabela `_migracoes` do próprio banco (o mesmo esquema do banco do LifeOS).
  * O banco nunca é apagado nem recriado: só aberto e migrado. Um app não vê o banco de outro nem o do LifeOS.
+ *
+ * O guarda-chuva (onda 3.1, `infra.ts`): com `dados.banco: "postgres"`, a pasta `postgres/` (os dados do Postgres do
+ * app, `LIFEOS_PASTA_POSTGRES`) e a senha do banco, gerada uma vez e guardada em `postgres.senha` (600, fora da pasta
+ * do banco; `LIFEOS_PG_SENHA`); com um serviço `redis`, a pasta `redis/` (`LIFEOS_PASTA_REDIS`). As migrações do
+ * Postgres ficam com o app nesta onda.
  */
 
 export const PASTA_DAS_MIGRACOES = join("servidor", "migracoes");
@@ -29,11 +35,23 @@ export interface PastasDoApp {
   arquivos: string;
   /** O arquivo do banco na máquina (`<raiz>/dados/app.db`). */
   banco: string;
+  /** Os dados do Postgres do app (`<raiz>/postgres/`) e a senha (`<raiz>/postgres.senha`), e os do redis (`<raiz>/redis/`). */
+  postgres: string;
+  senhaDoPostgres: string;
+  redis: string;
 }
 
 export const pastasDoApp = (pastaDeDados: string, slug: string): PastasDoApp => {
   const raiz = join(pastaDeDados, "apps", slug);
-  return { raiz, dados: join(raiz, "dados"), arquivos: join(raiz, "arquivos"), banco: join(raiz, "dados", NOME_DO_BANCO) };
+  return {
+    raiz,
+    dados: join(raiz, "dados"),
+    arquivos: join(raiz, "arquivos"),
+    banco: join(raiz, "dados", NOME_DO_BANCO),
+    postgres: join(raiz, "postgres"),
+    senhaDoPostgres: join(raiz, "postgres.senha"),
+    redis: join(raiz, "redis"),
+  };
 };
 
 /** Cria (se faltar) as pastas `dados/` e `arquivos/` do app. Nunca apaga nada. */
@@ -83,7 +101,20 @@ export function migrarBancoDoApp(pastaDoApp: string, arquivoDoBanco: string): st
  * Antes de subir: cria as pastas, migra o banco (só `dados.banco: "sqlite"`) e devolve as variáveis do compose com os
  * caminhos da máquina e o dono dos arquivos (o container roda com o mesmo usuário, para escrever nas pastas).
  */
-export function prepararDados(o: { pastaDeDados: string; slug: string; pastaDoApp: string; contrato: Pick<ContratoDoApp, "dados"> }): {
+/** A senha do Postgres do app: a que já está em `postgres.senha`, ou uma nova (só letras e números, para caber na URL). */
+export function senhaDoPostgres(arquivo: string): string {
+  try {
+    const s = readFileSync(arquivo, "utf8").trim();
+    if (/^[A-Za-z0-9]{16,}$/.test(s)) return s;
+  } catch {
+    /* ainda não tem: gera */
+  }
+  const nova = randomBytes(24).toString("hex");
+  writeFileSync(arquivo, nova + "\n", { mode: 0o600 });
+  return nova;
+}
+
+export function prepararDados(o: { pastaDeDados: string; slug: string; pastaDoApp: string; contrato: Pick<ContratoDoApp, "dados"> & Partial<Pick<ContratoDoApp, "servicos">> }): {
   pastas: PastasDoApp;
   aplicadas: string[];
   env: Record<string, string>;
@@ -96,6 +127,15 @@ export function prepararDados(o: { pastaDeDados: string; slug: string; pastaDoAp
     LIFEOS_DB: `${DADOS_NO_CONTAINER}/${NOME_DO_BANCO}`,
     LIFEOS_ARQUIVOS: ARQUIVOS_NO_CONTAINER,
   };
+  if (o.contrato.dados.banco === "postgres") {
+    mkdirSync(pastas.postgres, { recursive: true, mode: 0o700 });
+    env.LIFEOS_PASTA_POSTGRES = pastas.postgres;
+    env.LIFEOS_PG_SENHA = senhaDoPostgres(pastas.senhaDoPostgres);
+  }
+  if ((o.contrato.servicos ?? []).some((s) => s.tipo === "redis")) {
+    mkdirSync(pastas.redis, { recursive: true, mode: 0o700 });
+    env.LIFEOS_PASTA_REDIS = pastas.redis;
+  }
   if (typeof process.getuid === "function" && typeof process.getgid === "function") {
     env.LIFEOS_UID = String(process.getuid());
     env.LIFEOS_GID = String(process.getgid());

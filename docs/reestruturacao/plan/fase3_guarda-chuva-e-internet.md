@@ -5,7 +5,7 @@ dele, com os segredos preenchidos pela tela.
 Depende de: 2.
 
 ## Onda 3.1: o guarda-chuva de serviços
-Status: pendente
+Status: concluída (12/12/2026)
 Objetivo: um app com mais de um serviço sobe como um projeto só, na rede dele, e a tela mostra cada serviço.
 Depende de: 2.4.
 Ler antes: spec §4.2, §3.2 (`servicos`, `dados.banco`), §10.
@@ -24,9 +24,38 @@ Tarefas:
 Aceite técnico:
 * O guarda-chuva de teste sobe com 3 serviços; derrubar o worker não derruba o resto, e ele volta sozinho.
 Entrega: apps de qualquer tamanho subindo pelo LifeOS.
+Feito (notas):
+* Quando o LifeOS gera o `infra/`: `"infra": "gerada"` no contrato, a cada subida; `"infra": "manual"`, nunca; sem o
+  campo, só quando falta o `infra/compose.yaml` ou ele ainda tem a marca "Gerado pelo LifeOS" na primeira linha
+  (refeito a cada subida, acompanhando o contrato). Um compose escrito à mão (sem a marca) é respeitado; tirar a
+  primeira linha de um gerado faz o mesmo. Um Dockerfile sem a marca fica, exceto com `"infra": "gerada"`.
+* O contrato ganhou `servicos[].tipo` (`worker` | `redis` | `postgres`), `servicos[].entrada`/`runtime`/
+  `ferramentas`/`limites`, `servidor.ferramentas` (`ffmpeg`), `limites` do principal e `infra`. O principal se chama
+  `app` (o portão chama ele); só ele publica porta. Com `dados.banco: "postgres"`, o LifeOS põe o serviço `postgres`
+  se o contrato não declarar.
+* Gerados: `compose.yaml`, `Dockerfile.node` (node:22-slim, `npm ci` se houver `package.json`) e/ou
+  `Dockerfile.python` (python:3.12-slim com `uv`: `pyproject.toml` ou `requirements.txt`), o `.dockerignore` de cada
+  um, e o `estatico.mjs` (o servidor estático padrão) num app sem servidor. O ffmpeg entra pelo build arg
+  `FERRAMENTAS`. Limites padrão: app e worker 512m/1 CPU, postgres 256m/0.5, redis 128m/0.25.
+* Postgres: dados em `~/.local/share/lifeos/apps/<slug>/postgres/`, senha gerada uma vez em `postgres.senha` (600),
+  `DATABASE_URL` para os serviços de código; as migrações do Postgres ficam com o app nesta onda. Redis: dados em
+  `.../<slug>/redis/`, `REDIS_URL`.
+* Estado por serviço: `servicos: [{ nome, estado, erro }]` em cada app (API e SSE `app`); a barra mostra um ponto
+  por serviço quando há mais de um (clicar abre os logs dele) e "Ligado em parte" quando o principal está ligado e
+  outro serviço não. Um serviço que não é o principal e parou fora do LifeOS volta com `compose start <serviço>`, até
+  3 vezes em 10 min por serviço, sem mexer nos outros; o principal continua religando o app inteiro.
+* A tela de Apps ganhou "Instalar o Exemplo com worker" (`exemplo-worker`, de `modelos/app-guarda-chuva/`: api +
+  worker + fila, com um cliente redis sem dependências). Os pontos são `app`, `worker` e `fila`.
+* `modelos/app-python/`: FastAPI servindo `tela/dist/` (o `tela/` do `app-react`, que a onda 2.3 refaz, entra copiado);
+  sem `tela/dist/`, uma página mínima. Subiu de verdade (uv instalou o `pyproject.toml`), e um app Python com worker
+  (ffmpeg) e Postgres também.
+* Aceite feito com o Docker real (`LIFEOS_TESTE_DOCKER=1 npm test`, arquivo
+  `tests/ponte/apps-plugin-guarda-chuva-docker.test.ts`; projeto `lifeos-teste-exemplo-worker`, portas 9648–9659): 3
+  serviços de pé, o worker fez a tarefa, `docker kill` do worker deixou app e fila rodando (sem reinício) e o LifeOS
+  religou o worker, que fez a tarefa seguinte. Snapshots do compose por combinação em `tests/ponte/__snapshots__/infra/`.
 Teste da pessoa:
 1. Instale o "Exemplo com worker" em Apps.
-2. Deve aparecer com 3 pontinhos (api, worker, fila) e ficar Ligado.
+2. Deve aparecer com 3 pontinhos (app, worker, fila) e ficar Ligado.
 3. Crie uma tarefa no app: em alguns segundos ela aparece como "feita pelo worker".
 4. Abra Logs e escolha "worker": aparecem as linhas dele.
 

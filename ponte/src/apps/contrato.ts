@@ -60,6 +60,36 @@ const Nome = z.string().regex(/^[a-z][a-z0-9-]{0,29}$/, "use minúsculas, númer
 /** O nome de uma tabela ou coluna do banco do app (`memoria`). */
 const Coluna = z.string().regex(/^[A-Za-z_][A-Za-z0-9_]{0,59}$/, "o nome de uma tabela ou coluna do banco do app (letras, números e _)");
 
+const Ferramentas = z.array(z.enum(["ffmpeg"], { error: "ferramentas: por enquanto, só ffmpeg" })).max(5).optional();
+/** Memória (`256m`, `1g`) e CPUs (de 0.1 a 8) de um serviço. */
+const Limites = z
+  .object({
+    memoria: z.string().regex(/^[1-9]\d{0,4}[mg]$/, "limites.memoria: um número com m ou g (ex.: 512m, 1g)").optional(),
+    cpus: z.number().min(0.1, "limites.cpus: de 0.1 a 8").max(8, "limites.cpus: de 0.1 a 8").optional(),
+  })
+  .strict();
+
+/** O nome do serviço principal (o que o portão chama) no compose gerado. */
+export const SERVICO_PRINCIPAL = "app";
+
+/** As regras entre campos dos serviços (nomes únicos, o worker com entrada, um redis e um postgres no máximo). */
+function conferirServicos(c: { servidor: { runtime: string }; dados: { banco: string }; servicos: Array<{ nome: string; tipo: string; runtime?: string; entrada?: string }> }, ctx: z.RefinementCtx) {
+  const vistos = new Set<string>([SERVICO_PRINCIPAL]);
+  const contar = (tipo: string) => c.servicos.filter((s) => s.tipo === tipo).length;
+  c.servicos.forEach((s, i) => {
+    const onde = (campo?: string) => ["servicos", i, ...(campo ? [campo] : [])];
+    if (vistos.has(s.nome)) ctx.addIssue({ code: "custom", path: onde("nome"), message: s.nome === SERVICO_PRINCIPAL ? `"${SERVICO_PRINCIPAL}" é o nome do serviço principal` : `o serviço "${s.nome}" aparece duas vezes` });
+    vistos.add(s.nome);
+    if (s.tipo === "worker") {
+      if (!s.entrada) ctx.addIssue({ code: "custom", path: onde("entrada"), message: "o worker precisa da entrada (ex.: servidor/worker.mjs)" });
+      if (!s.runtime && c.servidor.runtime === "nenhum") ctx.addIssue({ code: "custom", path: onde("runtime"), message: "o app não tem servidor: diga o runtime do worker (node ou python)" });
+    } else if (s.runtime || s.entrada) ctx.addIssue({ code: "custom", path: onde(), message: `um serviço ${s.tipo} usa a imagem padrão do LifeOS: sem runtime nem entrada` });
+    if (s.tipo === "postgres" && c.dados.banco !== "postgres") ctx.addIssue({ code: "custom", path: onde("tipo"), message: 'o postgres é o banco do app: declare dados.banco: "postgres"' });
+  });
+  for (const tipo of ["redis", "postgres"]) if (contar(tipo) > 1) ctx.addIssue({ code: "custom", path: ["servicos"], message: `no máximo um serviço ${tipo}` });
+  if (c.dados.banco === "postgres" && !contar("postgres") && vistos.has("postgres")) ctx.addIssue({ code: "custom", path: ["servicos"], message: 'o nome "postgres" fica para o banco do app (dados.banco: "postgres")' });
+}
+
 export const Contrato = z
   .object({
     contrato: z.literal(1, { error: "contrato: a versão aceita é 1" }),
@@ -80,6 +110,8 @@ export const Contrato = z
       .object({
         runtime: z.enum(["node", "python", "nenhum"], { error: "servidor.runtime: node, python ou nenhum" }),
         entrada: Caminho.optional(),
+        /** Ferramentas a mais na imagem gerada pelo LifeOS (`infra.ts`). */
+        ferramentas: Ferramentas,
       })
       .strict()
       .default({ runtime: "nenhum" }),
@@ -91,10 +123,32 @@ export const Contrato = z
       })
       .strict()
       .default({ banco: "nenhum", arquivos: false }),
+    /**
+     * Os serviços extras do guarda-chuva (§4.2, onda 3.1; `infra.ts`), além do principal (`app`): `worker` (o mesmo
+     * código do app, outra `entrada`; `runtime` padrão = o do servidor), `redis` e `postgres` (este só com
+     * `dados.banco: "postgres"`; sem ele declarado, o LifeOS põe um serviço `postgres`).
+     */
     servicos: z
-      .array(z.object({ nome: Nome, descricao: z.string().max(200).optional(), rota: z.boolean().default(false) }).strict())
+      .array(
+        z
+          .object({
+            nome: Nome,
+            tipo: z.enum(["worker", "redis", "postgres"], { error: "servicos.tipo: worker, redis ou postgres" }).default("worker"),
+            descricao: z.string().max(200).optional(),
+            runtime: z.enum(["node", "python"], { error: "servicos.runtime: node ou python" }).optional(),
+            entrada: Caminho.optional(),
+            ferramentas: Ferramentas,
+            limites: Limites.optional(),
+            rota: z.boolean().default(false),
+          })
+          .strict(),
+      )
       .max(10, "no máximo 10 serviços extras")
       .default([]),
+    /** `gerada`: o LifeOS refaz o `infra/` a cada subida; `manual`: nunca mexe; sem o campo, gera só o que falta (`infra.ts`). */
+    infra: z.enum(["gerada", "manual"], { error: "infra: gerada ou manual" }).optional(),
+    /** O limite do serviço principal (padrão do LifeOS: 512m e 1 CPU). */
+    limites: Limites.optional(),
     rotas: z.object({ publicas: z.array(Rota).max(30).default([]) }).strict().default({ publicas: [] }),
     widget: RotaDoWidget.nullable().default(null),
     /**
@@ -128,7 +182,8 @@ export const Contrato = z
       .default([]),
     segredos: z.array(z.string().regex(/^[A-Z][A-Z0-9_]{0,59}$/, "o nome de uma variável (MAIÚSCULAS e _), nunca o valor")).max(30).default([]),
   })
-  .strict();
+  .strict()
+  .superRefine(conferirServicos);
 
 export type ContratoDoApp = z.infer<typeof Contrato>;
 

@@ -67,6 +67,10 @@ describe("docker.ts", () => {
     expect(chamadas.map((c) => c.args.join(" "))).toEqual(["compose -p lifeos-teste-exemplo restart", "compose -p lifeos-teste-exemplo logs --no-color --timestamps --tail 2000 worker"]);
     await expect(docker.logs("lifeos-teste-exemplo", 10, "a b")).rejects.toThrow(/Nome de serviço inválido/);
     await expect(docker.reiniciar("outro")).rejects.toThrow(/Nome de projeto inválido/);
+    // um serviço só (o worker que caiu, onda 3.1): compose start <serviço>
+    await docker.ligarServico("lifeos-teste-exemplo", "worker");
+    expect(chamadas.at(-1)!.args.join(" ")).toBe("compose -p lifeos-teste-exemplo start worker");
+    await expect(docker.ligarServico("lifeos-teste-exemplo", "a;b")).rejects.toThrow(/Nome de serviço inválido/);
   });
 
   it("eventos: docker events filtrado pelos projetos do compose; só os do prefixo passam", () => {
@@ -112,7 +116,7 @@ describe("docker.ts", () => {
 
   it("o estado do app a partir dos containers", () => {
     const c = (x: Partial<{ servico: string; estado: string; saude: string; codigoDeSaida: number | null; porta: number | null }>) => ({ servico: "app", estado: "running", saude: "", codigoDeSaida: 0, porta: 7801, ...x });
-    expect(estadoDosContainers([])).toEqual({ estado: "desligado", porta: null, erro: null });
+    expect(estadoDosContainers([])).toEqual({ estado: "desligado", porta: null, erro: null, servicos: [], principal: null });
     expect(estadoDosContainers([c({})])).toMatchObject({ estado: "ligado", porta: 7801 });
     expect(estadoDosContainers([c({ saude: "starting" })]).estado).toBe("ligando");
     expect(estadoDosContainers([c({ saude: "unhealthy" })]).estado).toBe("erro");

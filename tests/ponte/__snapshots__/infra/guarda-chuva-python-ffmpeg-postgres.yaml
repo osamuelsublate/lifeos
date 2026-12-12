@@ -1,0 +1,166 @@
+# Gerado pelo LifeOS a partir do lifeos-app.json (ponte/src/apps/infra.ts). Tipo: guarda-chuva (app, worker, fila, postgres).
+# Para escrever à mão: tire esta primeira linha (ou ponha "infra": "manual" no contrato) e o LifeOS não mexe mais.
+# Quem sobe é o LifeOS, com o projeto lifeos-<slug> e estas variáveis:
+#   LIFEOS_PORTA  a porta em 127.0.0.1 que o portão usa (escolhida pelo LifeOS, nunca mostrada); só o serviço app publica
+#   LIFEOS_REDE   a rede só deste app (lifeos-<slug>-rede)
+#   LIFEOS_BASE   o prefixo do app no portão (/apps/<slug>/); LIFEOS_APP, o slug
+#   LIFEOS_PASTA_DADOS, LIFEOS_PASTA_ARQUIVOS  as pastas do app na máquina, montadas em /dados e /arquivos
+#   LIFEOS_PASTA_REDIS  a pasta do redis na máquina (a fila sobrevive a desligar)
+#   LIFEOS_PASTA_POSTGRES, LIFEOS_PG_SENHA  a pasta do banco na máquina e a senha (os serviços recebem DATABASE_URL)
+#   LIFEOS_UID, LIFEOS_GID  o dono das pastas: os containers rodam com ele
+services:
+  app:
+    build:
+      context: ..
+      dockerfile: infra/Dockerfile.python
+      args:
+        FERRAMENTAS: ffmpeg
+    command:
+      - uvicorn
+      - --app-dir
+      - servidor
+      - main:app
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8080"
+      - --proxy-headers
+    restart: unless-stopped
+    user: ${LIFEOS_UID:-1000}:${LIFEOS_GID:-1000}
+    networks:
+      - rede
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 1g
+    cpus: 1
+    environment:
+      PORT: "8080"
+      LIFEOS_APP: ${LIFEOS_APP:-teste}
+      LIFEOS_BASE: ${LIFEOS_BASE:-/apps/teste/}
+      LIFEOS_DB: ${LIFEOS_DB:-/dados/app.db}
+      LIFEOS_ARQUIVOS: ${LIFEOS_ARQUIVOS:-/arquivos}
+      LIFEOS_API: ${LIFEOS_API:-}
+      LIFEOS_CHAVE_APP: ${LIFEOS_CHAVE_APP:-}
+      REDIS_URL: redis://fila:6379
+      DATABASE_URL: postgresql://app:${LIFEOS_PG_SENHA:?o LifeOS dá a senha do banco}@postgres:5432/app
+    extra_hosts:
+      - host.docker.internal:host-gateway
+    volumes:
+      - ${LIFEOS_PASTA_DADOS:?o LifeOS dá a pasta de dados}:/dados
+      - ${LIFEOS_PASTA_ARQUIVOS:?o LifeOS dá a pasta de arquivos}:/arquivos
+    ports:
+      - 127.0.0.1:${LIFEOS_PORTA:?o LifeOS escolhe a porta}:8080
+    depends_on:
+      fila:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - import socket; socket.create_connection(('127.0.0.1', 8080), 2)
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 30s
+      start_interval: 1s
+  worker:
+    build:
+      context: ..
+      dockerfile: infra/Dockerfile.python
+      args:
+        FERRAMENTAS: ffmpeg
+    command:
+      - python
+      - -u
+      - servidor/worker.py
+    restart: unless-stopped
+    user: ${LIFEOS_UID:-1000}:${LIFEOS_GID:-1000}
+    networks:
+      - rede
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 2g
+    cpus: 2
+    environment:
+      LIFEOS_APP: ${LIFEOS_APP:-teste}
+      LIFEOS_BASE: ${LIFEOS_BASE:-/apps/teste/}
+      LIFEOS_DB: ${LIFEOS_DB:-/dados/app.db}
+      LIFEOS_ARQUIVOS: ${LIFEOS_ARQUIVOS:-/arquivos}
+      LIFEOS_API: ${LIFEOS_API:-}
+      LIFEOS_CHAVE_APP: ${LIFEOS_CHAVE_APP:-}
+      REDIS_URL: redis://fila:6379
+      DATABASE_URL: postgresql://app:${LIFEOS_PG_SENHA:?o LifeOS dá a senha do banco}@postgres:5432/app
+    extra_hosts:
+      - host.docker.internal:host-gateway
+    volumes:
+      - ${LIFEOS_PASTA_DADOS:?o LifeOS dá a pasta de dados}:/dados
+      - ${LIFEOS_PASTA_ARQUIVOS:?o LifeOS dá a pasta de arquivos}:/arquivos
+    depends_on:
+      fila:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+  fila:
+    image: redis:7-alpine
+    command:
+      - redis-server
+      - --appendonly
+      - yes
+      - --save
+      - ""
+    restart: unless-stopped
+    user: ${LIFEOS_UID:-1000}:${LIFEOS_GID:-1000}
+    networks:
+      - rede
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 128m
+    cpus: 0.25
+    volumes:
+      - ${LIFEOS_PASTA_REDIS:?o LifeOS dá a pasta do redis}:/data
+    healthcheck:
+      test:
+        - CMD
+        - redis-cli
+        - ping
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 10s
+      start_interval: 1s
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    user: ${LIFEOS_UID:-1000}:${LIFEOS_GID:-1000}
+    networks:
+      - rede
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 256m
+    cpus: 0.5
+    environment:
+      POSTGRES_USER: app
+      POSTGRES_DB: app
+      POSTGRES_PASSWORD: ${LIFEOS_PG_SENHA:?o LifeOS dá a senha do banco}
+      PGDATA: /var/lib/postgresql/data
+    volumes:
+      - ${LIFEOS_PASTA_POSTGRES:?o LifeOS dá a pasta do postgres}:/var/lib/postgresql/data
+    healthcheck:
+      test:
+        - CMD
+        - pg_isready
+        - -U
+        - app
+        - -d
+        - app
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 30s
+      start_interval: 1s
+networks:
+  rede:
+    name: ${LIFEOS_REDE:?o LifeOS dá o nome da rede}
