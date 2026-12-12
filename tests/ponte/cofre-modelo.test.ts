@@ -85,7 +85,7 @@ const SKILLS_ESPERADAS = [
   "diario", "revisar-habitos", "triar-entrada", "triagem", "perguntar-memoria", "artefato", "ajustar-artefato",
   "criar-app", "criar-skill", "criar-rotina", "treino", "check-financas",
   "planejar-semana", "resumo-do-dia", "triagem-email", "rascunho", "agendar", "pagar-contas", "compras",
-  "publicar-artefato", "aplicar-acoes", "espelhar-agenda", "espelhar-email", "spec-plan",
+  "publicar-artefato", "aplicar-acoes", "espelhar-agenda", "espelhar-email", "spec-plan", "construir-app",
 ];
 
 const ROTINAS_ESPERADAS = ["resumo-do-dia", "triagem-email", "check-financas", "diario", "triar-entrada", "triagem-das-notas"];
@@ -149,6 +149,15 @@ const DO_SPEC_PLAN = new Set([
   "mcp__lifeos__app_novo", "mcp__lifeos__entregar",
 ]);
 
+/**
+ * A `/construir-app` (onda 4.2): constrói a onda ativa do plano na pasta do app, com o terminal (num pedido seu), sobe
+ * pelo LifeOS (`app_instalar`, até o `app_subir` da 4.3) e confere pelo print (`app_ver`) e pelos dados (só leitura).
+ */
+const DO_CONSTRUIR_APP = new Set([
+  "Bash", "BashOutput", "KillShell", "Read", "Write", "Edit", "MultiEdit", "Grep", "Glob", "TodoWrite", "WebFetch", "WebSearch",
+  "mcp__lifeos__app_instalar", "mcp__lifeos__app_ver", "mcp__lifeos__app_esquema", "mcp__lifeos__app_consultar", "mcp__lifeos__entregar",
+]);
+
 describe("skills do cofre-modelo", () => {
   const nomes = readdirSync(SKILLS).filter((n) => statSync(join(SKILLS, n)).isDirectory()).sort();
 
@@ -203,7 +212,12 @@ describe("skills do cofre-modelo", () => {
       expect(ultimo).not.toMatch(/tipo: artefato/);
     });
 
-    it(nome === "criar-app" ? "allowed-tools: o terminal e as ferramentas dos apps de projeto" : nome === "spec-plan" ? "allowed-tools: spec/ e plan/ da pasta do app e app_novo" : "allowed-tools só tem o que é livre", () => {
+    it(nome === "criar-app" ? "allowed-tools: o terminal e as ferramentas dos apps de projeto" : nome === "spec-plan" ? "allowed-tools: spec/ e plan/ da pasta do app e app_novo" : nome === "construir-app" ? "allowed-tools: o terminal, app_instalar, app_ver e a leitura dos dados" : "allowed-tools só tem o que é livre", () => {
+      if (nome === "construir-app") {
+        expect([...ferramentas].sort()).toEqual([...DO_CONSTRUIR_APP].sort());
+        for (const proibida of ["mcp__lifeos__publicar_artefato", "mcp__lifeos__regra_ensinar", "mcp__lifeos__skill_gravar", "mcp__lifeos__app_alterar", "mcp__lifeos__app_novo"]) expect(ferramentas, proibida).not.toContain(proibida);
+        return;
+      }
       if (nome === "spec-plan") {
         expect([...ferramentas].sort()).toEqual([...DO_SPEC_PLAN].sort());
         for (const proibida of PEDE_APROVACAO_OU_NUNCA) expect(ferramentas.some((f) => casa(f, proibida)), proibida).toBe(false);

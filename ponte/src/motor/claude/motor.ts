@@ -214,7 +214,8 @@ export class MotorClaude implements Motor {
       allowedTools: [...new Set(livres)],
       disallowedTools: this.semFerramentas(ex, this.conhecidas()),
       abortController: partes.abortController,
-      env: { ...process.env, LIFEOS_EXECUCAO: ex.execucao.id },
+      // LIFEOS_MODELOS: a pasta dos modelos de app, para o /construir-app começar do template (onda 4.2)
+      env: { ...process.env, LIFEOS_EXECUCAO: ex.execucao.id, ...(this.o.ctx.config.pastaDosModelos ? { LIFEOS_MODELOS: this.o.ctx.config.pastaDosModelos } : {}) },
       // reforço da trava de caminho, no próprio Claude Code (settings-reference.md, conferido em 28/11/2026): as
       // ferramentas de arquivo recusam ler e escrever fora do cwd (o cofre) em qualquer modo, e nenhuma regra allow libera.
       // Num pedido seu com o terminal livre (apps de projeto), desligado: o código do app mora fora do cofre

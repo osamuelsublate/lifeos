@@ -181,3 +181,18 @@ export async function verProjeto(o: { url: string; nome: string; carregar?: () =
     void trabalho.then(fechar, fechar);
   }
 }
+
+/**
+ * O endereço de um app plugin no portão (onda 4.2): `<origem>/apps/<slug>/<caminho>`, o mesmo que a pessoa abre em
+ * Apps (a origem isolada, `http://127.0.0.1:<portaArtefatos>`). `caminho` é relativo à base do app (`/`, `/plantas`).
+ */
+export function urlDoPortao(origem: string, slug: string, caminho = "/"): string {
+  const base = origem.replace(/\/+$/, "");
+  const resto = caminho.replace(/^\/+/, "");
+  return `${base}/apps/${slug}/${resto}`;
+}
+
+/** O print de um app plugin no ar, pelo portão (`mcp__lifeos__app_ver` com `tela: "plugin"`): como o do app de projeto. */
+export function verPlugin(o: { origem: string; slug: string; nome: string; caminho?: string; carregar?: () => Promise<unknown>; tempo?: number }): Promise<ResultadoDoVer> {
+  return verProjeto({ url: urlDoPortao(o.origem, o.slug, o.caminho), nome: o.nome, ...(o.carregar ? { carregar: o.carregar } : {}), ...(o.tempo ? { tempo: o.tempo } : {}) });
+}

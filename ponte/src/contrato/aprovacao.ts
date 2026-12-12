@@ -78,7 +78,7 @@ export const FERRAMENTAS_DE_TERMINAL = new Set(["Bash", "BashOutput", "KillShell
  * O que, depois de a execução ler um conector, espera o ok mesmo num pedido seu: rodar comando, registrar um app (que
  * pode ligar um comando) e abrir um túnel para a internet. A escrita fora do cofre também (ver `decidirCom`).
  */
-export const ESPERAM_DEPOIS_DE_CONECTOR = new Set(["Bash", "mcp__lifeos__app_registrar", "mcp__lifeos__app_tunel", "mcp__lifeos__app_alterar"]);
+export const ESPERAM_DEPOIS_DE_CONECTOR = new Set(["Bash", "mcp__lifeos__app_registrar", "mcp__lifeos__app_tunel", "mcp__lifeos__app_alterar", "mcp__lifeos__app_instalar"]);
 
 /** Ferramentas internas do LifeOS que nunca pedem aprovação (só gravam dentro do LifeOS, validadas pela ponte). */
 export const SEMPRE_LIVRES = new Set([
@@ -107,6 +107,7 @@ export const NUNCA_LIVRES = new Set([
   "mcp__lifeos__regra_ensinar",
   "mcp__lifeos__app_registrar",
   "mcp__lifeos__app_novo", // cria a pasta e o git de um app novo (a entrevista do /spec-plan)
+  "mcp__lifeos__app_instalar", // sobe um app plugin no Docker: a imagem roda o código do app, como o terminal (onda 4.2)
   "mcp__lifeos__skill_gravar",
   "mcp__lifeos__lixeira",
   "mcp__lifeos__app_tunel", // põe um processo do app na internet

@@ -176,8 +176,8 @@ export interface AppEmPlanejamento {
   estado: "planejamento";
   erro: null;
   url: null;
-  /** A etapa da entrevista (1 a 7) e se o `plan/indice.md` já existe. */
-  planejamento: { etapa: number; plano: boolean };
+  /** A etapa da entrevista (1 a 7), se o `plan/indice.md` já existe e a onda ativa dele (`null` sem plano). */
+  planejamento: { etapa: number; plano: boolean; onda: string | null };
 }
 
 /** Um app em planejamento na forma da lista de Apps, ou `null`. */
@@ -187,6 +187,7 @@ export async function lerEmPlanejamento(pastaDosApps: string, slug: string): Pro
   const r = validarContrato(await readFile(join(pasta, NOME_DO_CONTRATO), "utf8"), slug);
   if (!r.ok) return null;
   const etapa = etapaDoPlanejamento(pasta);
+  const onda = etapa === 8 ? ondaDoPlano(await readFile(join(pasta, "plan", "indice.md"), "utf8").catch(() => "")).onda : null;
   return {
     tipo: "plugin",
     slug,
@@ -197,7 +198,7 @@ export async function lerEmPlanejamento(pastaDosApps: string, slug: string): Pro
     estado: "planejamento",
     erro: null,
     url: null,
-    planejamento: { etapa: Math.min(etapa, 7), plano: etapa === 8 },
+    planejamento: { etapa: Math.min(etapa, 7), plano: etapa === 8, onda },
   };
 }
 
@@ -217,17 +218,66 @@ export async function listarEmPlanejamento(pastaDosApps: string): Promise<AppEmP
   return saida;
 }
 
-/** O `plan/indice.md` de um app em planejamento (`null` se ainda não existe). Lança 404 se o app não está em planejamento. */
-export async function lerPlano(pastaDosApps: string, slug: string): Promise<{ slug: string; nome: string; etapa: number; indice: string | null }> {
-  const a = SLUG_DO_APP.test(slug) ? await lerEmPlanejamento(pastaDosApps, slug) : null;
-  if (!a) throw new ErroDaPonte(404, "nao_encontrado", `Nenhum app em planejamento com o slug ${slug}.`);
+/** "Onde estamos" do `plan/indice.md` (o formato da etapa 7 do `/spec-plan`). */
+export interface OndeEstamos {
+  fase: string | null;
+  /** A onda ativa ("1.1"); `null` quando não há (o plano acabou, ou o índice não diz). */
+  onda: string | null;
+  /** A última onda concluída; `null` quando é "nenhuma". */
+  ultima: string | null;
+}
+
+const VAZIO = /^(nenhuma|nenhum|-|—|)$/i;
+
+/** Lê "Fase ativa", "Onda ativa" e "Última onda concluída" do `plan/indice.md` (o resto do texto não importa). */
+export function ondaDoPlano(indice: string): OndeEstamos {
+  const campo = (nome: RegExp) => {
+    const m = new RegExp(`^\\s*[*-]?\\s*\\**${nome.source}\\**\\s*:\\s*\\**\\s*(.*?)\\s*\\**\\s*$`, "im").exec(indice);
+    const v = (m?.[1] ?? "").replace(/[`*]/g, "").trim();
+    return VAZIO.test(v) ? null : v.slice(0, 40);
+  };
+  return { fase: campo(/Fase ativa/), onda: campo(/Onda ativa/), ultima: campo(/[ÚU]ltima onda conclu[íi]da/) };
+}
+
+export interface PlanoDoApp extends OndeEstamos {
+  slug: string;
+  nome: string;
+  /** A etapa da entrevista (1 a 7); 7 com o plano pronto. */
+  etapa: number;
+  /** O texto do `plan/indice.md`, ou `null`. */
+  indice: string | null;
+  /** O app já saiu do planejamento (tem `infra/`): está em construção ou pronto. */
+  construcao: boolean;
+}
+
+/**
+ * O `plan/indice.md` de um app (`null` se ainda não existe), com a onda ativa. Vale para o app em planejamento e para
+ * o app em construção (o que já tem `infra/` e o plano: o `/construir-app` segue onda a onda). Lança 404 se a pasta não
+ * é de um app com contrato válido, ou se é de um app pronto sem `spec/` nem `plan/` (o de exemplo).
+ */
+export async function lerPlano(pastaDosApps: string, slug: string): Promise<PlanoDoApp> {
+  const nao = () => new ErroDaPonte(404, "nao_encontrado", `Nenhum app em planejamento ou em construção com o slug ${slug}.`);
+  if (!SLUG_DO_APP.test(slug)) throw nao();
+  const pasta = join(pastaDosApps, slug);
   let indice: string | null = null;
   try {
-    indice = await readFile(join(pastaDosApps, slug, "plan", "indice.md"), "utf8");
+    indice = await readFile(join(pasta, "plan", "indice.md"), "utf8");
   } catch {
     indice = null;
   }
-  return { slug, nome: a.nome, etapa: a.planejamento.etapa, indice };
+  const planejando = emPlanejamento(pasta, slug);
+  if (!planejando && indice === null) throw nao();
+  let nome = slug;
+  try {
+    const r = validarContrato(await readFile(join(pasta, NOME_DO_CONTRATO), "utf8"), slug);
+    if (!r.ok) throw nao();
+    nome = r.contrato.nome;
+  } catch (e) {
+    if (e instanceof ErroDaPonte) throw e;
+    throw nao();
+  }
+  const onde = indice === null ? { fase: null, onda: null, ultima: null } : ondaDoPlano(indice);
+  return { slug, nome, etapa: Math.min(etapaDoPlanejamento(pasta), 7), indice, construcao: !planejando, ...onde };
 }
 
 const realOuIgual = (p: string) => {
