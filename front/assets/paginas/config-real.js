@@ -67,7 +67,9 @@ export function renderReal(el, app, { SECOES, GRUPOS }) {
       <p class="p suave" style="margin-top:12px">Na primeira visita o painel segue o tema do seu sistema. Depois que você escolhe, a escolha fica guardada neste navegador.</p>
       <h2 class="cfg-h">Cenas 3D</h2>
       ${campo('Movimento', 'A esfera, o skyline dos hábitos, o pipeline e o grafo da memória giram sozinhos. Desligue para deixá-los parados (ainda dá para girar arrastando).', chave(D.movimento !== false, 'mov', 'Movimento das cenas 3D'), 'aparencia.movimento')}
-      <p class="p suave">Se o seu sistema pede menos movimento, as cenas já ficam paradas.</p>`; },
+      <p class="p suave">Se o seu sistema pede menos movimento, as cenas já ficam paradas.</p>
+      <h2 class="cfg-h">Guia de estilo</h2>
+      ${campo('Guia de estilo', 'As cores, as fontes e os componentes do LifeOS nos dois temas: os mesmos que os apps novos usam.', `<a class="btn" href="#/guia">${svg('book')}Abrir o guia de estilo</a>`, 'aparencia.guia')}`; },
 
     conectores: () => { const l = D.conectores || [];
       return `<p class="suave cfg-intro">As portas do LifeOS para fora: de onde o Claude lê e por onde ele age. O que cada um pode fazer está em <a href="#/config/permissoes">Permissões</a>.</p>

@@ -1,0 +1,17 @@
+/* Só o guia de demonstração: a moldura das seções. Os componentes usam o kit como qualquer app. */
+body { background: var(--bg); }
+.guia-kit { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 24px; padding: 16px; align-items: start; }
+.guia-nav { position: sticky; top: 16px; max-height: calc(100vh - 32px); overflow: auto; display: grid; gap: 2px; }
+.guia-nav h4 { font-size: 12px; font-weight: 600; color: var(--fg-suave); padding: 8px 8px 4px; }
+.guia-nav a { padding: 4px 8px; border-radius: var(--r); color: var(--fg); font-size: 14px; }
+.guia-nav a:hover { background: var(--bg-hover); text-decoration: none; }
+.guia-secoes { display: grid; gap: 32px; min-width: 0; }
+.guia-sec { display: grid; gap: 8px; scroll-margin-top: 16px; }
+.guia-sec > h2 { font-size: 20px; font-weight: 600; display: flex; align-items: baseline; gap: 8px; }
+.guia-sec > h2 code { font-size: 12px; font-weight: 400; }
+.guia-sec > .quando { color: var(--fg-suave); max-width: 760px; }
+.guia-exemplo { border: 1px dashed var(--borda); border-radius: var(--r-g); padding: 16px; display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-start; }
+.guia-exemplo.coluna { display: grid; gap: 16px; }
+.guia-exemplo > .largo { flex: 1 1 100%; min-width: 0; }
+.guia-detalhe { min-height: 200px; }
+@media (max-width: 760px) { .guia-kit { grid-template-columns: minmax(0, 1fr); } .guia-nav { position: static; max-height: none; grid-auto-flow: column; overflow-x: auto; } .guia-nav h4 { display: none; } }

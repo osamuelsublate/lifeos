@@ -5,7 +5,10 @@ feitos com o kit `@lifeos/ui`.
 Depende de: 1.
 
 ## Onda 2.1: os tokens e a página do guia
-Status: pendente
+Status: concluída (12/12/2026). Os tokens em `ui/src/tokens.css` (+ `--t-*` e `--e-*`, novos), espelho em `tokens.ts`;
+`ds.css` importa por `../../ui/src/tokens.css` (rota na ponte); guia em `#/guia` (área Configurações, link em Aparência);
+`ui/dist` em `127.0.0.1:7731/apps/_kit/` (`ponte/src/artefatos/kit.ts`), construído pelo `prestart` quando falta ou está velho.
+Prints de Início, Apps e E-mail antes e depois, nos dois temas: iguais.
 Objetivo: os tokens do LifeOS num pacote só e uma página "Guia de estilo" que mostra cores, tipografia, espaços, raios e sombras nos dois temas.
 Depende de: 1.3.
 Ler antes: spec §8; `docs/arquitetura.md` §12 (o design system de hoje); `front/assets/ds.css`.
@@ -30,7 +33,10 @@ Teste da pessoa:
 3. Troque o tema no topo: o guia muda junto.
 
 ## Onda 2.2: os componentes React
-Status: pendente
+Status: concluída (12/12/2026). Componentes em `ui/src/componentes/` (mais `Faixa`, `Contador`, `ItemDaLista`,
+`ProvedorDeAvisos`/`useAvisos` e o `useTemaDoLifeOS`); `@lifeos/ui/css` = `dist/kit.css` (tokens + as classes do ds.css);
+o guia de demonstração (`ui/dist/guia`, em `/apps/_kit/guia/`) entra num iframe na seção Componentes do `#/guia`, com o tema
+por `postMessage`. Conferido: botões 32/28/40 px, raios 6/12 px, marca brasa, iguais ao ds.css, nos dois temas.
 Objetivo: os componentes base em React, vivos no guia.
 Depende de: 2.1.
 Ler antes: spec §8; `docs/arquitetura.md` §12.4–12.5 (layout e componentes de hoje, para manter a cara).

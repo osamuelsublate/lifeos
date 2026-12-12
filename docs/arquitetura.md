@@ -595,6 +595,8 @@ O tema é o atributo `data-tema` em `<html>`: `escuro` (padrão do arquivo) ou `
 
 ### 12.2 Tokens
 
+Os tokens moram no kit `@lifeos/ui`, em `ui/src/tokens.css` (espelho tipado em `ui/src/tokens.ts`), e o `ds.css` os importa (`@import url("../../ui/src/tokens.css")`, servido pela ponte em `/ui/src/tokens.css`): mudou uma cor, muda lá. Além dos da tabela, o kit tem a escala de texto (`--t-p` 12, `--t` 14, `--t-sub` 16, `--t-tit` 20, `--t-pag` 24) e a de espaços (`--e-1` 4 a `--e-7` 48). A página **Guia de estilo** (`#/guia`, em Configurações › Aparência) mostra tudo nos dois temas.
+
 | Grupo | Variáveis | Uso |
 |---|---|---|
 | Fundos | `--bg` (página), `--bg-sutil` (cabeçalhos de caixa, botões), `--bg-inset` (cabeçalho global, registros), `--bg-sobre` (menus, janelas, toasts, chat), `--bg-hover` | superfícies |

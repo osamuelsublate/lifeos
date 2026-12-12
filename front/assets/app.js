@@ -999,7 +999,7 @@ const app = { loja, svg, hidratar, esc, ha, dur, usd, LIMITE, pctTxt, st, ESTADO
 hidratar();
 definirTema(temaAtual(), { guardar: false });
 // as páginas de cada área (ver docs/arquitetura.md)
-const MODULOS = ['inicio', 'agenda', 'diario', 'email', 'entregas', 'aprovacoes', 'memoria', 'apps', 'apps-vida', 'apps-novos', 'claude', 'skills', 'rotinas', 'atividade', 'insights', 'config'];
+const MODULOS = ['inicio', 'agenda', 'diario', 'email', 'entregas', 'aprovacoes', 'memoria', 'apps', 'apps-vida', 'apps-novos', 'claude', 'skills', 'rotinas', 'atividade', 'insights', 'config', 'guia'];
 for (const m of MODULOS) {
   try {
     const mod = await import(`./paginas/${m}.js`);
