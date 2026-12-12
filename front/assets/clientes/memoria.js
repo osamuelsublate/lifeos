@@ -291,9 +291,22 @@ export function carregarMencoes(c) {
     return out;
   });
 }
-/** A busca do painel Buscar (texto, `tag:`, `path:`) e da tela inicial, com o filtro de domínio. */
+/**
+ * A busca do painel Buscar (texto, `tag:`, `path:`) e da tela inicial, com o filtro de domínio. Volta as notas em
+ * `resultados` e os registros dos apps plugin em `apps` (onda 5.2), já na forma da tela (`registrosDosApps`).
+ */
 export function buscar(q, { limite = 50, dominio = null } = {}) {
-  return ponte.get(`/api/busca?q=${enc(q)}&limite=${limite}${dominio ? `&dominio=${enc(dominio)}` : ''}`);
+  return ponte.get(`/api/busca?q=${enc(q)}&limite=${limite}${dominio ? `&dominio=${enc(dominio)}` : ''}`)
+    .then((r) => ({ ...r, apps: registrosDosApps(r) }));
+}
+/**
+ * Os registros dos apps de uma resposta de `GET /api/busca`: `{ app, nome, id, titulo, trecho, href }`, com o link
+ * para a tela do app (`#/apps/<slug>?id=<id>`). Uma ponte antiga (sem `apps`) dá lista vazia.
+ */
+export function registrosDosApps(r) {
+  const lista = Array.isArray(r?.apps) ? r.apps : Array.isArray(r?.apps?.resultados) ? r.apps.resultados : [];
+  return lista.filter((x) => x && typeof x.rota === 'string' && /^apps\/[a-z0-9-]+\?/.test(x.rota))
+    .map((x) => ({ app: x.app, nome: x.appNome || x.app, id: String(x.id ?? ''), titulo: String(x.titulo ?? ''), trecho: String(x.trecho ?? ''), href: '#/' + x.rota }));
 }
 export function carregarGrafo(estrutura = true) {
   const k = estrutura ? '1' : '0';

@@ -47,6 +47,8 @@ const Rota = z
   .refine((s) => !/^[a-z]+:/i.test(s), "a rota é um caminho, não um endereço completo");
 
 const Nome = z.string().regex(/^[a-z][a-z0-9-]{0,29}$/, "use minúsculas, números e hífens, começando por letra");
+/** O nome de uma tabela ou coluna do banco do app (`memoria`). */
+const Coluna = z.string().regex(/^[A-Za-z_][A-Za-z0-9_]{0,59}$/, "o nome de uma tabela ou coluna do banco do app (letras, números e _)");
 
 export const Contrato = z
   .object({
@@ -85,8 +87,24 @@ export const Contrato = z
       .default([]),
     rotas: z.object({ publicas: z.array(Rota).max(30).default([]) }).strict().default({ publicas: [] }),
     widget: Rota.nullable().default(null),
+    /**
+     * O que entra na busca da Memória (§6.2, onda 5.2; `memoria-app.ts`): por tabela do banco do app, a coluna do
+     * título, as colunas de texto e, se faltar a coluna `id`, a que identifica o registro (sem ela, o `rowid`).
+     * `link`: a rota da tela do app que abre o registro, com `{id}` (ex.: `itens/{id}`); a Memória leva para
+     * `#/apps/<slug>?id=<id>`.
+     */
     memoria: z
-      .array(z.object({ tabela: Nome, titulo: z.string().max(60), texto: z.array(z.string().max(60)).max(10).default([]), link: Rota.optional() }).strict())
+      .array(
+        z
+          .object({
+            tabela: Coluna,
+            id: Coluna.optional(),
+            titulo: Coluna,
+            texto: z.array(Coluna).max(10, "no máximo 10 colunas de texto").default([]),
+            link: Rota.optional(),
+          })
+          .strict(),
+      )
       .max(20)
       .default([]),
     permissoes: z.array(z.string().regex(/^[a-z]+(?::[a-z0-9/_-]+)?$/, "uma permissão do LifeOS (ex.: agenda, notas:financas)")).max(30).default([]),

@@ -918,6 +918,7 @@ Há quatro buscas na Memória:
 - Os resultados aparecem enquanto você digita: "N notas" e, para cada uma, o nome, o caminho e até **três linhas** onde o texto aparece, com o trecho marcado.
 - Não diferencia maiúsculas de minúsculas.
 - **Operadores**: `tag:<nome>` (notas com a tag, na propriedade `tags` ou como `#tag` no texto) e `path:<texto>` (o caminho contém o texto). Os botões **tag:** e **path:** da dica escrevem o operador no campo. Dá para combinar com texto livre: `tag:diario treino`.
+- **Registros dos apps** (onda 5.2): a busca também acha os registros dos apps plugin que declaram `memoria` no `lifeos-app.json` (a tabela, a coluna do título e as colunas de texto). Eles vêm depois das notas ("N notas · M registros de apps"), com o **selo do app** e o trecho marcado; clicar abre a tela do app (`#/apps/<slug>?id=<id>`). Na busca do fundo do cofre, entram até três, depois das notas. Com `tag:`, `path:` ou o filtro de domínio, só notas. O LifeOS lê o banco do app só em modo leitura e refaz esse índice a cada 5 minutos, quando o app é instalado ou muda de estado, quando o app avisa (a API do LifeOS para os apps, onda 5.3) e antes de cada busca, nos apps cujo banco mudou: um item recém-criado já aparece.
 - **Sem resultado**: "Nenhuma nota com isso." e o botão **Perguntar ao Claude** (tipo B), que escreve `procure na memória: <busca>` no chat flutuante.
 - A busca fica lembrada enquanto a página estiver aberta.
 

@@ -32,7 +32,14 @@ Teste da pessoa:
 4. Numa rotina que tenta apagar um item: deve aparecer o pedido em Aprovações com a prévia.
 
 ## Onda 5.2: busca unificada
-Status: pendente
+Status: concluída (12/12/2026). A lógica está em `ponte/src/apps/memoria-app.ts` (tabelas `indice_apps` e
+`indice_apps_fts`, migração 610); o banco do app é lido em modo leitura e só nas colunas declaradas. Reindexa ao
+ligar, a cada 5 min, a cada `muda` de `apps` (instalar, ligar, desligar) e antes de cada busca, só nos apps cujo
+banco mudou de data ou tamanho (o item novo aparece na hora); o gancho da 5.3 é
+`ctx.servicos.get("memoriaApps").avisar(slug)`. `GET /api/busca` traz `apps: { total, resultados }` (só com texto
+livre, sem filtro de nota). O `memoria` do contrato ficou `{ tabela, id?, titulo, texto[], link? }`, todos nomes de
+coluna (o `titulo` é a coluna do título; `id` padrão `id`, senão `rowid`; `link` com `{id}`). Ficou para depois: o
+`?id=` do `#/apps/<slug>?id=` ainda não chega à tela do app (o iframe é da 1.3), e TinyDB e Postgres.
 Objetivo: a busca da Memória e o `/perguntar-memoria` acham notas e registros dos apps, com link para cada um.
 Depende de: 5.1.
 Ler antes: spec §6.2, §3.2 (`memoria`); `ponte/src/indice/` (o índice FTS de hoje); `docs/07-memoria.md`.
