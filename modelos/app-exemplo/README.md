@@ -7,6 +7,8 @@ contrato `lifeos-app.json`, a tela em `tela/` (Vite + React + TypeScript com o k
 
 - `GET /apps/exemplo/` devolve a tela: a lista de itens, criar e apagar, com os estados do kit (carregando, vazio,
   erro) e o tema do LifeOS (claro ou escuro, trocando junto).
+- `GET /apps/exemplo/widget` devolve o cartão do Início (`"widget": "/widget"` no contrato): "N itens" e o mais
+  novo, com o tema do LifeOS; o Início mostra num iframe pequeno e, com o app desligado, o aviso "desligado".
 - `GET /apps/exemplo/api/oi` devolve um JSON (a verificação de saúde usa).
 - `GET /apps/exemplo/api/itens` lista os itens; `POST /apps/exemplo/api/itens` `{ "texto": "comprar pão" }` cria um
   (texto obrigatório, até 200 caracteres; vazio dá 400 "Escreva alguma coisa"); `DELETE /apps/exemplo/api/itens/<id>`

@@ -32,7 +32,9 @@ para, para a pessoa testar. Ela aprova antes da próxima: quem começa a próxim
 - `<pasta do app>/plan/indice.md` (o "Onde estamos": a fase e a onda ativas) e o `plan/faseN_<nome>.md` da onda ativa
 - os arquivos e seções de `<pasta do app>/spec/` que a onda manda ler em "Ler antes" (sempre `spec/arquitetura.md`, e
   `spec/visual.md` de cada tela da onda)
-- o modelo de app do LifeOS, na pasta `$LIFEOS_MODELOS` (o `GUIA.md` dele, se houver)
+- o modelo de app do LifeOS, na pasta `$LIFEOS_MODELOS`
+- `$LIFEOS_MODELOS/app-react/GUIA.md`, o guia curto de estilo (kit, estados obrigatórios, textos, nada de cor fixa,
+  acessibilidade): leia sempre, antes de escrever qualquer tela ou widget, e siga em tudo
 - o código que o app já tem, na pasta do app
 - os dados do app, só para conferir: `mcp__lifeos__app_esquema` e `mcp__lifeos__app_consultar`
 

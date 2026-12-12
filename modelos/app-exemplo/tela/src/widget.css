@@ -1,0 +1,7 @@
+/* O cartão do Início (a rota /widget): pequeno, sem a margem da página. Só variáveis do kit: o tema troca sozinho. */
+.widget { display: grid; align-content: start; gap: var(--e-1); padding: var(--e-3) var(--e-4); min-height: 100vh; box-sizing: border-box; animation: none; }
+.widget-numero { margin: 0; font-size: var(--t-pag); font-weight: 600; line-height: 1.2; color: var(--fg); }
+.widget-numero small { font-size: var(--t); font-weight: 400; color: var(--fg-suave); }
+.widget .vazio { padding: var(--e-3) 0; gap: var(--e-1); }
+.widget .vazio h3 { font-size: var(--t-sub); }
+.widget .vazio > .ic { width: 20px; height: 20px; }

@@ -94,7 +94,18 @@ Teste da pessoa:
 3. Apague todos os itens: deve aparecer a tela de "Nada por aqui ainda".
 
 ## Onda 2.4: o guia escrito e o widget
-Status: pendente
+Status: concluída (12/12/2026). `docs/guia-de-estilo.md` (tokens, componentes, padrões de tela, textos em pt-BR,
+estados obrigatórios, nada de cor fixa, acessibilidade) e a versão curta `modelos/app-react/GUIA.md`, que a skill
+`construir-app` manda ler antes de qualquer tela ou widget (copiada para o cofre real com o commit do LifeOS). O contrato
+aceita `widget: "/widget"` ou `"widget"` (a barra do começo é tirada; endereço, `//` e `..` são recusados) e a API dos
+apps dá `widget` = `<url>widget`. O modelo e o exemplo apontam `"widget": "/widget"`: `main.tsx` desenha `Widget.tsx`
+nessa rota (com `widget.css`, só variáveis do kit); o do exemplo mostra "N itens" e o mais novo, relendo a cada 30 s e
+no foco. No Início (`_widgets.js`), o app plugin ligado com widget mostra o cartão num iframe pelo portão, com `?tema=` e
+`{ tipo: "tema", tema }` a cada troca (sem recarregar); desligado, com erro ou ligando, o aviso do estado ("O Exemplo
+está desligado. Ligue para ver o cartão.") com Abrir e Ligar/Reiniciar. Conferido com Playwright numa ponte de teste e
+Docker real (`lifeos-teste-onda24-`): "3 itens" no tema escuro e no claro, aviso ao desligar, volta ao ligar pelo
+cartão, sem erro na página. Assumidos: o exemplo foi para a versão 0.4.0; o widget de app plugin sem `widget` no
+contrato continua mostrando o estado do container.
 Objetivo: as regras do guia escritas para o Claude seguir, e o app podendo mostrar um cartão no Início.
 Depende de: 2.3.
 Ler antes: spec §3.2 (`widget`), §8.

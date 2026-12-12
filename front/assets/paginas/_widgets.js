@@ -17,7 +17,8 @@ import { ARTEFATOS, artefato, TIPOS_ART } from '../dados/artefatos.js';
 import { loja } from '../loja.js';
 import * as I from '../clientes/inicio.js';
 import { iframeDaVista, ligarVista, origemIsolada } from './_apps-vista.js';
-import { widgetDeProjeto } from './_apps-projeto.js';
+import { ESTADOS, SANDBOX, ponto, urlLocal, widgetDeProjeto } from './_apps-projeto.js';
+import { acaoNoPlugin } from '../clientes/apps.js';
 import '../clientes/diario.js'; // o diário de hoje (o widget "Diário de hoje") vem do cliente do Diário
 
 const atr = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
@@ -289,6 +290,62 @@ const WAPP = {
         ${t === 'p' ? '' : `<p class="wd-citacao">${esc(treino.nota.split('.')[0])}.</p>`}`;
     } },
 };
+/** O tema do LifeOS agora: o cartão do app recebe `?tema=` ao abrir e `{ tipo: "tema", tema }` a cada troca (spec §8). */
+const temaAgora = () => (document.documentElement.dataset.tema === 'claro' ? 'claro' : 'escuro');
+const comTema = (u) => { const x = new URL(u); x.searchParams.set('tema', temaAgora()); return x.href; };
+/**
+ * O widget de um app plugin (docs/reestruturacao/spec.md §3.2, `widget`). Ligado e com a rota `widget` no contrato: o
+ * cartão do próprio app, num iframe pequeno pelo portão (`/apps/<slug>/widget`), com o tema do LifeOS. Desligado, com
+ * erro ou ligando: o aviso do estado, com Abrir e Ligar. Sem `widget` no contrato: o estado do container.
+ */
+function widgetDePlugin(a) {
+  // o catálogo é refeito a cada consulta, mas o `ligar` fica com o `a` do primeiro desenho: o estado vem sempre da lista
+  const atual = () => APPS.find((x) => x.id === a.id) || a;
+  const estado = (p) => (ESTADOS[p?.estado] && p.estado !== 'parcial' ? p.estado : 'desligado');
+  function mandarTema(c) {
+    const f = c.querySelector('iframe.wd-pl-frame');
+    try { if (f?.contentWindow && f.src) f.contentWindow.postMessage({ tipo: 'tema', tema: temaAgora() }, new URL(f.src).origin); } catch { /* ainda carregando */ }
+  }
+  function desenhar(c, ctx) {
+    const { svg, esc } = ctx.app, ap = atual(), p = ap.plugin || {}, e = estado(p), wurl = urlLocal(p.widget), nome = ap.nome || a.nome;
+    if (e === 'ligado' && wurl) {
+      if (c.dataset.chave === 'f|' + wurl && c.querySelector('iframe')) return; // segue ligado: o iframe fica
+      c.dataset.chave = 'f|' + wurl;
+      c.innerHTML = `<iframe class="wd-pj-frame wd-pl-frame" data-plugin-widget="ligado" sandbox="${SANDBOX}" referrerpolicy="no-referrer" title="${atr(`O cartão do app ${nome}`)}"></iframe>`;
+      const f = c.querySelector('iframe');
+      f.addEventListener('load', () => mandarTema(c));
+      f.src = comTema(wurl);
+      return;
+    }
+    const k = `c|${e}|${ctx.t}|${wurl ? 1 : 0}`;
+    if (k === c.dataset.chave) return;
+    c.dataset.chave = k;
+    const texto = e === 'desligado' ? `O ${nome} está desligado.${wurl ? ' Ligue para ver o cartão.' : ''}`
+      : e === 'ligando' ? `Ligando o ${nome}…` : e === 'erro' ? 'O app parou com erro. Abra para ver os logs.' : ap.desc || '';
+    const botao = e === 'desligado' ? ['ligar', 'play', 'Ligar'] : e === 'erro' ? ['reiniciar', 'refresh', 'Reiniciar'] : null;
+    c.innerHTML = `<div class="wd-pj" data-plugin-widget="${e}">
+      <div class="wd-pj-estado e-${e}">${ponto(e)}<b>${ESTADOS[e].nome}</b><span class="p suave">container</span></div>
+      ${ctx.t === 'p' && e === 'ligado' ? '' : `<p class="p suave wd-pj-desc">${esc(texto)}</p>`}
+      <div class="wd-pj-acoes"><a class="btn p pri" href="#/apps/${atr(a.id)}">${svg('apps')}Abrir</a>${botao ? `<button type="button" class="btn p" data-plugin-w="${botao[0]}">${svg(botao[1])}${botao[2]}</button>` : ''}</div></div>`;
+  }
+  return {
+    id: 'app:' + a.id, nome: a.nome, ic: a.ic, de: 'app', rota: 'apps/' + a.id, tam: [3, 2], min: [3, 2], tour: 'inicio.app',
+    html: () => '<div class="wd-pj-caixa"></div>',
+    atualizar(el, ctx) { const c = el.querySelector('.wd-pj-caixa'); if (c) desenhar(c, ctx); },
+    ligar(el, ctx) {
+      const c = el.querySelector('.wd-pj-caixa');
+      const aoClicar = async (ev) => {
+        const b = ev.target.closest('[data-plugin-w]'); if (!b) return;
+        b.disabled = true;
+        try { await acaoNoPlugin(a.id, b.dataset.pluginW); } catch (err) { b.disabled = false; ctx.app.toast(`Não deu para ligar o app: ${ctx.app.esc(err.message)}`, 6000, { erro: true }); }
+      };
+      c?.addEventListener('click', aoClicar);
+      const mo = new MutationObserver(() => c && mandarTema(c));
+      mo.observe(document.documentElement, { attributes: true, attributeFilter: ['data-tema'] });
+      return () => { c?.removeEventListener('click', aoClicar); mo.disconnect(); };
+    },
+  };
+}
 const widgetDeApp = (a) => {
   const d = INSTALADOS[a.id] || {}, w = WAPP[a.id];
   // o app de projeto (docs/apps-projeto.md): a rota `widget` do próprio app, ou um cartão com o estado
@@ -298,12 +355,8 @@ const widgetDeApp = (a) => {
     return { id: 'app:' + a.id, nome: a.nome, ic: a.ic, de: 'app', rota: 'apps/' + a.id, tam: [3, 2], min: [3, 2], tour: 'inicio.app',
       html: ({ app }) => `<p class="wd-grande">${a.planejamento.plano ? 'Plano pronto' : `Etapa ${a.planejamento.etapa} de 7`}<small> · em planejamento</small></p><p class="p suave">${app.esc(a.desc)}</p>` };
   }
-  // o app plugin (docs/reestruturacao/spec.md §3): um cartão com o estado do container
-  if (a.plugin) {
-    return { id: 'app:' + a.id, nome: a.nome, ic: a.ic, de: 'app', rota: 'apps/' + a.id, tam: [3, 2], min: [3, 2], tour: 'inicio.app',
-      html: ({ app }) => { const e = a.plugin.estado || 'desligado', n = { ligado: 'Ligado', ligando: 'Ligando', desligado: 'Desligado', erro: 'Com erro' }[e] || 'Desligado';
-        return `<p class="wd-grande">${app.esc(n)}<small> · container</small></p><p class="p suave">${app.esc(a.desc)}</p>`; } };
-  }
+  // o app plugin (docs/reestruturacao/spec.md §3): o cartão do próprio app (`widget`), ou o estado do container
+  if (a.plugin) return widgetDePlugin(a);
   // o widget desenhado pelo Claude (`widget.html`, docs/apps-vista.md): o iframe da origem isolada preenche o cartão
   if (a.widgetVista && I.LIGADA && origemIsolada()) {
     return { id: 'app:' + a.id, nome: a.nome, ic: a.ic, de: 'app', rota: 'apps/' + a.id, tam: [3, 3], min: [3, 2], tour: 'inicio.app',

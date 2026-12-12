@@ -2,13 +2,15 @@
 
 O ponto de partida de todo app novo (docs/reestruturacao/spec.md §3, §8). Copie a pasta para `~/lifeos-apps/<slug>/`,
 troque o `slug`, o `nome` e a `descricao` no `lifeos-app.json` e o `<title>` de `tela/index.html`, e escreva o app em
-`tela/src/` e `servidor/rotas.mjs`. O app de exemplo (`modelos/app-exemplo/`) é este modelo com uma lista de itens.
+`tela/src/` e `servidor/rotas.mjs`, seguindo o `GUIA.md` (o guia curto de estilo). O app de exemplo (`modelos/app-exemplo/`) é este modelo com uma lista de itens.
 
 ```
 lifeos-app.json        o contrato (§3.2): nada de porta, comando ou caminho absoluto
+GUIA.md                o guia curto de estilo: kit, estados, textos, acessibilidade (leia antes de escrever a tela)
 tela/                  Vite + React + TypeScript com o kit @lifeos/ui
-  src/main.tsx         o CSS do kit, o tema certo antes do primeiro desenho e o App
+  src/main.tsx         o CSS do kit, o tema certo antes do primeiro desenho e a rota (App ou Widget)
   src/App.tsx          a tela: comece por aqui
+  src/Widget.tsx       o cartão do Início (a rota widget do contrato), com src/widget.css
   src/api.ts           o cliente da API, sempre relativo ao prefixo do portão
   vendor/lifeos-ui/    o kit, que o LifeOS põe antes de cada subida (não edite)
 servidor/              Node 22 + Fastify
@@ -31,6 +33,9 @@ infra/                 Dockerfile (tela → servidor → final) e compose.yaml (
   componentes está em `http://127.0.0.1:7731/apps/_kit/guia/`.
 - **O tema.** O LifeOS abre a tela com `?tema=claro|escuro` e manda `{ tipo: "tema", tema }` por `postMessage` a cada
   troca; `useTemaDoLifeOS()` (no `App`) põe o `data-tema` no `<html>`.
+- **O widget.** O contrato aponta `"widget": "/widget"`: o Início do LifeOS mostra `<base>widget` num iframe pequeno,
+  com o tema, e o aviso "desligado" quando o app está desligado. `main.tsx` desenha o `Widget` nessa rota; troque o
+  conteúdo (uma informação de relance) ou ponha `"widget": null` para ficar só com o estado do container.
 - **Os estados.** Toda tela que busca dados mostra carregando (`Carregando`), vazio (`Vazio`, com o próximo passo) e
   erro (`Erro`, com o que fazer e "Tentar de novo"); o resultado de uma ação vai num aviso (`useAvisos()`).
 - **O kit no build.** A tela depende de `"@lifeos/ui": "file:vendor/lifeos-ui"` (com `install-links=true` no

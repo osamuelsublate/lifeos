@@ -21,12 +21,13 @@ export const appDoManifesto = (m) => (m?.tipo === 'plugin' ? (m.estado === 'plan
 
 /**
  * Um app plugin na forma da lista: um container que o LifeOS subiu, com a tela atrás do portão. `plugin` traz o estado
- * (`ligado` | `ligando` | `desligado` | `erro`), o erro e o endereço no portão (`url`).
+ * (`ligado` | `ligando` | `desligado` | `erro`), o erro, o endereço no portão (`url`) e o do cartão do Início
+ * (`widget`, ou `null`).
  */
 export const appDoPlugin = (m) => ({
   id: m.slug, nome: m.nome, ic: m.icone || 'apps', desc: m.descricao || '', skill: null, skills: [], categoria: '', pasta: null, notas: null,
   manifesto: m, vista: false, widgetVista: false, projeto: null,
-  plugin: { estado: m.estado || 'desligado', erro: m.erro || null, url: m.url || null, versao: m.versao || '' },
+  plugin: { estado: m.estado || 'desligado', erro: m.erro || null, url: m.url || null, widget: m.widget || null, versao: m.versao || '' },
 });
 
 /**

@@ -122,11 +122,31 @@ describe("o modelo e o exemplo", () => {
   });
 
   it("o exemplo é o modelo: a mesma infra, o mesmo servidor, o mesmo cliente da API e a mesma entrada da tela", () => {
-    for (const f of ["infra/Dockerfile", "infra/compose.yaml", "servidor/index.mjs", "servidor/banco.mjs", "tela/src/api.ts", "tela/src/main.tsx", "tela/vite.config.ts", "tela/tsconfig.json", "tela/.npmrc", ".dockerignore"])
+    for (const f of ["infra/Dockerfile", "infra/compose.yaml", "servidor/index.mjs", "servidor/banco.mjs", "tela/src/api.ts", "tela/src/main.tsx", "tela/src/widget.css", "tela/vite.config.ts", "tela/tsconfig.json", "tela/.npmrc", ".dockerignore"])
       expect(readFileSync(join(EXEMPLO, f), "utf8"), f).toBe(readFileSync(join(MODELO, f), "utf8"));
     // a tela do exemplo usa os estados do kit
     const tela = readFileSync(join(EXEMPLO, "tela/src/App.tsx"), "utf8");
     for (const c of ["<Carregando", "<Vazio", "<Erro", "<Lista", "<Formulario", "useTemaDoLifeOS()", "Nada por aqui ainda"]) expect(tela).toContain(c);
+  });
+
+  it("o widget (onda 2.4): a rota widget no contrato, a entrada escolhe o Widget, os estados e o guia curto no modelo", () => {
+    for (const [pasta, slug] of [
+      [MODELO, "meu-app"],
+      [EXEMPLO, "exemplo"],
+    ] as const) {
+      const r = validarContrato(readFileSync(join(pasta, "lifeos-app.json"), "utf8"), slug);
+      expect(r.ok && r.contrato.widget).toBe("widget");
+      expect(readFileSync(join(pasta, "tela/src/main.tsx"), "utf8")).toMatch(/rota === "widget" \? <Widget \/> : <App \/>/);
+      const w = readFileSync(join(pasta, "tela/src/Widget.tsx"), "utf8");
+      for (const c of ["useTemaDoLifeOS()", "<Carregando", "<Erro", 'import "./widget.css"']) expect(w, `${slug}: ${c}`).toContain(c);
+      // nada de cor fixa no CSS do app: só as variáveis do kit
+      for (const css of ["tela/src/widget.css", ...(existsSync(join(pasta, "tela/src/estilo.css")) ? ["tela/src/estilo.css"] : [])])
+        expect(readFileSync(join(pasta, css), "utf8"), css).not.toMatch(/#[0-9a-f]{3,8}\b|rgba?\(|hsla?\(/i);
+    }
+    expect(readFileSync(join(EXEMPLO, "tela/src/Widget.tsx"), "utf8")).toMatch(/"item" : "itens"/);
+    const guia = readFileSync(join(MODELO, "GUIA.md"), "utf8");
+    for (const c of ["Carregando", "Vazio", "Erro", "var(--", "pt-BR", "widget"]) expect(guia).toContain(c);
+    expect(existsSync(join(RAIZ, "docs/guia-de-estilo.md"))).toBe(true);
   });
 });
 
