@@ -40,6 +40,13 @@ export interface Config {
   prefixoDosProjetos?: string;
   /** Onde moram os modelos de app (`modelos/` do repo; `LIFEOS_MODELOS`). */
   pastaDosModelos?: string;
+  /**
+   * A API do LifeOS para os apps (onda 5.3, `apps/api-dos-apps.ts`): a porta em que ela escuta, só no endereço do host
+   * na rede do Docker (`LIFEOS_APPS_API_PORTA`, padrão 7732), e esse endereço, se não for o gateway da rede `bridge`
+   * (`LIFEOS_APPS_API_HOST`; sem ele, o LifeOS pergunta ao Docker).
+   */
+  portaDaApiDosApps?: number;
+  hostDaApiDosApps?: string | null;
   motor: Motor;
   fuso: string;
 }
@@ -116,6 +123,8 @@ export function lerConfig(env: NodeJS.ProcessEnv = process.env): Config {
     faixaDosContainers: faixa(env.LIFEOS_APPS_PORTAS_INTERNAS, [7800, 7899], "LIFEOS_APPS_PORTAS_INTERNAS"),
     prefixoDosProjetos: prefixo(env.LIFEOS_APPS_PREFIXO),
     pastaDosModelos: expandir(env.LIFEOS_MODELOS ?? join(raizDoRepo, "modelos")),
+    portaDaApiDosApps: inteiro(env.LIFEOS_APPS_API_PORTA, 7732),
+    hostDaApiDosApps: env.LIFEOS_APPS_API_HOST?.trim() || null,
     motor,
     fuso: env.LIFEOS_FUSO ?? doArquivoOuNada("fuso") ?? "America/Sao_Paulo",
   };

@@ -8,6 +8,7 @@
 // projeto o sandbox do iframe, a regra do endereço local, a gaveta dos logs e o visual.
 import { acaoNoPlugin, DOCKER, logsDoPlugin } from '../clientes/apps.js';
 import { ESTADOS, SANDBOX, ponto, urlLocal } from './_apps-projeto.js';
+import { abrirPermissoes } from './_apps-permissoes.js';
 
 const atr = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const POLL_LOGS = 2000;
@@ -85,7 +86,8 @@ export function montarPlugin(raiz, op) {
     const botoes = e === 'desligado' ? ligar : e === 'erro' ? reiniciar(true) + desligar : desligar + reiniciar(false);
     $('.pj-acoes').innerHTML = `${botoes}
       <a class="btn${noAr ? '' : ' desligado'}" data-pg="abrir" ${noAr ? `href="${atr(url)}" target="_blank" rel="noopener noreferrer"` : 'aria-disabled="true" tabindex="-1"'} title="${noAr ? 'Abrir o app numa aba nova' : 'O app está desligado'}">${svg('external')}<span class="some-640">Abrir em nova aba</span></a>
-      <button type="button" class="btn${logs.aberto ? ' on' : ''}" data-pg="logs" aria-expanded="${logs.aberto}" aria-controls="pg-logs">${svg('terminal')}Logs</button>`;
+      <button type="button" class="btn${logs.aberto ? ' on' : ''}" data-pg="logs" aria-expanded="${logs.aberto}" aria-controls="pg-logs">${svg('terminal')}Logs</button>
+      <button type="button" class="btn" data-pg="permissoes" title="O que o app pode usar do LifeOS">${svg('shield')}<span class="some-640">Permissões</span></button>`;
   }
 
   const linhaHtml = (l) => {
@@ -222,6 +224,7 @@ export function montarPlugin(raiz, op) {
     const b = ev.target.closest('[data-pg]'); if (!b) return;
     const x = b.dataset.pg;
     if (x === 'ligar' || x === 'desligar' || x === 'reiniciar') return void acao(x);
+    if (x === 'permissoes') return void abrirPermissoes(app, slug, a.nome || slug);
     if (x === 'logs') return abrirLogs(!logs.aberto);
     if (x === 'logs-fechar') return abrirLogs(false);
     if (x === 'logs-fim') { const c = $('.pj-logs-corpo'); logs.seguir = true; c.scrollTop = c.scrollHeight; b.hidden = true; return; }
