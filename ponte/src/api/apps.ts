@@ -1,6 +1,7 @@
 import type { FastifyError } from "fastify";
 import { z } from "zod";
 import { criarServicoAppsPlugin } from "../apps/apps-plugin.ts";
+import { lerEmPlanejamento, lerPlano, listarEmPlanejamento } from "../apps/novo-app.ts";
 import { criarServicoProjetos } from "../apps/projetos.ts";
 import { criarServicoApps } from "../apps/servico.ts";
 import { fatia } from "../dominio/rotas.ts";
@@ -35,6 +36,11 @@ import { lerMultipart } from "./anexos.ts";
  * - `POST /api/apps/:slug/ligar` · `/desligar` → o app plugin, com o estado
  * - `GET /api/apps/:slug/logs?linhas=200` → `{ linhas: [texto] }`
  * - mudança de estado: o SSE `muda` `{ recurso: "apps", id: slug, op: "mudou" }`
+ *
+ * Apps em planejamento (onda 4.1, `apps/novo-app.ts`): a pasta com o contrato e `spec/`, ainda sem `infra/`. Entram
+ * em `GET /api/apps` como `tipo: "plugin"`, `estado: "planejamento"` e `planejamento: { etapa, plano }` (e não como
+ * inválidos por falta do compose); `GET /api/apps/:slug` devolve o mesmo. E:
+ * - `GET /api/apps/:slug/plano` → `{ slug, nome, etapa, indice }` (o texto do `plan/indice.md`, ou `null`)
  */
 
 const Slug = z.object({ slug: z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, "slug: só minúsculas, números e hífens") });
@@ -90,7 +96,10 @@ const rotas: ModuloDeRotas = async (app, ctx) => {
 
   /** A lista, com o estado de cada app de projeto no lugar do bloco `projeto` do manifesto. */
   const listar = async () => {
-    const [r, pl] = await Promise.all([apps.listar(), plugins.listar()]);
+    const [r, pl0, emPlanejamento] = await Promise.all([apps.listar(), plugins.listar(), listarEmPlanejamento(ctx.config.pastaDosApps)]);
+    // o app em planejamento ainda não tem `infra/`: entra como app (em planejamento), e não como inválido
+    const planejando = new Set(emPlanejamento.map((a) => a.slug));
+    const pl = { ...pl0, apps: [...pl0.apps.filter((a) => !planejando.has(a.slug)), ...emPlanejamento], invalidos: pl0.invalidos.filter((x) => !planejando.has(x.slug)) };
     const deNotas: Array<Record<string, unknown>> = await Promise.all(r.apps.map(async (a) => ({ ...a, projeto: a.projeto ? await projetos.estado(a.slug, a.projeto) : null })));
     // um app plugin com o slug de um app que já existe não entra (o que existe continua valendo, também no portão)
     const ocupados = new Set(r.apps.map((a) => a.slug));
@@ -113,6 +122,8 @@ const rotas: ModuloDeRotas = async (app, ctx) => {
     } catch (e) {
       // sem manifesto com esse slug: talvez seja um app plugin
       if (e instanceof ErroDaPonte && e.status === 404) {
+        const emPlanejamento = await lerEmPlanejamento(ctx.config.pastaDosApps, slug);
+        if (emPlanejamento) return emPlanejamento;
         const p = await plugins.obter(slug);
         if (p) return p;
       }
@@ -140,6 +151,7 @@ const rotas: ModuloDeRotas = async (app, ctx) => {
   app.post("/api/apps/:slug/ligar", async (req) => plugins.ligar(ler(Slug, req.params).slug));
   app.post("/api/apps/:slug/desligar", async (req) => plugins.desligar(ler(Slug, req.params).slug));
   app.get("/api/apps/:slug/logs", async (req) => plugins.logs(ler(Slug, req.params).slug, ler(LogsDoPlugin, req.query).linhas));
+  app.get("/api/apps/:slug/plano", async (req) => lerPlano(ctx.config.pastaDosApps, ler(Slug, req.params).slug));
   app.patch("/api/apps/:slug", async (req) => apps.fixar(ler(Slug, req.params).slug, ler(Fixar, req.body)));
   // excluir o app inteiro (manifesto, pasta, skill dona, rotinas): tudo para a lixeira, restaurável
   app.delete("/api/apps/:slug", async (req) => apps.excluir(ler(Slug, req.params).slug));

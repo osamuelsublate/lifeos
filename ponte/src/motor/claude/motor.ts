@@ -206,6 +206,9 @@ export class MotorClaude implements Motor {
       // ferramentas de arquivo recusam ler e escrever fora do cwd (o cofre) em qualquer modo, e nenhuma regra allow libera.
       // Num pedido seu com o terminal livre (apps de projeto), desligado: o código do app mora fora do cofre
       settings: { permissions: { blockReadsOutsideWorkingDirectories: !livre, blockWritesOutsideWorkingDirectories: !livre } },
+      // sem o terminal livre, a pasta dos apps entra como diretório de trabalho só para a entrevista do /spec-plan: a
+      // trava de caminho (gancho e canUseTool) deixa só o `spec/` e o `plan/` de um app em planejamento (apps/novo-app.ts)
+      ...(!livre && this.o.ctx.config.pastaDosApps ? { additionalDirectories: [this.o.ctx.config.pastaDosApps] } : {}),
       ...(partes.mcpServers ? { mcpServers: partes.mcpServers } : {}),
       ...(partes.canUseTool ? { canUseTool: partes.canUseTool } : {}),
       ...(partes.hooks ? { hooks: partes.hooks } : {}),

@@ -1,6 +1,7 @@
 import { realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, posix, relative, resolve, sep } from "node:path";
+import { pastaDePlanejamento } from "../apps/novo-app.ts";
 import type { ColunasDePermissao, Origem } from "./execucao.ts";
 
 /**
@@ -44,6 +45,12 @@ export interface Ambiente {
   foraDoCofre?: boolean;
   /** A execução já leu de um conector (um MCP que não é o `lifeos`; a web não conta). */
   leuDeConector?: boolean;
+  /**
+   * A pasta dos apps plugin (`LIFEOS_APPS_PASTA`). Com ela, `spec/` e `plan/` de um app em planejamento (onda 4.1,
+   * `apps/novo-app.ts`) valem para as ferramentas de arquivo mesmo sem o terminal livre: é onde a entrevista do
+   * `/spec-plan` grava. O resto da pasta dos apps continua fora do cofre.
+   */
+  pastaDosApps?: string;
 }
 
 export interface Decisao {
@@ -92,6 +99,7 @@ export const SEMPRE_LIVRES = new Set([
 export const NUNCA_LIVRES = new Set([
   "mcp__lifeos__regra_ensinar",
   "mcp__lifeos__app_registrar",
+  "mcp__lifeos__app_novo", // cria a pasta e o git de um app novo (a entrevista do /spec-plan)
   "mcp__lifeos__skill_gravar",
   "mcp__lifeos__lixeira",
   "mcp__lifeos__app_tunel", // põe um processo do app na internet
@@ -150,6 +158,14 @@ export function relativoAoCofre(caminho: string, raiz: string): string | null {
   return rel.split(sep).join(posix.sep);
 }
 
+/** O caminho fica em `spec/` ou `plan/` de um app em planejamento (`Ambiente.pastaDosApps`)? */
+function doPlanejamento(valor: string, amb: Ambiente): boolean {
+  if (!amb.pastaDosApps || !amb.raizDoCofre) return false;
+  const n = normalizarComoClaudeCode(valor);
+  if (n === null || n.includes("\0")) return false;
+  return pastaDePlanejamento(isAbsolute(n) ? resolve(n) : resolve(amb.raizDoCofre, n), amb.pastaDosApps) !== null;
+}
+
 /** A trava de caminho. `null` = nada a objetar. */
 export function travaDeCaminho(ferramenta: string, entrada: Record<string, unknown> | undefined, amb: Ambiente): string | null {
   const campo = CAMPO_DO_CAMINHO[ferramenta];
@@ -165,8 +181,9 @@ export function travaDeCaminho(ferramenta: string, entrada: Record<string, unkno
   if (!amb.raizDoCofre) return "Sem a pasta do cofre para conferir o caminho.";
   const rel = relativoAoCofre(valor, amb.raizDoCofre);
   if (rel === null && ferramenta === "Read" && amb.sessao && respostaGuardadaPeloClaudeCode(valor, amb.raizDoCofre, homedir(), amb.sessao)) return null;
-  // num pedido seu com o terminal livre, fora do cofre vale (a escrita depois de ler um conector espera: decidirCom)
-  if (rel === null) return amb.foraDoCofre ? null : "Fora do cofre: o LifeOS só lê e escreve dentro da pasta do cofre.";
+  // num pedido seu com o terminal livre, fora do cofre vale (a escrita depois de ler um conector espera: decidirCom);
+  // sem ele, só `spec/` e `plan/` de um app em planejamento (a entrevista do /spec-plan)
+  if (rel === null) return amb.foraDoCofre || doPlanejamento(valor, amb) ? null : "Fora do cofre: o LifeOS só lê e escreve dentro da pasta do cofre.";
   if (ESCREVE.has(ferramenta) && ESCRITA_PROTEGIDA.some((r) => r.test(rel)))
     return `Caminho protegido (${rel}): use a ferramenta do LifeOS para isso, ou peça à pessoa.`;
   if (!ESCREVE.has(ferramenta) && LEITURA_PROTEGIDA.some((r) => r.test(rel))) return `Caminho protegido (${rel}).`;

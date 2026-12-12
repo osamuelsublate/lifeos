@@ -293,6 +293,11 @@ const widgetDeApp = (a) => {
   const d = INSTALADOS[a.id] || {}, w = WAPP[a.id];
   // o app de projeto (docs/apps-projeto.md): a rota `widget` do próprio app, ou um cartão com o estado
   if (a.projeto && I.LIGADA) return widgetDeProjeto(a);
+  // o app em planejamento (onda 4.1): a entrevista do /spec-plan ou o plano pronto, sem container ainda
+  if (a.planejamento) {
+    return { id: 'app:' + a.id, nome: a.nome, ic: a.ic, de: 'app', rota: 'apps/' + a.id, tam: [3, 2], min: [3, 2], tour: 'inicio.app',
+      html: ({ app }) => `<p class="wd-grande">${a.planejamento.plano ? 'Plano pronto' : `Etapa ${a.planejamento.etapa} de 7`}<small> · em planejamento</small></p><p class="p suave">${app.esc(a.desc)}</p>` };
+  }
   // o app plugin (docs/reestruturacao/spec.md §3): um cartão com o estado do container
   if (a.plugin) {
     return { id: 'app:' + a.id, nome: a.nome, ic: a.ic, de: 'app', rota: 'apps/' + a.id, tam: [3, 2], min: [3, 2], tour: 'inicio.app',

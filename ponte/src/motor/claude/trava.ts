@@ -1,4 +1,5 @@
 import { isAbsolute, relative, resolve, sep } from "node:path";
+import { pastaDosAppsDoAmbiente } from "../../apps/novo-app.ts";
 import { realDoQueExiste } from "../../cofre/caminhos.ts";
 import { casa, decidirCom, FERRAMENTAS_DE_TERMINAL, normalizarComoClaudeCode, type Decisao } from "../../contrato/aprovacao.ts";
 import { ehFerramentaDeApagar, ehManutencao, type ExecucaoEmCurso } from "../../contrato/execucao.ts";
@@ -140,10 +141,14 @@ export function restricaoDaExecucao(ex: ExecucaoEmCurso, ferramenta: string): st
 /** Traz conteúdo de fora para o contexto: um conector (qualquer servidor MCP que não seja o `lifeos`) ou a web. */
 export const trazConteudoDeFora = (ferramenta: string) => ehConector(ferramenta) || ferramenta === "WebFetch" || ferramenta === "WebSearch";
 
-/** O ambiente da regra (`decidirCom`, `travaDeCaminho`) para esta execução. */
+/**
+ * O ambiente da regra (`decidirCom`, `travaDeCaminho`) para esta execução. A pasta dos apps (para o `spec/` e o
+ * `plan/` de um app em planejamento) vem de `LIFEOS_APPS_PASTA`, como na configuração da ponte.
+ */
 export function ambienteDaExecucao(ex: ExecucaoEmCurso, raiz: string, sessao?: string) {
   return {
     raizDoCofre: real(raiz),
+    pastaDosApps: pastaDosAppsDoAmbiente(),
     ...(sessao ? { sessao } : {}),
     ...(terminalLivre(ex) ? { foraDoCofre: true } : {}),
     ...(ex.leuDeConector ? { leuDeConector: true } : {}),
