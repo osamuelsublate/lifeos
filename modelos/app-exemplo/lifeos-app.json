@@ -4,7 +4,7 @@
   "nome": "Exemplo",
   "descricao": "Um app mínimo no padrão novo, feito com o modelo: uma tela com o kit do LifeOS, uma API e um banco só dele, num container.",
   "icone": "apps",
-  "versao": "0.4.0",
+  "versao": "0.5.0",
   "tela": {
     "modo": "servidor",
     "pasta": "tela"
@@ -19,7 +19,9 @@
   },
   "servicos": [],
   "rotas": {
-    "publicas": []
+    "publicas": [
+      "api/publica"
+    ]
   },
   "widget": "/widget",
   "memoria": [

@@ -519,7 +519,7 @@ export function criarFerramentas(d: DependenciasDasFerramentas): SdkMcpToolDefin
   // o túnel: põe um processo do app na internet (NUNCA_LIVRES: numa rotina, para em Aprovações)
   const appTunel = tool(
     "app_tunel",
-    "Põe na internet (ou tira) o processo de tunel.processo de um app de projeto, pelo túnel único do ngrok que aponta para o portão dos apps, e devolve a URL pública (https://<dominio>/apps/<slug>/…). Pela internet só passa o processo declarado em tunel. O endpoint exposto precisa da proteção do próprio app (uma chave no cabeçalho, guardada no .env do projeto). Sem o ngrok instalado e autenticado, diz como a pessoa faz.",
+    "Põe na internet (ou tira) um app pelo túnel único do ngrok, que aponta para o portão dos apps (um domínio só para todos: https://<dominio>/apps/<slug>/…). Num app plugin, saem só as rotas.publicas do lifeos-app.json, e o app confere a chave pública (LIFEOS_CHAVE_PUBLICA, no cabeçalho X-API-Key); a resposta traz os endereços e a chave. Num app de projeto, sai o processo de tunel.processo, e a proteção é do próprio app (uma chave no cabeçalho, no .env do projeto). Sem o ngrok instalado e autenticado, diz como a pessoa faz.",
     {
       slug: z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, "slug: só minúsculas, números e hífens"),
       ligar: z.boolean(),
@@ -527,6 +527,18 @@ export function criarFerramentas(d: DependenciasDasFerramentas): SdkMcpToolDefin
     async (a) =>
       protegido(async () => {
         const projetos = talvez<ServicoProjetos>(ctx, "projetos");
+        const plugins = talvez<ServicoAppsPlugin>(ctx, "apps-plugin");
+        // um app de projeto (o manifesto com `projeto:`) segue pelo caminho dele até a fase 6; o resto é app plugin
+        const deProjeto = projetos ? await projetos.estado(a.slug).catch(() => null) : null;
+        if (!deProjeto && plugins) {
+          const n = await plugins.mudarInternet(a.slug, a.ligar);
+          if (!a.ligar) return ok(`${n.nome} saiu da internet.`);
+          if (n.ligada && n.tunel.estado === "ligado")
+            return ok(
+              `${n.nome} está na internet. Endereços: ${n.enderecos.join(", ")}. Chave (cabeçalho X-API-Key): ${n.chave}. Só as rotas públicas saem; o resto dá 404 de fora.${n.appLigado ? "" : " O app está desligado: ligue para ele responder."}`,
+            );
+          return falha(`O túnel não ligou: ${n.tunel.erro ?? "sem motivo"}`);
+        }
         if (!projetos) return semServico("projetos");
         const e = await projetos.tunel(a.slug, a.ligar);
         const t = e.tunel!;

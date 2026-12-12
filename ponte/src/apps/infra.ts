@@ -160,6 +160,9 @@ export function gerarCompose(c: ContratoDoApp): string {
         // a API do LifeOS para os apps (onda 5.3): só responde ao que o app pediu em `permissoes` e a pessoa concedeu
         LIFEOS_API: "${LIFEOS_API:-}",
         LIFEOS_CHAVE_APP: "${LIFEOS_CHAVE_APP:-}",
+        // a internet (onda 3.3): a chave que quem chama as rotas públicas manda em X-API-Key, e quais são elas
+        LIFEOS_CHAVE_PUBLICA: "${LIFEOS_CHAVE_PUBLICA:-}",
+        LIFEOS_ROTAS_PUBLICAS: "${LIFEOS_ROTAS_PUBLICAS:-}",
         ...(s.estatico ? { LIFEOS_TELA: s.estatico } : {}),
         ...(redis ? { REDIS_URL: `redis://${redis.nome}:6379` } : {}),
         ...(pg ? { DATABASE_URL: `postgresql://${POSTGRES.usuario}:${exigir("LIFEOS_PG_SENHA", "o LifeOS dá a senha do banco")}@${pg.nome}:5432/${POSTGRES.banco}` } : {}),
@@ -214,6 +217,9 @@ export function gerarCompose(c: ContratoDoApp): string {
     ...(redis ? ["#   LIFEOS_PASTA_REDIS  a pasta do redis na máquina (a fila sobrevive a desligar)"] : []),
     ...(pg ? ["#   LIFEOS_PASTA_POSTGRES, LIFEOS_PG_SENHA  a pasta do banco na máquina e a senha (os serviços recebem DATABASE_URL)"] : []),
     "#   LIFEOS_UID, LIFEOS_GID  o dono das pastas: os containers rodam com ele",
+    "#   LIFEOS_API, LIFEOS_CHAVE_APP  a API do LifeOS para os apps e a chave deste app",
+    "#   LIFEOS_CHAVE_PUBLICA, LIFEOS_ROTAS_PUBLICAS  a chave que quem chama pela internet manda em X-API-Key e as rotas",
+    "#                 públicas do contrato (separadas por vírgula): o servidor do app confere a chave nelas",
   ];
   return `${cabecalho.join("\n")}\n${stringify({ services, networks: { rede: { name: exigir("LIFEOS_REDE", "o LifeOS dá o nome da rede") } } }, { lineWidth: 0 })}`;
 }

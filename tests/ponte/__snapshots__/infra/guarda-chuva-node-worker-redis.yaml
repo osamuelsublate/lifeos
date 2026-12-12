@@ -7,6 +7,9 @@
 #   LIFEOS_PASTA_DADOS, LIFEOS_PASTA_ARQUIVOS  as pastas do app na máquina, montadas em /dados e /arquivos
 #   LIFEOS_PASTA_REDIS  a pasta do redis na máquina (a fila sobrevive a desligar)
 #   LIFEOS_UID, LIFEOS_GID  o dono das pastas: os containers rodam com ele
+#   LIFEOS_API, LIFEOS_CHAVE_APP  a API do LifeOS para os apps e a chave deste app
+#   LIFEOS_CHAVE_PUBLICA, LIFEOS_ROTAS_PUBLICAS  a chave que quem chama pela internet manda em X-API-Key e as rotas
+#                 públicas do contrato (separadas por vírgula): o servidor do app confere a chave nelas
 services:
   app:
     build:
@@ -34,6 +37,8 @@ services:
       LIFEOS_ARQUIVOS: ${LIFEOS_ARQUIVOS:-/arquivos}
       LIFEOS_API: ${LIFEOS_API:-}
       LIFEOS_CHAVE_APP: ${LIFEOS_CHAVE_APP:-}
+      LIFEOS_CHAVE_PUBLICA: ${LIFEOS_CHAVE_PUBLICA:-}
+      LIFEOS_ROTAS_PUBLICAS: ${LIFEOS_ROTAS_PUBLICAS:-}
       REDIS_URL: redis://fila:6379
     extra_hosts:
       - host.docker.internal:host-gateway
@@ -81,6 +86,8 @@ services:
       LIFEOS_ARQUIVOS: ${LIFEOS_ARQUIVOS:-/arquivos}
       LIFEOS_API: ${LIFEOS_API:-}
       LIFEOS_CHAVE_APP: ${LIFEOS_CHAVE_APP:-}
+      LIFEOS_CHAVE_PUBLICA: ${LIFEOS_CHAVE_PUBLICA:-}
+      LIFEOS_ROTAS_PUBLICAS: ${LIFEOS_ROTAS_PUBLICAS:-}
       REDIS_URL: redis://fila:6379
     extra_hosts:
       - host.docker.internal:host-gateway

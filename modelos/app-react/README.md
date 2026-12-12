@@ -41,6 +41,10 @@ infra/                 Dockerfile (tela → servidor → final) e compose.yaml (
 - **O kit no build.** A tela depende de `"@lifeos/ui": "file:vendor/lifeos-ui"` (com `install-links=true` no
   `tela/.npmrc`). Antes de cada subida, o LifeOS copia o kit que ele serve para `tela/vendor/lifeos-ui/`; o
   Dockerfile instala dali, sem rede para o kit e sem depender da pasta do LifeOS. O app exportado leva o kit junto.
+- **A internet.** Só sai pela internet o que está em `"rotas": { "publicas": ["api/webhook"] }` no contrato (o resto do
+  app dá 404 de fora), e só quando a pessoa liga Internet na tela do app. O servidor exige nessas rotas a chave pública
+  do app no cabeçalho `X-API-Key` (`LIFEOS_CHAVE_PUBLICA`, gerada pelo LifeOS; as rotas chegam em
+  `LIFEOS_ROTAS_PUBLICAS`): sem ela, 401 "chave faltando". A pessoa copia o endereço e a chave no painel Internet.
 - **Docker.** O compose segue o padrão do LifeOS: a porta em `127.0.0.1:${LIFEOS_PORTA}`, a rede `${LIFEOS_REDE}`,
   `/dados` e `/arquivos` montados das pastas do app, o usuário `${LIFEOS_UID}:${LIFEOS_GID}`, `restart:
   unless-stopped`, a verificação de saúde em `<base>api/oi`, sem privilégios novos, 256 MB e meia CPU.

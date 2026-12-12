@@ -112,7 +112,7 @@ describe("o modelo e o exemplo", () => {
     expect(app.user).toBe("${LIFEOS_UID:-1000}:${LIFEOS_GID:-1000}");
     expect(app.ports).toEqual(["127.0.0.1:${LIFEOS_PORTA:?o LifeOS escolhe a porta}:8080"]);
     expect(app.volumes.map((v: string) => v.split(":").at(-1))).toEqual(["/dados", "/arquivos"]);
-    expect(app.environment).toMatchObject({ PORT: "8080", LIFEOS_BASE: "${LIFEOS_BASE:-/}", LIFEOS_DB: "${LIFEOS_DB:-/dados/app.db}" });
+    expect(app.environment).toMatchObject({ PORT: "8080", LIFEOS_BASE: "${LIFEOS_BASE:-/}", LIFEOS_DB: "${LIFEOS_DB:-/dados/app.db}", LIFEOS_CHAVE_PUBLICA: "${LIFEOS_CHAVE_PUBLICA:-}", LIFEOS_ROTAS_PUBLICAS: "${LIFEOS_ROTAS_PUBLICAS:-}" });
     expect(app.healthcheck.test.join(" ")).toMatch(/api\/oi/);
     expect(c.networks.rede.name).toBe("${LIFEOS_REDE:?o LifeOS dá o nome da rede}");
     const df = readFileSync(join(MODELO, "infra/Dockerfile"), "utf8");
@@ -151,7 +151,7 @@ describe("o modelo e o exemplo", () => {
 });
 
 /** Copia o servidor de um modelo para uma pasta temporária, com os node_modules da raiz, e sobe com o node daqui. */
-async function subirServidor(modelo: string, nome: string, porta: number, comTela: boolean) {
+async function subirServidor(modelo: string, nome: string, porta: number, comTela: boolean, extra: Record<string, string> = {}) {
   const app = join(tmp, nome);
   cpSync(join(modelo, "servidor"), join(app, "servidor"), { recursive: true });
   symlinkSync(NODE_MODULES, join(app, "servidor/node_modules"), "dir");
@@ -164,7 +164,7 @@ async function subirServidor(modelo: string, nome: string, porta: number, comTel
   const banco = join(app, "app.db");
   migrarBancoDoApp(app, banco);
   const f = spawn(process.execPath, ["--disable-warning=ExperimentalWarning", join(app, "servidor/index.mjs")], {
-    env: { ...process.env, PORT: String(porta), LIFEOS_BASE: "/apps/teste/", LIFEOS_APP: nome, LIFEOS_DB: banco, LIFEOS_TELA: `${tela}/` },
+    env: { ...process.env, PORT: String(porta), LIFEOS_BASE: "/apps/teste/", LIFEOS_APP: nome, LIFEOS_DB: banco, LIFEOS_TELA: `${tela}/`, ...extra },
     stdio: "ignore",
   });
   filhos.push(f);
@@ -214,6 +214,37 @@ describe("o servidor do modelo (Fastify) embaixo do prefixo", () => {
     expect(de_novo.status).toBe(404);
     expect(((await de_novo.json()) as { erro: string }).erro).toMatch(/não existe mais/);
     expect(((await (await fetch(api)).json()) as { itens: unknown[] }).itens).toHaveLength(1);
+  });
+});
+
+describe("a chave das rotas públicas (onda 3.3)", () => {
+  it("o exemplo declara a rota pública; o servidor (o mesmo do modelo) confere X-API-Key só nela", async () => {
+    const r0 = validarContrato(readFileSync(join(EXEMPLO, "lifeos-app.json"), "utf8"), "exemplo");
+    expect(r0.ok && r0.contrato.rotas.publicas).toEqual(["api/publica"]);
+    const chave = "a".repeat(64);
+    const r = await subirServidor(EXEMPLO, "exemplo-publico", 9623, false, { LIFEOS_CHAVE_PUBLICA: chave, LIFEOS_ROTAS_PUBLICAS: "api/publica" });
+    const publica = `${r}/apps/teste/api/publica`;
+    const sem = await fetch(publica);
+    expect(sem.status).toBe(401);
+    expect(await sem.json()).toEqual({ ok: false, erro: expect.stringMatching(/^chave faltando/) });
+    const errada = await fetch(publica, { headers: { "x-api-key": "b".repeat(64) } });
+    expect(errada.status).toBe(401);
+    expect(await errada.json()).toEqual({ ok: false, erro: "chave errada" });
+    expect((await fetch(publica, { headers: { "x-api-key": "curta" } })).status).toBe(401);
+    expect(await (await fetch(`${publica}?x=1`, { headers: { "x-api-key": chave } })).json()).toMatchObject({ ok: true, app: "exemplo", mensagem: "Oi da internet", itens: 0 });
+    // sem o prefixo também (direto na porta), e o POST de uma automação cria um item
+    expect((await fetch(`${r}/api/publica`)).status).toBe(401);
+    const criado = await fetch(publica, { method: "POST", headers: { "x-api-key": chave, "content-type": "application/json" }, body: JSON.stringify({ texto: "veio de fora" }) });
+    expect(criado.status).toBe(201);
+    // as outras rotas não pedem chave (pela internet, o portão nem deixa chegar)
+    expect(await (await fetch(`${r}/apps/teste/api/itens`)).json()).toMatchObject({ itens: [{ texto: "veio de fora" }] });
+    expect((await fetch(`${r}/apps/teste/api/oi`)).status).toBe(200);
+  });
+
+  it("sem LIFEOS_CHAVE_PUBLICA, a rota pública recusa tudo (nunca fica aberta)", async () => {
+    const r = await subirServidor(MODELO, "modelo-sem-chave", 9624, false, { LIFEOS_ROTAS_PUBLICAS: "api/oi2" });
+    expect((await fetch(`${r}/apps/teste/api/oi2`, { headers: { "x-api-key": "qualquer" } })).status).toBe(401);
+    expect((await fetch(`${r}/apps/teste/api/oi`)).status).toBe(200);
   });
 });
 

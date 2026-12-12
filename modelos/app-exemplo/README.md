@@ -13,6 +13,10 @@ contrato `lifeos-app.json`, a tela em `tela/` (Vite + React + TypeScript com o k
 - `GET /apps/exemplo/api/itens` lista os itens; `POST /apps/exemplo/api/itens` `{ "texto": "comprar pão" }` cria um
   (texto obrigatório, até 200 caracteres; vazio dá 400 "Escreva alguma coisa"); `DELETE /apps/exemplo/api/itens/<id>`
   apaga um.
+- `GET|POST /apps/exemplo/api/publica` é a rota pública (`"rotas": { "publicas": ["api/publica"] }`): a única que sai
+  pela internet quando a pessoa liga Internet na tela do app. Exige a chave pública do app no cabeçalho `X-API-Key`
+  (`LIFEOS_CHAVE_PUBLICA`, que o LifeOS gera e mostra no painel Internet); sem ela, 401 "chave faltando". O `POST`
+  `{ "texto": "..." }` cria um item, como uma automação de fora faria.
 - O banco é um SQLite só deste app: `~/.local/share/lifeos/apps/exemplo/dados/app.db`, montado no container em
   `/dados/app.db` (`LIFEOS_DB`). As tabelas vêm de `servidor/migracoes/NNN-nome.sql`, que o LifeOS aplica antes de
   subir, uma vez cada (registradas na tabela `_migracoes` do banco). Desligar, religar e reconstruir não apagam nada.

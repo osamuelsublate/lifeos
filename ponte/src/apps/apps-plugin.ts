@@ -9,10 +9,12 @@ import { NOME_DO_CONTRATO, SERVICO_PRINCIPAL, SLUG_DO_APP, validarContrato, type
 import { prepararDados } from "./dados-app.ts";
 import { criarDocker, type ContainerDoApp, type Docker, type EventoDoDocker, type SituacaoDoDocker } from "./docker.ts";
 import { levarKitAoApp } from "./kit-do-app.ts";
-import { envDaApi } from "./permissoes-app.ts";
+import { arquivoDaInternet, ehRotaPublica, gravarMarcasDaInternet, lerMarcasDaInternet, tunelUnicoDe } from "./internet.ts";
+import { chavePublicaDoApp, envDaApi } from "./permissoes-app.ts";
 import { ARQUIVO_COMPOSE, motivoDaInfra, nomesDosServicos, prepararInfra, servicosComRota, servicosDaInfra, variavelDaPorta } from "./infra.ts";
 import { PREFIXO_DOS_APPS, type FonteDoPortao, type RotaDoPortao } from "./portao.ts";
 import type { EstadoDoProcesso } from "./processos.ts";
+import type { SituacaoDoNgrok, SituacaoDoTunel, TunelUnico } from "./tunel.ts";
 
 /**
  * Os apps plugin (docs/reestruturacao/spec.md §3, §4.1): cada app é uma pasta `<LIFEOS_APPS_PASTA>/<slug>/` com o
@@ -46,6 +48,11 @@ import type { EstadoDoProcesso } from "./processos.ts";
  * As rotas por serviço (onda 3.2): cada serviço com `rota` no contrato ganha a sua porta na mesma faixa interna
  * (`LIFEOS_PORTA_<NOME>` no compose, publicada em `127.0.0.1`), e o portão leva `/apps/<slug>/<nome>/` a ela. O nome de
  * um serviço sem rota dá 404 no portão (ele não tem porta publicada: só a rede do app o alcança).
+ *
+ * A internet (onda 3.3, `internet.ts`): o app com a internet ligada segura o túnel único (`plugin:<slug>`), e pela
+ * internet o portão só deixa passar as `rotas.publicas` dele; o resto dá 404. O compose recebe `LIFEOS_CHAVE_PUBLICA`
+ * (a chave que quem chama manda em `X-API-Key`; o app confere) e `LIFEOS_ROTAS_PUBLICAS` (as rotas, separadas por
+ * vírgula). Quem está na internet fica em `<pastaDeDados>/apps/internet.json`, e a ponte que escuta religa ao subir.
  */
 
 export { ARQUIVO_COMPOSE, SERVICO_PRINCIPAL };
@@ -108,6 +115,27 @@ export interface AppPlugin {
   widget: string | null;
   /** Um por serviço, o principal primeiro (na ordem do contrato). */
   servicos: EstadoDoServico[];
+}
+
+/** A internet de um app plugin (o painel Internet, `GET|POST /api/apps/:slug/internet`). */
+export interface InternetDoApp {
+  slug: string;
+  nome: string;
+  /** A pessoa pôs o app na internet (ele segura o túnel único). */
+  ligada: boolean;
+  /** As rotas que saem pela internet (`rotas.publicas` do contrato). */
+  publicas: string[];
+  /** O endereço público de cada rota (`https://<dominio>/apps/<slug>/<rota>`), com o túnel ligado. */
+  enderecos: string[];
+  /** A chave que quem chama manda em `X-API-Key` (gerada pelo LifeOS na primeira vez). */
+  chave: string;
+  /** O túnel único (o mesmo para todos os apps): desligado enquanto este app não está na internet. */
+  tunel: SituacaoDoTunel;
+  /** O domínio fixo de Configurações, ou `null` (o ngrok dá um endereço aleatório). */
+  dominio: string | null;
+  /** O app está ligado (desligado, as rotas públicas dão 503). */
+  appLigado: boolean;
+  ngrok: SituacaoDoNgrok;
 }
 
 export interface ListaDePlugins {
@@ -203,9 +231,14 @@ function portaLivre(porta: number): Promise<boolean> {
 
 export function criarServicoAppsPlugin(
   ctx: Contexto,
-  o: { docker?: Docker; agora?: () => number; intervaloDeVigiaMs?: number; intervaloDeConferenciaMs?: number; esperaDoDockerMs?: number } = {},
+  o: { docker?: Docker; agora?: () => number; intervaloDeVigiaMs?: number; intervaloDeConferenciaMs?: number; esperaDoDockerMs?: number; tunel?: TunelUnico } = {},
 ) {
   const docker = o.docker ?? criarDocker();
+  /** O túnel único, dividido com os apps de projeto (`internet.ts`). */
+  const tunel = o.tunel ?? tunelUnicoDe(ctx);
+  const arquivoDeInternet = arquivoDaInternet(ctx.config.pastaDeDados);
+  /** Os apps que a pessoa pôs na internet. */
+  const naInternet = new Set(lerMarcasDaInternet(arquivoDeInternet).ligados);
   const agora = o.agora ?? Date.now;
   const pastaDosApps = ctx.config.pastaDosApps;
   const prefixo = ctx.config.prefixoDosProjetos ?? "lifeos-";
@@ -495,7 +528,9 @@ export function criarServicoAppsPlugin(
     caindoDesde.delete(slug);
     // a API do LifeOS para os apps (onda 5.3, `permissoes-app.ts`): o endereço e a chave deste app
     const portasDasRotas = Object.fromEntries(Object.entries(extras).map(([nome, p]) => [variavelDaPorta(nome), String(p)]));
-    const env = { LIFEOS_PORTA: String(porta), ...portasDasRotas, LIFEOS_REDE: `${projetoDe(slug)}-rede`, LIFEOS_BASE: `${PREFIXO_DOS_APPS}${slug}/`, LIFEOS_APP: slug, ...dados.env, ...envDaApi(ctx.config, slug) };
+    // a internet (onda 3.3): a chave que o app confere em `X-API-Key` nas rotas públicas, e quais são elas
+    const internet = { LIFEOS_CHAVE_PUBLICA: chavePublicaDoApp(ctx.config.pastaDeDados, slug), LIFEOS_ROTAS_PUBLICAS: l.contrato.rotas.publicas.join(",") };
+    const env = { LIFEOS_PORTA: String(porta), ...portasDasRotas, LIFEOS_REDE: `${projetoDe(slug)}-rede`, LIFEOS_BASE: `${PREFIXO_DOS_APPS}${slug}/`, LIFEOS_APP: slug, ...dados.env, ...envDaApi(ctx.config, slug), ...internet };
     const arquivo = join(l.pasta, ARQUIVO_COMPOSE);
     const tarefa = (modo === "reconstruir" ? docker.reconstruir(projetoDe(slug), arquivo, env, l.pasta) : docker.subir(projetoDe(slug), arquivo, env, l.pasta))
       .catch((e: Error & { saida?: string[] }) => {
@@ -621,7 +656,7 @@ export function criarServicoAppsPlugin(
    * serviço com rota, a dele (`/apps/<slug>/<nome>/`). O nome de um serviço sem rota (banco, fila, worker) dá
    * `nenhum` (404): ele não tem porta publicada e só a rede do app o alcança.
    */
-  async function rota(slug: string, segmento: string | null): Promise<RotaDoPortao> {
+  async function rota(slug: string, segmento: string | null, caminho = ""): Promise<RotaDoPortao> {
     if (!SLUG_DO_APP.test(slug) || !existsSync(join(pastaDosApps, slug, NOME_DO_CONTRATO))) return { tipo: "nenhum" };
     let v = vistos.get(slug);
     // ligado: vale por 30 s (se cair nesse meio, o portão dá 502); o resto, por 2 s
@@ -638,18 +673,104 @@ export function criarServicoAppsPlugin(
     } catch {
       /* o nome fica o slug */
     }
+    // pela internet, só as rotas públicas do app com a internet ligada (e o túnel no ar)
+    const publica = !!contrato && naInternet.has(slug) && tunel.estado().estado === "ligado" && ehRotaPublica(caminho, contrato.rotas.publicas);
     const servico = segmento && contrato ? servicosDaInfra(contrato).find((s) => s.nome === segmento && s.tipo !== "app") : undefined;
     if (servico && !servico.rota) return { tipo: "nenhum" };
     if (servico) {
       const sv = (v.servicos ?? []).find((y) => y.nome === servico.nome);
       // sem os containers ainda (subindo): o estado geral; ligado sem o container do serviço: desligado
       const estado: EstadoDoProcesso = sv ? sv.estado : v.estado === "ligado" ? "desligado" : v.estado;
-      return { tipo: "container", nome: `${nome} › ${servico.nome}`, app: slug, porta: sv?.porta ?? null, estado, base: `${PREFIXO_DOS_APPS}${slug}/${servico.nome}/`, peloNome: true, naInternet: false, erro: sv?.erro ?? null };
+      return { tipo: "container", nome: `${nome} › ${servico.nome}`, app: slug, porta: sv?.porta ?? null, estado, base: `${PREFIXO_DOS_APPS}${slug}/${servico.nome}/`, peloNome: true, naInternet: publica, erro: sv?.erro ?? null };
     }
-    return { tipo: "container", nome, app: slug, porta: v.porta, estado: v.estado, base: `${PREFIXO_DOS_APPS}${slug}/`, naInternet: false, erro: v.erro };
+    return { tipo: "container", nome, app: slug, porta: v.porta, estado: v.estado, base: `${PREFIXO_DOS_APPS}${slug}/`, naInternet: publica, erro: v.erro };
   }
 
-  const portao: FonteDoPortao = { rota: (slug, segmento) => rota(slug, segmento), hostDoTunel: () => null };
+  const portao: FonteDoPortao = { rota: (slug, segmento, caminho) => rota(slug, segmento, caminho), hostDoTunel: () => tunel.host() };
+
+  // ---------------------------------------------------------------- a internet (onda 3.3)
+
+  const donoDoTunel = (slug: string) => `plugin:${slug}`;
+  /** O último erro ao pôr cada app na internet (o túnel não abriu), até a próxima tentativa. */
+  const errosDaInternet = new Map<string, string>();
+
+  function marcarInternet(slug: string, ligada: boolean) {
+    if (ligada) naInternet.add(slug);
+    else naInternet.delete(slug);
+    try {
+      gravarMarcasDaInternet(arquivoDeInternet, naInternet);
+    } catch {
+      /* sem gravar, vale até a ponte desligar */
+    }
+  }
+
+  /** A internet do app agora: ligada, as rotas, os endereços públicos e a chave (gerada aqui na primeira vez). */
+  async function internet(slug: string, op: { conferir?: boolean } = {}): Promise<InternetDoApp> {
+    const l = await exigir(slug);
+    const ligada = naInternet.has(slug);
+    const erro = errosDaInternet.get(slug) ?? null;
+    const t: SituacaoDoTunel = ligada ? tunel.estado() : erro ? { estado: "erro", url: null, erro } : { estado: "desligado", url: null, erro: null };
+    const base = t.estado === "ligado" && t.url ? `${t.url.replace(/\/+$/, "")}${PREFIXO_DOS_APPS}${slug}/` : null;
+    const v = vistos.get(slug) ?? (await verEstado(slug).catch(() => null));
+    return {
+      slug,
+      nome: l.contrato.nome,
+      ligada,
+      publicas: [...l.contrato.rotas.publicas],
+      enderecos: base ? l.contrato.rotas.publicas.map((r) => `${base}${r.replace(/^\/+/, "")}`) : [],
+      chave: chavePublicaDoApp(ctx.config.pastaDeDados, slug),
+      tunel: t,
+      dominio: (await tunel.dominio()) ?? null,
+      appLigado: v?.estado === "ligado",
+      ngrok: await tunel.ngrok(!!op.conferir),
+    };
+  }
+
+  /**
+   * Põe o app na internet (ou tira). Ligar exige rotas públicas no contrato, segura o túnel único e espera a URL (ou o
+   * erro do ngrok: aí o app sai da internet de novo, com o motivo). Tirar solta o túnel; sem nenhum app (plugin ou de
+   * projeto) segurando, o ngrok desliga.
+   */
+  async function mudarInternet(slug: string, ligar: boolean): Promise<InternetDoApp> {
+    const l = await exigir(slug);
+    errosDaInternet.delete(slug);
+    if (!ligar) {
+      marcarInternet(slug, false);
+      await tunel.soltar(donoDoTunel(slug));
+      return internet(slug);
+    }
+    if (!l.contrato.rotas.publicas.length)
+      throw new ErroDaPonte(
+        409,
+        "sem_rotas_publicas",
+        `${l.contrato.nome} não tem rotas públicas: ponha em "rotas": { "publicas": ["api/webhook"] } no lifeos-app.json o que pode receber pedidos da internet (o resto do app nunca sai).`,
+      );
+    marcarInternet(slug, true);
+    const t = await tunel.segurar(donoDoTunel(slug));
+    if (t.estado !== "ligado") {
+      errosDaInternet.set(slug, t.erro ?? "O túnel não abriu.");
+      marcarInternet(slug, false);
+      await tunel.soltar(donoDoTunel(slug));
+    }
+    return internet(slug);
+  }
+
+  /** Na subida da ponte que escuta: os apps que estavam na internet voltam (os que ainda têm rotas públicas). */
+  async function religarInternet(): Promise<string[]> {
+    const voltaram: string[] = [];
+    for (const slug of [...naInternet]) {
+      const l = await lerApp(slug).catch(() => null);
+      if (!l || "motivos" in l || !l.contrato.rotas.publicas.length) {
+        marcarInternet(slug, false);
+        continue;
+      }
+      if (fechado) break;
+      const t = await tunel.segurar(donoDoTunel(slug));
+      if (t.estado === "ligado") voltaram.push(slug);
+      else errosDaInternet.set(slug, t.erro ?? "O túnel não abriu.");
+    }
+    return voltaram;
+  }
 
   /**
    * Ao ligar a ponte: sobe os apps marcados como ligados que não estão rodando (o Docker já religa os que estavam de
@@ -785,6 +906,7 @@ export function criarServicoAppsPlugin(
   async function iniciar(): Promise<string[]> {
     ouvirDocker();
     conferirSempre();
+    void religarInternet().catch(() => {});
     return subirLigados();
   }
 
@@ -808,6 +930,10 @@ export function criarServicoAppsPlugin(
     desligar,
     logs,
     instalar,
+    internet,
+    mudarInternet,
+    religarInternet,
+    tunel,
     portao,
     iniciar,
     subirLigados,

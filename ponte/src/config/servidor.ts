@@ -4,7 +4,7 @@ import { instalar } from "../cofre/instalacao.ts";
 import type { Execucoes } from "../execucoes/execucoes.ts";
 import type { Contexto } from "../nucleo/contexto.ts";
 import { conflito, ErroDaPonte, invalido } from "../nucleo/erros.ts";
-import { gravarNoArquivoDaPonte, lerArquivoDaPonte } from "./secoes.ts";
+import { CHAVE_DO_DOMINIO, DominioDoTunel, gravarDominioDoTunel, gravarNoArquivoDaPonte, lerArquivoDaPonte } from "./secoes.ts";
 
 /**
  * Configurações → Servidor local e Zona de perigo.
@@ -13,6 +13,8 @@ import { gravarNoArquivoDaPonte, lerArquivoDaPonte } from "./secoes.ts";
  *   registros recentes (método, caminho sem a query, status e tempo: nunca o token).
  * - `trocarMotor()`: `claude` ↔ `simulado`, gravado em `<pastaDeConfig>/config.json`. Troca na hora: cada execução
  *   escolhe o motor quando começa, então as que já rodam terminam no motor em que começaram.
+ * - `trocarDominio()`: o domínio fixo do ngrok (onda 3.3), gravado em `<pastaDeConfig>/config.json`; com o túnel único
+ *   dos apps ligado, ele volta com o domínio novo.
  * - A Zona de perigo: apagar os dados operacionais (o SQLite), voltar o cofre de demonstração ao início e trocar o
  *   cofre. As três pedem a palavra digitada. Os dados operacionais não têm nota; voltar a demonstração ao início é do
  *   serviço `demonstracao` (501 sem ele); trocar o cofre não toca no cofre de antes.
@@ -110,6 +112,10 @@ export class Servidor {
       motorNoArquivo: typeof arquivo.motor === "string" ? arquivo.motor : null,
       motorDaVariavel: process.env.LIFEOS_MOTOR ?? null,
       fuso: c.fuso,
+      dominioDoTunel: (() => {
+        const v = DominioDoTunel.safeParse(arquivo[CHAVE_DO_DOMINIO] ?? null);
+        return v.success ? v.data : null;
+      })(),
       versao: this.ctx.versao,
       iniciadoEm: this.ctx.iniciadoEm.toISOString(),
       claude,
@@ -139,6 +145,22 @@ export class Servidor {
           ? `Ao reiniciar, volta a ${variavel}: a variável LIFEOS_MOTOR vence o config.json.`
           : "Fica gravado em config.json e continua valendo ao reiniciar.",
     };
+  }
+
+  /** `POST /api/servidor/dominio` `{ dominio }`: o domínio fixo do ngrok para o túnel dos apps (vazio ou `null` tira). */
+  async trocarDominio(corpo: unknown) {
+    const o = corpo && typeof corpo === "object" && !Array.isArray(corpo) ? (corpo as Record<string, unknown>) : {};
+    const dominio = await gravarDominioDoTunel(this.ctx, o.dominio);
+    this.registros.anotar({ quando: Date.now(), linha: dominio ? `domínio do túnel: ${dominio}` : "domínio do túnel: nenhum (o ngrok escolhe)", nivel: "ok" });
+    // o túnel único no ar volta com o domínio novo
+    const tunel = this.ctx.servicos.get("tunel") as { reaplicar?: () => Promise<unknown> } | undefined;
+    let aviso: string | null = null;
+    try {
+      await tunel?.reaplicar?.();
+    } catch (e) {
+      aviso = `O túnel não voltou com o domínio novo: ${e instanceof Error ? e.message : String(e)}`;
+    }
+    return { dominio, aviso };
   }
 
   async reindexar() {

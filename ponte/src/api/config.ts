@@ -20,7 +20,8 @@ import { usoDe } from "./uso.ts";
 /**
  * Configurações (prompt §8.11): `GET/PUT /api/config/:secao` (geral, aparencia, notificacoes, permissoes, modelos,
  * uso: só o aviso da semana do plano), `GET /api/servidor`, `POST /api/servidor/motor`, `POST /api/servidor/reindexar` e
- * `POST /api/servidor/perigo` (a Zona de perigo, com a palavra digitada). Conectores são de `GET /api/conectores`.
+ * `POST /api/servidor/perigo` (a Zona de perigo, com a palavra digitada), `POST /api/servidor/dominio` `{ dominio }` (o
+ * domínio fixo do ngrok para o túnel dos apps). Conectores são de `GET /api/conectores`.
  */
 
 /** Os fusos que a tela oferece (qualquer outro IANA válido também é aceito pela API). */
@@ -145,6 +146,7 @@ const rotas: ModuloDeRotas = (app, ctx) => {
   app.get("/api/servidor", async (req) => servidor.estado((req.query as { claude?: string } | undefined)?.claude !== "0"));
   app.post("/api/servidor/motor", async (req) => servidor.trocarMotor(req.body));
   app.post("/api/servidor/reindexar", async () => servidor.reindexar());
+  app.post("/api/servidor/dominio", async (req) => servidor.trocarDominio(req.body));
   app.post("/api/servidor/perigo", async (req) => servidor.perigo(req.body));
 };
 

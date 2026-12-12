@@ -102,7 +102,7 @@ Feito (notas):
   rota, projeto `lifeos-teste-rotas-worker`, portão na 9721, faixa 9722–9729).
 
 ## Onda 3.3: internet pelo túnel único
-Status: pendente
+Status: concluída (12/12/2026)
 Objetivo: um painel Internet só, que abre para a internet apenas as rotas públicas dos apps que pediram, com chave gerada pelo LifeOS.
 Depende de: 3.2.
 Ler antes: spec §4.4, §3.2 (`rotas.publicas`); `ponte/src/apps/tunel.ts` (o túnel de hoje).
@@ -125,6 +125,43 @@ Teste da pessoa:
 2. Deve aparecer o endereço público e a chave, com botões de copiar.
 3. Cole o endereço no celular, fora do Wi-Fi: deve aparecer "chave faltando" (a rota exige a chave).
 4. Desligue a Internet: o endereço para de responder.
+Feito (notas):
+* Túnel único (`TunelUnico` em `ponte/src/apps/tunel.ts`; `tunelUnicoDe(ctx)` em `ponte/src/apps/internet.ts`, o
+  serviço `tunel`): um ngrok só para a 7731, ligado enquanto algum dono o segura. Os donos são `plugin:<slug>` (apps
+  plugin com a internet ligada) e `projeto:<slug>` (os apps de projeto antigos, que passaram a usar o mesmo objeto).
+* Convivência com o túnel dos apps de projeto (Criativos, até a fase 6): é o **mesmo** processo do ngrok e o mesmo
+  domínio (o grátis tem um domínio fixo e uma sessão só, então dois ngrok não dariam). Cada app fica no seu caminho
+  (`/apps/<slug>/…`); tirar um não derruba o outro; o ngrok só desliga quando ninguém mais segura. O domínio: o de
+  Configurações vence; sem ele, o `tunel.dominio` do manifesto de um app de projeto; sem nenhum, o que o ngrok der.
+  `POST /api/apps/:slug/projeto/tunel` e o painel Internet dos apps de projeto seguem iguais.
+* Domínio fixo: Configurações › Servidor local › "Domínio fixo do ngrok" (`POST /api/servidor/dominio` `{ dominio }`,
+  `dominioDoTunel` em `GET /api/servidor`), guardado em `tunelDominio` no `config.json` da ponte (é da conta do ngrok
+  desta máquina, não do cofre). Aceita colado com `https://`; trocar com o túnel no ar religa com o novo.
+* Portão: `FonteDoPortao.rota` recebe o caminho depois de `/apps/<slug>/`; o app plugin marca `naInternet` só para as
+  `rotas.publicas` (o caminho igual à rota ou embaixo dela; `..`, `.`, barra codificada e contrabarra ficam de fora),
+  com a internet do app ligada e o túnel no ar. O resto dá 404; outro `Host` dá 421; a rota pública com o app
+  desligado dá 503.
+* Chave pública: `chavePublicaDoApp` (`permissoes-app.ts`) em `<dados>/apps/<slug>/chave-publica` (600), outra que a
+  `chave-da-api`. O compose recebe `LIFEOS_CHAVE_PUBLICA` e `LIFEOS_ROTAS_PUBLICAS` (as rotas, por vírgula), no
+  `infra.ts` gerado e nos compose do modelo e do exemplo. O servidor do modelo (igual no exemplo) confere `X-API-Key`
+  nas rotas públicas: sem ela, 401 "chave faltando"; errada, 401 "chave errada"; sem a variável, recusa tudo. O
+  Exemplo ganhou a rota pública `api/publica` (GET: um "oi" com quantos itens há; POST `{ texto }`: cria um item).
+* API, por app (cada app liga e desliga a sua): `GET /api/apps/:slug/internet` (`?conferir=1` detecta o ngrok de novo)
+  e `POST /api/apps/:slug/internet` `{ ligar }` → `{ ligada, publicas, enderecos, chave, tunel, dominio, appLigado,
+  ngrok }`. Ligar um app sem rotas públicas dá 409; o ngrok falhou, o app sai da internet com o motivo.
+* Quem está na internet fica em `<dados>/apps/internet.json`; a ponte que escuta religa o túnel deles ao subir (uma
+  automação não para porque o LifeOS reiniciou). Nunca liga sozinho um app que a pessoa não ligou.
+* `app_tunel`: num app de projeto, como antes; senão, app plugin (devolve os endereços e a chave). As regras de
+  aprovação já eram as pedidas (livre num pedido seu; Aprovações numa sugestão, rotina, tarefa e depois de ler um
+  conector).
+* Tela: botão Internet na barra do app plugin, com o painel (ligar/desligar, os endereços e a chave com Copiar, o
+  passo a passo do ngrok quando falta).
+* Testes: `tests/ponte/apps-internet.test.ts` (o túnel único com o ngrok de mentira, as rotas públicas, o domínio, o
+  portão: rota pública passa, não pública 404, outro Host 421, a chave no compose; a ponte inteira: os dois tipos de
+  app num ngrok só, a API e a `app_tunel`) e `apps-modelo-react.test.ts` (a chave confere no servidor do modelo).
+* Aceite real: um ngrok efêmero para um portão de teste com o servidor do Exemplo (sem o Docker): com a chave 200,
+  sem a chave 401, a tela e `api/itens` 404 de fora, desligado para de responder. A conta grátis do ngrok agora dá um
+  domínio `*.ngrok-free.dev` automático, então até o túnel "sem domínio" usa o domínio da conta.
 
 ## Onda 3.4: segredos pela tela
 Status: pendente

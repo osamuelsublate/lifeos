@@ -213,3 +213,34 @@ export async function gravarSilencio(ctx: Contexto, s: unknown) {
   await criarServicoPreferencias(ctx).gravar({ [CHAVE_DO_SILENCIO]: v.data }, VOCE);
   return v.data;
 }
+
+// ------------------------------------------------------------------ o domínio fixo do túnel (Configurações › Servidor local)
+
+/** A chave do domínio fixo do ngrok no `<pastaDeConfig>/config.json` (é da conta do ngrok desta máquina, não do cofre). */
+export const CHAVE_DO_DOMINIO = "tunelDominio";
+
+/**
+ * O domínio fixo da conta do ngrok (`meu-nome.ngrok-free.app`), que o túnel único dos apps usa (onda 3.3). Aceita com
+ * `https://` e a barra do fim (como se copia do painel do ngrok) e guarda só o domínio. Vazio ou `null` tira.
+ */
+export const DominioDoTunel = z.preprocess(
+  (v) => (typeof v === "string" ? v.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/\/+$/, "") || null : v),
+  z
+    .string()
+    .regex(/^(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/, "só o domínio, sem caminho (ex.: meu-nome.ngrok-free.app)")
+    .nullable(),
+);
+
+/** O domínio fixo de Configurações, ou `null`. */
+export async function lerDominioDoTunel(ctx: Contexto): Promise<string | null> {
+  const v = DominioDoTunel.safeParse((await lerArquivoDaPonte(ctx))[CHAVE_DO_DOMINIO] ?? null);
+  return v.success ? v.data : null;
+}
+
+/** Grava o domínio fixo (ou tira, com vazio ou `null`). 400 com o motivo se não é um domínio. */
+export async function gravarDominioDoTunel(ctx: Contexto, d: unknown): Promise<string | null> {
+  const v = DominioDoTunel.safeParse(d ?? null);
+  if (!v.success) throw invalido(`O domínio fixo do ngrok é só o domínio, sem caminho (ex.: meu-nome.ngrok-free.app).`);
+  await gravarNoArquivoDaPonte(ctx, { [CHAVE_DO_DOMINIO]: v.data });
+  return v.data;
+}

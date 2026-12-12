@@ -1,6 +1,7 @@
 import type { FastifyError } from "fastify";
 import { z } from "zod";
 import { criarServicoAppsPlugin } from "../apps/apps-plugin.ts";
+import { tunelUnicoDe } from "../apps/internet.ts";
 import { lerEmPlanejamento, lerPlano, listarEmPlanejamento } from "../apps/novo-app.ts";
 import { criarServicoProjetos } from "../apps/projetos.ts";
 import { criarServicoApps } from "../apps/servico.ts";
@@ -42,6 +43,12 @@ import { lerMultipart } from "./anexos.ts";
  *   `muda` `{ recurso: "apps", id: slug, op: "mudou" }`
  * - a ponte que escuta, ao ligar, sobe os apps marcados como ligados e ouve os eventos do Docker; ao desligar, deixa
  *   os containers de pé
+ *
+ * A internet dos apps plugin (onda 3.3, `apps/internet.ts`), por app (cada app liga e desliga a sua; o túnel do ngrok
+ * é um só, dividido com os apps de projeto):
+ * - `GET /api/apps/:slug/internet?conferir=1` → `{ slug, nome, ligada, publicas, enderecos, chave, tunel, dominio,
+ *   appLigado, ngrok }` (a chave pública é gerada na primeira vez; `conferir=1` detecta o ngrok de novo agora)
+ * - `POST /api/apps/:slug/internet` `{ ligar }` → o mesmo; ligar sem `rotas.publicas` no contrato dá 409
  *
  * Apps em planejamento (onda 4.1, `apps/novo-app.ts`): a pasta com o contrato e `spec/`, ainda sem `infra/`. Entram
  * em `GET /api/apps` como `tipo: "plugin"`, `estado: "planejamento"` e `planejamento: { etapa, plano }` (e não como
@@ -86,9 +93,11 @@ function ler<T>(s: z.ZodType<T>, v: unknown): T {
 const rotas: ModuloDeRotas = async (app, ctx) => {
   const apps = criarServicoApps(ctx);
   ctx.servicos.set("apps", apps);
-  const projetos = criarServicoProjetos(ctx);
+  // o túnel único do ngrok (onda 3.3): o mesmo para os apps de projeto e os apps plugin
+  const tunel = tunelUnicoDe(ctx);
+  const projetos = criarServicoProjetos(ctx, { tunelUnico: tunel });
   ctx.servicos.set("projetos", projetos);
-  const plugins = criarServicoAppsPlugin(ctx);
+  const plugins = criarServicoAppsPlugin(ctx, { tunel });
   ctx.servicos.set("apps-plugin", plugins);
   ctx.aoFechar.push(() => plugins.fechar());
   // a ponte de verdade (a que escuta) liga os apps com `ligar_sozinho`; os testes por `inject` não ligam nada
@@ -166,6 +175,8 @@ const rotas: ModuloDeRotas = async (app, ctx) => {
     const q = ler(LogsDoPlugin, req.query);
     return plugins.logs(ler(Slug, req.params).slug, q.linhas, q.servico);
   });
+  app.get("/api/apps/:slug/internet", async (req) => plugins.internet(ler(Slug, req.params).slug, { conferir: (req.query as Record<string, unknown> | undefined)?.conferir === "1" }));
+  app.post("/api/apps/:slug/internet", async (req) => plugins.mudarInternet(ler(Slug, req.params).slug, ler(DoTunel, req.body).ligar));
   app.get("/api/apps/:slug/plano", async (req) => lerPlano(ctx.config.pastaDosApps, ler(Slug, req.params).slug));
   app.patch("/api/apps/:slug", async (req) => apps.fixar(ler(Slug, req.params).slug, ler(Fixar, req.body)));
   // excluir o app inteiro (manifesto, pasta, skill dona, rotinas): tudo para a lixeira, restaurável

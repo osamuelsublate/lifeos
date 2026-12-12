@@ -3,6 +3,8 @@
 //   GET    itens      { itens: [{ id, texto, criado_em }] }, do mais novo para o mais velho
 //   POST   itens      { texto } (obrigatório, até 200 caracteres) → 201 { item }; vazio dá 400 "Escreva alguma coisa"
 //   DELETE itens/:id  → { ok: true }; 404 se o item não existe mais
+//   GET    publica    a rota pública (sai pela internet; exige a chave em X-API-Key): um "oi" com quantos itens há
+//   POST   publica    { texto } → 201 { item }: uma automação de fora cria um item (as mesmas regras do POST itens)
 // A tabela `itens` vem da migração servidor/migracoes/001-itens.sql, que o LifeOS aplica antes de subir.
 
 const MAXIMO = 200;
@@ -17,13 +19,20 @@ export async function rotas(api, { db }) {
 
   api.get("/itens", async () => ({ itens: listar.all() }));
 
-  api.post("/itens", async (req, res) => {
+  /** @param {import("fastify").FastifyRequest} req @param {import("fastify").FastifyReply} res */
+  const novoItem = async (req, res) => {
     const corpo = /** @type {{ texto?: unknown } | null} */ (req.body);
     const texto = typeof corpo?.texto === "string" ? corpo.texto.trim() : "";
     if (!texto) return res.code(400).send({ ok: false, erro: "Escreva alguma coisa" });
     if (texto.length > MAXIMO) return res.code(400).send({ ok: false, erro: `No máximo ${MAXIMO} caracteres (tem ${texto.length})` });
     return res.code(201).send({ item: criar.get(texto, new Date().toISOString()) });
-  });
+  };
+  api.post("/itens", novoItem);
+
+  // a rota pública (rotas.publicas no lifeos-app.json): o servidor já conferiu a chave em X-API-Key
+  const contar = db.prepare("SELECT count(*) AS n FROM itens");
+  api.get("/publica", async () => ({ ok: true, app: "exemplo", mensagem: "Oi da internet", itens: Number(/** @type {{ n: number }} */ (contar.get()).n) }));
+  api.post("/publica", novoItem);
 
   api.delete("/itens/:id", async (req, res) => {
     const id = Number(/** @type {{ id: string }} */ (req.params).id);

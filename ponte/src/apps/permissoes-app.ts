@@ -16,10 +16,14 @@ import { pastasDoApp } from "./dados-app.ts";
  * - A chave do app (`LIFEOS_CHAVE_APP`) é gerada pelo LifeOS na primeira subida e fica em
  *   `<pastaDeDados>/apps/<slug>/chave-da-api` (permissão 600), também fora das pastas montadas; o container recebe só
  *   pela variável. Uma permissão tirada do contrato deixa de valer, mesmo concedida antes.
+ * - A chave pública do app (`LIFEOS_CHAVE_PUBLICA`, onda 3.3) é outra: a que quem chama as `rotas.publicas` pela
+ *   internet manda em `X-API-Key` (o app confere). Fica em `<pastaDeDados>/apps/<slug>/chave-publica` (600), gerada na
+ *   primeira vez, e a pessoa copia no painel Internet. Vazar uma nunca dá a outra.
  */
 
 export const ARQUIVO_DAS_PERMISSOES = "permissoes.json";
 export const ARQUIVO_DA_CHAVE = "chave-da-api";
+export const ARQUIVO_DA_CHAVE_PUBLICA = "chave-publica";
 export const PREFIXO_DA_API = "/_lifeos/v1/";
 /** Como o container chega ao host (o compose do app traz `extra_hosts: host.docker.internal:host-gateway`). */
 export const HOST_NO_CONTAINER = "host.docker.internal";
@@ -75,7 +79,7 @@ export function descreverPermissao(p: string): { nome: string; descricao: string
 }
 
 const arquivoDasPermissoes = (pastaDeDados: string, slug: string) => join(pastasDoApp(pastaDeDados, slug).raiz, ARQUIVO_DAS_PERMISSOES);
-const arquivoDaChave = (pastaDeDados: string, slug: string) => join(pastasDoApp(pastaDeDados, slug).raiz, ARQUIVO_DA_CHAVE);
+const arquivoDaChave = (pastaDeDados: string, slug: string, arquivo = ARQUIVO_DA_CHAVE) => join(pastasDoApp(pastaDeDados, slug).raiz, arquivo);
 
 function exigirSlug(slug: string) {
   if (!SLUG_DO_APP.test(slug)) throw new ErroDaPonte(400, "invalido", `Slug de app inválido: ${slug}`);
@@ -160,10 +164,10 @@ export function pastasDeNotas(contrato: Pick<ContratoDoApp, "permissoes">, c: Co
 }
 export const dentroDaPasta = (caminho: string, pasta: string) => caminho === pasta || caminho.startsWith(`${pasta}/`);
 
-/** A chave do app: lê, ou gera (32 bytes aleatórios, arquivo 600) na primeira vez. */
-export function chaveDoApp(pastaDeDados: string, slug: string): string {
+/** Lê a chave do arquivo, ou gera (32 bytes aleatórios, arquivo 600) na primeira vez. */
+function chaveEmArquivo(pastaDeDados: string, slug: string, arquivo: string): string {
   exigirSlug(slug);
-  const arq = arquivoDaChave(pastaDeDados, slug);
+  const arq = arquivoDaChave(pastaDeDados, slug, arquivo);
   if (existsSync(arq)) {
     const k = readFileSync(arq, "utf8").trim();
     if (/^[a-f0-9]{64}$/.test(k)) return k;
@@ -175,16 +179,25 @@ export function chaveDoApp(pastaDeDados: string, slug: string): string {
   return k;
 }
 
-/** A chave existente do app (sem gerar), ou `null`. */
-export function chaveExistente(pastaDeDados: string, slug: string): string | null {
+/** A chave existente no arquivo (sem gerar), ou `null`. */
+function chaveDoArquivo(pastaDeDados: string, slug: string, arquivo: string): string | null {
   if (!SLUG_DO_APP.test(slug)) return null;
   try {
-    const k = readFileSync(arquivoDaChave(pastaDeDados, slug), "utf8").trim();
+    const k = readFileSync(arquivoDaChave(pastaDeDados, slug, arquivo), "utf8").trim();
     return /^[a-f0-9]{64}$/.test(k) ? k : null;
   } catch {
     return null;
   }
 }
+
+/** A chave do app (a da API do LifeOS): lê, ou gera (32 bytes aleatórios, arquivo 600) na primeira vez. */
+export const chaveDoApp = (pastaDeDados: string, slug: string): string => chaveEmArquivo(pastaDeDados, slug, ARQUIVO_DA_CHAVE);
+
+/** A chave existente do app (sem gerar), ou `null`. */
+export const chaveExistente = (pastaDeDados: string, slug: string): string | null => chaveDoArquivo(pastaDeDados, slug, ARQUIVO_DA_CHAVE);
+
+/** A chave pública do app (`X-API-Key` das rotas públicas): lê, ou gera (arquivo 600) na primeira vez. */
+export const chavePublicaDoApp = (pastaDeDados: string, slug: string): string => chaveEmArquivo(pastaDeDados, slug, ARQUIVO_DA_CHAVE_PUBLICA);
 
 /** Compara a chave recebida com a do app, em tempo constante. */
 export function chaveConfere(recebida: string, certa: string | null): boolean {

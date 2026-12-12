@@ -140,6 +140,8 @@ export function renderReal(el, app, { SECOES, GRUPOS }) {
           <dt>Pasta do LifeOS</dt><dd class="mono">${esc(s.pasta)}</dd>
           <dt>Motor</dt><dd><div class="seg" data-tour="cfg.servidor.motor" id="cfg-motor">${['claude', 'simulado'].map((m) => `<button class="${s.motor === m ? 'on' : ''}" data-motor="${m}" ${s.motores.includes(m) ? '' : 'disabled'}>${m === 'claude' ? 'Claude Code' : 'simulado'}</button>`).join('')}</div>${s.motorDaVariavel && s.motorDaVariavel !== s.motor ? `<small class="suave">ao reiniciar, a variável LIFEOS_MOTOR (${esc(s.motorDaVariavel)}) vence</small>` : ''}</dd>
           <dt>Na fila agora</dt><dd id="cfg-fila"></dd><dt>Execuções ao mesmo tempo</dt><dd>até ${s.maximoAoMesmoTempo}</dd><dt>No ar desde</dt><dd>${esc(new Date(s.iniciadoEm).toLocaleString('pt-BR'))} (${esc(ha(Date.parse(s.iniciadoEm)))})</dd><dt>Versão</dt><dd class="mono">${esc(s.versao)}</dd></dl></div>
+      <h2 class="cfg-h">Internet dos apps</h2>
+      ${campo('Domínio fixo do ngrok', 'O endereço público dos apps que você põe na internet: <code>https://&lt;domínio&gt;/apps/&lt;app&gt;/…</code>. A conta grátis do ngrok tem um domínio fixo (no painel do ngrok, em Domains). Vazio, o ngrok dá um endereço novo cada vez que o túnel liga.', `<input class="entrada mono" id="cfg-dominio" placeholder="meu-nome.ngrok-free.app" spellcheck="false" autocomplete="off" maxlength="253" value="${escA(s.dominioDoTunel || '')}">`)}
       <h2 class="cfg-h">Como ligar</h2><p class="p suave" style="margin-bottom:8px">Roda no seu computador e só aceita conexões dele mesmo (127.0.0.1).</p>
       <div class="cmd-box" data-tour="cfg.servidor.comando"><code>${esc(s.comando)}</code><button class="btn-ic nu" id="cfg-copiar" title="Copiar">${svg('copy')}</button></div>
       <h2 class="cfg-h">Últimas linhas</h2><div class="log" data-tour="cfg.servidor.log"><pre class="cfg-log" id="cfg-log"></pre></div>`; },
@@ -277,6 +279,13 @@ export function renderReal(el, app, { SECOES, GRUPOS }) {
       if (v === antes || (!v && k !== 'fuso')) { if (!v) t.value = antes; return; }
       gravar('geral', { [k]: v }, () => { D[k] = v; }, () => { D[k] = antes; }, k === 'fuso' ? `Fuso: <b>${esc(t.selectedOptions?.[0]?.textContent || v)}</b>. As rotinas passam a rodar neste horário.` : null)
         .then((r) => { if (r && k === 'fuso' && loja.estadoDaPonte) loja.estadoDaPonte.fuso = r.fuso; });
+    }
+    else if (t.id === 'cfg-dominio') {
+      const antes = D.dominioDoTunel || '', v = t.value.trim();
+      if (v === antes) return;
+      app.ponte.post('/api/servidor/dominio', { dominio: v || null })
+        .then((r) => { D.dominioDoTunel = r.dominio; t.value = r.dominio || ''; app.toast(r.dominio ? `Domínio do túnel: <b>${esc(r.dominio)}</b>` : 'Sem domínio fixo: o ngrok escolhe o endereço.'); if (r.aviso) app.toast(esc(r.aviso), 7000, { erro: true }); })
+        .catch((err) => { t.value = antes; erro(err); });
     }
     else if (t.dataset.sil) {
       const ini = el.querySelector('[data-sil="inicio"]').value, fim = el.querySelector('[data-sil="fim"]').value, antes = D.silencio;

@@ -20,8 +20,10 @@ import type { EstadoDoProcesso } from "./processos.ts";
  *   (servidores de desenvolvimento recusam outro), com `X-Forwarded-Host`, `X-Forwarded-Proto`, `X-Forwarded-For` e
  *   `X-Forwarded-Prefix`.
  * - HTTP com o corpo e a resposta em fluxo (upload grande, SSE, download), e WebSocket (`upgrade`: o HMR do Vite).
- * - Pela internet (o túnel único do ngrok aponta para esta origem inteira): só o `Host` do túnel, e só os processos que
- *   o manifesto declarou em `tunel` com o túnel do app ligado. O resto dá 404.
+ * - Pela internet (o túnel único do ngrok aponta para esta origem inteira; onda 3.3): só o `Host` do túnel (outro `Host`
+ *   que não é o local dá 421), e só o que a fonte marcar `naInternet`: as `rotas.publicas` dos apps plugin com a
+ *   internet ligada e os processos que o manifesto de um app de projeto declarou em `tunel`, com o túnel do app ligado.
+ *   O resto dá 404.
  * - App que não existe → 404; desligado, ligando ou com erro → 503 com uma página que diz o que fazer; o processo não
  *   respondeu → 502.
  */
@@ -63,8 +65,11 @@ export type RotaDoPortao =
     };
 
 export interface FonteDoPortao {
-  /** `segmento`: o primeiro segmento depois do slug (`null` se não há). */
-  rota(slug: string, segmento: string | null): Promise<RotaDoPortao>;
+  /**
+   * `segmento`: o primeiro segmento depois do slug (`null` se não há). `caminho`: o caminho depois de `/apps/<slug>/`,
+   * sem a consulta e sem decodificar (`api/publica`), para a fonte decidir o que pode sair pela internet.
+   */
+  rota(slug: string, segmento: string | null, caminho?: string): Promise<RotaDoPortao>;
   /** O `Host` público do túnel ligado (`abc.ngrok-free.app`), ou `null`. */
   hostDoTunel(): string | null;
 }
@@ -78,9 +83,9 @@ export function juntarFontes(...fontes: Array<FonteDoPortao | undefined>): Fonte
   if (!ativas.length) return undefined;
   if (ativas.length === 1) return ativas[0];
   return {
-    async rota(slug, segmento) {
+    async rota(slug, segmento, caminho) {
       for (const f of ativas) {
-        const r = await f.rota(slug, segmento);
+        const r = await f.rota(slug, segmento, caminho);
         if (r.tipo !== "nenhum") return r;
       }
       return { tipo: "nenhum" };
@@ -145,7 +150,7 @@ async function decidir(req: IncomingMessage, o: OpcoesDoPortao): Promise<Decisao
   if (!local && !internet) return { ok: false, status: 421, titulo: "Endereço errado", msg: `Use http://${o.hostLocal}${PREFIXO_DOS_APPS}.` };
   const p = partesDoCaminho(req.url ?? "/");
   if (!fonte || !p.slug || !SLUG.test(p.slug)) return { ok: false, status: 404, titulo: "Nada aqui", msg: NADA };
-  const achada = await fonte.rota(p.slug, p.segmento);
+  const achada = await fonte.rota(p.slug, p.segmento, p.segmento === null ? "" : `${p.segmento}${p.resto}`);
   if (achada.tipo === "nenhum" || (internet && !achada.naInternet)) return { ok: false, status: 404, titulo: "Nada aqui", msg: NADA };
   // um container: o principal (o serviço `app`), ou um serviço com rota pelo nome (que recebe o caminho inteiro)
   const r = achada.tipo === "container" ? { ...achada, principal: !achada.peloNome, peloNome: !!achada.peloNome } : achada;

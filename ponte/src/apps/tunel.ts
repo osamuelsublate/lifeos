@@ -14,6 +14,8 @@ import { HOST } from "../nucleo/config.ts";
  * - Ligar: `ngrok http 127.0.0.1:<porta> --log stdout --log-format json` (com `--url https://<dominio>` se houver), e a
  *   URL pública sai do log (`"url":"https://…"`). Erro do ngrok → `erro`, com a mensagem dele. Desligar = matar o
  *   processo (o grupo). Nunca liga sozinho: só pela tela ou pela ferramenta.
+ * - O túnel único (`TunelUnico`, no fim deste arquivo; onda 3.3) usa um `GerenteDeTuneis` com uma chave só: o ngrok
+ *   para o portão inteiro, dividido pelos apps plugin e pelos apps de projeto.
  */
 
 export type EstadoDoTunel = "desligado" | "ligando" | "ligado" | "erro";
@@ -339,5 +341,116 @@ export class GerenteDeTuneis {
       }
       await Promise.race([fim, new Promise((r) => setTimeout(r, 2000).unref?.())]);
     }
+  }
+}
+
+/** A chave do túnel único no `GerenteDeTuneis` de dentro do `TunelUnico`. */
+const CHAVE_DO_TUNEL_UNICO = "portao";
+
+export interface OpcoesDoTunelUnico extends Omit<OpcoesDoTunel, "aoMudar"> {
+  /** A porta do portão dos apps (a origem dos artefatos, 7731): o ngrok aponta para ela inteira. */
+  porta: () => number;
+  /** O domínio fixo de Configurações (vence o que um app de projeto declarou no manifesto); `null` = nenhum. */
+  dominio?: () => Promise<string | null | undefined> | string | null | undefined;
+}
+
+/**
+ * O túnel único (docs/reestruturacao/spec.md §4.4, onda 3.3): um ngrok só, para o portão inteiro (a 7731), ligado
+ * enquanto algum dono o segura. Os donos são os apps com a internet ligada: `plugin:<slug>` (os apps plugin) e
+ * `projeto:<slug>` (os apps de projeto antigos, até a fase 6). O ngrok grátis tem um domínio fixo e uma sessão só, então
+ * os dois tipos de app dividem o mesmo processo e o mesmo domínio, cada um no seu caminho (`/apps/<slug>/…`).
+ *
+ * O domínio: o de Configurações, se houver; senão o do primeiro app de projeto (dos que seguram) que declarou
+ * `tunel.dominio` no manifesto; senão o endereço aleatório que o ngrok der. Quem decide o que passa é o portão.
+ */
+export class TunelUnico {
+  readonly gerente: GerenteDeTuneis;
+  /** Cada dono, com o domínio que ele pediu (o manifesto de um app de projeto), na ordem em que chegou. */
+  private donos = new Map<string, string | undefined>();
+  private ouvintes = new Set<() => void>();
+
+  constructor(private readonly o: OpcoesDoTunelUnico) {
+    this.gerente = new GerenteDeTuneis({ ...o, aoMudar: () => this.avisar() });
+  }
+
+  /** Avisa a cada mudança do túnel (ligou, caiu, desligou). Devolve como parar de ouvir. */
+  aoMudar(f: () => void): () => void {
+    this.ouvintes.add(f);
+    return () => this.ouvintes.delete(f);
+  }
+
+  private avisar() {
+    for (const f of this.ouvintes) {
+      try {
+        f();
+      } catch {
+        /* um ouvinte com erro não para os outros */
+      }
+    }
+  }
+
+  tem(dono: string): boolean {
+    return this.donos.has(dono);
+  }
+
+  /** O túnel (o mesmo para todos os donos). */
+  estado(): SituacaoDoTunel {
+    return this.gerente.estado(CHAVE_DO_TUNEL_UNICO);
+  }
+
+  /** O `Host` público do túnel ligado (`abc.ngrok-free.app`), ou `null`. */
+  host(): string | null {
+    const t = this.estado();
+    if (t.estado !== "ligado" || !t.url) return null;
+    try {
+      return new URL(t.url).host;
+    } catch {
+      return null;
+    }
+  }
+
+  ngrok(forcar = false): Promise<SituacaoDoNgrok> {
+    return this.gerente.ngrok(forcar);
+  }
+
+  ngrokGuardado(): SituacaoDoNgrok {
+    return this.gerente.ngrokGuardado();
+  }
+
+  /** O domínio do túnel agora: o de Configurações, ou o do primeiro dono que pediu um. */
+  async dominio(): Promise<string | undefined> {
+    let daConfig: string | null | undefined = null;
+    try {
+      daConfig = await this.o.dominio?.();
+    } catch {
+      daConfig = null;
+    }
+    if (daConfig) return daConfig;
+    for (const d of this.donos.values()) if (d) return d;
+    return undefined;
+  }
+
+  /** O dono passa a segurar o túnel: liga o ngrok (se ainda não está no ar) e espera a URL pública ou o erro. */
+  async segurar(dono: string, dominio?: string): Promise<SituacaoDoTunel> {
+    this.donos.set(dono, dominio || undefined);
+    return this.gerente.ligar(CHAVE_DO_TUNEL_UNICO, this.o.porta(), await this.dominio());
+  }
+
+  /** O dono solta o túnel; sem nenhum dono, o ngrok desliga. */
+  async soltar(dono: string): Promise<void> {
+    const tinha = this.donos.delete(dono);
+    if (this.donos.size === 0) await this.gerente.desligar(CHAVE_DO_TUNEL_UNICO);
+    else if (tinha) this.avisar();
+  }
+
+  /** O domínio mudou (Configurações): com o túnel segurado, o ngrok volta com o domínio novo. */
+  async reaplicar(): Promise<SituacaoDoTunel> {
+    if (!this.donos.size) return this.estado();
+    return this.gerente.ligar(CHAVE_DO_TUNEL_UNICO, this.o.porta(), await this.dominio());
+  }
+
+  async desligarTudo(): Promise<void> {
+    this.donos.clear();
+    await this.gerente.desligarTudo();
   }
 }

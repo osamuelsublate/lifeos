@@ -10,7 +10,12 @@
 // O estado chega da ponte (`GET /api/apps`, a resposta de cada botão e o SSE `app` `{ slug, app }`, que vem dos eventos
 // do Docker: o container caiu e voltou, alguém ligou) e fica em `APPS` (`clientes/apps.js`). Reaproveita do app de
 // projeto o sandbox do iframe, a regra do endereço local, a gaveta dos logs e o visual.
+//
+// A internet (onda 3.3): o botão Internet abre o painel do app (`GET|POST /api/apps/:slug/internet`): ligar e
+// desligar, os endereços públicos das rotas públicas e a chave (`X-API-Key`), cada um com "Copiar". O túnel do ngrok é
+// um só para todos os apps (o domínio fixo fica em Configurações › Servidor local).
 import { acaoNoPlugin, DOCKER, logsDoPlugin } from '../clientes/apps.js';
+import { ponte } from '../ponte.js';
 import { ESTADOS, SANDBOX, ponto, urlLocal } from './_apps-projeto.js';
 import { abrirPermissoes } from './_apps-permissoes.js';
 
@@ -108,6 +113,7 @@ export function montarPlugin(raiz, op) {
     $('.pj-acoes').innerHTML = `${botoes}
       <a class="btn${noAr ? '' : ' desligado'}" data-pg="abrir" ${noAr ? `href="${atr(url)}" target="_blank" rel="noopener noreferrer"` : 'aria-disabled="true" tabindex="-1"'} title="${noAr ? 'Abrir o app numa aba nova' : 'O app está desligado'}">${svg('external')}<span class="some-640">Abrir em nova aba</span></a>
       <button type="button" class="btn${logs.aberto ? ' on' : ''}" data-pg="logs" aria-expanded="${logs.aberto}" aria-controls="pg-logs">${svg('terminal')}Logs</button>
+      <button type="button" class="btn" data-pg="internet" title="Receber pedidos da internet nas rotas públicas do app">${svg('globe')}<span class="some-640">Internet</span></button>
       <button type="button" class="btn" data-pg="permissoes" title="O que o app pode usar do LifeOS">${svg('shield')}<span class="some-640">Permissões</span></button>`;
   }
 
@@ -262,6 +268,7 @@ export function montarPlugin(raiz, op) {
     const x = b.dataset.pg;
     if (x === 'ligar' || x === 'desligar' || x === 'reiniciar') return void acao(x);
     if (x === 'permissoes') return void abrirPermissoes(app, slug, a.nome || slug);
+    if (x === 'internet') return void abrirInternet(app, slug, a.nome || slug);
     if (x === 'logs') return abrirLogs(!logs.aberto);
     if (x === 'logs-fechar') return abrirLogs(false);
     if (x === 'logs-fim') { const c = $('.pj-logs-corpo'); logs.seguir = true; c.scrollTop = c.scrollHeight; b.hidden = true; return; }
@@ -276,4 +283,81 @@ export function montarPlugin(raiz, op) {
     ajustarAltura,
     parar() { pararLogs(); logs.aberto = false; removeEventListener('resize', ajustarAltura); moTema.disconnect(); },
   };
+}
+
+// ---------------------------------------------------------------- a internet (onda 3.3)
+const LINK_NGROK = 'https://ngrok.com/download';
+const PAINEL_NGROK = 'https://dashboard.ngrok.com/get-started/your-authtoken';
+
+/** Abre o painel Internet do app `slug`: ligar e desligar, os endereços públicos e a chave, com "Copiar". */
+export function abrirInternet(app, slug, nome = slug) {
+  const { svg, esc } = app;
+  const rota = `/api/apps/${encodeURIComponent(slug)}/internet`;
+  const j = app.janela(`<div class="janela-cab">${svg('globe')}Internet de ${esc(nome)}<button class="btn-ic nu direita" data-fechar title="Fechar">${svg('x')}</button></div>
+    <div class="janela-corpo" data-net><p class="p suave">${svg('giro', 'st gira')} Lendo…</p></div>
+    <div class="janela-pe"><button class="btn" data-fechar>Fechar</button></div>`, { classe: 'net-app' });
+  const corpo = j.el.querySelector('[data-net]');
+  let d = null, pedindo = false;
+  const copiavel = (texto, rotulo, aviso) => `<div class="pj-url" style="margin:4px 0"><code style="flex:1;min-width:0;overflow-wrap:anywhere">${esc(texto)}</code><button type="button" class="btn p" data-net-copiar="${atr(texto)}" data-net-aviso="${atr(aviso)}" title="${atr(rotulo)}">${svg('copy')}Copiar</button></div>`;
+
+  function desenhar() {
+    if (!d) return;
+    const t = d.tunel || { estado: 'desligado' }, ng = d.ngrok || { instalado: true, autenticado: true };
+    const chave = `<h4 style="margin:14px 0 4px">A chave</h4><p class="p suave">Quem chama manda no cabeçalho <code>X-API-Key</code>. Sem ela, o app responde "chave faltando".</p>${copiavel(d.chave, 'Copiar a chave', 'Chave copiada.')}`;
+    if (!d.publicas.length) {
+      corpo.innerHTML = `<p class="p">${esc(d.nome)} não tem rotas públicas, então nada dele vai para a internet.</p>
+        <p class="p suave">Um app diz o que pode receber pedidos de fora em <code>"rotas": { "publicas": ["api/webhook"] }</code> no <code>lifeos-app.json</code>. O resto do app (a tela, a API) nunca sai.</p>`;
+      return;
+    }
+    if (!d.ligada && (!ng.instalado || !ng.autenticado)) {
+      corpo.innerHTML = `<p class="p"><b>${ng.instalado ? 'O ngrok está instalado, falta autenticar.' : 'Para pôr o app na internet, falta o ngrok.'}</b> É uma vez só:</p>
+        <ol class="p">${ng.instalado ? '' : `<li>Instale o ngrok (<a href="${LINK_NGROK}" target="_blank" rel="noopener noreferrer">ngrok.com/download</a>; no Linux: <code>sudo snap install ngrok</code>).</li>`}
+          <li>Copie o seu token no <a href="${PAINEL_NGROK}" target="_blank" rel="noopener noreferrer">painel do ngrok</a> (a conta grátis serve).</li>
+          <li>No terminal: <code>ngrok config add-authtoken &lt;seu-token&gt;</code></li></ol>
+        <p class="p suave">O LifeOS nunca pede nem guarda o seu token.</p>
+        <div class="pj-net-acoes"><button type="button" class="btn" data-net="conferir">${svg('refresh')}Já fiz, conferir</button></div>`;
+      return;
+    }
+    const rotas = `<p class="p suave">Sai pela internet só ${d.publicas.length > 1 ? 'estas rotas' : 'esta rota'}: ${d.publicas.map((r) => `<code>${esc(r)}</code>`).join(', ')}. O resto do app dá "não encontrado" de fora.</p>`;
+    if (d.ligada && t.estado === 'ligado') {
+      corpo.innerHTML = `<p class="p" data-net-estado="ligado"><b>${esc(d.nome)} está na internet.</b>${d.appLigado ? '' : ' <span class="suave">O app está desligado: ligue para ele responder.</span>'}</p>${rotas}
+        <h4 style="margin:14px 0 4px">${d.enderecos.length > 1 ? 'Os endereços' : 'O endereço'}</h4>${d.enderecos.map((u) => copiavel(u, 'Copiar o endereço', 'Endereço copiado.')).join('')}
+        ${chave}
+        <p class="p suave" style="margin-top:10px">O túnel é um só para todos os apps (o mesmo domínio), cada um no seu caminho.${d.dominio ? '' : ' Sem domínio fixo, o endereço muda a cada vez que o túnel liga: ponha o seu em Configurações › Servidor local.'}</p>
+        <div class="pj-net-acoes"><button type="button" class="btn" data-net="desligar"${pedindo ? ' disabled' : ''}>${pedindo ? svg('giro', 'st gira') : svg('x')}Desligar a internet</button></div>`;
+      return;
+    }
+    const erro = t.estado === 'erro' && t.erro;
+    corpo.innerHTML = `<p class="p" data-net-estado="${erro ? 'erro' : 'desligado'}"><b>${erro ? 'O túnel não abriu.' : `${esc(d.nome)} não está na internet.`}</b></p>
+      ${erro ? `<p class="pj-erro-msg">${esc(t.erro)}</p>` : ''}${rotas}
+      ${chave}
+      <div class="pj-net-acoes"><button type="button" class="btn pri" data-net="ligar"${pedindo ? ' disabled' : ''}>${pedindo ? svg('giro', 'st gira') : svg('globe')}${erro ? 'Tentar de novo' : 'Ligar'}</button></div>`;
+  }
+
+  async function carregar(conferir = false) {
+    try { d = await ponte.get(`${rota}${conferir ? '?conferir=1' : ''}`); desenhar(); }
+    catch (e) { corpo.innerHTML = `<p class="p">${svg('flag', 'st perigo')} Não deu para ler a internet do app: ${esc(e.message)}</p>`; }
+  }
+
+  corpo.addEventListener('click', async (ev) => {
+    const cp = ev.target.closest('[data-net-copiar]');
+    if (cp) {
+      const nao = () => app.toast('Não deu para copiar: selecione o texto e copie.', 4000, { erro: true });
+      if (navigator.clipboard?.writeText) navigator.clipboard.writeText(cp.dataset.netCopiar).then(() => app.toast(cp.dataset.netAviso), nao); else nao();
+      return;
+    }
+    const b = ev.target.closest('[data-net]');
+    if (!b || pedindo) return;
+    const x = b.dataset.net;
+    if (x === 'conferir') return void carregar(true);
+    pedindo = true; desenhar();
+    try {
+      d = await ponte.post(rota, { ligar: x === 'ligar' });
+      if (x === 'desligar') app.toast('O app saiu da internet.');
+    } catch (e) { app.toast(`Não deu para ${x === 'ligar' ? 'ligar' : 'desligar'} a internet: ${esc(e.message)}`, 7000, { erro: true }); }
+    finally { pedindo = false; desenhar(); }
+  });
+
+  carregar();
+  return j;
 }

@@ -6,7 +6,7 @@ import type { Contexto } from "../nucleo/contexto.ts";
 import { ErroDaPonte, invalido } from "../nucleo/erros.ts";
 import type { FonteDoPortao, RotaDoPortao } from "./portao.ts";
 import { baseDoProcesso, SupervisorDeProcessos, type EstadoDoProcessoPublico, type LinhaDeLog, type OpcoesDoSupervisor } from "./processos.ts";
-import { GerenteDeTuneis, type OpcoesDoTunel, type SituacaoDoNgrok, type SituacaoDoTunel } from "./tunel.ts";
+import { TunelUnico, type OpcoesDoTunel, type SituacaoDoNgrok, type SituacaoDoTunel } from "./tunel.ts";
 import { readFile } from "node:fs/promises";
 
 /**
@@ -15,12 +15,14 @@ import { readFile } from "node:fs/promises";
  * `ctx.servicos.get("projetos")`. Também é a fonte do portão (`portao.ts`): para que processo vai `/apps/<slug>/…` e
  * quem pode ser alcançado pela internet.
  *
- * O túnel é um só (o ngrok da conta grátis tem um domínio fixo só): aponta para o portão inteiro e fica ligado enquanto
- * algum app pediu internet. Pela internet, o portão só deixa passar o processo `tunel.processo` dos apps que pediram.
+ * O túnel é um só (o ngrok da conta grátis tem um domínio fixo e uma sessão só): o `TunelUnico` (`tunel.ts`), dividido
+ * com os apps plugin (onda 3.3), aponta para o portão inteiro e fica ligado enquanto algum app pediu internet. Cada app
+ * de projeto segura o túnel como `projeto:<slug>`. Pela internet, o portão só deixa passar o processo `tunel.processo`
+ * dos apps de projeto que pediram (e as `rotas.publicas` dos apps plugin com a internet ligada).
  */
 
-/** A chave do túnel único no `GerenteDeTuneis`. */
-const PORTAO = "portao";
+/** O dono do túnel único de um app de projeto. */
+const donoDoTunel = (slug: string) => `projeto:${slug}`;
 
 export interface ProjetoNaApi {
   pasta: string;
@@ -65,7 +67,10 @@ export function motivosDoProjeto(slug: string, p: ProjetoDoManifesto, o: { pasta
 
 export interface OpcoesDosProjetos {
   supervisor?: Partial<OpcoesDoSupervisor>;
+  /** As opções de um túnel só deste serviço (quando não vem `tunelUnico`). */
   tunel?: Partial<OpcoesDoTunel>;
+  /** O túnel único dividido com os apps plugin (`internet.ts`, `tunelUnicoDe`). */
+  tunelUnico?: TunelUnico;
 }
 
 export function criarServicoProjetos(ctx: Contexto, o: OpcoesDosProjetos = {}) {
@@ -101,7 +106,8 @@ export function criarServicoProjetos(ctx: Contexto, o: OpcoesDosProjetos = {}) {
     ...(o.supervisor ?? {}),
   });
   // o túnel único muda: todos os apps que pediram internet mudam junto
-  const tuneis = new GerenteDeTuneis({ aoMudar: () => [...naInternet].forEach(emitir), ...(o.tunel ?? {}) });
+  const tuneis = o.tunelUnico ?? new TunelUnico({ porta: () => ctx.config.portaArtefatos, ...(o.tunel ?? {}) });
+  tuneis.aoMudar(() => [...naInternet].forEach(emitir));
 
   /** O manifesto do app, lido do disco agora (`null` se não existe ou não é válido). */
   async function lerManifesto(slug: string): Promise<Manifesto | null> {
@@ -184,24 +190,15 @@ export function criarServicoProjetos(ctx: Contexto, o: OpcoesDosProjetos = {}) {
   /** O túnel visto de um app: desligado se o app não pediu internet; senão o túnel único, com a URL do processo. */
   function tunelDoApp(slug: string, p: ProjetoDoManifesto): SituacaoDoTunel {
     if (!naInternet.has(slug) || !p.tunel) return { estado: "desligado", url: null, erro: null };
-    const t = tuneis.estado(PORTAO);
+    const t = tuneis.estado();
     const def = p.processos.find((x) => x.nome === p.tunel!.processo);
     return { ...t, url: t.url && def ? `${t.url.replace(/\/+$/, "")}${baseDoProcesso(slug, def)}` : null };
   }
 
-  /** O domínio do túnel único: o do primeiro app (dos que pediram internet) que declarou um. */
-  function dominioDoTunel(): string | undefined {
-    for (const s of naInternet) {
-      const d = projetos.get(s)?.tunel?.dominio;
-      if (d) return d;
-    }
-    return undefined;
-  }
-
-  /** O app sai da internet; sem nenhum app pedindo, o túnel único desliga. */
+  /** O app sai da internet; sem nenhum app (de projeto ou plugin) pedindo, o túnel único desliga. */
   async function soltarTunel(slug: string) {
     const estava = naInternet.delete(slug);
-    if (naInternet.size === 0) await tuneis.desligar(PORTAO);
+    await tuneis.soltar(donoDoTunel(slug));
     if (estava) emitir(slug);
   }
 
@@ -254,7 +251,8 @@ export function criarServicoProjetos(ctx: Contexto, o: OpcoesDosProjetos = {}) {
     const proc = supervisor.estado(slug).find((x) => x.nome === p.tunel!.processo);
     if (!proc || proc.estado === "desligado" || proc.estado === "erro") await supervisor.ligar(slug, p.tunel.processo);
     naInternet.add(slug);
-    await tuneis.ligar(PORTAO, ctx.config.portaArtefatos, dominioDoTunel());
+    // o domínio do manifesto vale quando Configurações não tem um (o túnel é o mesmo dos apps plugin)
+    await tuneis.segurar(donoDoTunel(slug), p.tunel.dominio);
     emitir(slug);
     return (await estado(slug))!;
   }
@@ -331,23 +329,12 @@ export function criarServicoProjetos(ctx: Contexto, o: OpcoesDosProjetos = {}) {
       estado: alvo.estado,
       base: baseDoProcesso(slug, alvo),
       peloNome: !!peloNome,
-      naInternet: !!p.tunel && p.tunel.processo === alvo.nome && naInternet.has(slug) && tuneis.estado(PORTAO).estado === "ligado",
+      naInternet: !!p.tunel && p.tunel.processo === alvo.nome && naInternet.has(slug) && tuneis.estado().estado === "ligado",
       erro: alvo.erro,
     };
   }
 
-  /** O `Host` público do túnel único, quando ele está ligado. */
-  function hostDoTunel(): string | null {
-    const t = tuneis.estado(PORTAO);
-    if (t.estado !== "ligado" || !t.url) return null;
-    try {
-      return new URL(t.url).host;
-    } catch {
-      return null;
-    }
-  }
-
-  const portao: FonteDoPortao = { rota, hostDoTunel };
+  const portao: FonteDoPortao = { rota, hostDoTunel: () => tuneis.host() };
 
   async function fechar() {
     await Promise.all([tuneis.desligarTudo(), supervisor.desligarTudo()]);

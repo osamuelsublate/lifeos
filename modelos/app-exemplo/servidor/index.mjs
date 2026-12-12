@@ -4,6 +4,10 @@
 //   GET <base>…       a tela, já construída em tela/dist (o Dockerfile constrói); um caminho que não é arquivo nem
 //                     /api/ devolve o index.html (as rotas da tela são do React)
 // As rotas novas da API entram em rotas.mjs. O banco (banco.mjs) é o SQLite em LIFEOS_DB.
+// As rotas públicas (as de "rotas.publicas" no lifeos-app.json, as únicas que saem pela internet; o LifeOS passa em
+// LIFEOS_ROTAS_PUBLICAS) exigem a chave pública do app no cabeçalho X-API-Key (LIFEOS_CHAVE_PUBLICA, gerada pelo LifeOS):
+// sem ela, 401 "chave faltando".
+import { timingSafeEqual } from "node:crypto";
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import fastifyStatic from "@fastify/static";
@@ -28,6 +32,26 @@ const app = Fastify({
 // uma linha por pedido nos logs do app (a tela de Apps do LifeOS mostra)
 app.addHook("onResponse", async (req, res) => {
   console.log(`${req.method} ${req.url} ${res.statusCode} ${Math.round(res.elapsedTime)}ms`);
+});
+
+// a chave das rotas públicas: quem chama pela internet manda X-API-Key
+const CHAVE_PUBLICA = process.env.LIFEOS_CHAVE_PUBLICA || "";
+const PUBLICAS = (process.env.LIFEOS_ROTAS_PUBLICAS || "").split(",").map((r) => r.trim().replace(/^\/+|\/+$/g, "")).filter(Boolean);
+function ehPublica(url) {
+  let c;
+  try {
+    c = decodeURIComponent((url || "/").split("?")[0]).replace(/^\/+|\/+$/g, "");
+  } catch {
+    return true; // um caminho que nem decodifica: pede a chave
+  }
+  return PUBLICAS.some((r) => c === r || c.startsWith(`${r}/`));
+}
+const mesmaChave = (a, b) => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
+app.addHook("onRequest", async (req, res) => {
+  if (!PUBLICAS.length || !ehPublica(req.url)) return;
+  const chave = req.headers["x-api-key"];
+  if (typeof chave !== "string" || !chave) return res.code(401).send({ ok: false, erro: "chave faltando: mande a chave do app no cabeçalho X-API-Key" });
+  if (!CHAVE_PUBLICA || !mesmaChave(chave, CHAVE_PUBLICA)) return res.code(401).send({ ok: false, erro: "chave errada" });
 });
 
 app.setErrorHandler((erro, req, res) => {
