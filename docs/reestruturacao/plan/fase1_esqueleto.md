@@ -35,7 +35,7 @@ Teste da pessoa:
 4. Pare o Docker (ou feche o Docker Desktop) e recarregue: deve aparecer "O Docker não está respondendo" com o que fazer.
 
 ## Onda 1.2: o banco do app
-Status: pendente
+Status: concluída (12/12/2026)
 Objetivo: o app de exemplo guarda e lista itens num SQLite só dele, que sobrevive a desligar, religar e reconstruir.
 Depende de: 1.1.
 Ler antes: spec §3.1 (`servidor/migracoes/`), §4.3, §5.

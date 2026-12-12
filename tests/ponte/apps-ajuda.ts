@@ -34,7 +34,8 @@ export async function montar(): Promise<Ponte> {
   const dados = mkdtempSync(join(tmpdir(), "lifeos-apps-dados-"));
   process.env.LIFEOS_GIT_ESPERA_MS = "60000";
   process.env.LIFEOS_OBSERVADOR_ESPERA_MS = "40";
-  const env: NodeJS.ProcessEnv = { LIFEOS_PORTA: String(PORTA), LIFEOS_CONFIG: config, LIFEOS_DADOS: dados, LIFEOS_COFRE: cofre, LIFEOS_MOTOR: "simulado", LIFEOS_FUSO: FUSO };
+  // a pasta de apps também é temporária: nunca a ~/lifeos-apps da máquina (um app plugin instalado de verdade entraria na lista)
+  const env: NodeJS.ProcessEnv = { LIFEOS_PORTA: String(PORTA), LIFEOS_CONFIG: config, LIFEOS_DADOS: dados, LIFEOS_COFRE: cofre, LIFEOS_MOTOR: "simulado", LIFEOS_FUSO: FUSO, LIFEOS_APPS_PASTA: join(dados, "lifeos-apps") };
   const { app, ctx } = await criarServidor({ config: lerConfig(env), db: abrirBanco(":memory:"), token: TOKEN, registrar: false });
   await app.ready();
   const eventos: EventoGlobal[] = [];

@@ -7,6 +7,7 @@ import { lerConfig } from "../../ponte/src/nucleo/config.ts";
 import type { EventoGlobal } from "../../ponte/src/nucleo/eventos.ts";
 import { criarServidor } from "../../ponte/src/servidor.ts";
 import { subirOrigemIsolada } from "../../ponte/src/artefatos/origem.ts";
+import { DatabaseSync } from "node:sqlite";
 import { esperar, pedirCru, pegar } from "./apps-projeto-ajuda.ts";
 
 /**
@@ -36,15 +37,17 @@ const ler = () => { try { return JSON.parse(fs.readFileSync(arq, "utf8")); } cat
 const gravar = (e) => fs.writeFileSync(arq, JSON.stringify(e));
 const vivo = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
 const args = process.argv.slice(2);
-fs.appendFileSync(path.join(dir, "chamadas.log"), JSON.stringify({ args, porta: process.env.LIFEOS_PORTA || null, rede: process.env.LIFEOS_REDE || null, base: process.env.LIFEOS_BASE || null }) + "\\n");
+fs.appendFileSync(path.join(dir, "chamadas.log"), JSON.stringify({ args, porta: process.env.LIFEOS_PORTA || null, rede: process.env.LIFEOS_REDE || null, base: process.env.LIFEOS_BASE || null, dados: process.env.LIFEOS_PASTA_DADOS || null, arquivos: process.env.LIFEOS_PASTA_ARQUIVOS || null, db: process.env.LIFEOS_DB || null }) + "\\n");
 if (fs.existsSync(path.join(dir, "parado"))) { console.error("Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?"); process.exit(1); }
 if (args[0] === "version") { console.log("29.9.1"); process.exit(0); }
 if (args[0] !== "compose") process.exit(2);
-const proj = args[args.indexOf("-p") + 1], e = ler(), cmd = args.find((a) => ["up", "stop", "down", "ps", "logs"].includes(a));
+const proj = args[args.indexOf("-p") + 1], e = ler(), cmd = args.find((a) => ["up", "build", "stop", "down", "ps", "logs"].includes(a));
+if (cmd === "build") process.exit(0);
 if (cmd === "up") {
   const pasta = path.dirname(path.dirname(args[args.indexOf("-f") + 1]));
-  if (e[proj] && vivo(e[proj].pid) && !e[proj].parado) process.exit(0);
-  const f = spawn(process.execPath, [path.join(pasta, "servidor/index.mjs")], { env: { ...process.env, PORT: process.env.LIFEOS_PORTA }, detached: true, stdio: "ignore" });
+  if (e[proj] && vivo(e[proj].pid) && !e[proj].parado) { if (!args.includes("--force-recreate")) process.exit(0); try { process.kill(e[proj].pid); } catch {} }
+  // o volume: /dados/app.db no container é <LIFEOS_PASTA_DADOS>/app.db na máquina
+  const f = spawn(process.execPath, ["--disable-warning=ExperimentalWarning", path.join(pasta, "servidor/index.mjs")], { env: { ...process.env, PORT: process.env.LIFEOS_PORTA, LIFEOS_DB: path.join(process.env.LIFEOS_PASTA_DADOS, "app.db") }, detached: true, stdio: "ignore" });
   f.unref();
   e[proj] = { pid: f.pid, porta: Number(process.env.LIFEOS_PORTA) };
   gravar(e);
@@ -71,12 +74,17 @@ async function pedir(metodo: string, url: string, corpo?: unknown) {
   }
   return { status: r.statusCode, corpo: c };
 }
+/** Um POST JSON direto no portão (a API do app). */
+async function enviar(url: string, corpo: unknown) {
+  const r = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(corpo) });
+  return { status: r.status, corpo: (await r.json()) as any };
+}
 const chamadas = () =>
   readFileSync(join(falsoDir, "chamadas.log"), "utf8")
     .trim()
     .split("\n")
     .filter(Boolean)
-    .map((l) => JSON.parse(l) as { args: string[]; porta: string | null; rede: string | null; base: string | null });
+    .map((l) => JSON.parse(l) as { args: string[]; porta: string | null; rede: string | null; base: string | null; dados: string | null; arquivos: string | null; db: string | null });
 
 beforeAll(async () => {
   raiz = mkdtempSync(join(tmpdir(), "lifeos-plugin-api-"));
@@ -201,6 +209,43 @@ describe("apps plugin pela ponte", () => {
     const l = await pedir("POST", "/api/apps/exemplo/ligar", {});
     expect(l.status).toBe(200);
     await esperar(async () => (await pegar(`${PORTAO}/apps/exemplo/api/oi`)).status === 200);
+  });
+
+  it("o banco do app: cria itens, recusa o vazio, e os itens sobrevivem a desligar, religar e reconstruir", async () => {
+    const dados = join(raiz, "dados/apps/exemplo");
+    const up = chamadas().filter((c) => c.args.includes("up")).at(-1)!;
+    expect(up).toMatchObject({ dados: join(dados, "dados"), arquivos: join(dados, "arquivos"), db: "/dados/app.db" });
+    expect(existsSync(join(dados, "arquivos"))).toBe(true);
+    // o banco foi migrado pelo LifeOS antes de subir, uma vez
+    const banco = join(dados, "dados/app.db");
+    expect(existsSync(banco)).toBe(true);
+    const db = new DatabaseSync(banco, { readOnly: true });
+    expect((db.prepare("SELECT nome FROM _migracoes").all() as Array<{ nome: string }>).map((r) => r.nome)).toEqual(["001-itens.sql"]);
+    db.close();
+    const api = `${PORTAO}/apps/exemplo/api/itens`;
+    await esperar(async () => (await pegar(`${PORTAO}/apps/exemplo/api/oi`)).status === 200);
+    for (const texto of ["comprar pão", "regar as plantas"]) expect((await enviar(api, { texto })).status).toBe(201);
+    const vazio = await enviar(api, { texto: "   " });
+    expect(vazio).toMatchObject({ status: 400, corpo: { erro: "Escreva alguma coisa" } });
+    expect((await enviar(api, { texto: "x".repeat(201) })).status).toBe(400);
+    const textos = async () => ((await pegar(api)).corpo.itens as Array<{ texto: string }>).map((i) => i.texto).sort();
+    expect(await textos()).toEqual(["comprar pão", "regar as plantas"]);
+    // desligar e religar
+    expect((await pedir("POST", "/api/apps/exemplo/desligar", {})).corpo.estado).toBe("desligado");
+    await pedir("POST", "/api/apps/exemplo/ligar", {});
+    await esperar(async () => (await pegar(api)).status === 200);
+    expect(await textos()).toEqual(["comprar pão", "regar as plantas"]);
+    // reconstruir: build --no-cache e up --force-recreate, sem down -v
+    const r = await pedir("POST", "/api/apps/exemplo/reconstruir", {});
+    expect(r.status).toBe(200);
+    expect(r.corpo.estado).toBe("ligando");
+    await esperar(async () => (await pedir("GET", "/api/apps/exemplo")).corpo.estado === "ligado");
+    const args = chamadas().map((c) => c.args.slice(5).join(" "));
+    expect(args).toContain("build --no-cache");
+    expect(args).toContain("up -d --force-recreate --remove-orphans");
+    expect(chamadas().some((c) => c.args.includes("down"))).toBe(false);
+    await esperar(async () => (await pegar(api)).status === 200);
+    expect(await textos()).toEqual(["comprar pão", "regar as plantas"]);
   });
 
   it("com o Docker parado, a lista diz \"O Docker não está respondendo\" com o que fazer, e ligar dá 503", async () => {

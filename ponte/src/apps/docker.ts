@@ -141,6 +141,19 @@ export function criarDocker(o: { executar?: ExecutorDoDocker } = {}) {
     if (r.codigo !== 0) throw new Error(resumoDoErro(r));
   }
 
+  /**
+   * Reconstrói a imagem do zero (`compose build --no-cache`) e recria os containers (`up -d --force-recreate`). As
+   * pastas de dados do app ficam como estão: nada de `down -v`.
+   */
+  async function reconstruir(projeto: string, arquivoCompose: string, env: Record<string, string>, cwd?: string): Promise<void> {
+    conferirProjeto(projeto);
+    const o = { env, ...(cwd ? { cwd } : {}), prazoMs: 10 * 60_000 };
+    const b = await executar(["compose", "-p", projeto, "-f", arquivoCompose, "build", "--no-cache"], o);
+    if (b.codigo !== 0) throw new Error(resumoDoErro(b));
+    const r = await executar(["compose", "-p", projeto, "-f", arquivoCompose, "up", "-d", "--force-recreate", "--remove-orphans"], o);
+    if (r.codigo !== 0) throw new Error(resumoDoErro(r));
+  }
+
   /** `compose stop`: para os containers (ficam lá, desligados). */
   async function parar(projeto: string): Promise<void> {
     conferirProjeto(projeto);
@@ -171,7 +184,7 @@ export function criarDocker(o: { executar?: ExecutorDoDocker } = {}) {
     return r.saida.split("\n").filter((l) => l.trim() !== "");
   }
 
-  return { conferir, subir, parar, apagar, estado, logs };
+  return { conferir, subir, reconstruir, parar, apagar, estado, logs };
 }
 
 export type Docker = ReturnType<typeof criarDocker>;

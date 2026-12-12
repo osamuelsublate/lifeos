@@ -6,6 +6,7 @@ import { HOST, origemDosArtefatos } from "../nucleo/config.ts";
 import type { Contexto } from "../nucleo/contexto.ts";
 import { ErroDaPonte, invalido } from "../nucleo/erros.ts";
 import { NOME_DO_CONTRATO, SLUG_DO_APP, validarContrato, type ContratoDoApp } from "./contrato.ts";
+import { prepararDados } from "./dados-app.ts";
 import { criarDocker, type ContainerDoApp, type Docker, type SituacaoDoDocker } from "./docker.ts";
 import { PREFIXO_DOS_APPS, type FonteDoPortao, type RotaDoPortao } from "./portao.ts";
 import type { EstadoDoProcesso } from "./processos.ts";
@@ -18,11 +19,16 @@ import type { EstadoDoProcesso } from "./processos.ts";
  *
  * O compose recebe `LIFEOS_PORTA` (a porta publicada), `LIFEOS_REDE` (`lifeos-<slug>-rede`), `LIFEOS_BASE`
  * (`/apps/<slug>/`) e `LIFEOS_APP` (o slug). O serviço que o portão chama é o `app` (ou o primeiro com porta publicada).
+ *
+ * Os dados (onda 1.2, `dados-app.ts`): antes de cada subida, o LifeOS cria `<pastaDeDados>/apps/<slug>/dados/` e
+ * `arquivos/`, aplica as migrações do app no `dados/app.db` e passa ao compose `LIFEOS_PASTA_DADOS`,
+ * `LIFEOS_PASTA_ARQUIVOS` (os caminhos na máquina, para montar em `/dados` e `/arquivos`), `LIFEOS_DB`,
+ * `LIFEOS_ARQUIVOS`, `LIFEOS_UID` e `LIFEOS_GID`. Reconstruir refaz a imagem e recria o container sem tocar nas pastas.
  */
 
 export const SERVICO_PRINCIPAL = "app";
 export const ARQUIVO_COMPOSE = join("infra", "compose.yaml");
-/** Nesta onda (1.1), só o app de exemplo se instala pela tela. */
+/** Por enquanto (fase 1), só o app de exemplo se instala pela tela. */
 export const INSTALAVEIS: Record<string, string> = { exemplo: "app-exemplo" };
 
 export interface AppPlugin {
@@ -103,8 +109,8 @@ export function criarServicoAppsPlugin(ctx: Contexto, o: { docker?: Docker; agor
   const projetoDe = (slug: string) => `${prefixo}${slug}`;
   const urlDe = (slug: string) => `${origemDosArtefatos(ctx.config)}${PREFIXO_DOS_APPS}${slug}/`;
   const vistos = new Map<string, Visto>();
-  /** Os apps subindo agora (o `compose up` com build), e o último erro de subir de cada um. */
-  const subindo = new Set<string>();
+  /** Os apps subindo agora (o `compose up` com build, ou o reconstruir), e o último erro de subir de cada um. */
+  const subindo = new Map<string, "subir" | "reconstruir">();
   const errosDeSubir = new Map<string, string>();
   const vigias = new Map<string, ReturnType<typeof setTimeout>>();
   let docker_: { s: SituacaoDoDocker; em: number } | null = null;
@@ -166,7 +172,8 @@ export function criarServicoAppsPlugin(ctx: Contexto, o: { docker?: Docker; agor
         v = { estado: "erro", porta: null, erro: `O Docker não respondeu sobre o app: ${(err as Error).message}`, em: agora() };
       }
     }
-    if (subindo.has(slug) && v.estado !== "ligado") v = { ...v, estado: "ligando", erro: null };
+    // subindo: "ligando" até o container responder; reconstruindo: "ligando" até o Docker terminar (o antigo ainda responde)
+    if (subindo.has(slug) && (v.estado !== "ligado" || subindo.get(slug) === "reconstruir")) v = { ...v, estado: "ligando", erro: null };
     else if (v.estado === "desligado" && errosDeSubir.has(slug)) v = { ...v, estado: "erro", erro: errosDeSubir.get(slug)! };
     vistos.set(slug, v);
     return v;
@@ -248,33 +255,57 @@ export function criarServicoAppsPlugin(ctx: Contexto, o: { docker?: Docker; agor
   }
 
   /**
-   * Sobe o app (`compose up -d --build`). Não espera o build: devolve o app "ligando" e segue em segundo plano,
-   * avisando a tela (SSE `muda` de `apps`) a cada mudança de estado. `esperar`: espera o `up` terminar (testes, CLI).
+   * Sobe o app em segundo plano (`subir`: `compose up -d --build`; `reconstruir`: a imagem do zero e o container
+   * recriado), depois de preparar as pastas e migrar o banco. Devolve o app "ligando" e avisa a tela (SSE `muda` de
+   * `apps`) a cada mudança de estado. `esperar`: espera o Docker terminar (testes, CLI).
    */
+  async function subirEmSegundoPlano(l: Lido, modo: "subir" | "reconstruir", op: { esperar?: boolean }): Promise<AppPlugin> {
+    const slug = l.slug;
+    const porta = await escolherPorta(slug);
+    let dados: ReturnType<typeof prepararDados>;
+    try {
+      dados = prepararDados({ pastaDeDados: ctx.config.pastaDeDados, slug, pastaDoApp: l.pasta, contrato: l.contrato });
+    } catch (e) {
+      const msg = `Não deu para preparar o banco do app: ${(e as Error).message}`;
+      errosDeSubir.set(slug, msg);
+      vistos.delete(slug);
+      avisar(slug);
+      throw new ErroDaPonte(500, "dados_do_app", msg);
+    }
+    subindo.set(slug, modo);
+    errosDeSubir.delete(slug);
+    const env = { LIFEOS_PORTA: String(porta), LIFEOS_REDE: `${projetoDe(slug)}-rede`, LIFEOS_BASE: `${PREFIXO_DOS_APPS}${slug}/`, LIFEOS_APP: slug, ...dados.env };
+    const arquivo = join(l.pasta, ARQUIVO_COMPOSE);
+    const tarefa = (modo === "reconstruir" ? docker.reconstruir(projetoDe(slug), arquivo, env, l.pasta) : docker.subir(projetoDe(slug), arquivo, env, l.pasta))
+      .catch((e: Error) => {
+        errosDeSubir.set(slug, `Não deu para ${modo === "reconstruir" ? "reconstruir" : "subir"} o app: ${e.message}`);
+      })
+      .finally(() => {
+        subindo.delete(slug);
+        vistos.delete(slug);
+        avisar(slug);
+      });
+    vistos.set(slug, { estado: "ligando", porta, erro: null, em: agora() });
+    avisar(slug);
+    vigiar(slug);
+    if (op.esperar) await tarefa;
+    return comoApi(l, op.esperar ? await verEstado(slug) : (vistos.get(slug) ?? (await verEstado(slug))));
+  }
+
+  /** Sobe o app (`compose up -d --build`); se já está subindo, só devolve o estado. */
   async function ligar(slug: string, op: { esperar?: boolean } = {}): Promise<AppPlugin> {
     const l = await exigir(slug);
     await exigirDocker();
-    if (!subindo.has(slug)) {
-      const porta = await escolherPorta(slug);
-      subindo.add(slug);
-      errosDeSubir.delete(slug);
-      const env = { LIFEOS_PORTA: String(porta), LIFEOS_REDE: `${projetoDe(slug)}-rede`, LIFEOS_BASE: `${PREFIXO_DOS_APPS}${slug}/`, LIFEOS_APP: slug };
-      const tarefa = docker
-        .subir(projetoDe(slug), join(l.pasta, ARQUIVO_COMPOSE), env, l.pasta)
-        .catch((e: Error) => {
-          errosDeSubir.set(slug, `Não deu para subir o app: ${e.message}`);
-        })
-        .finally(() => {
-          subindo.delete(slug);
-          vistos.delete(slug);
-          avisar(slug);
-        });
-      vistos.set(slug, { estado: "ligando", porta, erro: null, em: agora() });
-      avisar(slug);
-      vigiar(slug);
-      if (op.esperar) await tarefa;
-    }
-    return comoApi(l, op.esperar ? await verEstado(slug) : (vistos.get(slug) ?? (await verEstado(slug))));
+    if (subindo.has(slug)) return comoApi(l, vistos.get(slug) ?? (await verEstado(slug)));
+    return subirEmSegundoPlano(l, "subir", op);
+  }
+
+  /** Refaz a imagem do app do zero e recria o container, mantendo os dados (o banco e os arquivos). */
+  async function reconstruir(slug: string, op: { esperar?: boolean } = {}): Promise<AppPlugin> {
+    const l = await exigir(slug);
+    await exigirDocker();
+    if (subindo.has(slug)) throw new ErroDaPonte(409, "subindo", `${l.contrato.nome} já está subindo; espere ligar para reconstruir.`);
+    return subirEmSegundoPlano(l, "reconstruir", op);
   }
 
   async function desligar(slug: string): Promise<AppPlugin> {
@@ -338,7 +369,7 @@ export function criarServicoAppsPlugin(ctx: Contexto, o: { docker?: Docker; agor
     vigias.clear();
   }
 
-  return { listar, obter, ligar, desligar, logs, instalar, portao, fechar, projetoDe, situacaoDoDocker };
+  return { listar, obter, ligar, reconstruir, desligar, logs, instalar, portao, fechar, projetoDe, situacaoDoDocker };
 }
 
 export type ServicoAppsPlugin = ReturnType<typeof criarServicoAppsPlugin>;

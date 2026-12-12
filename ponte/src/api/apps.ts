@@ -33,6 +33,7 @@ import { lerMultipart } from "./anexos.ts";
  * manifesto com esse slug. E:
  * - `POST /api/apps/:slug/instalar` → copia o modelo (nesta onda, só `exemplo`) para a pasta de apps e sobe
  * - `POST /api/apps/:slug/ligar` · `/desligar` → o app plugin, com o estado
+ * - `POST /api/apps/:slug/reconstruir` → refaz a imagem e recria o container, mantendo os dados; o app plugin "ligando"
  * - `GET /api/apps/:slug/logs?linhas=200` → `{ linhas: [texto] }`
  * - mudança de estado: o SSE `muda` `{ recurso: "apps", id: slug, op: "mudou" }`
  */
@@ -135,10 +136,11 @@ const rotas: ModuloDeRotas = async (app, ctx) => {
     return projetos.logs(slug, q.processo, q.linhas);
   });
   app.post("/api/apps/:slug/projeto/tunel", async (req) => projetos.tunel(ler(Slug, req.params).slug, ler(DoTunel, req.body).ligar));
-  // apps plugin: instalar (só o exemplo, nesta onda), ligar, desligar e os logs
+  // apps plugin: instalar (só o exemplo, por enquanto), ligar, reconstruir, desligar e os logs
   app.post("/api/apps/:slug/instalar", async (req) => plugins.instalar(ler(Slug, req.params).slug));
   app.post("/api/apps/:slug/ligar", async (req) => plugins.ligar(ler(Slug, req.params).slug));
   app.post("/api/apps/:slug/desligar", async (req) => plugins.desligar(ler(Slug, req.params).slug));
+  app.post("/api/apps/:slug/reconstruir", async (req) => plugins.reconstruir(ler(Slug, req.params).slug));
   app.get("/api/apps/:slug/logs", async (req) => plugins.logs(ler(Slug, req.params).slug, ler(LogsDoPlugin, req.query).linhas));
   app.patch("/api/apps/:slug", async (req) => apps.fixar(ler(Slug, req.params).slug, ler(Fixar, req.body)));
   // excluir o app inteiro (manifesto, pasta, skill dona, rotinas): tudo para a lixeira, restaurável

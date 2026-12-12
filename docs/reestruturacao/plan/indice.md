@@ -4,8 +4,8 @@ A especificação é `../spec.md`. Cada sessão de construção lê só a sua on
 
 ## Onde estamos
 Fase ativa: 1
-Onda ativa: 1.2
-Última onda concluída: 1.1
+Onda ativa: 1.3
+Última onda concluída: 1.2
 Atualizado em: 12/12/2026
 
 ## Fases

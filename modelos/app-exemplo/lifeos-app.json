@@ -2,14 +2,24 @@
   "contrato": 1,
   "slug": "exemplo",
   "nome": "Exemplo",
-  "descricao": "Um app mínimo no padrão novo: uma página e uma API, num container.",
+  "descricao": "Um app mínimo no padrão novo: uma página, uma API e um banco só dele, num container.",
   "icone": "apps",
-  "versao": "0.1.0",
-  "tela": { "modo": "servidor" },
-  "servidor": { "runtime": "node", "entrada": "servidor/index.mjs" },
-  "dados": { "banco": "nenhum", "arquivos": false },
+  "versao": "0.2.0",
+  "tela": {
+    "modo": "servidor"
+  },
+  "servidor": {
+    "runtime": "node",
+    "entrada": "servidor/index.mjs"
+  },
+  "dados": {
+    "banco": "sqlite",
+    "arquivos": false
+  },
   "servicos": [],
-  "rotas": { "publicas": [] },
+  "rotas": {
+    "publicas": []
+  },
   "widget": null,
   "memoria": [],
   "permissoes": [],

@@ -3,6 +3,9 @@
 #   LIFEOS_PORTA  a porta em 127.0.0.1 que o portão usa (escolhida pelo LifeOS, nunca mostrada)
 #   LIFEOS_REDE   a rede só deste app (lifeos-<slug>-rede)
 #   LIFEOS_BASE   o prefixo do app no portão (/apps/<slug>/)
+#   LIFEOS_PASTA_DADOS, LIFEOS_PASTA_ARQUIVOS  as pastas do app na máquina (~/.local/share/lifeos/apps/<slug>/dados e
+#                 arquivos), montadas em /dados e /arquivos; o banco é /dados/app.db (LIFEOS_DB), já migrado pelo LifeOS
+#   LIFEOS_UID, LIFEOS_GID  o dono das pastas: o container roda com ele para poder escrever nelas
 # O serviço que o portão chama se chama "app".
 services:
   app:
@@ -10,9 +13,15 @@ services:
       context: ..
       dockerfile: infra/Dockerfile
     restart: unless-stopped
+    user: "${LIFEOS_UID:-1000}:${LIFEOS_GID:-1000}"
     environment:
       PORT: "8080"
       LIFEOS_BASE: ${LIFEOS_BASE:-/apps/exemplo/}
+      LIFEOS_DB: ${LIFEOS_DB:-/dados/app.db}
+      LIFEOS_ARQUIVOS: ${LIFEOS_ARQUIVOS:-/arquivos}
+    volumes:
+      - "${LIFEOS_PASTA_DADOS:?o LifeOS dá a pasta de dados}:/dados"
+      - "${LIFEOS_PASTA_ARQUIVOS:?o LifeOS dá a pasta de arquivos}:/arquivos"
     ports:
       - "127.0.0.1:${LIFEOS_PORTA:?o LifeOS escolhe a porta}:8080"
     networks: [rede]
