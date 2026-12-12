@@ -85,7 +85,6 @@ O HTML é montado com *template strings* e `innerHTML`; os eventos são delegado
     ├── paginas.css         estilos de páginas que não são componente genérico (Início antigo, Atividade, Insights…)
     ├── tres.js             3D: esfera, skyline, pipeline e galáxia
     ├── tres-grafo.js       3D: o grafo da Memória
-    ├── tres-vida.js        3D: os anéis do app Treino
     ├── paginas/            uma área por arquivo; cada módulo exporta `paginas`
     │   ├── inicio.js           Início (a grade de widgets)
     │   ├── _widgets.js         o catálogo de widgets, o arranjo e os Primeiros passos (módulo de apoio)
@@ -98,13 +97,14 @@ O HTML é montado com *template strings* e `innerHTML`; os eventos são delegado
     │   ├── _memoria-vistas.js  vistas da Memória (apoio)
     │   ├── _memoria-artefatos.js  galeria e página de artefato, janela "Novo artefato" (apoio)
     │   ├── apps.js             Apps (o índice)
-    │   ├── _apps.js            a lista APPS e os apps fixados (apoio; a casca também importa)
-    │   ├── apps-vida.js        os apps Finanças e Treino
-    │   ├── apps-novos.js       a tela genérica de um app criado pelo "Novo app"
+    │   ├── _apps.js            a lista APPS (apps plugin e em planejamento) e os apps fixados (apoio; a casca também importa)
+    │   ├── _apps-plugin.js     a barra e o iframe de um app plugin, com logs, internet e exportar (apoio)
+    │   ├── _apps-importar.js, _apps-segredo.js, _apps-permissoes.js   importar, segredos e permissões (apoio)
+    │   ├── apps-novos.js       a tela de um app (`#/apps/:id`): plugin ou em planejamento
     │   ├── claude.js           Claude (visão geral)
     │   ├── skills.js, rotinas.js, atividade.js, insights.js   as sub-áreas do Claude
     │   ├── config.js           Configurações
-    │   └── *.css               estilos por grupo: hoje, inicio, agenda, diario, email, skills, memoria, apps, apps-vida
+    │   └── *.css               estilos por grupo: hoje, inicio, agenda, diario, email, skills, memoria, apps
     └── dados/              dados de exemplo e as regras de cada área (seção 16)
 ```
 
@@ -152,7 +152,7 @@ A rota é o que vem depois de `#/`. Tudo depois de um `?` **dentro do hash** é 
 
 ```js
 const MODULOS = ['inicio', 'agenda', 'diario', 'email', 'entregas', 'aprovacoes', 'memoria', 'apps',
-                 'apps-vida', 'apps-novos', 'claude', 'skills', 'rotinas', 'atividade', 'insights', 'config'];
+                 'apps-novos', 'claude', 'skills', 'rotinas', 'atividade', 'insights', 'config', 'guia'];
 ```
 
 ### 5.1 `renderizar()`, passo a passo
@@ -188,7 +188,7 @@ function casar(caminho) {
 Consequências práticas:
 
 - **Ganha a primeira rota registrada que casar.** A ordem é a de `MODULOS` e, dentro de cada módulo, a do array `paginas`.
-- Rota fixa que concorre com uma rota com parâmetro tem que vir **antes**. Exemplos no código: `apps-vida` (`apps/financas`, `apps/treino`) vem antes de `apps-novos` (`apps/:id`); na Memória, `memoria/entrada`, `memoria/artefatos/:b` etc. vêm antes de `memoria/:a`, `memoria/:a/:b`…
+- Rota fixa que concorre com uma rota com parâmetro tem que vir **antes**. Exemplo no código: na Memória, `memoria/entrada`, `memoria/artefatos/:b` etc. vêm antes de `memoria/:a`, `memoria/:a/:b`…
 - **Não existe curinga de profundidade.** Para aceitar caminhos de 1 a 4 níveis, a Memória registra quatro rotas (`memoria/:a` até `memoria/:a/:b/:c/:d`).
 - A rota vazia `''` é o Início.
 - Os parâmetros passam por `decodeURIComponent` (nomes de nota com espaço e acento funcionam).
@@ -478,7 +478,7 @@ FLUXOS['/planejar-semana'] = { modelo: 'Opus', esforco: 'alto', custo: 0.31, eta
 
 **Quem escreve a entrega** (o resultado em texto) de uma execução, em ordem:
 
-1. A função registrada com `loja.registrarEntrega(fluxo, (execucao) => entrega)`, se a execução não deu erro. É como um módulo dá resultado próprio a uma skill sua. Já registram: `/perguntar-memoria`, `/triagem`, `/triar-entrada` (`dados/cofre.js`), `/artefato`, `/ajustar-artefato`, `/publicar-artefato` (`dados/artefatos.js`) e `/criar-app` (`paginas/_widgets.js`, que também cria o app e o widget).
+1. A função registrada com `loja.registrarEntrega(fluxo, (execucao) => entrega)`, se a execução não deu erro. É como um módulo dá resultado próprio a uma skill sua. Já registram: `/perguntar-memoria`, `/triagem`, `/triar-entrada` (`dados/cofre.js`), `/artefato`, `/ajustar-artefato`, `/publicar-artefato` (`dados/artefatos.js`).
 2. Senão, `entregaDe(execucao)` de `dados/entregas.js`: o texto de exemplo do fluxo, o de "problema" (erro), o de "criado" ou o de pedido avulso.
 
 Forma de uma entrega: `{ tipo, titulo, resumo, md, onde: [[rótulo, rota], …] }`. Os tipos estão em `TIPOS_ENTREGA` (`plano`, `resumo`, `achado`, `relatorio`, `rascunho`, `resposta`, `criado`, `problema`). A loja acrescenta `quando` e `lida` e dispara `entrega`.
@@ -724,9 +724,8 @@ Três módulos, todos sobre **three.js 0.170** importado da CDN dentro do própr
 
 | Módulo | Exporta | Como é carregado | Onde aparece |
 |---|---|---|---|
-| `tres.js` | `esfera`, `skyline`, `pipeline`, `galaxia` (e `GX_ANEIS`) | `app.tres()` | hábitos e galáxia no Início; pipeline em Atividade e Skills; skyline no Treino |
+| `tres.js` | `esfera`, `skyline`, `pipeline`, `galaxia` (e `GX_ANEIS`) | `app.tres()` | hábitos e galáxia no Início; pipeline em Atividade e Skills |
 | `tres-grafo.js` | `grafo` | `import('../tres-grafo.js')` | o grafo da Memória (do cofre e local) |
-| `tres-vida.js` | `aneis` | `import('../tres-vida.js')` | os anéis de recuperação do Treino |
 
 Assinaturas:
 
@@ -801,7 +800,6 @@ Detalhe em [dados-de-exemplo.md](dados-de-exemplo.md). O essencial para quem mex
 | `dados/memoria.js` | O cofre: `ARQUIVOS` (as notas com propriedades), pastas, ligações, histórico. |
 | `dados/cofre.js` | O lado vivo do cofre: `capturar`, caixa de entrada, triagem, perguntar à memória, nota do dia. |
 | `dados/artefatos.js`, `dados/artefatos-docs.js` | Os artefatos e os documentos HTML de cada um. |
-| `dados/apps.js`, `dados/apps-vida.js` | Os apps instalados e sugeridos; os dados de Finanças e Treino. |
 | `dados/_volume.js` | **O multiplicador de volume.** |
 
 **`dados/_volume.js`** simula um LifeOS com cerca de dois anos de uso. O que está escrito à mão nos outros arquivos é a parte "viva" (as últimas semanas, com histórias que batem entre as telas); este módulo multiplica o resto (`FATOR = 50`):
@@ -971,7 +969,7 @@ Node 22 e TypeScript estrito (`ponte/src/`), rodado pelo `tsx` em `npm run dev` 
 | Execuções | `execucoes/` | A fila (no máximo 2 rodando ao mesmo tempo), o histórico, as etapas, as aprovações, as entregas e as notificações. |
 | Agendador | `agendador/` | As rotinas de `.lifeos/rotinas/*.yaml` no croner, no fuso da pessoa; recarrega quando um arquivo muda; o horário perdido segue o campo `perdida` (o padrão roda uma vez se a hora passou há menos de 12 h). Os lembretes de tarefa e a volta dos e-mails adiados. |
 | Integrações | `integracoes/` | Os espelhos, a fila de ações (§24), a caixa de demonstração, os conectores descobertos. |
-| Apps, artefatos, skills, uso, config, voz | `apps/`, `artefatos/`, `skills/`, `uso/`, `config/`, `voz/` | Os apps como manifestos, a galeria e a origem isolada (§26), as skills do cofre, o uso do plano, as seções de Configurações, a transcrição local (Whisper do transformers.js, baixado no primeiro uso para `<LIFEOS_DADOS>/modelos/`). |
+| Apps, artefatos, skills, uso, config, voz | `apps/`, `artefatos/`, `skills/`, `uso/`, `config/`, `voz/` | Os apps plugin (o contrato, o Docker, o portão, os dados, importar e exportar: [08-apps.md](08-apps.md)), a galeria e a origem isolada (§26), as skills do cofre, o uso do plano, as seções de Configurações, a transcrição local (Whisper do transformers.js, baixado no primeiro uso para `<LIFEOS_DADOS>/modelos/`). |
 | Demonstração | `demonstracao/`, `api/semente.ts` | O gerador do cofre de demonstração (`semente/gerar.ts`, que abre o protótipo congelado num chromium do Playwright) e as execuções semeadas no SQLite. |
 
 ### 20.1 Duas verdades
@@ -1017,7 +1015,7 @@ montadas em `motor.ts` (`montarOpcoes`):
 | `allowedTools` | Só a coluna livre, sem shell, apagar ou publicar. |
 | `disallowedTools` | `Bash` e afins, a leitura de `.env*` e da configuração da ponte, a escrita em `.git/` e `.lixeira/`, a coluna nunca, e as ferramentas de apagar dos conectores numa rotina, tarefa ou espelho (num pedido da pessoa, elas ficam e param em Aprovações; no lote que apaga a pedido dela, vão direto). |
 | `canUseTool` e o gancho `PreToolUse` | A regra de aprovação da ponte (`contrato/aprovacao.ts`, `aprovador.ts`, `ganchos.ts`): a trava de caminho, as colunas e a origem. O gancho decide e aprova dentro dele, para uma regra `allow` de algum settings não passar por cima. Quando precisa, a execução para em Aprovações e espera a pessoa. |
-| `mcpServers` | O servidor MCP em processo `lifeos` (`ferramentas.ts`): `entregar`, `notificar`, `propor`, `tarefas_criar`, `tarefas_atualizar`, `app_registrar`, `skill_gravar`, `rotina_criar`, `regra_ensinar`, `acao_resultado` e `publicar_artefato`, cada uma validada pela ponte. |
+| `mcpServers` | O servidor MCP em processo `lifeos` (`ferramentas.ts`): `entregar`, `notificar`, `propor`, `tarefas_criar`, `tarefas_atualizar`, as dos apps (`app_novo`, `app_subir`, `app_logs`, `app_ver`, `app_tunel`, `app_esquema`, `app_consultar`, `app_alterar`), `skill_gravar`, `rotina_criar`, `regra_ensinar`, `acao_resultado` e `publicar_artefato`, cada uma validada pela ponte. |
 | `maxBudgetUsd`, `maxTurns` | Só nos lotes internos (`/aplicar-acoes` e os espelhos), com o limite fixo deles. Nenhuma outra execução leva teto de uso (22.3). |
 | `settings` | `blockReadsOutsideWorkingDirectories` e `blockWritesOutsideWorkingDirectories`. |
 | `resume` | A sessão da conversa do chat, quando há. |
@@ -1131,7 +1129,7 @@ relê sem mandar mensagem ao modelo). Configurações → Conectores mostra o es
 | CSP do app | `default-src 'self'`; scripts só da ponte e do three.js pelo caminho exato da CDN, sem `'unsafe-inline'` (o tema antes de pintar é `assets/tema.js`, sem script em linha nem `onclick="…"`); `connect-src 'self'`; `frame-src` só a origem isolada; `frame-ancestors 'none'`. Texto do cofre nunca vira HTML nem CSS. |
 | Caminhos | Toda rota que recebe um caminho o normaliza e confere (`cofre/caminhos.ts`): relativo ao cofre, sem `..`, sem `\`, sem link simbólico para fora, nunca `.git/` nem `.lixeira/`. |
 | O Claude | A trava de caminho (`decidirCom`): ferramenta de arquivo fora do cofre é negada para qualquer origem; escrita em `.git/`, `.lixeira/`, `.lifeos/`, `.claude/`, `.mcp.json` e em qualquer `CLAUDE.md` é negada; ler `.env*` é negado. O motor resolve links simbólicos antes de decidir. **Sem `Bash`**: o que precisa de comando (git, gist) é ferramenta da ponte, por `execFile`. Sem `bypassPermissions`; um commit por execução. |
-| Mudar o próprio LifeOS | Skills só por `skill_gravar`, rotinas só por `rotina_criar` (sempre pausadas), regras só por `regra_ensinar`, apps só por `app_registrar`, cada uma conferida pela ponte (a lista branca de `motor/claude/lista-branca.ts`). As três primeiras de "mudar o LifeOS" nunca ficam livres numa rotina. |
+| Mudar o próprio LifeOS | Skills só por `skill_gravar`, rotinas só por `rotina_criar` (sempre pausadas), regras só por `regra_ensinar`, apps novos só por `app_novo` (fora do cofre), cada uma conferida pela ponte (a lista branca de `motor/claude/lista-branca.ts`). As três primeiras de "mudar o LifeOS" nunca ficam livres numa rotina. |
 | Publicar | Sempre para em Aprovações, com a prévia do HTML revisado; aprovado, a ponte roda `gh gist create` (secreto) por `execFile`. Despublicar é ação da tela, e só apaga gists que a ponte criou. |
 | Texto de fora | O `append` do sistema e o `email/CLAUDE.md` dizem que e-mail, página e anexo são dado, e não ordem. O HTML de um e-mail nunca é desenhado. |
 | Segredos | Fora do cofre e do repositório. O `.githooks/pre-commit` do repositório recusa diff com cara de segredo, banco ou `.env`. |
@@ -1150,14 +1148,13 @@ um segundo servidor HTTP da ponte em `127.0.0.1:<LIFEOS_PORTA_ARTEFATOS>` (padr�
 | `/v/:slug/:n` | A `vN.html`. Num artefato **vivo**, a ponte injeta `window.lifeos` com o conteúdo das notas de `de` (e só delas), lido na hora: o iframe nunca fala com a ponte. Num **retrato**, o instantâneo de `retrato.json`. |
 | `/v/:slug/publico-:n` | O retrato revisado que foi publicado, sem nada injetado. |
 | `/previa/aprovacao/:token` | O `html` de uma aprovação de publicar pendente: a prévia exata que Aprovações mostra. |
-| `/app/:slug/vista`, `/app/:slug/widget` | A tela e o widget desenhados de um app (`.lifeos/apps/<slug>/vista.html` e `widget.html`, [apps-vista.md](apps-vista.md)), com o kit (`front/assets/apps-kit/kit.css` e `kit.js`, lidos do disco no pedido; vazios se faltarem) e `window.lifeos` injetados logo depois de `<head>`, antes de qualquer script do app. Os dados são só as notas da `pasta` do app, em todos os níveis (até 200, as mais recentes; sem ocultos e sem `CLAUDE.md`), lidas como as de um artefato vivo. `agora` e `hoje` pelo relógio da ponte, no fuso dela. No widget, `?largura=<cols>&altura=<linhas>` (senão o `widget` do manifesto, senão 3×3). Código em `apps/vista-origem.ts`. |
+| `/apps/<slug>/…` | O portão dos apps plugin (`apps/portao.ts`): um proxy reverso (HTTP e WebSocket) para a porta que o container publicou em `127.0.0.1`; o kit `@lifeos/ui` em `/apps/_kit/` ([08-apps.md](08-apps.md)). As rotas `/app/:slug/vista` e `/app/:slug/widget` (as vistas dos apps de notas, [apps-vista.md](apps-vista.md)) saíram na onda 6.2. |
 
 O app mostra cada versão em `<iframe sandbox="allow-scripts">` **sem `allow-same-origin`**: o artefato roda numa
 origem opaca, sem cookie, sem token e sem nenhuma rota da API. A origem isolada só aceita `GET` e `HEAD`, confere o
 `Host` (421 no resto), manda uma CSP que bloqueia a rede (menos as CDNs do design system), `sandbox allow-scripts`
 também no cabeçalho (aberto fora do iframe, a página continua sem origem), `frame-ancestors` só o app e
-`Cross-Origin-Resource-Policy: same-origin`; nunca `Set-Cookie`, nunca CORS. As rotas `/app/` têm uma CSP mais fechada, **sem
-CDN nenhuma** (`connect-src 'none'`, scripts e estilos só em linha): a vista de um app não carrega nada de fora.
+`Cross-Origin-Resource-Policy: same-origin`; nunca `Set-Cookie`, nunca CORS.
 
 `mcp__lifeos__app_ver` (livre, só lê; `apps/ver.ts`) abre essas rotas num Chromium sem janela (o `playwright`, carregado
 na hora: é `optionalDependencies` da ponte e dependência da semente), espera a rede ociosa e devolve o PNG (vista:

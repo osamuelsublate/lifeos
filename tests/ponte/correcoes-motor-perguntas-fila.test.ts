@@ -11,8 +11,8 @@ afterAll(() => p.fechar());
 
 describe("correções do motor (6): pergunta no chat libera a vaga", () => {
   it("duas execuções perguntando não seguram a terceira; com a resposta, a execução volta a rodar", async () => {
-    const a = await p.pedir("/criar-app de leituras");
-    const b = await p.pedir("/criar-app de viagens");
+    const a = await p.pedir("/spec-plan de leituras");
+    const b = await p.pedir("/spec-plan de viagens");
     await esperarQue(() => !!p.execucoes.obter(a.id)?.pergunta && !!p.execucoes.obter(b.id)?.pergunta);
     expect(p.execucoes.obter(a.id)!.estado).toBe("aguardando");
     expect(p.execucoes.obter(b.id)!.estado).toBe("aguardando");

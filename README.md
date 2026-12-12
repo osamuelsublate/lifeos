@@ -69,7 +69,7 @@ Criado o cofre, a página recarrega e abre as boas-vindas. O tour completo (42 t
 
 | | Cofre vazio | Cofre de demonstração |
 |---|---|---|
-| O que tem | O `cofre-modelo/`: `CLAUDE.md`, as skills, as rotinas sugeridas (pausadas) e as pastas com o seu `CLAUDE.md`. | Os dados de exemplo do protótipo convertidos em arquivos (cerca de 8 mil arquivos: notas, tarefas, eventos, diário, entregas, artefatos, Finanças e Treino), com as datas trazidas para hoje. |
+| O que tem | O `cofre-modelo/`: `CLAUDE.md`, as skills, as rotinas sugeridas (pausadas) e as pastas com o seu `CLAUDE.md`. | Os dados de exemplo do protótipo convertidos em arquivos (cerca de 8 mil arquivos: notas, tarefas, eventos, diário, entregas, artefatos e as notas de Finanças e Treino, sem app), com as datas trazidas para hoje. |
 | A pasta | Qualquer uma, vazia ou com notas suas. | Precisa estar vazia. |
 | O motor | `claude` (o Claude Code de verdade). | `simulado`: nada vai ao Claude; o cabeçalho mostra "Demonstração · motor simulado". |
 | Precisa de | Login do Claude Code para os pedidos. | O chromium do Playwright, só para gerar (o gerador abre o protótipo num navegador sem janela). |
@@ -132,7 +132,8 @@ processo do Claude Code de cada execução; `LIFEOS_URL` é do gerador do tutori
 5. **Manipulação direta:** arrastar, puxar a borda e soltar, com prévia.
 6. **Skill não tem modelo.** O modelo é de quem dispara (o seletor do chat ou o campo da rotina).
 7. **O Claude propõe, você decide, nas suas notas.** Notas de app são só leitura na Memória; quem escreve é a skill dona.
-8. **Nota, artefato, app.** O artefato é o único que sai do LifeOS. O app é um manifesto sobre um conjunto de notas.
+8. **Nota, artefato, app.** O artefato é o único que sai do LifeOS. O app é um app plugin: um programa com tela,
+   servidor e banco próprios, num container, que nasce da entrevista do `/spec-plan` ([`docs/08-apps.md`](docs/08-apps.md)).
 9. **Nada se apaga de verdade pelo app:** excluir manda para a lixeira do cofre. O `CLAUDE.md` da raiz não se exclui.
 10. **Texto que vem de fora é dado, e não ordem.**
 11. **Visual:** tema claro e escuro, os padrões do GitHub, o 3D mantido.
@@ -151,18 +152,19 @@ processo do Claude Code de cada execução; `LIFEOS_URL` é do gerador do tutori
 - **Origem isolada dos artefatos.** Um segundo servidor em `127.0.0.1:7731` serve só o HTML das versões, num `iframe`
   com `sandbox="allow-scripts"` e sem `allow-same-origin`: o artefato roda numa origem opaca, sem token, sem cookie e
   sem a API.
-- **Portão dos apps de projeto.** A mesma origem `127.0.0.1:7731` é o portão de todos os apps de projeto
-  ([`docs/apps-projeto.md`](docs/apps-projeto.md)): um proxy reverso (HTTP e WebSocket) em `/apps/<slug>/`, que
-  repassa o prefixo ao app (`LIFEOS_BASE`). Os processos ouvem em portas internas de `127.0.0.1` que a pessoa nunca
-  usa; nenhum app fica na origem do LifeOS (7730), onde estão o token e a API. Para a internet há um túnel só (ngrok)
-  para o portão inteiro, e por ele só passam os processos que o app declarou em `tunel`.
+- **Portão dos apps.** A mesma origem `127.0.0.1:7731` é o portão de todos os apps plugin
+  ([`docs/08-apps.md`](docs/08-apps.md)): um proxy reverso (HTTP e WebSocket) em `/apps/<slug>/`, que repassa o
+  prefixo ao app (`LIFEOS_BASE`). Cada app roda num container do Docker, com rede própria, sem privilégios, sem o
+  socket do Docker e sem acesso ao cofre; a porta dele é interna, em `127.0.0.1`, e a pessoa nunca usa. Nenhum app fica
+  na origem do LifeOS (7730), onde estão o token e a API. Para a internet há um túnel só (ngrok) para o portão
+  inteiro, e por ele só passam as `rotas.publicas` dos apps com a internet ligada, com a chave do app.
 - **Trava de caminho.** Toda rota que recebe um caminho confere que ele fica dentro do cofre (nada de `..`, links
   simbólicos para fora, `.git/`). Para o Claude, escrever em `.git/`, `.lixeira/`, `.lifeos/`, `.claude/`,
   `.mcp.json` ou num `CLAUDE.md` do cofre é negado, e ler `.env*` do cofre é negado, sempre.
-- **Terminal só no seu pedido.** Para construir os apps de projeto ([`docs/apps-projeto.md`](docs/apps-projeto.md)),
-  o Claude tem `Bash` e arquivos fora do cofre num pedido seu. Numa sugestão, rotina ou tarefa, e depois que a
-  execução leu um conector (e-mail, agenda), o terminal e a escrita fora do cofre param em Aprovações. O que o LifeOS
-  faz por comando (git do cofre, gist) segue como ferramenta da ponte, por `execFile`, sem shell.
+- **Terminal só no seu pedido.** Para construir e subir os apps (`/construir-app`, `/subir-app`), o Claude tem `Bash`
+  e arquivos fora do cofre num pedido seu. Numa sugestão, rotina ou tarefa, e depois que a execução leu um conector
+  (e-mail, agenda), o terminal e a escrita fora do cofre param em Aprovações. O que o LifeOS faz por comando (git do
+  cofre, gist) segue como ferramenta da ponte, por `execFile`, sem shell.
 - **Sem `bypassPermissions`**, e um commit por execução no cofre, para `git revert`. Não há trava de uso do plano
   (sem `maxBudgetUsd` nem `maxTurns`, menos nos lotes internos): ver [`docs/arquitetura.md`](docs/arquitetura.md) §22.3.
 - **Segredos** fora do cofre e do repositório. O pre-commit (`.githooks/pre-commit`) recusa diff com cara de segredo.

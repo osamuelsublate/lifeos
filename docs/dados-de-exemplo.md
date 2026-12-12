@@ -28,8 +28,7 @@ A data "de hoje" do exemplo é fixa: **quinta-feira, 26 de novembro de 2026**. A
 | Listas de tarefas (domínios) | `assets/dados/dominios.js` | Sete listas, com cor |
 | E-mails | `assets/dados/email.js` | A caixa de hoje escrita à mão, mais os antigos gerados |
 | Artefatos | `assets/dados/artefatos.js` e `artefatos-docs.js` | Oito escritos à mão (com a página de cada um), mais os gerados |
-| Apps | `assets/paginas/_apps.js` e `assets/dados/apps.js` | Finanças e Treino |
-| Finanças e Treino | `assets/dados/apps-vida.js` | Números fixos do mês e da semana |
+| Apps | nenhum | Desde a onda 6.2, a lista de Apps só tem apps plugin e em planejamento, que vêm da ponte (`GET /api/apps`); Finanças e Treino deixaram de ser apps de exemplo |
 | Tipos de entrega | `assets/dados/entregas.js` | Regra do app, e não exemplo |
 
 ## O volume gerado (`assets/dados/_volume.js`)

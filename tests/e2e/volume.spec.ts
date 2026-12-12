@@ -4,7 +4,7 @@ import { BASE, Teste, pastaDeSaida } from "./_comum.ts";
 
 const U = BASE + "?semtour#/";
 const ROTAS = ["", "agenda/semana", "agenda/calendario", "agenda/hoje", "agenda/tarefas", "agenda/habitos", "diario", "email", "entregas", "aprovacoes", "memoria", "memoria/ideias",
-  "memoria/triagem", "memoria/artefatos", "memoria/grafo", "memoria/historico", "apps", "apps/financas", "apps/treino", "claude", "skills", "rotinas", "atividade", "insights"];
+  "memoria/triagem", "memoria/artefatos", "memoria/grafo", "memoria/historico", "apps", "claude", "skills", "rotinas", "atividade", "insights"];
 
 test("volume", async ({ browser: b }) => {
   const t = new Teste("volume");

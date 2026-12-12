@@ -1,5 +1,7 @@
 # A tela desenhada de um app (vista)
 
+> **Histórico.** O app de notas com vista (a tela e o widget desenhados em HTML com o kit das vistas, servidos em `/app/<slug>/vista` da 7731) saiu na onda 6.2, junto com a skill `/criar-app` e as ferramentas `mcp__lifeos__app_registrar` e `mcp__lifeos__app_projeto`. Hoje há um jeito só de fazer app, o app plugin: veja `docs/08-apps.md` (um app de notas antigo vira app plugin pelo conversor, seção 9). Este documento fica só como registro de como era; o código que ele descreve não existe mais.
+
 Decisão de 30/11/2026, depois do primeiro app real (o Clima): com só a biblioteca fixa de blocos (tabela, cartões,
 gráficos), todo app sai com cara de planilha, e o widget não se desenha. A partir daqui, **o Claude desenha a tela e o
 widget de cada app em HTML**, e a pessoa só explica o que o app faz.

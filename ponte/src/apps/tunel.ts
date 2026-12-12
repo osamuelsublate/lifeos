@@ -5,8 +5,8 @@ import { delimiter, isAbsolute, join, resolve } from "node:path";
 import { HOST } from "../nucleo/config.ts";
 
 /**
- * O túnel de um app de projeto pelo ngrok (docs/apps-projeto.md, "O túnel"): um processo do app recebe pedidos da
- * internet (a automação da pessoa).
+ * O túnel pelo ngrok (docs/08-apps.md, "Internet"): o portão dos apps recebe pedidos da internet (a automação da
+ * pessoa).
  *
  * - Instalado = `ngrok` no PATH, ou `LIFEOS_NGROK` (o caminho do binário; nos testes, um ngrok de mentira).
  * - Autenticado = `ngrok config check` passa e o arquivo de configuração tem `authtoken` (ou há `NGROK_AUTHTOKEN` no
@@ -15,7 +15,7 @@ import { HOST } from "../nucleo/config.ts";
  *   URL pública sai do log (`"url":"https://…"`). Erro do ngrok → `erro`, com a mensagem dele. Desligar = matar o
  *   processo (o grupo). Nunca liga sozinho: só pela tela ou pela ferramenta.
  * - O túnel único (`TunelUnico`, no fim deste arquivo; onda 3.3) usa um `GerenteDeTuneis` com uma chave só: o ngrok
- *   para o portão inteiro, dividido pelos apps plugin e pelos apps de projeto.
+ *   para o portão inteiro, dividido pelos apps plugin.
  */
 
 export type EstadoDoTunel = "desligado" | "ligando" | "ligado" | "erro";
@@ -350,22 +350,22 @@ const CHAVE_DO_TUNEL_UNICO = "portao";
 export interface OpcoesDoTunelUnico extends Omit<OpcoesDoTunel, "aoMudar"> {
   /** A porta do portão dos apps (a origem dos artefatos, 7731): o ngrok aponta para ela inteira. */
   porta: () => number;
-  /** O domínio fixo de Configurações (vence o que um app de projeto declarou no manifesto); `null` = nenhum. */
+  /** O domínio fixo de Configurações (vence o que um dono pediu); `null` = nenhum. */
   dominio?: () => Promise<string | null | undefined> | string | null | undefined;
 }
 
 /**
  * O túnel único (docs/reestruturacao/spec.md §4.4, onda 3.3): um ngrok só, para o portão inteiro (a 7731), ligado
- * enquanto algum dono o segura. Os donos são os apps com a internet ligada: `plugin:<slug>` (os apps plugin) e
- * `projeto:<slug>` (os apps de projeto antigos, até a fase 6). O ngrok grátis tem um domínio fixo e uma sessão só, então
- * os dois tipos de app dividem o mesmo processo e o mesmo domínio, cada um no seu caminho (`/apps/<slug>/…`).
+ * enquanto algum dono o segura. Os donos são os apps plugin com a internet ligada (`plugin:<slug>`). O ngrok grátis tem
+ * um domínio fixo e uma sessão só, então os apps dividem o mesmo processo e o mesmo domínio, cada um no seu caminho
+ * (`/apps/<slug>/…`).
  *
- * O domínio: o de Configurações, se houver; senão o do primeiro app de projeto (dos que seguram) que declarou
- * `tunel.dominio` no manifesto; senão o endereço aleatório que o ngrok der. Quem decide o que passa é o portão.
+ * O domínio: o de Configurações, se houver; senão o do primeiro dono que pediu um; senão o endereço aleatório que o
+ * ngrok der. Quem decide o que passa é o portão.
  */
 export class TunelUnico {
   readonly gerente: GerenteDeTuneis;
-  /** Cada dono, com o domínio que ele pediu (o manifesto de um app de projeto), na ordem em que chegou. */
+  /** Cada dono, com o domínio que ele pediu, na ordem em que chegou. */
   private donos = new Map<string, string | undefined>();
   private ouvintes = new Set<() => void>();
 

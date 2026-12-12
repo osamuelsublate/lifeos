@@ -9,6 +9,7 @@
   "scripts": {
     "dev": "tsx watch --disable-warning=ExperimentalWarning src/cli.ts",
     "start": "tsx --disable-warning=ExperimentalWarning src/cli.ts",
+    "converter-app": "tsx --disable-warning=ExperimentalWarning src/apps/converter-notas-cli.ts",
     "build": "tsc -p tsconfig.json && cp -r src/db/migracoes dist/db/ && chmod +x dist/cli.js",
     "lint": "tsc -p tsconfig.json --noEmit"
   },

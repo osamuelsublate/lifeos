@@ -999,7 +999,7 @@ const app = { loja, svg, hidratar, esc, ha, dur, usd, LIMITE, pctTxt, st, ESTADO
 hidratar();
 definirTema(temaAtual(), { guardar: false });
 // as páginas de cada área (ver docs/arquitetura.md)
-const MODULOS = ['inicio', 'agenda', 'diario', 'email', 'entregas', 'aprovacoes', 'memoria', 'apps', 'apps-vida', 'apps-novos', 'claude', 'skills', 'rotinas', 'atividade', 'insights', 'config', 'guia'];
+const MODULOS = ['inicio', 'agenda', 'diario', 'email', 'entregas', 'aprovacoes', 'memoria', 'apps', 'apps-novos', 'claude', 'skills', 'rotinas', 'atividade', 'insights', 'config', 'guia'];
 for (const m of MODULOS) {
   try {
     const mod = await import(`./paginas/${m}.js`);
@@ -1009,8 +1009,6 @@ for (const m of MODULOS) {
 // hidratar antes de desenhar: os dados reais chegam da ponte (sem ponte, segue com o que já tem)
 try { await loja.carregar(); } catch (err) { console.warn('[ponte]', err); toast(`Não deu para ler o LifeOS da ponte: ${esc(err.message)}`, 8000, { erro: true }); }
 await lerPreferencias();
-// um "Novo app" que ficou esperando você (a página recarregou no meio): a janela volta com a pergunta
-if (ponte.ligada) setTimeout(() => import('./paginas/apps.js').then((m) => m.retomarNovoAppPendente(app)).catch(() => {}), 800);
 
 // o tour do que aparece em TODAS as telas: o cabeçalho, o menu principal e o chat flutuante (é o primeiro capítulo do tour completo)
 const REGIOES_DA_CASCA = [

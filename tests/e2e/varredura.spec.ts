@@ -4,7 +4,7 @@ import { test } from "@playwright/test";
 import { Teste, chamar, ir, pagina, tamanho, type OpcoesDaPagina } from "./_comum.ts";
 
 const AREAS = ["", "agenda", "agenda/semana", "agenda/calendario", "agenda/dia", "agenda/hoje", "agenda/tarefas", "agenda/habitos", "agenda/foco", "diario", "email", "entregas",
-  "aprovacoes", "memoria", "memoria/entrada", "memoria/triagem", "memoria/perguntar", "memoria/artefatos", "memoria/grafo", "memoria/historico", "apps", "apps/financas", "apps/treino",
+  "aprovacoes", "memoria", "memoria/entrada", "memoria/triagem", "memoria/perguntar", "memoria/artefatos", "memoria/grafo", "memoria/historico", "apps",
   "claude", "skills", "rotinas", "atividade", "insights", "config", "config/conectores", "config/notificacoes"];
 const LINKS = `() => [...new Set([...document.querySelectorAll('#conteudo a[href^="#/"]')].map((a) => decodeURIComponent(a.getAttribute('href').slice(2).split('?')[0])))]`;
 // no protótipo, o limite vinha da linha de comando (`varredura.py 200`); aqui, de LIFEOS_VARREDURA_MAX

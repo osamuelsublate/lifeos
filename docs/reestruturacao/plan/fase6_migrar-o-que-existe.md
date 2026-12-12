@@ -40,7 +40,7 @@ dados e um link de teste processado; depois o antigo foi desligado e o manifesto
 6.2: o manifesto movido à mão não some do portão até a ponte reler (a exclusão pela lixeira faz isso).
 
 ## Onda 6.2: apps de notas no padrão novo e o fim do jeito antigo
-Status: pendente
+Status: concluída
 Objetivo: os apps de notas (manifestos com blocos) viram apps plugin, e o código do jeito antigo sai.
 Depende de: 6.1.
 Ler antes: spec §5, §10 (módulos que saem); `docs/08-apps.md`; `ponte/src/apps/blocos.ts`, `resolver.ts`.
@@ -62,6 +62,32 @@ Teste da pessoa:
 1. Abra Apps: os apps de antes estão lá, agora com a cara nova.
 2. Abra um deles: os dados de antes aparecem.
 3. Crie um registro novo: ele fica salvo depois de reiniciar o app.
+Feito (12/12/2026): um jeito só de fazer app.
+- Conversor: `ponte/src/apps/converter-notas.ts` (`npm run converter-app -w ponte -- <slug> [--cofre] [--apps]
+  [--backup]`). Gera o app plugin a partir de `modelos/app-react/`: uma entidade por `tipo` das notas (sem `tipo`,
+  `registros`), campos das propriedades com o tipo inferido (texto, número, data, sim/não, lista), `001-entidades.sql` e
+  `002-notas.sql` (uma linha por nota, com a coluna `nota` = o caminho de origem), `servidor/entidades.json`, tela
+  genérica (aba por entidade, lista e registro novo), widget com a contagem, `memoria` no contrato e git próprio. As
+  notas ficam como estão (o usuário pediu assim, no lugar de "marcadas como migradas"); o manifesto vai para
+  `~/lifeos-backups/apps-de-notas/<slug>-<data>/`. Teste: `tests/ponte/apps-converter-notas.test.ts` (contrato válido,
+  banco migrado com `migrarBancoDoApp`, linhas = notas, a API gerada abre com os dados e um registro novo fica depois
+  de reabrir; também com o app Finanças do `tests/cofre-teste`). O cofre real não tinha app de notas: nada a converter.
+- Finanças e Treino (apps de notas da demonstração, em `semente/demo/.lifeos/apps/`) saíram: as notas e as skills
+  ficam como notas e skills comuns, e quem quiser um app delas usa o conversor (um app plugin de exemplo pediria Docker
+  na demonstração).
+- Saiu a skill `criar-app` (do cofre-modelo e do cofre real, para `~/lifeos-backups/`); "Promover a app" num artefato
+  abre o `/spec-plan` com o artefato como ponto de partida; o simulado pergunta pelo `/spec-plan`.
+- Saiu o código do jeito antigo: `processos.ts`, `projetos.ts`, `blocos.ts`, `resolver.ts`, `consulta.ts`, `vista.ts`,
+  `vista-origem.ts`, `servico.ts`, `importar.ts`, `csv.ts`, `motor/claude/manifesto.ts`; `ver.ts` ficou só com o
+  print do app plugin; as ferramentas `app_registrar` e `app_projeto`, o tipo `app` da lixeira e o "dono da pasta do
+  app" do gancho; as rotas `DELETE /api/apps/:slug`, `/registros`, `/importar` (extrato), `/projeto/*`, o SSE
+  `app-projeto`, `/app/<slug>/vista|widget` da 7731 e a faixa 7740–7799 (`LIFEOS_APPS_PORTAS`). No `portao.ts` só
+  saiu a rota de processo (o tipo `EstadoDoProcesso` passou a morar nele); no `tunel.ts`, só os comentários. Front:
+  saíram `_apps-projeto.js`, `_apps-vista.js`, `apps-vida.js`, os dados de exemplo dos apps, `tres-vida.js`, o kit das
+  vistas e a janela do `/criar-app`; Apps lista só apps plugin e em planejamento, e fixar no menu vale para eles.
+- Ficaram, inofensivos sem manifestos: a leitura de `.lifeos/apps/*/app.yaml` no cofre (`donoApp`) e no índice, e a
+  migração de cofre do terminal livre.
+
 
 ## Onda 6.3: tarefas no banco
 Status: concluída

@@ -194,9 +194,9 @@ async function servirCasca(app: FastifyInstance, ctx: Contexto, meta: string) {
 /**
  * O front só fala com a própria ponte; scripts de fora só da CDN do three.js (o 3D do protótipo). Os artefatos só
  * entram em iframe vindos da origem isolada exata (`127.0.0.1:<portaArtefatos>`, ver `artefatos/origem.ts`): o
- * `frame-src` também vale para a navegação de dentro do iframe, então um artefato não sai dela. Os apps de projeto
- * (docs/apps-projeto.md) entram em iframe pela mesma origem, no portão `/apps/<slug>/` (`apps/portao.ts`): outra
- * origem que a do LifeOS, sem o token nem os cookies dele. As portas internas dos processos nunca entram num iframe.
+ * `frame-src` também vale para a navegação de dentro do iframe, então um artefato não sai dela. Os apps plugin
+ * (docs/08-apps.md) entram em iframe pela mesma origem, no portão `/apps/<slug>/` (`apps/portao.ts`): outra origem que
+ * a do LifeOS, sem o token nem os cookies dele. As portas internas dos containers nunca entram num iframe.
  */
 export function cspDoApp(c: Pick<Config, "portaArtefatos">, { casca = false, embutida = false }: { casca?: boolean; embutida?: boolean } = {}): string {
   return [

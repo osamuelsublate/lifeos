@@ -326,8 +326,8 @@ export function salvarResposta(q) {
 
 // ================================================================== 4. entregas dentro do cofre: uma nota por entrega da loja, viva
 const NOME_TIPO = { plano: 'plano', resumo: 'resumo', achado: 'achado', relatorio: 'relatório', rascunho: 'rascunho', resposta: 'resposta', criado: 'coisa nova', problema: 'problema' };
-const APP_DA_SKILL = { '/planejar-semana': ['Agenda', 'agenda/semana'], '/agendar': ['Agenda', 'agenda/semana'], '/triagem-email': ['E-mail', 'email'], '/diario': ['Diário', 'diario'], '/check-financas': ['Finanças', 'apps/financas'],
-  '/pagar-contas': ['Finanças', 'apps/financas'], '/treino': ['Treino', 'apps/treino'], 'Resumo do dia': ['Agenda', 'agenda'], '/revisar-habitos': ['Agenda', 'agenda/habitos'] };
+const APP_DA_SKILL = { '/planejar-semana': ['Agenda', 'agenda/semana'], '/agendar': ['Agenda', 'agenda/semana'], '/triagem-email': ['E-mail', 'email'], '/diario': ['Diário', 'diario'],
+  'Resumo do dia': ['Agenda', 'agenda'], '/revisar-habitos': ['Agenda', 'agenda/habitos'] };
 const statusDe = (r) => (r.estado === 'aguardando' ? 'esperando ok' : r.decisao?.tipo === 'recusado' ? 'recusada' : r.decisao?.tipo === 'aprovado' && r.estado === 'feito' ? 'feito' : r.entrega.lida ? 'lida' : 'nova');
 /** O caminho da nota (em entregas/) de uma execução que já tem entrega. */
 export function caminhoDaEntrega(run) {

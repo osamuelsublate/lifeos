@@ -52,8 +52,6 @@ const ROTEIRO = [
   { id: 'grafo', grupo: 'Memória', nome: 'Grafo 3D', rota: () => 'memoria/grafo' },
   { id: 'historico', grupo: 'Memória', nome: 'Histórico', rota: () => 'memoria/historico' },
   { id: 'apps', grupo: 'Apps', nome: 'Os seus apps', rota: () => 'apps' },
-  { id: 'financas', grupo: 'Apps', nome: 'Finanças', rota: () => 'apps/financas' },
-  { id: 'treino', grupo: 'Apps', nome: 'Treino', rota: () => 'apps/treino' },
   { id: 'claude', grupo: 'Claude', nome: 'Visão geral', rota: () => 'claude' },
   { id: 'skills', grupo: 'Claude', nome: 'Skills', rota: () => 'skills' },
   { id: 'skill', grupo: 'Claude', nome: 'Uma skill', rota: () => 'skills/' + existeOu('planejar-semana', () => app.loja.skills.filter((x) => x.slug), (x) => x.slug) },

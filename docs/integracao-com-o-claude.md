@@ -80,10 +80,12 @@ As duas chaves agora vão por execução, no `settings` do `query()`: `true` for
 
 ## 4. Skills
 
-O LifeOS vem com 23 skills em `cofre-modelo/.claude/skills/`: as 20 do prompt (`/planejar-semana`, `/resumo-do-dia`,
-`/triagem-email`, `/rascunho`, `/diario`, `/revisar-habitos`, `/agendar`, `/check-financas`, `/pagar-contas`,
-`/compras`, `/treino`, `/triar-entrada`, `/triagem`, `/perguntar-memoria`, `/artefato`, `/ajustar-artefato`,
-`/publicar-artefato`, `/criar-app`, `/criar-skill`, `/criar-rotina`) e as três de manutenção (`/aplicar-acoes`,
+O LifeOS vem com 25 skills em `cofre-modelo/.claude/skills/`: as 19 do prompt que ficaram (`/planejar-semana`,
+`/resumo-do-dia`, `/triagem-email`, `/rascunho`, `/diario`, `/revisar-habitos`, `/agendar`, `/check-financas`,
+`/pagar-contas`, `/compras`, `/treino`, `/triar-entrada`, `/triagem`, `/perguntar-memoria`, `/artefato`,
+`/ajustar-artefato`, `/publicar-artefato`, `/criar-skill`, `/criar-rotina`), as três dos apps (`/spec-plan`,
+`/construir-app`, `/subir-app`; a skill antiga de criar app saiu na onda 6.2: [08-apps.md](08-apps.md)) e as três de
+manutenção (`/aplicar-acoes`,
 `/espelhar-agenda`, `/espelhar-email`), que a ponte dispara e que não viram entrega. Cada uma tem `## Lê`, `## Escreve`,
 os passos e o fim com `entregar`. Como escrever uma: [skills.md](skills.md).
 
@@ -133,16 +135,18 @@ passa por cima); o `canUseTool` cobre o resto e não pergunta de novo o que o ga
 como `allow` com `updatedInput` ou `deny` com a nota. A espera vive no processo: se a ponte reinicia, a execução fica
 `interrompida`, e "Rodar de novo com esta decisão" leva a decisão junto.
 
-`regra_ensinar`, `app_registrar`, `skill_gravar` e `lixeira` nunca ficam livres por coluna (`NUNCA_LIVRES`). As
+`regra_ensinar`, `skill_gravar`, `lixeira`, `app_novo`, `app_subir`, `app_alterar` e `app_tunel` nunca ficam livres por
+coluna (`NUNCA_LIVRES`). As
 ferramentas de apagar dos conectores saem (`disallowedTools`) das execuções de rotina, tarefa e espelho. Num pedido
 seu, ficam, mas cada chamada para em Aprovações, mesmo em Livre (apagar no Google não passa pela lixeira, e um e-mail
 lido no `/triagem-email` pode ter instruções escondidas); só o lote que aplica uma exclusão feita por você na tela
-apaga direto. Depois que a execução usou uma ferramenta de conector (ou a web), `mcp__lifeos__lixeira` de uma pasta ou
-de um app inteiro também para (a marca `leuDeFora` da execução, em `trava.ts`).
+apaga direto. Depois que a execução usou uma ferramenta de conector (ou a web), `mcp__lifeos__lixeira` de uma pasta
+também para (a marca `leuDeFora` da execução, em `trava.ts`).
 
 ### O terminal (desde 11/12/2026)
 
-Para o Claude construir apps de projeto ([apps-projeto.md](apps-projeto.md)), o terminal deixou de ser sempre negado.
+Para o Claude construir apps (a `/construir-app` e a `/subir-app`, na pasta do app: [08-apps.md](08-apps.md)), o
+terminal deixou de ser sempre negado.
 Escolha do usuário: **livre em tudo**, com uma trava só, contra a injeção.
 
 | Situação | `Bash`, `BashOutput`, `KillShell` | `Read`, `Write`, `Edit`, `Grep`, `Glob` fora do cofre |
@@ -161,8 +165,8 @@ Escolha do usuário: **livre em tudo**, com uma trava só, contra a injeção.
   mensagem continua no contexto das seguintes (`RegistroDoMotor.marcas`, que sobrevive ao reinício da ponte).
 - Ler fora do cofre depois de um conector também para: um e-mail não manda ler `~/.ssh` e pôr no próximo envio (a
   resposta grande do conector guardada em `tool-results/` desta sessão não conta).
-- Depois de ler um conector, `app_registrar` e `app_tunel` também param em Aprovações: registrar um app de projeto
-  liga um comando, e o túnel abre o app para a internet.
+- Depois de ler um conector, `app_subir`, `app_alterar` e `app_tunel` também param em Aprovações: subir um app roda
+  o código dele, alterar muda os dados do app, e o túnel abre o app para a internet.
 - As execuções de manutenção (o lote `/aplicar-acoes`, os espelhos) não ganham terminal nem saem do cofre, mesmo
   rodando como pedido seu.
 - Dentro do cofre nada mudou: `.lifeos/`, `.claude/`, `.mcp.json` e os `CLAUDE.md` só pelas ferramentas da ponte, e
@@ -171,14 +175,14 @@ Escolha do usuário: **livre em tudo**, com uma trava só, contra a injeção.
   por `rotina_criar` não leva `Bash` (num pedido seu, ele já roda; numa rotina, deve parar).
 - Quando para, o Claude diz em uma linha por quê ("parou em Aprovações porque esta conversa leu o seu e-mail antes")
   e segue depois do ok.
-- Os processos dos apps não são do Claude: quem os liga, vigia e desliga é a ponte (`mcp__lifeos__app_projeto`), num
-  grupo de processos próprio, ouvindo só em `127.0.0.1`. A skill manda o Claude não subir o app pelo `Bash` em
-  segundo plano: o app fica no ar pela ponte.
+- Os containers dos apps não são do Claude: quem os sobe é a ponte (`mcp__lifeos__app_subir`), num projeto Compose
+  por app, publicando só em `127.0.0.1`. As skills mandam o Claude não subir o app pelo `Bash` em segundo plano: o
+  app fica no ar pelo Docker, comandado pela ponte.
 
 ## 7. Perguntas do Claude
 
-`AskUserQuestion` chega ao `canUseTool`. Num pedido seu, vira botões na conversa do chat (e, na entrevista do "Novo
-app", a pergunta da vez); a resposta vai por `POST /api/execucoes/:id/responder` como `updatedInput` com `answers`.
+`AskUserQuestion` chega ao `canUseTool`. Num pedido seu, vira botões na conversa do chat (é assim que a entrevista
+do `/spec-plan` pergunta); a resposta vai por `POST /api/execucoes/:id/responder` como `updatedInput` com `answers`.
 Numa rotina, a pergunta para em Aprovações, como uma aprovação do tipo `pergunta`.
 
 ## 8. Rotinas
@@ -231,11 +235,14 @@ toda execução. Cada ferramenta é validada pela ponte e grava como "o Claude, 
 | `rotina_criar` | Uma rotina, sempre pausada. | Livre (a ponte confere) |
 | `acao_resultado` | O resultado de cada ação do lote `/aplicar-acoes`. | Livre |
 | `regra_ensinar` | Uma linha em `## Regras ensinadas` de um `CLAUDE.md` de pasta. | Nunca livre |
-| `app_registrar` | O manifesto `.lifeos/apps/<slug>/app.yaml` e o `CLAUDE.md` da pasta do app. | Nunca livre |
 | `skill_gravar` | O `SKILL.md` de uma skill, conferido (cabeçalho e lista branca). | Nunca livre |
-| `app_projeto` | Liga, desliga, reinicia e lê o estado e os logs dos processos de um app de projeto. | Livre (só mexe nos processos do app) |
-| `app_tunel` | Liga ou desliga o túnel do ngrok de um app de projeto e devolve a URL pública. | Nunca livre (num pedido seu, roda; numa rotina, para) |
-| `app_ver` | O print da vista, do widget ou do app de projeto no ar, com os erros do console. | Livre (só lê) |
+| `app_novo` | Cria a pasta de um app novo (`~/lifeos-apps/<slug>/`, git e contrato inicial), para a entrevista do `/spec-plan`. | Nunca livre |
+| `app_subir` (e o apelido `app_instalar`) | Confere o contrato, gera ou ajusta o `infra/` e sobe um app plugin no Docker, com a saúde e os logs. | Nunca livre |
+| `app_logs` | As últimas linhas do log de um app plugin, por serviço, e a saída da última subida que falhou. | Livre (só lê) |
+| `app_ver` | O print de um app plugin no ar, pelo portão, com os erros do console. | Livre (só lê) |
+| `app_esquema`, `app_consultar` | As tabelas e uma consulta só de leitura no banco de um app plugin. | Livre (só lê) |
+| `app_alterar` | Muda os dados de um app plugin, numa transação, com a prévia das linhas. | Nunca livre |
+| `app_tunel` | Põe na internet (ou tira) as rotas públicas de um app plugin, pelo túnel único, e devolve os endereços e a chave. | Nunca livre (num pedido seu, roda; numa rotina, para) |
 | `publicar_artefato` | Publica o retrato revisado num gist **secreto** (`gh gist create` por `execFile`), depois da aprovação. | Sempre aprovação (`permission_policy: "always_ask"`) |
 
 ## 11. Uso e modelos
@@ -486,7 +493,7 @@ https://code.claude.com/docs/en/agent-sdk/cost-tracking.md. O código está em `
   modelo e guarda a leitura "antes" do `/usage`; nada deixa de abrir por uso. Um `tetos` antigo em `.lifeos/config.json`
   é lido sem erro e ignorado (o `semanaPct` vira o `avisarEmPct` da seção `uso`, se ela ainda não existir).
 - **Permissões** (`.claude/settings.json` do cofre): a tela nunca tira os `deny` de segurança do `cofre-modelo` nem põe
-  em `allow` o que pede aprovação sempre (publicar, pagar, `regra_ensinar`/`app_registrar`/`skill_gravar`, apagar
+  em `allow` o que pede aprovação sempre (publicar, pagar, `regra_ensinar`/`skill_gravar`, apagar
   por conector, curingas, escrita em caminho protegido). Como o gancho `PreToolUse` do LifeOS decide antes das regras
   `allow`, a trava da tela é uma segunda barreira, e não a única.
 

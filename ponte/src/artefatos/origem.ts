@@ -6,9 +6,8 @@ import { conferirPortaDoPortao, HOST, type Config } from "../nucleo/config.ts";
 import type { Contexto } from "../nucleo/contexto.ts";
 import { lerArtefato, lerVersao, PASTA, SLUG } from "./galeria.ts";
 import { previaDoToken } from "./previas.ts";
-import { cspDasVistas, htmlDaTelaDoApp, rotaDeApp } from "../apps/vista-origem.ts";
 import { ehDoKit, tratarNoKit } from "./kit.ts";
-import { ehDoPortao, juntarFontes, tratarNoPortao, upgradeNoPortao, type FonteDoPortao, type OpcoesDoPortao } from "../apps/portao.ts";
+import { ehDoPortao, tratarNoPortao, upgradeNoPortao, type FonteDoPortao, type OpcoesDoPortao } from "../apps/portao.ts";
 
 /**
  * A origem isolada dos artefatos (prompt §8.7 e §13): um segundo servidor HTTP da ponte, em
@@ -23,14 +22,11 @@ import { ehDoPortao, juntarFontes, tratarNoPortao, upgradeNoPortao, type FonteDo
  * - `/v/:slug/publico-:n` — o retrato revisado que foi publicado (`publico-vN.html`), sem nada injetado.
  * - `/previa/aprovacao/:token` — o `html` da entrada de uma aprovação pendente de `mcp__lifeos__publicar_artefato`
  *   (ver `previas.ts`): a prévia exata que a tela de Aprovações mostra.
- * - `/app/:slug/vista` e `/app/:slug/widget` — a tela desenhada de um app (`.lifeos/apps/<slug>/vista.html` e
- *   `widget.html`), com o kit e só as notas da pasta do app injetados, e uma CSP sem CDN nenhuma
- *   (`apps/vista-origem.ts`, docs/apps-vista.md). No widget, `?largura=<cols>&altura=<linhas>`.
  * - `?tema=claro|escuro` em qualquer uma: o tema inicial (o app manda `postMessage({ tema })` quando ele muda).
  * - `/apps/_kit/…` — o build do kit `@lifeos/ui` (`kit.ts`), só leitura, antes do portão.
- * - `/apps/<slug>/…` — o portão dos apps de projeto (`apps/portao.ts`): um proxy reverso (HTTP e WebSocket) para os
- *   processos de cada app, que ouvem em portas internas. É a única rota que aceita outro método, outro `Host` (o do
- *   túnel único, só para os processos que declararam `tunel`) e não leva a CSP dos artefatos (o app manda a dele).
+ * - `/apps/<slug>/…` — o portão dos apps plugin (`apps/portao.ts`): um proxy reverso (HTTP e WebSocket) para o
+ *   container de cada app, que publica numa porta interna. É a única rota que aceita outro método, outro `Host` (o do
+ *   túnel único, só para as rotas públicas) e não leva a CSP dos artefatos (o app manda a dele).
  *
  * Travas: `Host` só `127.0.0.1:<porta>` (421 no resto, contra DNS rebinding); CSP que bloqueia rede, exceto as CDNs do
  * design system, com `sandbox allow-scripts` (mesmo aberto fora do iframe, a página não ganha origem) e
@@ -202,12 +198,8 @@ function responder(res: ServerResponse, status: number, html: string, csp: strin
 
 const opcoesDoPortao = (ctx: Contexto): OpcoesDoPortao => ({
   hostLocal: `${HOST}:${ctx.config.portaArtefatos}`,
-  // os apps de projeto primeiro (o que já existe vale), depois os apps plugin (a porta publicada do container)
-  fonte: () =>
-    juntarFontes(
-      (ctx.servicos.get("projetos") as { portao?: FonteDoPortao } | undefined)?.portao,
-      (ctx.servicos.get("apps-plugin") as { portao?: FonteDoPortao } | undefined)?.portao,
-    ),
+  // os apps plugin (a porta publicada do container)
+  fonte: () => (ctx.servicos.get("apps-plugin") as { portao?: FonteDoPortao } | undefined)?.portao,
 });
 
 /** O tratador da origem isolada (exportado para os testes, que chamam sem abrir porta). */
@@ -243,17 +235,6 @@ export function tratadorDaOrigem(ctx: Contexto) {
     }
     const tema = url.searchParams.get("tema");
     const raiz = ctx.config.pastaDoCofre;
-    if (caminho.startsWith("/app/")) {
-      const cspApp = cspDasVistas(ctx.config);
-      try {
-        const r = rotaDeApp(caminho);
-        const html = r ? htmlDaTelaDoApp(ctx.config, r.slug, r.tela, { tema, largura: url.searchParams.get("largura"), altura: url.searchParams.get("altura") }) : null;
-        if (html !== null) return responder(res, 200, html, cspApp, cabeca);
-        return responder(res, 404, PAGINA_DE_ERRO(r ? `Este app não tem ${r.tela === "vista" ? "a tela desenhada" : "o widget desenhado"}.` : "Nada aqui."), cspApp, cabeca);
-      } catch {
-        return responder(res, 500, PAGINA_DE_ERRO("Não deu para montar este app."), cspApp, cabeca);
-      }
-    }
     try {
       let m = /^\/v\/([^/]+)\/(publico-)?v?([1-9]\d{0,4})$/.exec(caminho);
       if (m && SLUG.test(m[1]!)) {

@@ -9,12 +9,12 @@ import type { ColunasDePermissao, Origem } from "./execucao.ts";
  * usam a mesma função; a tabela de testes (4 origens × 3 colunas + 4 casos de publicar) roda contra ela.
  *
  * Antes das colunas, a **trava de caminho** (revisão de 28/11): ferramenta de arquivo fora do cofre, ou escrevendo
- * num caminho protegido, é negada para qualquer origem. Exceção (apps de projeto, 11/12, docs/apps-projeto.md): num
+ * num caminho protegido, é negada para qualquer origem. Exceção (o terminal, 11/12, para construir apps): num
  * pedido seu com o terminal livre (`Ambiente.foraDoCofre`, que a trava da execução decide), as ferramentas de arquivo
  * valem em qualquer pasta; dentro do cofre, os caminhos protegidos continuam travados. Depois:
  * - "nunca" → nega.
  * - depois de ler de um conector (`Ambiente.leuDeConector`): o terminal, a escrita fora do cofre e o que liga código
- *   (registrar app, túnel) param em Aprovações, mesmo num pedido seu (a injeção por e-mail; a web não conta);
+ *   (subir app, túnel) param em Aprovações, mesmo num pedido seu (a injeção por e-mail; a web não conta);
  * - "livre" → libera.
  * - "aprovação":
  *    - publicar artefato → SEMPRE para em Aprovações, mesmo quando você pediu (a revisão de privacidade);
@@ -68,17 +68,17 @@ export interface Decisao {
 export const FERRAMENTAS_DE_PUBLICAR = new Set(["mcp__lifeos__publicar_artefato"]);
 
 /**
- * O terminal (apps de projeto, 11/12/2026, docs/apps-projeto.md): num pedido seu, roda sem perguntar; numa sugestão,
+ * O terminal (11/12/2026; hoje constrói e sobe os apps plugin): num pedido seu, roda sem perguntar; numa sugestão,
  * rotina ou tarefa, para em Aprovações; depois de ler um conector, o `Bash` para em Aprovações mesmo num pedido seu.
  * Nunca fica livre por coluna nem por regra `allow`.
  */
 export const FERRAMENTAS_DE_TERMINAL = new Set(["Bash", "BashOutput", "KillShell"]);
 
 /**
- * O que, depois de a execução ler um conector, espera o ok mesmo num pedido seu: rodar comando, registrar um app (que
- * pode ligar um comando) e abrir um túnel para a internet. A escrita fora do cofre também (ver `decidirCom`).
+ * O que, depois de a execução ler um conector, espera o ok mesmo num pedido seu: rodar comando, subir um app (que
+ * roda o código dele) e abrir um túnel para a internet. A escrita fora do cofre também (ver `decidirCom`).
  */
-export const ESPERAM_DEPOIS_DE_CONECTOR = new Set(["Bash", "mcp__lifeos__app_registrar", "mcp__lifeos__app_tunel", "mcp__lifeos__app_alterar", "mcp__lifeos__app_subir", "mcp__lifeos__app_instalar"]);
+export const ESPERAM_DEPOIS_DE_CONECTOR = new Set(["Bash", "mcp__lifeos__app_tunel", "mcp__lifeos__app_alterar", "mcp__lifeos__app_subir", "mcp__lifeos__app_instalar"]);
 
 /** Ferramentas internas do LifeOS que nunca pedem aprovação (só gravam dentro do LifeOS, validadas pela ponte). */
 export const SEMPRE_LIVRES = new Set([
@@ -87,8 +87,7 @@ export const SEMPRE_LIVRES = new Set([
   "mcp__lifeos__propor",
   "mcp__lifeos__acao_resultado",
   "mcp__lifeos__rotina_criar", // a ponte força `ligada: false` e confere as colunas
-  "mcp__lifeos__app_ver", // só lê: o print da vista de um app na origem isolada (ou do app de projeto no ar)
-  "mcp__lifeos__app_projeto", // só liga, desliga e lê os logs dos processos já registrados de um app de projeto
+  "mcp__lifeos__app_ver", // só lê: o print de um app plugin no ar, pelo portão
   "mcp__lifeos__espelho_agenda_gravar", // só no /espelhar-agenda; só grava agenda/espelho/, convertido pela ponte
   "mcp__lifeos__app_esquema", // só lê: as tabelas do banco de um app plugin (onda 5.1)
   "mcp__lifeos__app_consultar", // só lê: o banco do app aberto em modo leitura, até 500 linhas (onda 5.1)
@@ -109,13 +108,12 @@ export const SEMPRE_LIVRES = new Set([
  */
 export const NUNCA_LIVRES = new Set([
   "mcp__lifeos__regra_ensinar",
-  "mcp__lifeos__app_registrar",
   "mcp__lifeos__app_novo", // cria a pasta e o git de um app novo (a entrevista do /spec-plan)
   "mcp__lifeos__app_subir", // sobe um app plugin no Docker: a imagem roda o código do app, como o terminal (onda 4.3)
   "mcp__lifeos__app_instalar", // o apelido antigo do app_subir (onda 4.2)
   "mcp__lifeos__skill_gravar",
   "mcp__lifeos__lixeira",
-  "mcp__lifeos__app_tunel", // põe um processo do app na internet
+  "mcp__lifeos__app_tunel", // põe as rotas públicas de um app plugin na internet
   "mcp__lifeos__app_alterar", // muda os dados de um app plugin (onda 5.1): em Aprovações, com a prévia das linhas
 ]);
 
@@ -134,8 +132,7 @@ const ESCREVE = new Set(["Write", "Edit", "MultiEdit", "NotebookEdit"]);
 /**
  * Caminhos do cofre em que o Claude nunca escreve direto (relativos à raiz, com `/`):
  * o git, a lixeira, a configuração do LifeOS (rotinas e apps entram pelas ferramentas da ponte), as permissões, os
- * conectores e os `CLAUDE.md` (as regras ensinadas entram por `mcp__lifeos__regra_ensinar`; o de um app novo, por
- * `mcp__lifeos__app_registrar`).
+ * conectores e os `CLAUDE.md` (as regras ensinadas entram por `mcp__lifeos__regra_ensinar`).
  */
 // `.claude/` INTEIRO (skills entram por `mcp__lifeos__skill_gravar`, que valida o frontmatter: uma skill com
 // `allowed-tools` largo, escrita por uma execução que leu um e-mail, liberaria envio sem aprovação), `CLAUDE.local.md`,

@@ -4,36 +4,25 @@ import { criarServicoAppsPlugin } from "../apps/apps-plugin.ts";
 import { tunelUnicoDe } from "../apps/internet.ts";
 import { lerEmPlanejamento, lerPlano, listarEmPlanejamento } from "../apps/novo-app.ts";
 import { criarServicoDePacotes, MAX_ZIP } from "../apps/pacote.ts";
-import { criarServicoProjetos } from "../apps/projetos.ts";
-import { criarServicoApps } from "../apps/servico.ts";
+import { emFila } from "../dominio/comum.ts";
+import { criarServicoPreferencias } from "../dominio/preferencias.ts";
 import { fatia } from "../dominio/rotas.ts";
 import type { ModuloDeRotas } from "../nucleo/contexto.ts";
-import { ErroDaPonte, invalido } from "../nucleo/erros.ts";
-import { lerMultipart } from "./anexos.ts";
+import { ErroDaPonte, invalido, naoAchou } from "../nucleo/erros.ts";
 
 /**
- * Apps (prompt §8.9, docs/08-apps.md). Um app é um manifesto (`.lifeos/apps/<slug>/app.yaml`), e a tela é uma lista de
- * blocos da biblioteca fixa (`ponte/src/apps/blocos.ts`), com a consulta de cada um resolvida aqui.
+ * Apps (docs/08-apps.md). Um jeito só de fazer app desde a onda 6.2: o app plugin (docs/reestruturacao/spec.md §3), uma
+ * pasta em `<LIFEOS_APPS_PASTA>/<slug>/` com o contrato `lifeos-app.json`, que roda no Docker atrás do portão. Os apps
+ * de notas (manifestos `.lifeos/apps/<slug>/app.yaml` com blocos) e os apps de projeto (processos soltos) saíram; um
+ * app de notas antigo vira app plugin pelo conversor (`apps/converter-notas.ts`).
  *
- * - `GET /api/apps` → `{ apps: [manifesto + notas], invalidos: [{ slug, motivos }] }` (também a fatia `apps` do estado)
- * - `GET /api/apps/:slug` → `{ manifesto, blocos: [{ i, bloco, onde, config, editavel, dados | erro }], hoje, notas }`
- * - `PATCH /api/apps/:slug` `{ fixado?, posicao? }` → fixa no menu principal e muda a ordem (`apps_fixados` nas preferências)
- * - `PATCH /api/apps/:slug/registros` `{ bloco, caminho, linha? | id? | indice?, valor }` → tipo A da tela (marcar um
- *   exercício, escolher a categoria de um lançamento), só no campo que o bloco declara
- * - `POST /api/apps/:slug/importar` (multipart: `arquivo`, `conta?`) → o extrato CSV/OFX vira `lancamentos/AAAA-MM.csv`
+ * - `PATCH /api/apps/:slug` `{ fixado?, posicao? }` → fixa no menu principal e muda a ordem (`apps_fixados` nas
+ *   preferências); vale para um app plugin e para um em planejamento
  *
- * Apps de projeto (docs/apps-projeto.md): `GET /api/apps` e `GET /api/apps/:slug` levam `projeto` (o estado dos
- * processos e do túnel, ou `null`), e:
- * - `POST /api/apps/:slug/projeto/ligar` · `/desligar` · `/reiniciar` `{ processo? }` → o `projeto`
- * - `GET /api/apps/:slug?conferir=1` → o mesmo, detectando o ngrok de novo agora (sem o guardado de 30 s)
- * - `GET /api/apps/:slug/projeto/logs?processo=<nome>&linhas=200` → `{ linhas: [{ t, processo, fluxo, texto }] }`
- * - `POST /api/apps/:slug/projeto/tunel` `{ ligar }` → o `projeto`
- * - o SSE `app-projeto` `{ slug, projeto }` a cada mudança de estado
- *
- * Apps plugin (docs/reestruturacao/spec.md §3, §10; `apps/apps-plugin.ts`): `GET /api/apps` traz também os apps de
- * `<LIFEOS_APPS_PASTA>/*\/lifeos-app.json` com `tipo: "plugin"` e o estado vindo do Docker, e `docker` (a situação do
- * Docker, quando há algum app plugin; `null` sem nenhum). `GET /api/apps/:slug` devolve o app plugin quando não há
- * manifesto com esse slug. E:
+ * Apps plugin (docs/reestruturacao/spec.md §3, §10; `apps/apps-plugin.ts`): `GET /api/apps` → `{ apps, invalidos,
+ * docker }`, com os apps de `<LIFEOS_APPS_PASTA>/*\/lifeos-app.json` (`tipo: "plugin"` e o estado vindo do Docker) e
+ * `docker` (a situação do Docker, quando há algum app plugin; `null` sem nenhum). `GET /api/apps/:slug` devolve o app
+ * plugin (ou o em planejamento); 404 no resto. E:
  * - `POST /api/apps/:slug/instalar` → copia o modelo (nesta onda, só `exemplo`) para a pasta de apps e sobe
  * - `POST /api/apps/:slug/ligar` · `/desligar` · `/reiniciar` → o app plugin, com o estado (ligar e reiniciar voltam
  *   "ligando"); ligar, reiniciar e reconstruir marcam o app como ligado em `<dados>/apps/estado.json`, desligar desmarca
@@ -46,7 +35,7 @@ import { lerMultipart } from "./anexos.ts";
  *   os containers de pé
  *
  * A internet dos apps plugin (onda 3.3, `apps/internet.ts`), por app (cada app liga e desliga a sua; o túnel do ngrok
- * é um só, dividido com os apps de projeto):
+ * é um só, dividido pelos apps):
  * - `GET /api/apps/:slug/internet?conferir=1` → `{ slug, nome, ligada, publicas, enderecos, chave, tunel, dominio,
  *   appLigado, ngrok }` (a chave pública é gerada na primeira vez; `conferir=1` detecta o ngrok de novo agora)
  * - `POST /api/apps/:slug/internet` `{ ligar }` → o mesmo; ligar sem `rotas.publicas` no contrato dá 409
@@ -73,27 +62,11 @@ const Fixar = z
   .object({ fixado: z.boolean().optional(), posicao: z.number().int().min(0).max(100).optional() })
   .strict()
   .refine((x) => x.fixado !== undefined || x.posicao !== undefined, "Mande fixado (verdadeiro ou falso) ou posicao.");
-const Registro = z
-  .object({
-    bloco: z.number().int().min(0).max(200),
-    caminho: z.string().min(1).max(400),
-    linha: z.number().int().min(0).optional(),
-    id: z.string().max(80).optional(),
-    indice: z.number().int().min(0).max(1000).optional(),
-    valor: z.union([z.string().max(60), z.boolean()]),
-  })
-  .strict();
-
-const NomeDoProcesso = z.string().regex(/^[a-z][a-z0-9-]{0,19}$/, "processo: o nome de um processo do app");
-const DoProcesso = z.object({ processo: NomeDoProcesso.optional() }).strict();
-const Logs = z.object({ processo: NomeDoProcesso.optional(), linhas: z.coerce.number().int().min(1).max(2000).default(200) });
 const DoTunel = z.object({ ligar: z.boolean() }).strict();
 const LogsDoPlugin = z.object({
   linhas: z.coerce.number().int().min(1).max(2000).default(200),
   servico: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,62}$/, "servico: o nome de um serviço do app").optional(),
 });
-
-export const MAX_EXTRATO = 5 * 1024 * 1024;
 
 const Importar = z
   .object({ pasta: z.string().min(1).max(1000).optional(), git: z.string().min(1).max(1000).optional() })
@@ -109,81 +82,62 @@ function ler<T>(s: z.ZodType<T>, v: unknown): T {
   return r.data;
 }
 
+const PREF = "apps_fixados";
+
 const rotas: ModuloDeRotas = async (app, ctx) => {
-  const apps = criarServicoApps(ctx);
-  ctx.servicos.set("apps", apps);
-  // o túnel único do ngrok (onda 3.3): o mesmo para os apps de projeto e os apps plugin
   const tunel = tunelUnicoDe(ctx);
-  const projetos = criarServicoProjetos(ctx, { tunelUnico: tunel });
-  ctx.servicos.set("projetos", projetos);
   const plugins = criarServicoAppsPlugin(ctx, { tunel });
   ctx.servicos.set("apps-plugin", plugins);
   ctx.aoFechar.push(() => plugins.fechar());
-  // a ponte de verdade (a que escuta) liga os apps com `ligar_sozinho`; os testes por `inject` não ligam nada
+  const prefs = criarServicoPreferencias(ctx);
+  // a ponte de verdade (a que escuta) sobe os apps marcados como ligados; os testes por `inject` não ligam nada
   app.addHook("onListen", async () => {
-    projetos.subir().catch((e) => app.log.error(e, "apps de projeto: ligar na subida"));
     plugins.iniciar().catch((e) => app.log.error(e, "apps plugin: subir os ligados na subida"));
   });
-  // desligar os processos começa já no preClose, junto com o resto do fechar: o prazo de saída (10 s) é de todos, e o
-  // `aoFechar` roda em ordem inversa (os apps, registrados cedo, ficariam por último)
-  let fechando: Promise<void> | null = null;
-  app.addHook("preClose", async () => {
-    fechando ??= projetos.fechar();
-  });
-  ctx.aoFechar.push(() => (fechando ??= projetos.fechar()));
 
-  /** A lista, com o estado de cada app de projeto no lugar do bloco `projeto` do manifesto. */
+  /** A lista: os apps plugin e os em planejamento (a pasta com o contrato e `spec/`, ainda sem `infra/`). */
   const listar = async () => {
-    const [r, pl0, emPlanejamento] = await Promise.all([apps.listar(), plugins.listar(), listarEmPlanejamento(ctx.config.pastaDosApps)]);
+    const [pl, emPlanejamento] = await Promise.all([plugins.listar(), listarEmPlanejamento(ctx.config.pastaDosApps)]);
     // o app em planejamento ainda não tem `infra/`: entra como app (em planejamento), e não como inválido
     const planejando = new Set(emPlanejamento.map((a) => a.slug));
-    const pl = { ...pl0, apps: [...pl0.apps.filter((a) => !planejando.has(a.slug)), ...emPlanejamento], invalidos: pl0.invalidos.filter((x) => !planejando.has(x.slug)) };
-    const deNotas: Array<Record<string, unknown>> = await Promise.all(r.apps.map(async (a) => ({ ...a, projeto: a.projeto ? await projetos.estado(a.slug, a.projeto) : null })));
-    // um app plugin com o slug de um app que já existe não entra (o que existe continua valendo, também no portão)
-    const ocupados = new Set(r.apps.map((a) => a.slug));
-    const repetidos = pl.apps.filter((a) => ocupados.has(a.slug)).map((a) => ({ slug: a.slug, tipo: "plugin", motivos: ["já existe um app com esse slug: mude o slug (e a pasta) do app plugin"] }));
     return {
-      ...r,
-      apps: [...deNotas, ...pl.apps.filter((a) => !ocupados.has(a.slug))],
-      invalidos: [...r.invalidos, ...pl.invalidos.map((x) => ({ ...x, tipo: "plugin" })), ...repetidos],
+      apps: [...pl.apps.filter((a) => !planejando.has(a.slug)), ...emPlanejamento],
+      invalidos: pl.invalidos.filter((x) => !planejando.has(x.slug)).map((x) => ({ ...x, tipo: "plugin" })),
       docker: pl.docker,
     };
   };
   fatia(app, ctx, "apps", listar, { apps: [], invalidos: [], docker: null });
 
+  const obter = async (slug: string) => (await lerEmPlanejamento(ctx.config.pastaDosApps, slug)) ?? (await plugins.obter(slug));
+
   app.get("/api/apps", listar);
   app.get("/api/apps/:slug", async (req) => {
     const { slug } = ler(Slug, req.params);
-    let r: Awaited<ReturnType<typeof apps.obter>>;
-    try {
-      r = await apps.obter(slug);
-    } catch (e) {
-      // sem manifesto com esse slug: talvez seja um app plugin
-      if (e instanceof ErroDaPonte && e.status === 404) {
-        const emPlanejamento = await lerEmPlanejamento(ctx.config.pastaDosApps, slug);
-        if (emPlanejamento) return emPlanejamento;
-        const p = await plugins.obter(slug);
-        if (p) return p;
-      }
-      throw e;
-    }
-    // `?conferir=1`: o ngrok é detectado de novo agora (a pessoa acabou de instalar ou autenticar)
-    const conferir = (req.query as Record<string, unknown> | undefined)?.conferir === "1";
-    return { ...r, projeto: r.manifesto.projeto ? await projetos.estado(r.manifesto.slug, r.manifesto.projeto, { conferir }) : null };
+    const a = await obter(slug);
+    if (!a) throw naoAchou("Esse app não existe.");
+    return a;
   });
-  for (const acao of ["ligar", "desligar", "reiniciar"] as const) {
-    app.post(`/api/apps/:slug/projeto/${acao}`, async (req) => {
-      const { slug } = ler(Slug, req.params);
-      const { processo } = ler(DoProcesso, req.body);
-      return projetos[acao](slug, processo);
-    });
-  }
-  app.get("/api/apps/:slug/projeto/logs", async (req) => {
+
+  // fixar no menu (preferências, chave apps_fixados)
+  app.patch("/api/apps/:slug", async (req) => {
     const { slug } = ler(Slug, req.params);
-    const q = ler(Logs, req.query);
-    return projetos.logs(slug, q.processo, q.linhas);
+    const o = ler(Fixar, req.body);
+    if (!(await obter(slug))) throw naoAchou("Esse app não existe.");
+    return emFila("apps-fixados", async () => {
+      const atual = await prefs.ler();
+      const antes = Array.isArray(atual[PREF]) ? (atual[PREF] as unknown[]).filter((x): x is string => typeof x === "string") : [];
+      const estava = antes.includes(slug);
+      const lista = antes.filter((x) => x !== slug);
+      if (o.fixado ?? estava) {
+        // sem posição nova, um app que já estava fixado fica onde estava
+        const pos = o.posicao === undefined ? (estava ? antes.indexOf(slug) : lista.length) : Math.max(0, Math.min(lista.length, Math.trunc(o.posicao)));
+        lista.splice(pos, 0, slug);
+      }
+      await prefs.gravar({ [PREF]: lista });
+      return { apps_fixados: lista };
+    });
   });
-  app.post("/api/apps/:slug/projeto/tunel", async (req) => projetos.tunel(ler(Slug, req.params).slug, ler(DoTunel, req.body).ligar));
+
   // apps plugin: instalar (só o exemplo, por enquanto), ligar, reiniciar, reconstruir, desligar e os logs
   app.post("/api/apps/:slug/instalar", async (req) => plugins.instalar(ler(Slug, req.params).slug));
   app.post("/api/apps/:slug/ligar", async (req) => plugins.ligar(ler(Slug, req.params).slug));
@@ -201,7 +155,6 @@ const rotas: ModuloDeRotas = async (app, ctx) => {
     pastaDosApps: ctx.config.pastaDosApps,
     pastaDeDados: ctx.config.pastaDeDados,
     plugins,
-    ocupado: async (slug) => (await apps.listar()).apps.some((a) => a.slug === slug),
     aoInstalar: (slug) => ctx.eventos.mudou({ recurso: "apps", id: slug, op: "mudou" }),
   });
   ctx.servicos.set("pacotes", pacotes);
@@ -218,10 +171,6 @@ const rotas: ModuloDeRotas = async (app, ctx) => {
     return { ok: true };
   });
   app.get("/api/apps/:slug/plano", async (req) => lerPlano(ctx.config.pastaDosApps, ler(Slug, req.params).slug));
-  app.patch("/api/apps/:slug", async (req) => apps.fixar(ler(Slug, req.params).slug, ler(Fixar, req.body)));
-  // excluir o app inteiro (manifesto, pasta, skill dona, rotinas): tudo para a lixeira, restaurável
-  app.delete("/api/apps/:slug", async (req) => apps.excluir(ler(Slug, req.params).slug));
-  app.patch("/api/apps/:slug/registros", async (req) => apps.mudarRegistro(ler(Slug, req.params).slug, ler(Registro, req.body)));
 
   // o zip do app importado chega cru: um escopo próprio, com o limite do zip
   await app.register(async (escopo) => {
@@ -238,30 +187,6 @@ const rotas: ModuloDeRotas = async (app, ctx) => {
       }
       const b = ler(Importar, req.body);
       return pacotes.preparar(b.pasta ? { pasta: b.pasta } : { git: b.git! });
-    });
-  });
-
-  // o extrato chega em multipart: um escopo próprio, como o dos anexos
-  await app.register(async (escopo) => {
-    escopo.addContentTypeParser("multipart/form-data", { parseAs: "buffer", bodyLimit: MAX_EXTRATO + 64 * 1024 }, (_req, corpo, pronto) => pronto(null, corpo));
-    escopo.setErrorHandler((e: FastifyError) => {
-      if (e.code === "FST_ERR_CTP_BODY_TOO_LARGE") throw new ErroDaPonte(413, "grande_demais", `O extrato passa de ${MAX_EXTRATO / 1024 / 1024} MB.`);
-      if (e.code === "FST_ERR_CTP_INVALID_MEDIA_TYPE") throw invalido("Envie o extrato como multipart/form-data, no campo arquivo.");
-      throw e;
-    });
-    escopo.post("/api/apps/:slug/importar", async (req) => {
-      const { slug } = ler(Slug, req.params);
-      if (!Buffer.isBuffer(req.body)) throw invalido("Envie o extrato como multipart/form-data, no campo arquivo.");
-      const partes = lerMultipart(req.body, String(req.headers["content-type"] ?? ""));
-      const arq = partes.find((p) => p.nomeDoArquivo !== null);
-      if (!arq) throw invalido("Nenhum arquivo veio no formulário: mande o extrato (CSV ou OFX) no campo arquivo.");
-      if (!arq.dados.length) throw invalido("O arquivo do extrato está vazio.");
-      if (!/\.(csv|ofx|txt)$/i.test(arq.nomeDoArquivo ?? "")) throw invalido("O extrato é um arquivo .csv ou .ofx.");
-      const conta = partes.find((p) => p.campo === "conta" && p.nomeDoArquivo === null)?.dados.toString("utf8").trim().slice(0, 60) ?? "";
-      // OFX antigo vem em latin-1: se o UTF-8 não fecha, lê como latin-1
-      let texto = arq.dados.toString("utf8");
-      if (texto.includes("�")) texto = arq.dados.toString("latin1");
-      return apps.importarExtrato(slug, { nome: arq.nomeDoArquivo ?? "extrato.csv", texto }, conta);
     });
   });
 };

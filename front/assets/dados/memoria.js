@@ -742,9 +742,9 @@ const EXTRA = {
 // tipos: texto · lista (pílulas) · numero · caixa (de marcar) · data · link (para uma nota, ou para um lugar do app quando tem href)
 export const TIPOS_PROP = { texto: 'Texto', lista: 'Lista', numero: 'Número', caixa: 'Caixa de marcar', data: 'Data', link: 'Link para nota' };
 // o app que mostra as notas de cada pasta e a skill (ou rotina) que escreve nelas
-// (Agenda, Diário, E-mail e Entregas são partes nativas do LifeOS; Finanças e Treino são apps)
+// (Agenda, Diário, E-mail e Entregas são partes nativas do LifeOS)
 export const APP_DA_PASTA = { hoje: ['Agenda', 'agenda/tarefas'], agenda: ['Agenda', 'agenda/semana'], email: ['E-mail', 'email'], diario: ['Diário', 'diario'],
-  financas: ['Finanças', 'apps/financas'], habitos: ['Agenda', 'agenda/habitos'], treino: ['Treino', 'apps/treino'], entregas: ['Entregas', 'entregas'] };
+  habitos: ['Agenda', 'agenda/habitos'], entregas: ['Entregas', 'entregas'] };
 export const ehNativa = (rota) => !!rota && !rota.startsWith('apps/');
 const SKILL_DA_PASTA = { agenda: '/planejar-semana', email: '/triagem-email', diario: '/diario', financas: '/check-financas', habitos: '/revisar-habitos', treino: '/treino', viagens: 'Vigia de passagens', casa: '/compras' };
 const ROTA_DE = { '/planejar-semana': 'skills/planejar-semana', '/triagem-email': 'skills/triagem-email', '/diario': 'skills/diario', '/check-financas': 'skills/check-financas',

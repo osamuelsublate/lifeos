@@ -1,23 +1,16 @@
 // O que as páginas de app compartilham: a lista dos apps e quais estão fixados no menu principal.
 // Só o que é personalizado é app. Agenda, Diário e E-mail são partes nativas do LifeOS, com aba própria.
 //
-// Um app é um manifesto (`.lifeos/apps/<slug>/app.yaml`): a lista vem da ponte (`clientes/apps.js` a preenche, no
-// lugar) e, sem a ponte, dos manifestos de exemplo. Cada item tem a forma que as páginas já usam: `{ id, nome, ic,
-// desc, skill }`, mais a categoria, a pasta e o manifesto inteiro.
+// Um app é um app plugin (docs/08-apps.md, docs/reestruturacao/spec.md §3): uma pasta `~/lifeos-apps/<slug>/` com o
+// contrato `lifeos-app.json`, que o LifeOS sobe num container; ou um app em planejamento (a entrevista do /spec-plan
+// ainda sem `infra/`). A lista vem da ponte (`clientes/apps.js` a preenche, no lugar); sem a ponte, fica vazia.
 import { loja } from '../loja.js';
 import { ponte } from '../ponte.js';
 
 export const APPS = [];
 
-/** Um manifesto na forma da lista. Um app plugin (docs/reestruturacao/spec.md §3) vem com `tipo: 'plugin'`. */
-export const appDoManifesto = (m) => (m?.tipo === 'plugin' ? (m.estado === 'planejamento' ? appEmPlanejamento(m) : appDoPlugin(m)) : {
-  id: m.slug, nome: m.nome, ic: m.icone || 'apps', desc: m.descricao, skill: m.skill, categoria: m.categoria || '', pasta: m.pasta,
-  skills: m.skills?.length ? m.skills : [m.skill], notas: m.notas ?? null, manifesto: m,
-  // a tela e o widget desenhados pelo Claude (docs/apps-vista.md): `vista.html` e `widget.html` do app
-  vista: !!m.vista, widgetVista: !!(m.widget_vista ?? m.widgetVista),
-  // o app de projeto (docs/apps-projeto.md): o estado dos processos e do túnel; `null` num app de notas
-  projeto: m.projeto && typeof m.projeto === 'object' ? m.projeto : null,
-});
+/** Um app da ponte na forma da lista: o em planejamento ou o plugin. */
+export const appDoManifesto = (m) => (m?.estado === 'planejamento' ? appEmPlanejamento(m) : appDoPlugin(m));
 
 /**
  * Um app plugin na forma da lista: um container que o LifeOS subiu, com a tela atrás do portão. `plugin` traz o estado
@@ -25,8 +18,7 @@ export const appDoManifesto = (m) => (m?.tipo === 'plugin' ? (m.estado === 'plan
  * (`widget`, ou `null`).
  */
 export const appDoPlugin = (m) => ({
-  id: m.slug, nome: m.nome, ic: m.icone || 'apps', desc: m.descricao || '', skill: null, skills: [], categoria: '', pasta: null, notas: null,
-  manifesto: m, vista: false, widgetVista: false, projeto: null,
+  id: m.slug, nome: m.nome, ic: m.icone || 'apps', desc: m.descricao || '', manifesto: m,
   plugin: { estado: m.estado || 'desligado', erro: m.erro || null, url: m.url || null, widget: m.widget || null, versao: m.versao || '' },
 });
 
@@ -37,8 +29,7 @@ export const appDoPlugin = (m) => ({
  * (`GET /api/apps/:slug/plano`) e o botão "Construir a próxima onda".
  */
 export const appEmPlanejamento = (m) => ({
-  id: m.slug, nome: m.nome, ic: m.icone || 'apps', desc: m.descricao || '', skill: null, skills: [], categoria: '', pasta: null, notas: null,
-  manifesto: m, vista: false, widgetVista: false, projeto: null, plugin: null,
+  id: m.slug, nome: m.nome, ic: m.icone || 'apps', desc: m.descricao || '', manifesto: m, plugin: null,
   planejamento: { etapa: Number(m.planejamento?.etapa) || 1, plano: !!m.planejamento?.plano, onda: m.planejamento?.onda || null },
 });
 

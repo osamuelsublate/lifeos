@@ -9,7 +9,7 @@ import { TunelUnico, type OpcoesDoTunel } from "./tunel.ts";
  * A internet dos apps (docs/reestruturacao/spec.md §4.4, onda 3.3).
  *
  * - O túnel único (`TunelUnico`, um ngrok só para o portão, a 7731) mora em `ctx.servicos.get("tunel")` e é dividido
- *   pelos apps plugin e pelos apps de projeto antigos: `tunelUnicoDe(ctx)` acha ou cria. O domínio fixo vem de
+ *   pelos apps plugin: `tunelUnicoDe(ctx)` acha ou cria. O domínio fixo vem de
  *   Configurações › Servidor local (`tunelDominio` no `config.json` da ponte).
  * - Quais apps plugin a pessoa pôs na internet fica em `<pastaDeDados>/apps/internet.json` (`{ versao: 1, ligados }`):
  *   a ponte que escuta liga o túnel de novo para eles ao subir (uma automação não para porque o LifeOS reiniciou).

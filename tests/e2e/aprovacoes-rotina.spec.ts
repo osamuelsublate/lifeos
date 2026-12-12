@@ -117,7 +117,7 @@ test("aprovar um e-mail com o assunto e o corpo editados manda a entrada editada
 });
 
 test("a pergunta de uma rotina é respondida em Aprovações", async ({ page }) => {
-  const { id, ap } = await pararNumaRotina("/criar-app leituras");
+  const { id, ap } = await pararNumaRotina("/spec-plan leituras");
   expect(ap.tipo).toBe("pergunta");
   await abrir(page, ponte, "aprovacoes");
   const linha = linhaDe(page, id);

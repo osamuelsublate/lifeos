@@ -12,12 +12,11 @@ import { DOMINIOS, dominio, pilulaDominio, DOMINIO_DA_PASTA } from '../dados/dom
 import { notaDoDia, continuar } from '../dados/cofre.js';
 import { vistasDoCofre } from './_memoria-vistas.js';
 import { I as TODOS_ICONES } from '../icons.js';
-import { APPS } from './_apps.js';
 import { artefatosDoCofre, embutidoHtml, novoArtefato } from './_memoria-artefatos.js';
 import { artefatoDaNota, criarArtefato, definirRenderNota, artefatos as listaArtefatos, TIPOS_ART } from '../dados/artefatos.js';
 
-/** O ícone de uma pasta: a de um app usa o `icone` do manifesto do app dono; as outras, o de PASTAS (ou a pasta). */
-const icPasta = (c) => APPS.find((a) => a.pasta && String(a.pasta).replace(/\/+$/, '') === c)?.ic || PASTAS[c]?.[0] || 'pasta';
+/** O ícone de uma pasta: o de PASTAS (ou a pasta). */
+const icPasta = (c) => PASTAS[c]?.[0] || 'pasta';
 
 const RAIZ = '~/lifeos';
 // as notas que são o dado de uma tela (Agenda, E-mail, Diário, Finanças, Treino, Entregas): você muda por lá, ou pede ao Claude.
@@ -38,7 +37,7 @@ const PREP = { Agenda: 'na', 'Diário': 'no', 'E-mail': 'no', Treino: 'no', 'Fin
 function donoDe(a) {
   if (!a || !a.c.includes('/') || a.c.endsWith('CLAUDE.md')) return null;
   const pasta = a.c.split('/')[0], ap = APP_DA_PASTA[pasta];
-  // um app criado por você (`.lifeos/apps/<slug>/app.yaml`): a ponte diz quem é o dono ao ler a nota
+  // a ponte diz quem é o dono ao ler a nota (`donoApp`), quando a pasta é de um app
   if (!ap) return a.donoApp ? { nome: a.donoApp, rota: 'apps/' + a.donoApp, abrir: `Abrir em ${a.donoApp}` } : null;
   const dia = /^diario\/(\d{4}-\d{2}-\d{2})\.md$/.exec(a.c)?.[1];
   const exec = a.exec || a.props?.find((p) => p.k === 'execucao')?.v;
@@ -1511,7 +1510,7 @@ const R = {
   artModo: { sel: dt('art-modo'), titulo: 'Congelar ou atualizar', tipo: ['A'], voce: '**Congelar** transforma o vivo em retrato: ele para de acompanhar as notas. **Atualizar** faz o retrato voltar a ser vivo, com as notas de hoje, numa versão nova. Vale na hora.', claude: NADA, como: 'a troca entra no histórico da nota companheira como sua' },
   artPublicar: { sel: dt('art-publicar'), titulo: 'Publicar por link', tipo: ['B'], voce: '**Publicar** pergunta para quem e por quanto tempo (7 dias, 30 dias ou sem prazo). Depois o botão vira "Esperando o seu ok" (leva a Aprovações) e, aprovado, "Compartilhado": copiar o link, ver como sai ou revogar.', claude: 'Faz a revisão de privacidade (tira caminhos de notas, preços e nomes que não são o assunto), gera um retrato e para em **Aprovações** com a prévia exata. Nada sai sem o seu ok.', como: 'publicar é a única ação daqui que sai do LifeOS, por isso sempre exige aprovação; revogar é seu e vale na hora', experimente: 'Num artefato que ainda não saiu, clique em Publicar e leia os três passos antes de confirmar.' },
   artExportar: { sel: dt('art-exportar'), titulo: 'Exportar', tipo: ['A'], voce: 'Baixa um arquivo `.html` que abre em qualquer navegador: **o retrato revisado** (sem as fontes) ou **como está** (com os caminhos das notas, para você).', claude: NADA },
-  artMais: { sel: dt('art-mais'), titulo: 'Mais (⋯)', tipo: ['A', 'B'], voce: '**Incorporar numa nota** (o artefato passa a aparecer dentro dela), **Promover a app** (abre "Novo app" já preenchido), **Fixar na galeria**, **Editar a nota companheira** (Ctrl+E), o histórico e a galeria.', claude: 'Só entra em "Promover a app": é ele quem monta o app, se você seguir.' },
+  artMais: { sel: dt('art-mais'), titulo: 'Mais (⋯)', tipo: ['A', 'B'], voce: '**Incorporar numa nota** (o artefato passa a aparecer dentro dela), **Promover a app** (abre o chat com `/spec-plan` e o artefato como ponto de partida), **Fixar na galeria**, **Editar a nota companheira** (Ctrl+E), o histórico e a galeria.', claude: 'Só entra em "Promover a app": conduz a entrevista do /spec-plan a partir do artefato, se você seguir.' },
   propsArt: { sel: `.art-pag > ${dt('props')}`, titulo: 'Propriedades do artefato', tipo: ['A', 'C'], voce: 'Vê os campos da nota companheira: `formato`, `modo`, `versao`, `feito_por`, `fontes`, `compartilhado`, `dominio`. Dá para editar e acrescentar os seus, como em qualquer nota.', claude: 'Mantém `modo`, `versao`, `compartilhado` e `atualizada` em dia a cada mudança do artefato.' },
   artNota: { sel: dt('art-nota'), titulo: 'A nota companheira', tipo: ['A', 'C'], voce: 'Lê de onde o artefato saiu, as versões, com quem foi compartilhado e as suas anotações. Para escrever em Anotações, use Mais (⋯) → Editar a nota companheira.', claude: 'Mantém esta nota em dia a cada versão, publicação ou revogação.', como: 'uma nota comum em `artefatos/`: aparece no grafo, no histórico e na busca' },
   secArtFontes: { sel: naDir('sec-art-fontes'), titulo: 'Feito de', tipo: ['A'], voce: 'Abre as notas de onde o artefato saiu. Embaixo, a regra do modo: vivo muda junto com elas; retrato, não.', claude: NADA },

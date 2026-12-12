@@ -24,16 +24,11 @@ export interface Config {
   pastaDeConfig: string;
   /** A pasta do front servida pela ponte. */
   pastaDoFront: string;
-  /**
-   * Onde moram as pastas de código dos apps de projeto (docs/apps-projeto.md): `<pastaDosApps>/<slug>/` é o padrão de
-   * `projeto.pasta`. Fora do cofre. `LIFEOS_APPS_PASTA`, padrão `~/lifeos-apps`.
-   */
+  /** Onde moram as pastas dos apps plugin (`<pastaDosApps>/<slug>/`). Fora do cofre. `LIFEOS_APPS_PASTA`, padrão `~/lifeos-apps`. */
   pastaDosApps: string;
-  /** A faixa das portas automáticas dos processos dos apps de projeto (`LIFEOS_APPS_PORTAS`, padrão `7740-7799`). */
-  faixaDosApps: [number, number];
   /**
    * Apps plugin (docs/reestruturacao/spec.md §3, §4.1): a faixa das portas que os containers publicam em `127.0.0.1`
-   * (`LIFEOS_APPS_PORTAS_INTERNAS`, padrão `7800-7899`, fora da faixa dos apps de projeto). Nunca aparece na tela.
+   * (`LIFEOS_APPS_PORTAS_INTERNAS`, padrão `7800-7899`). Nunca aparece na tela.
    */
   faixaDosContainers?: [number, number];
   /** O começo do nome do projeto Compose de cada app (`LIFEOS_APPS_PREFIXO`, padrão `lifeos-`; os testes, `lifeos-teste-`). */
@@ -64,8 +59,8 @@ function inteiro(valor: string | undefined, padrao: number): number {
   return n;
 }
 
-/** `7740-7799` → `[7740, 7799]`. */
-function faixa(valor: string | undefined, padrao: [number, number], nome = "LIFEOS_APPS_PORTAS"): [number, number] {
+/** `7800-7899` → `[7800, 7899]`. */
+function faixa(valor: string | undefined, padrao: [number, number], nome: string): [number, number] {
   if (valor === undefined || valor.trim() === "") return padrao;
   const m = /^\s*(\d+)\s*-\s*(\d+)\s*$/.exec(valor);
   const de = m ? inteiro(m[1], 0) : 0;
@@ -122,7 +117,6 @@ export function lerConfig(env: NodeJS.ProcessEnv = process.env): Config {
     pastaDeConfig,
     pastaDoFront: expandir(env.LIFEOS_FRONT ?? join(raizDoRepo, "front")),
     pastaDosApps: expandir(env.LIFEOS_APPS_PASTA ?? "~/lifeos-apps"),
-    faixaDosApps: faixa(env.LIFEOS_APPS_PORTAS, [7740, 7799]),
     faixaDosContainers: faixa(env.LIFEOS_APPS_PORTAS_INTERNAS, [7800, 7899], "LIFEOS_APPS_PORTAS_INTERNAS"),
     prefixoDosProjetos: prefixo(env.LIFEOS_APPS_PREFIXO),
     pastaDosModelos: expandir(env.LIFEOS_MODELOS ?? join(raizDoRepo, "modelos")),

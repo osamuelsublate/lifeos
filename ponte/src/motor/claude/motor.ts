@@ -218,7 +218,7 @@ export class MotorClaude implements Motor {
       env: { ...process.env, LIFEOS_EXECUCAO: ex.execucao.id, ...(this.o.ctx.config.pastaDosModelos ? { LIFEOS_MODELOS: this.o.ctx.config.pastaDosModelos } : {}) },
       // reforço da trava de caminho, no próprio Claude Code (settings-reference.md, conferido em 28/11/2026): as
       // ferramentas de arquivo recusam ler e escrever fora do cwd (o cofre) em qualquer modo, e nenhuma regra allow libera.
-      // Num pedido seu com o terminal livre (apps de projeto), desligado: o código do app mora fora do cofre
+      // Num pedido seu com o terminal livre (construir um app), desligado: o código do app mora fora do cofre
       settings: { permissions: { blockReadsOutsideWorkingDirectories: !livre, blockWritesOutsideWorkingDirectories: !livre } },
       ...(partes.mcpServers ? { mcpServers: partes.mcpServers } : {}),
       ...(partes.canUseTool ? { canUseTool: partes.canUseTool } : {}),
@@ -323,7 +323,6 @@ export class MotorClaude implements Motor {
               sessao: () => tradutor.sessao,
               ...(this.o.ctx.config.pastaDosApps ? { pastaDosApps: this.o.ctx.config.pastaDosApps } : {}),
               pastaDeDados: this.o.ctx.config.pastaDeDados,
-              portasDaPonte: [this.o.ctx.config.porta, this.o.ctx.config.portaArtefatos],
             },
             this.o.ctx.versao,
           ),

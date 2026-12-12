@@ -184,3 +184,6 @@ div.gm-linha { cursor: default; }
   .gm-janela { right: 8px; }
   .gm-faixa { margin: 0 8px 6px; flex-wrap: wrap; }
 }
+
+/* o que some no celular */
+@media (max-width: 640px) { .some-m { display: none; } }

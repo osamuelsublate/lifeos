@@ -82,7 +82,7 @@ const E = {
     onde: [['Abrir o Treino', 'apps/treino']],
   }),
 };
-const CRIADO = { '/criar-skill': ['Skill nova pronta', 'skills'], '/criar-rotina': ['Rotina nova pronta', 'rotinas'], '/criar-app': ['App novo pronto', 'apps'] };
+const CRIADO = { '/criar-skill': ['Skill nova pronta', 'skills'], '/criar-rotina': ['Rotina nova pronta', 'rotinas'] };
 
 // pedido livre, sem skill: uma resposta de exemplo coerente com o que foi pedido
 function avulso(r) {

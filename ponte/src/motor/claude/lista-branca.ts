@@ -10,7 +10,7 @@
  * - as ferramentas do LifeOS que só gravam dentro do LifeOS, validadas pela ponte (`LIFEOS_LIVRES`).
  *
  * Fica de fora: curingas (`*`, `mcp__x__*`), os conectores (`mcp__claude_ai_*`), publicar, `Bash`, a web, e as
- * ferramentas do LifeOS que pedem aprovação numa rotina (`regra_ensinar`, `app_registrar`, `skill_gravar`).
+ * ferramentas do LifeOS que pedem aprovação numa rotina (`regra_ensinar`, `app_novo`, `skill_gravar`).
  */
 
 export const LIFEOS_LIVRES = new Set([

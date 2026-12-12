@@ -110,7 +110,7 @@ const E: Record<string, (r: RunSimulada) => EntregaSimulada> = {
     onde: [['Abrir o Treino', 'apps/treino']],
   }),
 };
-const CRIADO: Record<string, [string, string]> = { '/criar-skill': ['Skill nova pronta', 'skills'], '/criar-rotina': ['Rotina nova pronta', 'rotinas'], '/criar-app': ['App novo pronto', 'apps'] };
+const CRIADO: Record<string, [string, string]> = { '/criar-skill': ['Skill nova pronta', 'skills'], '/criar-rotina': ['Rotina nova pronta', 'rotinas'] };
 
 // pedido livre, sem skill: uma resposta de exemplo coerente com o que foi pedido
 function avulso(r: RunSimulada): EntregaSimulada {

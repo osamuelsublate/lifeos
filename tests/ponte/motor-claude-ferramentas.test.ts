@@ -6,7 +6,7 @@ import { analisarNota } from "../../ponte/src/cofre/formato.ts";
 import type { EventoDoMotor, ExecucaoEmCurso } from "../../ponte/src/contrato/execucao.ts";
 import { Licencas } from "../../ponte/src/motor/claude/aprovador.ts";
 import { acrescentarRegra, criarFerramentas, criarServidorLifeos, FERRAMENTAS_DO_LIFEOS, hojeEm } from "../../ponte/src/motor/claude/ferramentas.ts";
-import { lerYaml } from "../../ponte/src/motor/claude/manifesto.ts";
+import { parse as lerYaml } from "yaml";
 import type { Executor } from "../../ponte/src/motor/claude/publicar.ts";
 
 let raiz: string;
@@ -46,7 +46,9 @@ describe("motor-claude: o servidor MCP lifeos", () => {
     expect(Object.keys(f).sort()).toEqual(
       [...FERRAMENTAS_DO_LIFEOS].sort(),
     );
-    expect(FERRAMENTAS_DO_LIFEOS).toEqual(expect.arrayContaining(["rotina_criar", "regra_ensinar", "app_registrar", "publicar_artefato"]));
+    expect(FERRAMENTAS_DO_LIFEOS).toEqual(expect.arrayContaining(["rotina_criar", "regra_ensinar", "app_novo", "publicar_artefato"]));
+    expect(FERRAMENTAS_DO_LIFEOS).not.toContain("app_registrar");
+    expect(FERRAMENTAS_DO_LIFEOS).not.toContain("app_projeto");
     const s = criarServidorLifeos({ ctx: { servicos: new Map() }, ex, raiz, emitir: () => {}, licencas: new Licencas(), exec: vi.fn() });
     expect(s.type).toBe("sdk");
     expect(s.name).toBe("lifeos");
@@ -95,64 +97,6 @@ describe("motor-claude: o servidor MCP lifeos", () => {
     expect(tarefas.atualizar).toHaveBeenCalledWith("t-0142", { feita: true }, expect.objectContaining({ id: "x42" }));
     await chamar("acao_resultado", { id: "a-1", ok: false, erro: "evento não existe" });
     expect(acoes.resultado).toHaveBeenCalledWith({ id: "a-1", ok: false, erro: "evento não existe" }, "x42"); // com a execução que chama (revisão de 28/11, item 18)
-  });
-
-  const manifesto = {
-    nome: "Leituras",
-    slug: "leituras",
-    icone: "book",
-    categoria: "Estudos",
-    descricao: "Os livros que leio.",
-    pasta: "leituras/",
-    skill: "/leituras",
-    rotinas: ["leituras"],
-    tela: [{ bloco: "cartoes-numero", cartoes: [{ rotulo: "Lendo", consulta: { contar: true } }] }, { bloco: "botao-skill", rotulo: "Sugerir", skill: "/leituras" }],
-  };
-
-  it("app_registrar valida e grava .lifeos/apps/<slug>/app.yaml", async () => {
-    const { chamar, eventos, mudancas } = montar();
-    const r = await chamar("app_registrar", { slug: "leituras", manifesto });
-    expect(r.isError).toBeUndefined();
-    const gravado = lerYaml(readFileSync(join(raiz, ".lifeos/apps/leituras/app.yaml"), "utf8"));
-    expect(gravado).toMatchObject({ nome: "Leituras", pasta: "leituras/", skill: "/leituras", tela: [{ bloco: "cartoes-numero" }, { bloco: "botao-skill" }] });
-    expect(eventos).toEqual([{ tipo: "arquivo", caminho: ".lifeos/apps/leituras/app.yaml", op: "criou" }]);
-    expect(mudancas).toEqual([expect.objectContaining({ recurso: "apps", id: "leituras", op: "criou" })]);
-  });
-
-  it("app_registrar recusa bloco fora da biblioteca e diz o motivo; lê o arquivo quando só vem o slug", async () => {
-    const { chamar } = montar();
-    const r = await chamar("app_registrar", { slug: "leituras", manifesto: { ...manifesto, tela: [{ bloco: "grafico-pizza" }] } });
-    expect(r.isError).toBe(true);
-    expect(texto(r)).toContain("tela.0.bloco");
-    expect(existsSync(join(raiz, ".lifeos/apps/leituras/app.yaml"))).toBe(false);
-
-    mkdirSync(join(raiz, ".lifeos/apps/leituras"), { recursive: true });
-    writeFileSync(join(raiz, ".lifeos/apps/leituras/app.yaml"), "nome: Leituras\nslug: leituras\nicone: book\ncategoria: Estudos\ndescricao: x\npasta: leituras\nskill: leituras\ntela:\n  - bloco: texto\n");
-    const ok = await chamar("app_registrar", { slug: "leituras" });
-    expect(ok.isError).toBeUndefined();
-    expect(lerYaml(readFileSync(join(raiz, ".lifeos/apps/leituras/app.yaml"), "utf8"))).toMatchObject({ pasta: "leituras/", skill: "/leituras" });
-    const outro = await chamar("app_registrar", { slug: "outro", manifesto });
-    expect(texto(outro)).toContain("não é o da pasta");
-  });
-
-  it("app_registrar grava o CLAUDE.md da pasta do app novo; registrar de novo o mesmo app troca (é um ajuste)", async () => {
-    const { chamar, eventos } = montar();
-    const r = await chamar("app_registrar", { slug: "leituras", manifesto, claude_md: "# Leituras\n\nUma nota por livro. Dona: /leituras." });
-    expect(r.isError).toBeUndefined();
-    expect(readFileSync(join(raiz, "leituras/CLAUDE.md"), "utf8")).toBe("# Leituras\n\nUma nota por livro. Dona: /leituras.\n");
-    expect(eventos).toContainEqual({ tipo: "arquivo", caminho: "leituras/CLAUDE.md", op: "criou" });
-    const de_novo = await chamar("app_registrar", { slug: "leituras", manifesto, claude_md: "# Outro" });
-    expect(texto(de_novo)).toContain("App atualizado");
-    expect(readFileSync(join(raiz, "leituras/CLAUDE.md"), "utf8")).toBe("# Outro\n");
-  });
-
-  it("app_registrar não troca o CLAUDE.md de uma pasta que já tinha um antes do app", async () => {
-    const { chamar } = montar();
-    mkdirSync(join(raiz, "leituras"), { recursive: true });
-    writeFileSync(join(raiz, "leituras/CLAUDE.md"), "# Leituras da pessoa\n");
-    const r = await chamar("app_registrar", { slug: "leituras", manifesto, claude_md: "# Outro" });
-    expect(texto(r)).toContain("já existia e não foi trocado");
-    expect(readFileSync(join(raiz, "leituras/CLAUDE.md"), "utf8")).toBe("# Leituras da pessoa\n");
   });
 
   it("rotina_criar grava a rotina sempre pausada e recusa Bash em qualquer coluna", async () => {

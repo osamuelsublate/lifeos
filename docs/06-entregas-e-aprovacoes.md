@@ -67,7 +67,7 @@ Definidos em `TIPOS_ENTREGA`. O tipo "Artefatos" é acrescentado pelo módulo de
 | `relatorio` | Relatórios | barras | verde | Um fechamento ou uma revisão com números. |
 | `rascunho` | Rascunhos | lápis | cinza | Um texto escrito para você terminar. |
 | `resposta` | Respostas | brilho | roxo | Um pedido livre, sem skill (o "pedido avulso"), ou uma pergunta à memória. |
-| `criado` | Coisas novas | caixa | cinza | Algo novo ficou pronto: uma skill, uma rotina ou um app (`/criar-skill`, `/criar-rotina`, `/criar-app`). |
+| `criado` | Coisas novas | caixa | cinza | Algo novo ficou pronto: uma skill, uma rotina, um app ou um artefato (`/criar-skill`, `/criar-rotina`, `/construir-app`, `/artefato`). |
 | `problema` | Problemas | círculo com × | vermelho | A execução falhou. O problema também é um resultado: o que não saiu, por quê e o que fazer. |
 | `artefato` | Artefatos | quadro | cinza | Um artefato foi criado, ajustado ou está pronto para publicar. |
 
@@ -1127,7 +1127,7 @@ pelo simulado. Para cada ferramenta que o Claude quer usar:
 | 2. Escrita da execução | Se a execução diz onde pode escrever (`colunas.escrita`: os espelhos e o lote de ações), escrever fora disso é negado. |
 | 3. Nunca | O que está na coluna Nunca: negado, com o motivo para o Claude. O terminal (`Bash`) não é mais sempre negado: segue num pedido seu e para em Aprovações numa sugestão, rotina ou tarefa, ou depois que a execução leu um conector ([`apps-projeto.md`](apps-projeto.md)). |
 | 4. Publicar | `mcp__lifeos__publicar_artefato` **sempre para**, mesmo pedido por você (a revisão de privacidade). |
-| 5. Livres | As ferramentas internas `entregar`, `notificar`, `propor`, `acao_resultado` e `rotina_criar`, as de leitura (`Read`, `Grep`, `Glob`, `TodoWrite`) e o que está na coluna Livre: seguem. `regra_ensinar`, `app_registrar` e `skill_gravar` nunca ficam livres por coluna (`NUNCA_LIVRES`). |
+| 5. Livres | As ferramentas internas `entregar`, `notificar`, `propor`, `acao_resultado` e `rotina_criar`, as de leitura (`Read`, `Grep`, `Glob`, `TodoWrite`) e o que está na coluna Livre: seguem. `regra_ensinar` e `skill_gravar` nunca ficam livres por coluna (`NUNCA_LIVRES`). |
 | 6. O resto | Pede aprovação: num pedido seu ou numa sugestão, **o seu clique já é o ok** e segue (numa sugestão, menos excluir e o que muda o LifeOS: regras, apps, skills); numa rotina ou tarefa, **para**. Ferramenta fora de qualquer coluna conta como "pede aprovação". |
 
 Regras com argumento (`Edit(/diario/**)`) casam pelo argumento. As ferramentas de apagar dos conectores não chegam ao

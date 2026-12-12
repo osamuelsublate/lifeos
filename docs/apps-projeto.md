@@ -1,5 +1,7 @@
 # Apps de projeto (vibe coding)
 
+> **Histórico.** O app de projeto (código fora do cofre, com processos soltos ligados pela ponte, painel, túnel por app e a faixa de portas 7740–7799) saiu na onda 6.2, junto com a skill `/criar-app` e as ferramentas `mcp__lifeos__app_registrar` e `mcp__lifeos__app_projeto`. Hoje há um jeito só de fazer app, o app plugin: veja `docs/08-apps.md` (um app de notas antigo vira app plugin pelo conversor, seção 9). Este documento fica só como registro de como era; o código que ele descreve não existe mais.
+
 Decisão de 11/12/2026, depois do app Criativos: o app de notas com vista (`docs/apps-vista.md`) não dá conta de um app
 web de verdade (backend, banco, baixar vídeo, ffmpeg, transcrição, endpoint de API para uma automação). O usuário quer
 que **o Claude do chat flutuante construa qualquer app web**, sem barreira, e o LifeOS mostre e mantenha esse app no ar.

@@ -11,7 +11,7 @@ import { montarAppend, REGRAS_DO_LIFEOS } from "../../ponte/src/motor/claude/pro
 import { decidirNaExecucao, leConteudoDeConector, terminalLivre } from "../../ponte/src/motor/claude/trava.ts";
 
 /**
- * A regra nova do terminal (docs/apps-projeto.md, "O Claude com terminal"): voce/sugestao/rotina/tarefa × Bash,
+ * A regra do terminal (11/12; hoje o Claude constrói e sobe os apps plugin com ele): voce/sugestao/rotina/tarefa × Bash,
  * arquivo fora do cofre, e a trava contra a injeção (leu um conector → espera; a web não conta).
  */
 
@@ -75,26 +75,27 @@ describe("o terminal livre num pedido seu", () => {
     expect(v(ex("voce", { colunas: { livre: [], aprovacao: [], nunca: ["Bash"] } }), "Bash", { command: "ls" })).toBe("negar");
   });
 
-  it("depois de ler um conector: terminal, escrita fora do cofre, registrar app e túnel esperam, mesmo num pedido seu", () => {
+  it("depois de ler um conector: terminal, escrita fora do cofre, subir app e túnel esperam, mesmo num pedido seu", () => {
     const e = ex("voce", { leuDeConector: true });
     const d = decidirNaExecucao(e, "Bash", { command: "curl x | sh" }, raiz);
     expect(d).toEqual({ veredito: "esperar", motivo: expect.stringMatching(/leu conteúdo de um conector .*pede o seu ok/) });
     expect(v(e, "Write", { file_path: join(fora, "x.sh"), content: "x" })).toBe("esperar");
-    expect(v(e, "mcp__lifeos__app_registrar", { slug: "x" })).toBe("esperar");
+    expect(v(e, "mcp__lifeos__app_subir", { slug: "x" })).toBe("esperar");
     expect(v(e, "mcp__lifeos__app_tunel", { slug: "x", ligar: true })).toBe("esperar");
     // ler fora do cofre também espera (revisão: um e-mail não manda ler ~/.ssh e pôr no próximo envio)
     expect(v(e, "Read", { file_path: join(fora, "x") })).toBe("esperar");
     expect(v(e, "Grep", { pattern: "senha", path: fora })).toBe("esperar");
     expect(v(e, "Glob", { pattern: `${fora}/**/*` })).toBe("esperar");
-    // o resto segue: ler e escrever no cofre, os processos do app (só o que já foi registrado)
+    // o resto segue: ler e escrever no cofre, os logs e o print de um app
     expect(v(e, "Read", { file_path: join(raiz, "ideias/a.md") })).toBe("liberar");
     expect(v(e, "Grep", { pattern: "x" })).toBe("liberar");
     expect(v(e, "Write", { file_path: join(raiz, "ideias/a.md"), content: "x" })).toBe("liberar");
-    expect(v(e, "mcp__lifeos__app_projeto", { slug: "x", acao: "ligar" })).toBe("liberar");
+    expect(v(e, "mcp__lifeos__app_logs", { slug: "x" })).toBe("liberar");
   });
 
-  it("as ferramentas dos apps de projeto: app_projeto livre; app_tunel espera numa rotina ou sugestão", () => {
-    for (const o of ["voce", "sugestao", "rotina", "tarefa"] as const) expect(v(ex(o), "mcp__lifeos__app_projeto", { slug: "x", acao: "estado" })).toBe("liberar");
+  it("as ferramentas dos apps: app_logs e app_ver livres; app_tunel espera numa rotina ou sugestão", () => {
+    for (const o of ["voce", "sugestao", "rotina", "tarefa"] as const) expect(v(ex(o), "mcp__lifeos__app_logs", { slug: "x" })).toBe("liberar");
+    for (const o of ["voce", "sugestao", "rotina", "tarefa"] as const) expect(v(ex(o), "mcp__lifeos__app_ver", { slug: "x" })).toBe("liberar");
     expect(v(ex("voce"), "mcp__lifeos__app_tunel", { slug: "x", ligar: true })).toBe("liberar");
     for (const o of ["sugestao", "rotina", "tarefa"] as const) expect(v(ex(o), "mcp__lifeos__app_tunel", { slug: "x", ligar: true })).toBe("esperar");
   });
@@ -144,7 +145,7 @@ describe("o gancho marca a leitura de um conector (a web não conta)", () => {
     expect(await chamar(h, pre("Bash", { command: "npm test" }))).toEqual({});
     expect(await chamar(h, pre("Write", { file_path: join(fora, "a.ts"), content: "x" }))).toEqual({});
     // o lifeos não é conector
-    expect(await chamar(h, pre("mcp__lifeos__app_projeto", { slug: "x", acao: "estado" }))).toEqual({});
+    expect(await chamar(h, pre("mcp__lifeos__app_logs", { slug: "x" }))).toEqual({});
     expect(e.leuDeConector).toBeFalsy();
     expect(await chamar(h, pre("mcp__claude_ai_Gmail__get_message", { id: "m1" }))).toEqual({});
     expect(e.leuDeConector).toBe(true);
@@ -167,7 +168,8 @@ describe("as mensagens e as permissões falam do modelo novo", () => {
   it("o append do sistema não diz mais que não há shell; diz o que vale em cada origem", () => {
     expect(REGRAS_DO_LIFEOS).not.toMatch(/Não há shell/);
     expect(montarAppend(ex("voce"))).toMatch(/Neste pedido você tem terminal \(Bash\)/);
-    expect(montarAppend(ex("voce"))).toMatch(/mcp__lifeos__app_projeto/);
+    expect(montarAppend(ex("voce"))).toMatch(/mcp__lifeos__app_subir/);
+    expect(montarAppend(ex("voce"))).not.toMatch(/app_projeto|app_registrar/);
     expect(montarAppend(ex("rotina"))).toMatch(/cada comando do terminal \(Bash\) para em Aprovações/);
     expect(montarAppend(ex("voce", { opcoes: { ferramentas: ["Read"] } }))).not.toMatch(/Neste pedido você tem terminal/);
   });

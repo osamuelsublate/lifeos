@@ -89,7 +89,7 @@ export const emails = [
   // ---- finanças (2)
   m('banco-fatura', 'Banco', 'faturas@banco.exemplo.com.br', 'Sua fatura de novembro fechou: R$ 2.318,40', 'Vencimento em 05/12. Pagamento mínimo: R$ 347,76. Veja o detalhamento no aplicativo.', 'financas', '06:10', { anexos: ['fatura-2026-11.pdf'],
     resumo: 'Fatura de R$ 2.318,40, vence em 05/12; 9% acima de outubro (viagem e presente).',
-    liga: [{ txt: 'Abrir Finanças', rota: 'apps/financas' }] }),
+    liga: [{ txt: 'Abrir as notas de Finanças', rota: 'memoria/financas' }] }),
   m('condominio-boleto', 'Condomínio Ed. Aurora', 'boletos@edaurora.exemplo.com.br', 'Boleto de novembro: R$ 742,00', 'Segue o boleto da taxa condominial de novembro, com vencimento em 30/11.', 'financas', 'ontem 10:05', { dia: 'ontem', lido: true, anexos: ['boleto-2026-11.pdf'],
     resumo: 'Boleto de R$ 742,00 (igual a outubro), vence em 30/11. O pagamento já está preparado e espera o seu ok.',
     liga: [{ txt: 'Entrega: boleto do condomínio conferido', rota: 'entregas/1044' }] }),

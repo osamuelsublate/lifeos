@@ -174,8 +174,8 @@ export function decidirNaExecucao(ex: ExecucaoEmCurso, ferramenta: string, entra
   if (ehFerramentaDeApagar(ferramenta) && !ehLoteDeAcoes(ex)) {
     return { veredito: "esperar", motivo: "Apagar por um conector não passa pela lixeira do LifeOS (não tem volta): a pessoa confere o que vai ser apagado." };
   }
-  if (ferramenta === "mcp__lifeos__lixeira" && ex.leuDeFora && (entrada.tipo === "app" || entrada.tipo === "pasta")) {
-    return { veredito: "esperar", motivo: "Esta execução leu conteúdo de fora (e-mail, agenda, web): excluir uma pasta ou um app inteiro pede o ok da pessoa." };
+  if (ferramenta === "mcp__lifeos__lixeira" && ex.leuDeFora && entrada.tipo === "pasta") {
+    return { veredito: "esperar", motivo: "Esta execução leu conteúdo de fora (e-mail, agenda, web): excluir uma pasta inteira pede o ok da pessoa." };
   }
   return d;
 }

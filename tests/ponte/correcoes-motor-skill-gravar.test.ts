@@ -120,11 +120,7 @@ describe("correções do motor (2): as skills do cofre-modelo usam skill_gravar"
     expect(ferramentas(t)).not.toContain("mcp__lifeos__skill_gravar"); // não é livre: fica fora do allowed-tools
   });
 
-  // A /criar-app constrói apps de projeto (docs/apps-projeto.md): o allowed-tools dela traz o terminal, a escrita e as
-  // ferramentas dos apps (conferido em cofre-modelo.test.ts). Só pré-aprova: o gancho PreToolUse roda antes.
-  it("criar-app grava a skill dona por mcp__lifeos__skill_gravar, e o .claude/ do cofre só pela ponte", () => {
-    const t = ler("criar-app");
-    expect(t).toMatch(/por `mcp__lifeos__skill_gravar`/);
-    expect(t).toMatch(/você não escreve\s+em `\.claude\/`/);
+  it("a /criar-app antiga saiu (onda 6.2): o app novo começa pelo /spec-plan", () => {
+    expect(() => ler("criar-app")).toThrow();
   });
 });
