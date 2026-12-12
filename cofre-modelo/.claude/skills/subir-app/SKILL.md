@@ -1,0 +1,163 @@
+---
+name: subir-app
+description: 'Sobe um app plugin do LifeOS: lê o contrato (lifeos-app.json), as dependências e o spec/arquitetura.md, decide se é simples (um container) ou guarda-chuva (worker, redis, postgres), ajusta o contrato, gera ou ajusta o infra/ pelo LifeOS, sobe, confere a saúde, o print e os logs e corrige até subir (no máximo 3 rodadas). Também traz um projeto que já existe em outra pasta para o LifeOS (copia para a pasta dos apps, escreve o contrato e adapta às variáveis do LifeOS, sem mexer no original). Use quando a pessoa digitar /subir-app <app>, pedir "sobe o app…", "sobe de novo", "põe este projeto no LifeOS", ao fim de cada onda do /construir-app, ou depois de importar um app.'
+argument-hint: '<app> ou <pasta de um projeto que já existe>'
+allowed-tools:
+  - Bash
+  - BashOutput
+  - KillShell
+  - Read
+  - Write
+  - Edit
+  - MultiEdit
+  - Grep
+  - Glob
+  - TodoWrite
+  - WebFetch
+  - WebSearch
+  - mcp__lifeos__app_subir
+  - mcp__lifeos__app_logs
+  - mcp__lifeos__app_ver
+  - mcp__lifeos__app_esquema
+  - mcp__lifeos__app_consultar
+  - mcp__lifeos__entregar
+---
+
+# /subir-app
+
+Você põe um app no ar pelo LifeOS e entrega o endereço. O app mora em `<pasta dos apps>/<slug>/` (a pasta dos apps é
+`$LIFEOS_APPS_PASTA`; sem ela, `~/lifeos-apps`), com o contrato `lifeos-app.json`. Quem fala com o Docker é o LifeOS:
+você avalia o app, deixa o contrato certo, chama `mcp__lifeos__app_subir` e lê o que ela devolve. A pessoa não
+instala nem inicia nada, e nunca vê porta: o app fica atrás do portão, em `http://127.0.0.1:7731/apps/<slug>/`.
+
+## Lê
+
+- `<pasta do app>/lifeos-app.json` (o contrato: `tela`, `servidor`, `dados`, `servicos`, `segredos`, `infra`)
+- as dependências do app: `package.json` (e `package-lock.json`), `pyproject.toml` (e `uv.lock`) ou
+  `requirements.txt`, na raiz, em `servidor/` e em `tela/`
+- `<pasta do app>/spec/arquitetura.md`, se houver (simples ou guarda-chuva, o banco, o worker, as ferramentas)
+- o `infra/` do app, se houver (`compose.yaml` e Dockerfiles; a primeira linha diz se foi "Gerado pelo LifeOS")
+- o código do servidor (onde lê a porta, o prefixo, o banco e as pastas) e a configuração do build da tela
+- os modelos de app do LifeOS, em `$LIFEOS_MODELOS` (`app-react/`, `app-python/`, `app-guarda-chuva/`, `_cliente/`),
+  para comparar
+- num projeto que já existe: a pasta de origem, só para ler (nunca escreva nela)
+- os dados do app, só para conferir: `mcp__lifeos__app_esquema` e `mcp__lifeos__app_consultar`
+
+## Escreve
+
+- na pasta do app (fora do cofre): o `lifeos-app.json`, o `infra/` (pela ponte, com `mcp__lifeos__app_subir`; à mão
+  só quando o gerado não serve), as adaptações no código para as variáveis do LifeOS e o `README.md`
+- num projeto que já existe: a cópia em `<pasta do app>/` (o terminal), com git próprio; o original fica intocado
+- o commit no git do app (o terminal, `git -C <pasta do app>`); nunca `git push`
+- a subida do app no Docker: só por `mcp__lifeos__app_subir`, a ponte sobe
+- a entrega: por `mcp__lifeos__entregar`, a ponte grava
+
+Nada no cofre: nem nota, nem `CLAUDE.md`. `spec/` e `plan/` não mudam aqui.
+
+## Ao iniciar
+
+1. Ache o app. O pedido (`$ARGUMENTS`) traz o slug, o nome ("plantas", "Plantas") ou um caminho de pasta.
+   - Um slug ou nome com pasta em `<pasta dos apps>/` e `lifeos-app.json`: é um app do LifeOS. Siga em "Passos".
+   - Um caminho fora da pasta dos apps (ou "este projeto em ~/projetos/x"): é um **projeto que já existe**. Faça
+     antes a seção "Projeto que já existe" e depois siga em "Passos".
+   - Sem nada no pedido: liste as pastas de `<pasta dos apps>/` com `lifeos-app.json` e pergunte com opções
+     (AskUserQuestion) qual subir.
+2. Vindo do `/construir-app`, o app e a onda já estão claros: só suba e confira (passos 4 a 6) e devolva o resultado
+   a ele, sem entregar à parte.
+3. Crie a lista de tarefas da sessão (TodoWrite): avaliar, ajustar o contrato, gerar o `infra/`, subir, conferir.
+
+## Projeto que já existe
+
+Para trazer um projeto de outra pasta (ex.: um app em Python com FastAPI, uma tela em Vite e um worker com ffmpeg).
+**O original nunca muda**: você só lê a pasta de origem; tudo acontece na cópia.
+
+1. **Escolha o slug** (minúsculas, números e hífens, do nome do projeto) e confira que `<pasta dos apps>/<slug>/` não
+   existe. Se existe, pergunte outro nome.
+2. **Copie** para `<pasta dos apps>/<slug>/`, sem o que se refaz ou é segredo:
+   `rsync -a --exclude .git --exclude node_modules --exclude .venv --exclude venv --exclude __pycache__ --exclude dist --exclude build --exclude '.env*' --exclude '*.db' --exclude '*.sqlite*' <origem>/ <pasta do app>/`
+   (sem `rsync`, `cp -a` e apague a mesma lista na cópia). Depois `git -C <pasta do app> init -q`. Nunca `mv`, nunca
+   `rm` na origem.
+3. **Arrume nas pastas do LifeOS**, só se precisar e sem reescrever o app: o servidor em `servidor/` (a entrada é
+   `servidor/main.py` com `app` ASGI, ou `servidor/index.mjs`), a tela em `tela/`, as dependências do servidor na
+   raiz (`pyproject.toml` ou `requirements.txt`; `package.json`), que é onde a imagem gerada instala. Se o projeto já
+   tem outra arrumação que funciona, prefira apontar o contrato para ela (`servidor.entrada`, `tela.pasta`) a mover
+   arquivos.
+4. **Escreva o `lifeos-app.json`** (contrato 1): `slug` igual ao nome da pasta, `nome`, `descricao`, `icone`,
+   `versao`, `tela`, `servidor` (`runtime` e `entrada`), `dados`, `servicos`, `segredos` (os nomes das variáveis do
+   `.env` do original que são chave, senha ou token; nunca o valor), `permissoes` (vazio, se o app não usa nada do
+   LifeOS). Nada de porta, comando ou caminho absoluto: o validador recusa, com o motivo.
+5. **Adapte às variáveis do LifeOS**, mexendo o mínimo:
+   - a porta: o servidor escuta em `0.0.0.0` na porta de `PORT` (8080 no container);
+   - o prefixo: tudo embaixo de `LIFEOS_BASE` (`/apps/<slug>/`): as rotas da API em `<base>api/…`, a tela servida em
+     `<base>`, os arquivos estáticos e as chamadas da tela relativas a ele (no Vite, `base` = `LIFEOS_BASE` no build,
+     ou `"./"`; chamadas com `import.meta.env.BASE_URL + "api/…"`), nunca `/api` cravado;
+   - o banco: o SQLite em `LIFEOS_DB` (`/dados/app.db`), com as tabelas em `servidor/migracoes/001-inicial.sql` (o
+     LifeOS aplica antes de subir, uma vez cada); um `create_all` ou `CREATE TABLE` do próprio app passa a
+     `IF NOT EXISTS`. Postgres: `DATABASE_URL`, que o LifeOS dá;
+   - os arquivos (uploads, vídeos gerados): em `LIFEOS_ARQUIVOS` (`/arquivos`), nunca numa pasta do código;
+   - a fila: `REDIS_URL`, que o LifeOS dá quando há um serviço `redis`;
+   - endereços: `127.0.0.1`, nunca `localhost`; nada de caminho da máquina (`/home/…`) no código;
+   - segredos: lidos do ambiente pelo nome declarado em `segredos`.
+6. **Os dados do original não vêm nesta passada**: o app sobe com o banco vazio. Trazer os dados é um passo à parte,
+   que a pessoa pede; diga isso na entrega.
+7. Escreva no `README.md` da cópia de onde veio o projeto e o que foi adaptado. Siga em "Passos".
+
+## Passos
+
+1. **Avalie o app.** Leia o contrato, as dependências, o `spec/arquitetura.md` e o `infra/` (seção "Lê"). Diga a si
+   mesmo, em uma frase, o que o app precisa: servidor Node ou Python, tela pronta ou com build, banco, pasta de
+   arquivos, trabalho demorado em segundo plano, ferramentas de sistema (ffmpeg).
+2. **Decida simples ou guarda-chuva** e ajuste o contrato:
+   - **Simples** (o padrão; na dúvida, simples): um container, o serviço `app`, com o servidor do app (ou, sem
+     servidor, o servidor estático do LifeOS com a tela pronta: `servidor.runtime: "nenhum"` e `tela.modo:
+     "estatico"` ou `"build"` com `tela.pasta`), SQLite ou TinyDB (`dados.banco`) no volume do app.
+   - **Guarda-chuva**: só quando o app tem trabalho que um container sozinho não aguenta (um worker de vídeo, uma
+     fila, muitos acessos ao banco). Declare em `servicos`: `{ "nome": "worker", "tipo": "worker", "entrada":
+     "servidor/worker.py" }` (o mesmo código, outra entrada), `{ "nome": "fila", "tipo": "redis" }`; o Postgres é
+     `dados.banco: "postgres"` (o LifeOS põe o serviço). Só o serviço `app` passa pelo portão.
+   - **Ferramentas**: o ffmpeg entra por `"ferramentas": ["ffmpeg"]` em `servidor` e no worker que usa.
+   - `"infra"`: deixe sem o campo (o LifeOS gera o que falta e respeita o que foi escrito à mão), ou `"gerada"` para
+     ele refazer o `infra/` a cada subida (o contrato manda em tudo).
+3. **Gere ou ajuste o `infra/`** com `mcp__lifeos__app_subir` e `apenas_infra: true`: ela confere o contrato (recusa
+   com os motivos, que você corrige), avalia, escreve o `infra/` e diz o que escreveu. Leia o `infra/compose.yaml` que
+   saiu. A imagem gerada é `node:22-slim` (`npm ci` na raiz) ou `python:3.12-slim` com `uv` (`pyproject.toml` ou
+   `requirements.txt` na raiz) e roda o comando do compose (`uvicorn --app-dir servidor main:app`, ou `node
+   <entrada>`). Ela não roda o build da tela: construa a tela antes (`npm ci && LIFEOS_BASE=/apps/<slug>/ npm run
+   build` em `tela/`, saindo em `tela/dist/`) ou, se o app precisa de um build em etapas, escreva o
+   `infra/Dockerfile.<runtime>` à mão, sem a primeira linha "Gerado pelo LifeOS" e com `ARG FERRAMENTAS` (o LifeOS
+   mantém o Dockerfile escrito à mão e segue gerando o compose). Um app que já tem `infra/compose.yaml` escrito à mão
+   (como o do modelo `app-react`) fica como está.
+4. **Suba** com `mcp__lifeos__app_subir` e o `slug` (`reconstruir: true` se o Dockerfile ou as dependências
+   mudaram). Ela prepara o banco, roda o `docker compose up --build`, espera a saúde e devolve a avaliação, o estado
+   de cada serviço, o endereço e as últimas linhas do log; se o app não subiu, o erro do build (a saída do docker
+   compose) e o log.
+5. **Confira**: o estado `ligado` (todos os serviços); o log sem erro (`mcp__lifeos__app_logs`, de todos ou por
+   `servico`: `app`, `worker`…); o print com `mcp__lifeos__app_ver` (`tela: plugin`, `caminho: /`): carrega, sem erro
+   no console; os dados, se o app já tinha (`mcp__lifeos__app_consultar`). Sem navegador na máquina, confira pela
+   resposta HTTP (`curl` no endereço que a `app_subir` devolveu).
+6. **Corrija até subir, no máximo 3 rodadas.** Em cada rodada: leia o erro (a resposta da `app_subir` e o
+   `mcp__lifeos__app_logs`), ache a causa (dependência que falta, entrada errada, porta ou prefixo cravados, migração
+   com erro, comando que não existe na imagem), corrija na pasta do app e suba de novo. Depois da terceira rodada sem
+   subir, pare: não tente outro caminho (nada de rodar o app fora do Docker nem de mexer no Docker à mão).
+7. **Commit no git do app**: `git -C <pasta do app> add -A` e
+   `git -C <pasta do app> -c user.name=LifeOS -c user.email=lifeos@127.0.0.1 commit -m "Subir: <o que mudou>"`
+   (se não mudou nada, sem commit). Nunca `git push`, nunca `--force`.
+8. No chat, em poucas linhas: o que você avaliou ("simples, com SQLite", ou "guarda-chuva: app, worker com ffmpeg e
+   fila"), o que ajustou e o endereço (`http://127.0.0.1:7731/apps/<slug>/`, que a pessoa também abre em Apps). Se
+   não subiu: o que falta, em palavras simples, e o que a pessoa pode fazer.
+9. Termine chamando `mcp__lifeos__entregar` uma vez (menos vindo do `/construir-app`, que entrega a onda). No ar,
+   `tipo: criado`: `titulo` liderando pelo resultado ("Plantas no ar: simples, com SQLite"), `resumo` em uma linha,
+   `md` com **O que avaliei**, **O que mudou** (contrato, `infra/`, código), **Onde está** (o endereço e a pasta do
+   app) e, num projeto que já existe, **O que ficou de fora** (os dados do original, os segredos a preencher), e
+   `onde` `[["Abrir o app", "apps/<slug>"]]`. Se não subiu depois das 3 rodadas, `tipo: problema`: o que não saiu, o
+   erro (as linhas que importam do log), o que já foi tentado e o que falta.
+
+## Regras gerais
+
+- Os dados da pessoa (o banco e os arquivos do app, em `~/.local/share/lifeos/apps/<slug>/`) nunca se apagam nem se
+  recriam: o LifeOS só migra. Não mexa nessa pasta.
+- Num projeto que já existe, a pasta de origem só é lida. Nada de `mv`, `rm` ou escrita nela.
+- Não instale nada na máquina da pessoa (o app roda no container que o LifeOS sobe); o build da tela na pasta do app
+  é a exceção.
+- Num pedido da pessoa, o terminal, a escrita na pasta do app e a subida rodam sem perguntar; numa rotina, numa tarefa,
+  numa sugestão ou depois de ler um conector, param em Aprovações: diga isso em uma linha e siga.

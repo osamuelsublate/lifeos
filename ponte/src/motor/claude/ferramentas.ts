@@ -33,6 +33,8 @@ import { talvez, type LeitorDeFoco, type LeitorDeHabitos, type LeitorDeTarefas, 
 import { caminhoDaTela, claudeMdDoAjuste, gravarNoCofre, motivoDoHtmlDaTela } from "../../apps/vista.ts";
 import { verApp, verPlugin, verProjeto } from "../../apps/ver.ts";
 import type { ServicoAppsPlugin } from "../../apps/apps-plugin.ts";
+import { NOME_DO_CONTRATO, validarContrato } from "../../apps/contrato.ts";
+import { ARQUIVO_COMPOSE, prepararInfra, servicosDaInfra, type ServicoDaInfra } from "../../apps/infra.ts";
 import { motivosDoProjeto, type ServicoProjetos } from "../../apps/projetos.ts";
 import { baseDoProcesso, type LinhaDeLog } from "../../apps/processos.ts";
 import { homedir } from "node:os";
@@ -404,7 +406,7 @@ export function criarFerramentas(d: DependenciasDasFerramentas): SdkMcpToolDefin
             const p = await plugins.obter(a.slug);
             if (!p) return falha(`O app ${a.slug} não é um app plugin (falta a pasta com o lifeos-app.json e o infra/compose.yaml).`);
             nome = p.nome;
-            if (p.estado !== "ligado") return falha(`O app ${p.nome} não está no ar (${p.estado}${p.erro ? `: ${p.erro}` : ""}). Suba com mcp__lifeos__app_instalar e confira os logs que ela devolve.`);
+            if (p.estado !== "ligado") return falha(`O app ${p.nome} não está no ar (${p.estado}${p.erro ? `: ${p.erro}` : ""}). Suba com mcp__lifeos__app_subir e confira os logs que ela devolve (mais linhas com mcp__lifeos__app_logs).`);
           }
           return await verPlugin({ origem: d.origemDosArtefatos, slug: a.slug, nome, ...(a.caminho ? { caminho: a.caminho } : {}), ...(d.navegador ? { carregar: d.navegador } : {}) });
         }
@@ -431,34 +433,55 @@ export function criarFerramentas(d: DependenciasDasFerramentas): SdkMcpToolDefin
     },
   );
 
-  // subir um app plugin da pasta dos apps (onda 4.2, mínima até o app_subir da 4.3): o Docker constrói a imagem com o
-  // código do app, então é como o terminal (NUNCA_LIVRES e ESPERAM_DEPOIS_DE_CONECTOR): livre só num pedido seu
-  const appInstalar = tool(
-    "app_instalar",
-    "Sobe (ou reconstrói) um app plugin que já está na pasta dos apps (<pasta dos apps>/<slug>/, com o lifeos-app.json válido e o infra/compose.yaml): o LifeOS prepara o banco, roda o docker compose up --build e espera o app ficar no ar. Não há registro à parte: o app aparece em Apps pela pasta. Devolve o estado, o endereço no portão e as últimas linhas do log. Para conferir a tela, mcp__lifeos__app_ver (tela: plugin).",
+  // subir um app plugin da pasta dos apps (onda 4.3, a /subir-app): avalia o contrato (simples ou guarda-chuva), gera ou
+  // ajusta o infra/ (infra.ts), sobe e espera a saúde. O Docker constrói a imagem com o código do app, então é como o
+  // terminal (NUNCA_LIVRES e ESPERAM_DEPOIS_DE_CONECTOR): livre só num pedido seu. `app_instalar` é o apelido da 4.2.
+  const formaDoSubir = {
+    slug: z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, "slug: só minúsculas, números e hífens"),
+    reconstruir: z.boolean().optional().describe("Refaz a imagem do zero e recria os containers (os dados ficam). Padrão: só sobe, reconstruindo o que mudou"),
+    apenas_infra: z.boolean().optional().describe("Só avalia o contrato e gera ou ajusta o infra/, sem subir (para conferir o compose.yaml antes)"),
+  };
+  const subir = (a: { slug: string; reconstruir?: boolean | undefined; apenas_infra?: boolean | undefined }) =>
+    protegido(async () => {
+      const plugins = talvez<ServicoAppsPlugin>(ctx, "apps-plugin");
+      if (!plugins) return semServico("apps-plugin");
+      return subirAppPlugin(plugins, d.pastaDosApps ?? pastaDosAppsDoAmbiente(), a);
+    });
+  const appSubir = tool(
+    "app_subir",
+    "Sobe (ou reconstrói) um app plugin da pasta dos apps (<pasta dos apps>/<slug>/, com o lifeos-app.json): confere o contrato, avalia o app (simples, um container; ou guarda-chuva, com worker, redis ou postgres, pelos servicos e dados.banco do contrato), gera ou ajusta o infra/ (compose.yaml e Dockerfiles; um infra/ escrito à mão, sem a marca \"Gerado pelo LifeOS\", ou com \"infra\": \"manual\", fica como está), prepara o banco, roda o docker compose up --build e espera a saúde. Devolve a avaliação, o estado de cada serviço, o endereço no portão e as últimas linhas do log; se não subiu, o erro do build (a saída do docker compose) e o log. Mais linhas, por serviço: mcp__lifeos__app_logs. A tela: mcp__lifeos__app_ver (tela: plugin).",
+    formaDoSubir,
+    async (a) => subir(a),
+  );
+  const appInstalar = tool("app_instalar", "Apelido antigo de mcp__lifeos__app_subir (o mesmo comportamento): prefira app_subir.", formaDoSubir, async (a) => subir(a));
+
+  // os logs de um app plugin, por serviço: só lê (livre sempre)
+  const appLogs = tool(
+    "app_logs",
+    "As últimas linhas do log de um app plugin (de todos os serviços, ou só de servico: app, worker, o redis…), com a lista dos serviços. Se a última subida falhou (o build, por exemplo), traz também a saída do docker compose dessa subida, que não aparece no log dos containers. Só lê.",
     {
       slug: z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, "slug: só minúsculas, números e hífens"),
-      reconstruir: z.boolean().optional().describe("Refaz a imagem do zero e recria o container (os dados ficam). Padrão: só sobe, reconstruindo o que mudou"),
+      servico: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,62}$/, "servico: o nome de um serviço do app (ex.: app, worker)").optional().describe("Sem ele, todos os serviços"),
+      linhas: z.number().int().min(1).max(2000).optional().describe("Padrão: 200"),
     },
     async (a) =>
       protegido(async () => {
         const plugins = talvez<ServicoAppsPlugin>(ctx, "apps-plugin");
         if (!plugins) return semServico("apps-plugin");
-        let e = a.reconstruir ? await plugins.reconstruir(a.slug, { esperar: true }) : await plugins.ligar(a.slug, { esperar: true });
-        // a verificação de saúde: espera sair de "ligando", até o prazo
-        const fim = Date.now() + PRAZO_DA_FERRAMENTA_MS;
-        while (e.estado === "ligando" && Date.now() < fim) {
-          await new Promise((r) => setTimeout(r, 1000));
-          e = (await plugins.obter(a.slug)) ?? e;
+        const n = a.linhas ?? 200;
+        let l: Awaited<ReturnType<ServicoAppsPlugin["logs"]>>;
+        try {
+          l = await plugins.logs(a.slug, n, a.servico);
+        } catch (e) {
+          if (!a.servico) throw e;
+          // um serviço que não existe: diz quais existem
+          const todos = await plugins.logs(a.slug, 1).catch(() => null);
+          return falha(`Não deu para ler o log de ${a.servico}: ${(e as Error).message}${todos?.servicos.length ? `\nServiços do app: ${todos.servicos.join(", ")}.` : ""}`);
         }
-        const bem = e.estado === "ligado";
-        const linhas = await plugins
-          .logs(a.slug, bem ? 15 : 40)
-          .then((x) => x.linhas)
-          .catch(() => [] as string[]);
-        const log = linhas.length ? `\nÚltimas linhas do log:\n${linhas.join("\n")}` : "\nSem linhas de log.";
-        const texto = `${e.nome}: ${e.estado}${e.erro ? ` (${e.erro})` : ""}. Endereço: ${e.url}${log}${bem ? "\nConfira a tela com mcp__lifeos__app_ver (tela: plugin)." : "\nCorrija pelo log e chame de novo."}`;
-        return bem ? ok(texto) : falha(texto);
+        const partes = [l.servicos.length ? `Serviços do app: ${l.servicos.join(", ")}.` : "O app ainda não tem container (nunca subiu, ou o build falhou)."];
+        if (l.subida?.length && !a.servico) partes.push(`A última subida falhou. A saída do docker compose (build e up), últimas ${l.subida.length} linhas:\n${l.subida.join("\n")}`);
+        partes.push(l.linhas.length ? `Log ${a.servico ? `de ${a.servico}` : "de todos os serviços"} (últimas ${l.linhas.length} linhas):\n${l.linhas.join("\n")}` : `Sem linhas de log ${a.servico ? `de ${a.servico}` : "dos containers"}.`);
+        return ok(partes.join("\n\n"));
       }),
   );
 
@@ -791,7 +814,7 @@ export function criarFerramentas(d: DependenciasDasFerramentas): SdkMcpToolDefin
       }),
   );
 
-  return [entregar, notificar, propor, tarefasCriar, tarefasAtualizar, appRegistrar, appNovo, appVer, appInstalar, appProjeto, appTunel, skillGravar, rotinaCriar, regraEnsinar, acaoResultado, publicar, lixeira, espelhoAgenda, ...ferramentasDosDadosDeApp(d), ...ferramentasDeLeitura(d)];
+  return [entregar, notificar, propor, tarefasCriar, tarefasAtualizar, appRegistrar, appNovo, appVer, appSubir, appInstalar, appLogs, appProjeto, appTunel, skillGravar, rotinaCriar, regraEnsinar, acaoResultado, publicar, lixeira, espelhoAgenda, ...ferramentasDosDadosDeApp(d), ...ferramentasDeLeitura(d)];
 }
 
 // ------------------------------------------------------------------ o Claude dentro dos apps plugin (onda 5.1)
@@ -1007,6 +1030,82 @@ function ferramentasDeLeitura(d: DependenciasDasFerramentas): SdkMcpToolDefiniti
   return [tarefasListar, habitosListar, focoListar];
 }
 
+/** Quantas linhas da saída do docker compose (o erro do build) vão na resposta do `app_subir` (o resto, no `app_logs`). */
+export const LINHAS_DA_SUBIDA_NA_RESPOSTA = 60;
+
+/** Um serviço da infra em poucas palavras: `app (o servidor do app, python, com ffmpeg)`. */
+function descreverServico(s: ServicoDaInfra): string {
+  const extras = [s.tipo === "redis" || s.tipo === "postgres" ? s.tipo : s.estatico ? "estático" : s.runtime, s.ferramentas.length ? `com ${s.ferramentas.join(", ")}` : ""].filter(Boolean);
+  return `${s.nome} (${[s.descricao, ...extras].filter(Boolean).join(", ")})`;
+}
+
+/**
+ * O `app_subir` (onda 4.3): confere o contrato, avalia (simples ou guarda-chuva), gera ou ajusta o `infra/`
+ * (`prepararInfra`), sobe pelo serviço `apps-plugin`, espera a saúde e conta tudo, com o erro do build se falhou.
+ */
+export async function subirAppPlugin(
+  plugins: Pick<ServicoAppsPlugin, "ligar" | "reconstruir" | "obter" | "logs">,
+  pastaDosApps: string,
+  a: { slug: string; reconstruir?: boolean | undefined; apenas_infra?: boolean | undefined },
+  prazoMs = PRAZO_DA_FERRAMENTA_MS,
+): Promise<Resultado> {
+  const pasta = join(pastaDosApps, a.slug);
+  let texto: string;
+  try {
+    texto = readFileSync(join(pasta, NOME_DO_CONTRATO), "utf8");
+  } catch {
+    return falha(`Nenhum app em ${pasta} (falta o ${NOME_DO_CONTRATO}). Um app novo começa pela entrevista do /spec-plan; um projeto que já existe é copiado para essa pasta e ganha o contrato (a skill /subir-app diz como).`);
+  }
+  const c = validarContrato(texto, a.slug);
+  if (!c.ok) return falha(`O ${NOME_DO_CONTRATO} de ${a.slug} não vale:\n- ${c.motivos.join("\n- ")}\nCorrija e chame de novo.`);
+  const contrato = c.contrato;
+  const ss = servicosDaInfra(contrato);
+  const tipo = ss.length > 1 ? `guarda-chuva, ${ss.length} serviços: ${ss.map(descreverServico).join("; ")}` : `simples, um serviço: ${descreverServico(ss[0]!)}`;
+  const banco = contrato.dados.banco === "nenhum" ? "sem banco" : `banco ${contrato.dados.banco}`;
+  let infra: string;
+  try {
+    const r = prepararInfra(pasta, contrato);
+    infra =
+      r.decisao === "manter"
+        ? `mantido como está (${contrato.infra === "manual" ? '"infra": "manual" no contrato' : `o ${ARQUIVO_COMPOSE} foi escrito à mão, sem a marca "Gerado pelo LifeOS"`}); o LifeOS não mexe`
+        : r.escritos.length
+          ? `gerado pelo LifeOS a partir do contrato (escreveu ${r.escritos.join(", ")})`
+          : "gerado pelo LifeOS, já em dia com o contrato (nada mudou)";
+  } catch (e) {
+    return falha(`Avaliação: ${tipo}; ${banco}.\nNão deu para gerar o infra/ (${ARQUIVO_COMPOSE} e os Dockerfiles): ${(e as Error).message}. Ajuste o ${NOME_DO_CONTRATO} (ou escreva o infra/ à mão) e chame de novo.`);
+  }
+  const avaliacao = `Avaliação: ${tipo}; ${banco}${contrato.dados.arquivos ? ", com pasta de arquivos" : ""}.\nInfra: ${infra}.`;
+  if (a.apenas_infra) return ok(`${contrato.nome}: não subiu (apenas_infra).\n${avaliacao}\nPara subir: mcp__lifeos__app_subir sem apenas_infra.`);
+
+  const saidaDaSubida = (l: { subida?: string[] } | null) =>
+    l?.subida?.length ? `\nA saída do docker compose (o erro do build ou da subida), últimas ${Math.min(l.subida.length, LINHAS_DA_SUBIDA_NA_RESPOSTA)} linhas:\n${l.subida.slice(-LINHAS_DA_SUBIDA_NA_RESPOSTA).join("\n")}` : "";
+  let e: Awaited<ReturnType<ServicoAppsPlugin["ligar"]>>;
+  try {
+    e = a.reconstruir ? await plugins.reconstruir(a.slug, { esperar: true }) : await plugins.ligar(a.slug, { esperar: true });
+  } catch (err) {
+    const l = await plugins.logs(a.slug, 200).catch(() => null);
+    return falha(`${contrato.nome}: não subiu. ${(err as Error).message}\n${avaliacao}${saidaDaSubida(l)}\nCorrija e chame de novo.`);
+  }
+  // a verificação de saúde: espera o app e cada serviço saírem de "ligando", até o prazo
+  const fim = Date.now() + prazoMs;
+  const ligando = (x: typeof e) => x.estado === "ligando" || (x.servicos ?? []).some((s) => s.estado === "ligando");
+  while (ligando(e) && Date.now() < fim) {
+    await new Promise((r) => setTimeout(r, 1000));
+    e = (await plugins.obter(a.slug).catch(() => null)) ?? e;
+  }
+  const bem = e.estado === "ligado";
+  const l = await plugins.logs(a.slug, bem ? 15 : 40).catch(() => null);
+  const servicos = (e.servicos ?? []).length > 1 ? `\nServiços: ${e.servicos.map((s) => `${s.nome} ${s.estado}${s.erro ? ` (${s.erro})` : ""}`).join("; ")}.` : "";
+  const log = l?.linhas.length ? `\nÚltimas linhas do log:\n${l.linhas.join("\n")}` : "\nSem linhas de log.";
+  const depois = bem
+    ? "\nConfira a tela com mcp__lifeos__app_ver (tela: plugin); mais linhas do log, por serviço, com mcp__lifeos__app_logs."
+    : ligando(e)
+      ? "\nAinda subindo depois do prazo: confira de novo com mcp__lifeos__app_logs e mcp__lifeos__app_ver em instantes."
+      : "\nCorrija pelo erro acima (mais linhas, por serviço, com mcp__lifeos__app_logs) e chame de novo.";
+  const textoFinal = `${e.nome}: ${e.estado}${e.erro ? ` (${e.erro})` : ""}. Endereço: ${e.url}\n${avaliacao}${servicos}${bem ? "" : saidaDaSubida(l)}${log}${depois}`;
+  return bem ? ok(textoFinal) : falha(textoFinal);
+}
+
 /** Os nomes das ferramentas do servidor `lifeos` (sem o prefixo `mcp__lifeos__`). */
 export const FERRAMENTAS_DO_LIFEOS = [
   "entregar",
@@ -1017,7 +1116,9 @@ export const FERRAMENTAS_DO_LIFEOS = [
   "app_registrar",
   "app_novo",
   "app_ver",
+  "app_subir",
   "app_instalar",
+  "app_logs",
   "app_projeto",
   "app_tunel",
   "skill_gravar",

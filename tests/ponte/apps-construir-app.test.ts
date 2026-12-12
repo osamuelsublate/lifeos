@@ -186,7 +186,7 @@ describe("app_ver de um app plugin, pelo portão", () => {
     const r = await chamar("app_ver", { slug: "plantas", tela: "plugin" });
     expect(r.isError).toBe(true);
     expect(texto(r)).toContain("não está no ar (erro: O app parou com o código 1");
-    expect(texto(r)).toContain("mcp__lifeos__app_instalar");
+    expect(texto(r)).toContain("mcp__lifeos__app_subir");
     const r2 = await chamar("app_ver", { slug: "outro", tela: "plugin" });
     expect(r2.isError).toBe(true);
     expect(texto(r2)).toContain("não é um app plugin");
@@ -219,6 +219,9 @@ describe("app_instalar", () => {
   });
 
   it("um app que não sobe devolve o erro e as últimas linhas do log", async () => {
+    cpSync(join(MODELOS, "app-exemplo"), join(apps, "plantas"), { recursive: true });
+    const c = JSON.parse(readFileSync(join(apps, "plantas", "lifeos-app.json"), "utf8"));
+    writeFileSync(join(apps, "plantas", "lifeos-app.json"), JSON.stringify({ ...c, slug: "plantas", nome: "Plantas" }));
     const ligar = vi.fn(async () => ({ nome: "Plantas", estado: "erro", erro: "O app parou com o código 1. Veja os logs.", url: `${ORIGEM}/apps/plantas/` }));
     const logs = vi.fn(async () => ({ linhas: ["Error: Cannot find module 'express'"] }));
     const r = await ferramentas({ servicos: new Map([["apps-plugin", { ligar, logs, obter: vi.fn() }]]) })("app_instalar", { slug: "plantas" });
@@ -234,7 +237,7 @@ describe("o roteiro da /construir-app (motor falso, sem modelo)", () => {
   it("a skill manda, nesta ordem: ler o plano → construir do modelo → subir → print → atualizar o plano → commit → entregar", () => {
     const corpo = readFileSync(SKILL, "utf8");
     const passos = corpo.split(/^## Passos$/m)[1]!.split(/^## /m)[0]!;
-    const ordem = ["Leia o plano", "modelos/app-react/", "mcp__lifeos__app_instalar", "mcp__lifeos__app_ver", "Atualize o plano", "Commit no git do app", "mcp__lifeos__entregar"].map((t) => passos.indexOf(t));
+    const ordem = ["Leia o plano", "modelos/app-react/", "/subir-app", "mcp__lifeos__app_subir", "mcp__lifeos__app_ver", "Atualize o plano", "Commit no git do app", "mcp__lifeos__entregar"].map((t) => passos.indexOf(t));
     expect(ordem.every((i) => i >= 0), String(ordem)).toBe(true);
     expect([...ordem].sort((a, b) => a - b)).toEqual(ordem);
     expect(passos).toContain("modelos/app-exemplo/");
