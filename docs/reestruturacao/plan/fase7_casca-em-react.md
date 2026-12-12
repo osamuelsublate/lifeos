@@ -113,7 +113,10 @@ Teste da pessoa:
 2. Abra Claude › Rotinas e rode uma rotina agora.
 
 ## Onda 7.4: Agenda, Diário e E-mail em React
-Status: pendente
+Status: concluída (12/12/2026)
+Nota: feita antes da 7.2 e em paralelo com a 7.3 (não depende delas). Como na 7.1, a casca de hoje continua a padrão
+em `/` até a 7.5: as páginas antigas e os testes delas ficam (a tarefa 2, "remover as antigas", passa para a 7.5); as
+novas valem em `/nova/`.
 Objetivo: as telas do dia a dia reescritas.
 Depende de: 7.3.
 Ler antes: `docs/03-agenda.md`, `docs/04-diario.md`, `docs/05-email.md`.
@@ -128,9 +131,26 @@ Tarefas:
 Aceite técnico:
 * Criar um evento, escrever no diário e abrir um e-mail pela tela nova; testes verdes.
 Entrega: o dia a dia em React.
+Como ficou:
+* Registro: `PAGINAS_NOVAS` (`casca/src/rotas.ts`) leva `area`, `casa(caminho)` e o componente (`Pagina`, com
+  `caminho` e `aoTitulo`, que vira a trilha e o contexto do chat); `Casca.tsx` desenha a página nova no lugar do
+  iframe. A Agenda cobre todas as rotas de `docs/03-agenda.md` §2.1; Diário, `diario` e `diario/:data`; E-mail, `email/*`.
+* `casca/src/paginas/agenda/`: o porte de `agenda.js` (Calendário Mês/Semana/Dia com a janela do cartão, arrastar,
+  esticar e criar na grade, mini-mês, Sem data, agendas e listas; Tarefas com as listas, a adição rápida e o detalhe;
+  Hábitos; Foco), com os mesmos endpoints (`modelo.ts`) e o mesmo CSS.
+* `casca/src/paginas/diario/`: escrever (grava na pausa, no blur, ao sair e ao fechar a aba), humor, o gráfico, o
+  histórico com a busca, um dia para reler, "Fechar o dia" (`/diario`) e, novo, o bloco "Resumo do Claude" (a seção da
+  nota, sanitizada) abaixo do texto quando o `/diario` já fechou o dia.
+* `casca/src/paginas/email/`: caixas, marcadores, grupos da triagem, busca, lote, a leitura (corpo só texto, imagens
+  bloqueadas), a resposta e os rascunhos do Claude, Escrever/Encaminhar e as decisões (arquivar, adiar, lido, estrela,
+  virar tarefa). Nada sai sem o clique em Enviar (`POST /api/email/enviar`); o envio de rotina espera o ok. "Ensinar
+  regra" agora escreve o pedido no chat novo (a pessoa envia), em vez da conversa espelhada da antiga.
+* Prints conferidos contra a antiga na mesma ponte (Mês, Semana, Hoje, Hábitos, Foco, Diário, caixa e leitura do
+  E-mail): iguais, fora o selo "casca nova · prévia". Testes: `tests/e2e/casca-agenda.spec.ts`, `casca-diario.spec.ts`
+  e `casca-email.spec.ts` (portas 9671–9673; `CASCA_PRINTS=<pasta>` guarda os prints); `casca-nova.spec.ts` adaptado.
 Teste da pessoa:
-1. Crie um evento na Agenda, escreva no Diário de hoje e abra um e-mail.
-2. Tudo deve funcionar como antes.
+1. Abra `127.0.0.1:7730/nova/#/agenda`, crie um evento, escreva no Diário de hoje e abra um e-mail.
+2. Tudo deve funcionar como antes (e como em `127.0.0.1:7730/`).
 
 ## Onda 7.5: Memória, Configurações e o fim da casca antiga
 Status: pendente

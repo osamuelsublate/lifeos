@@ -1,8 +1,11 @@
 // O roteador por hash da casca nova: as mesmas rotas da casca de hoje (docs/arquitetura.md §5). A rota é o que vem
 // depois de `#/`; tudo depois de um `?` dentro do hash é descartado.
 import type { ComponentType } from "react";
+import { Agenda, casaAgenda } from "./paginas/agenda/Agenda.tsx";
 import { PAGINAS as PAGINAS_APROVACOES } from "./paginas/aprovacoes/index.ts";
 import { PAGINAS as PAGINAS_CLAUDE } from "./paginas/claude/index.ts";
+import { Diario } from "./paginas/diario/Diario.tsx";
+import { Email } from "./paginas/email/Email.tsx";
 import { PAGINAS as PAGINAS_ENTREGAS } from "./paginas/entregas/index.ts";
 
 export interface Area {
@@ -69,6 +72,14 @@ export function ir(caminho: string) {
 /** O caminho de uma rota da casca de hoje: só caminhos do app (`entregas/1051`), nunca um endereço de fora. */
 export const rotaSegura = (r: unknown) => (typeof r === "string" && /^[\w\-/.%À-ÿ ]*$/.test(r) && !r.includes("//") ? r : "");
 
+/** O que a casca passa a uma área nova inteira (onda 7.4: agenda, diário, e-mail), que cuida das próprias sub-rotas. */
+export interface PropsDaArea {
+  /** O caminho inteiro da rota (`agenda/dia/2026-12-12`). */
+  caminho: string;
+  /** O título no formato da casca de hoje (`[...item, área, 'LifeOS'].join(' · ')`): vira a trilha e o contexto do chat. */
+  aoTitulo: (titulo: string) => void;
+}
+
 /**
  * As páginas já reescritas em React (a partir da onda 7.3). Uma rota que não casa com nenhuma abre a página antiga,
  * pela compatibilidade (`Compat.tsx`). O molde é o da casca de hoje (`entregas/:id`); cada pasta de `paginas/`
@@ -106,3 +117,22 @@ export function casarPagina(caminho: string): { pagina: PaginaNova; params: Reco
   }
   return null;
 }
+
+/**
+ * As áreas novas que cuidam das próprias sub-rotas (onda 7.4). `casa` diz se a área nova cuida do caminho (uma parte
+ * da área pode continuar na antiga). Vêm depois das páginas por molde (`casarPagina`).
+ */
+export interface AreaNova {
+  area: string;
+  casa: (caminho: string) => boolean;
+  Pagina: ComponentType<PropsDaArea>;
+}
+export const AREAS_NOVAS: AreaNova[] = [
+  { area: "agenda", casa: casaAgenda, Pagina: Agenda },
+  { area: "diario", casa: (c) => c === "diario" || c.startsWith("diario/"), Pagina: Diario },
+  { area: "email", casa: (c) => c === "email" || c.startsWith("email/"), Pagina: Email },
+];
+/** A área nova de um caminho, ou `undefined`. */
+export const casarArea = (caminho: string) => AREAS_NOVAS.find((p) => p.area === areaDe(caminho) && p.casa(caminho));
+/** O caminho tem página nova (por molde ou por área)? */
+export const temPaginaNova = (caminho: string) => !!casarPagina(caminho) || !!casarArea(caminho);
