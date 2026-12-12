@@ -19,7 +19,6 @@ import { regraDaAcao, RepositorioDeRotinas, textoDaAcao, type AcaoDaRotina, type
 export const AVISO_DAS_ROTINAS = "O LifeOS precisa estar ligado para a rotina rodar.";
 /** Horário perdido há mais que isto não roda ao ligar. */
 export const LIMITE_DO_PERDIDO_MS = 12 * 60 * 60 * 1000;
-export const MAX_TURNOS_DA_ROTINA = 40;
 
 export type MotivoDoDisparo = "horario" | "perdida" | "agora";
 
@@ -326,8 +325,6 @@ export class Agendador {
         { pedido: r.skill, modelo: r.modelo, origem: "rotina", contexto: [], anexos: [] },
         {
           rotina: id,
-          teto: r.teto_usd,
-          maxTurnos: MAX_TURNOS_DA_ROTINA,
           colunas: { livre: regras(r.livre), aprovacao: regras(r.aprovacao), nunca: regras(r.nunca) },
         },
       );

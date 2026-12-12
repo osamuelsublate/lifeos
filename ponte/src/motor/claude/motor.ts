@@ -33,7 +33,9 @@ import { METODO_DE_USO, PRAZO_DA_LEITURA_MS, SemMetodoDeUso } from "../../uso/pl
  * - `systemPrompt`: sem ele o SDK usa um prompt mínimo, então vai o preset `claude_code` com `append`;
  * - `settingSources` fica de fora: o padrão carrega user, project e local (CLAUDE.md, settings, skills);
  * - `env` **substitui** o ambiente do subprocesso: espalhamos `process.env`;
- * - `maxBudgetUsd` e `maxTurns` sempre; `resume` continua a conversa do chat;
+ * - sem `maxBudgetUsd` nem `maxTurns` (12/12: a pessoa não quer teto; se o plano acabar, acabou). Só os lotes internos
+ *   (`/aplicar-acoes`, espelhos) passam os seus em `opcoes`. O custo que o SDK soma num `resume` é o da conversa
+ *   inteira, então um teto em US$ num chat longo parava a execução logo no começo; `resume` continua a conversa do chat;
  * - `settings` (o mesmo que `--settings`): `permissions.blockReadsOutsideWorkingDirectories` e
  *   `blockWritesOutsideWorkingDirectories`, para as ferramentas de arquivo não saírem do cofre (segunda barreira),
  *   `true` em toda execução que não tem o terminal livre (`terminalLivre`: um pedido seu fora dos lotes e espelhos);
@@ -43,8 +45,6 @@ import { METODO_DE_USO, PRAZO_DA_LEITURA_MS, SemMetodoDeUso } from "../../uso/pl
 
 export type FuncaoQuery = (p: { prompt: string | AsyncIterable<SDKUserMessage>; options?: Options }) => AsyncIterable<SDKMessage>;
 
-export const TETO_PADRAO_USD = 1.0;
-export const MAX_TURNOS_PADRAO = 40;
 
 export interface OpcoesDoMotorClaude {
   ctx: Pick<Contexto, "config" | "servicos"> & Partial<Pick<Contexto, "eventos" | "versao" | "db">>;
@@ -54,8 +54,6 @@ export interface OpcoesDoMotorClaude {
   exec?: Executor;
   /** `null` = só em memória; um caminho = JSON nesse arquivo. Padrão: a tabela `meta` do SQLite (ou o JSON na pasta de dados). */
   arquivoDeEstado?: string | null;
-  tetoPadrao?: number;
-  maxTurnosPadrao?: number;
 }
 
 export interface EstadoDoClaude {
@@ -128,11 +126,12 @@ export class MotorClaude implements Motor {
     );
   }
 
+  /** Só os lotes internos têm teto e limite de turnos; o resto roda até o fim. */
   private teto(ex: ExecucaoEmCurso) {
-    return ex.opcoes?.teto ?? ex.execucao.teto ?? this.o.tetoPadrao ?? TETO_PADRAO_USD;
+    return ex.opcoes?.teto;
   }
   private maxTurnos(ex: ExecucaoEmCurso) {
-    return ex.opcoes?.maxTurnos ?? this.o.maxTurnosPadrao ?? MAX_TURNOS_PADRAO;
+    return ex.opcoes?.maxTurnos;
   }
 
   comandoEquivalente(ex: ExecucaoEmCurso): string {
@@ -179,8 +178,8 @@ export class MotorClaude implements Motor {
       systemPrompt: { type: "preset", preset: "claude_code", append: montarAppend(ex) },
       model: ex.pedido.modelo ?? ex.execucao.modelo,
       includePartialMessages: true,
-      maxBudgetUsd: this.teto(ex),
-      maxTurns: this.maxTurnos(ex),
+      ...(this.teto(ex) !== undefined ? { maxBudgetUsd: this.teto(ex) } : {}),
+      ...(this.maxTurnos(ex) !== undefined ? { maxTurns: this.maxTurnos(ex) } : {}),
       permissionMode: "default",
       allowedTools: [...new Set(livres)],
       disallowedTools: this.semFerramentas(ex, this.conhecidas()),

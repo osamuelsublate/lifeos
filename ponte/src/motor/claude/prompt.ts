@@ -67,8 +67,10 @@ export function montarPrompt(ex: ExecucaoEmCurso, retomando: boolean): string {
 const q = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
 
 /** O `claude -p` que faria o mesmo no terminal (a coluna "Comando equivalente" da página da execução). */
-export function comandoEquivalente(ex: ExecucaoEmCurso, o: { teto: number; maxTurnos: number }): string {
-  const partes = ["claude", "-p", q(ex.pedido.pedido), "--model", ex.pedido.modelo ?? ex.execucao.modelo, "--max-budget-usd", o.teto.toFixed(2), "--max-turns", String(o.maxTurnos)];
+export function comandoEquivalente(ex: ExecucaoEmCurso, o: { teto?: number; maxTurnos?: number } = {}): string {
+  const partes = ["claude", "-p", q(ex.pedido.pedido), "--model", ex.pedido.modelo ?? ex.execucao.modelo];
+  if (o.teto !== undefined) partes.push("--max-budget-usd", o.teto.toFixed(2));
+  if (o.maxTurnos !== undefined) partes.push("--max-turns", String(o.maxTurnos));
   if (ex.pedido.esforco) partes.push("--effort", ex.pedido.esforco);
   if (ex.pedido.sessao) partes.push("--resume", ex.pedido.sessao);
   return partes.join(" ");

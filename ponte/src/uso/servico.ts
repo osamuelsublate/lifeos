@@ -19,11 +19,9 @@ import { diferenca, LeitorDoPlano, type FonteDoUso, type JanelaLida, type Leitur
  *   o plano informa a utilização em inteiros. Nunca negativo (a janela que reinicia no meio dá zero).
  * - O custo (`total_cost_usd`, a preço de lista) continua guardado como campo secundário: é estimativa, não cobrança.
  *
- * Os tetos (Configurações → Tetos, em % da semana) entram por um gancho no `ServicoExecucoes` (`antesDeRodar`):
- * com "pausar", a execução não abre se a semana já passou do teto (ou a rotina do dela) e vira entrega `problema`; a
- * que abre leva no `maxBudgetUsd` o teto por execução convertido de % para US$ pela razão aprendida do histórico
- * (soma do custo ÷ soma dos % das execuções medidas nos últimos 28 dias); sem histórico, vale o teto em US$ de
- * Configurações. Chegar ao teto avisa uma vez só, pelo sino.
+ * Sem tetos que travam (12/12): nenhuma execução deixa de abrir por uso nem leva `maxBudgetUsd`. O gancho
+ * `antesDeRodar` só aplica o roteador de modelo e guarda a leitura "antes". Chegar ao aviso da semana (Configurações)
+ * avisa uma vez só, pelo sino.
  */
 
 /** Abaixo disto (US$), o teto que sobra não dá para uma execução: conta como estourado. */
@@ -240,48 +238,18 @@ export class ServicoUso implements GanchoDeExecucoes {
 
   // ------------------------------------------------------------------ o gancho no ServicoExecucoes
 
+  /**
+   * Sem trava desde 12/12: a pessoa não quer teto ("se o plano acabar, acabou"). Nenhuma execução deixa de abrir por
+   * uso e nenhuma leva `maxBudgetUsd`; aqui só entram o modelo do roteador e a leitura "antes" do plano (a medição).
+   */
   antesDeRodar(ex: Execucao, extra: ExtraDaExecucao): VereditoDoGancho {
-    const cfg = this.cfg();
-    const t = cfg.tetos;
-    const roteado = this.roteador(ex, extra, cfg);
-    const lim = this.limites();
-    const semana = lim.semana.pct;
-    const sem = this.semanaDoPlano();
-    const pausar = t.aoBater === "pausar";
-    let sobraRotina: number | null = null;
-    if (extra.rotina) sobraRotina = this.tetoDaRotina(extra.rotina, cfg) - (this.pctDesde(sem.de, extra.rotina, ex.id) ?? 0);
-    if (pausar) {
-      if (semana !== null && semana >= t.semanaPct) {
-        return this.recusa(
-          `A semana do plano já está em ${pctTxt(semana)}% (o teto é ${pctTxt(t.semanaPct)}%): a execução não começou.`,
-          `A semana do plano reinicia ${this.quando(sem.ate)}. Até lá, aumente o teto em Configurações → Tetos, escolha "Só avisar" ou espere.`,
-        );
-      }
-      if (sobraRotina !== null && sobraRotina <= 0) {
-        const teto = this.tetoDaRotina(extra.rotina!, cfg);
-        return this.recusa(
-          `Esta rotina já usou ≈${pctTxt(teto - sobraRotina)}% da semana do plano (o teto dela é ${pctTxt(teto)}%): a execução não começou.`,
-          `Aumente o teto da rotina em Configurações → Tetos, ou espere a semana do plano reiniciar (${this.quando(sem.ate)}).`,
-        );
-      }
-      if (t.porExecucaoPct <= 0) return this.recusa("O teto por execução está em 0% da semana: nenhuma execução começa.", "Ajuste o teto em Configurações → Tetos.");
-    }
-    // o maxBudgetUsd: o teto por execução (e, no "pausar", o que sobra da semana e da rotina) convertido em US$
-    const conv = this.conversao();
-    let teto: number;
-    if (conv.usdPorPct !== null) {
-      const candidatos = [t.porExecucaoPct];
-      if (pausar && semana !== null) candidatos.push(t.semanaPct - semana);
-      if (pausar && sobraRotina !== null) candidatos.push(sobraRotina);
-      teto = Math.min(...candidatos) * conv.usdPorPct;
-    } else teto = t.porExecucaoUsdSemHistorico;
-    teto = Math.max(SOBRA_MINIMA, Math.round(teto * 100) / 100);
+    const roteado = this.roteador(ex, extra, this.cfg());
     // a leitura "antes": a recente (até 2 min) ou uma que começa agora, sem segurar a execução
     if (this.plano.disponivel()) {
       const recente = this.plano.recente(ANTES_RECENTE_MS);
       this.antes.set(ex.id, recente ? Promise.resolve(recente) : this.plano.ler().catch(() => null));
     }
-    return { teto, ...roteado };
+    return { ...roteado };
   }
 
   private quando(t: number) {

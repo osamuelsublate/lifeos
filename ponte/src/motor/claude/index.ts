@@ -1,4 +1,4 @@
-export { MotorClaude, MAX_TURNOS_PADRAO, TETO_PADRAO_USD, type EstadoDoClaude, type FuncaoQuery, type OpcoesDoMotorClaude } from "./motor.ts";
+export { MotorClaude, type EstadoDoClaude, type FuncaoQuery, type OpcoesDoMotorClaude } from "./motor.ts";
 export { TradutorDoStream, conectoresDescobertos, somarTokens, type Acumulado } from "./etapas.ts";
 export { criarAprovador, respostaDoUsuario, Licencas } from "./aprovador.ts";
 export { criarGanchos, motivoParaRecusar, dentroDoCofre, PASTAS_DA_PONTE } from "./ganchos.ts";
