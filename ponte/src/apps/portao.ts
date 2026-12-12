@@ -9,7 +9,10 @@ import type { EstadoDoProcesso } from "./processos.ts";
  * (`127.0.0.1:<portaArtefatos>`, 7731), em `/apps/<slug>/…`. Nenhum app fica na origem do LifeOS (7730): lá o
  * `index.html` tem o token e a API inteira responde.
  *
- * - Um app plugin vai inteiro para a porta que o container dele publicou em `127.0.0.1` (`tipo: "container"`).
+ * - Um app plugin (`tipo: "container"`, onda 3.2): `/apps/<slug>/<servico>/…` → a porta que o serviço `<servico>`
+ *   publicou em `127.0.0.1` (só os que declararam `rota` no contrato publicam); `/apps/<slug>/…` (o resto, incluindo
+ *   `/apps/<slug>/api/`) → o serviço principal (`app`, a tela e o servidor). O segmento com o nome de um serviço sem
+ *   rota (banco, fila, worker) dá 404: ele nunca recebe pedido de fora da rede do app.
  * - `/apps/<slug>/<nome>/…` → o processo `<nome>` (quando o app tem um processo com esse nome);
  *   `/apps/<slug>/…` (o resto) → o processo principal. `/apps/<slug>/<principal>/x` vira `/apps/<slug>/x`.
  * - O prefixo é **repassado**: o processo recebe o caminho inteiro (`/apps/<slug>/x`) e monta as rotas e os assets
@@ -51,8 +54,10 @@ export type RotaDoPortao =
       app: string;
       porta: number | null;
       estado: EstadoDoProcesso;
-      /** O prefixo do app (`/apps/<slug>/`). */
+      /** O prefixo do serviço (`/apps/<slug>/` do principal, `/apps/<slug>/<servico>/` de um serviço com rota). */
       base: string;
+      /** Um serviço com rota, achado pelo primeiro segmento depois do slug (o caminho vai inteiro, com o prefixo). */
+      peloNome?: boolean;
       naInternet: boolean;
       erro: string | null;
     };
@@ -142,8 +147,8 @@ async function decidir(req: IncomingMessage, o: OpcoesDoPortao): Promise<Decisao
   if (!fonte || !p.slug || !SLUG.test(p.slug)) return { ok: false, status: 404, titulo: "Nada aqui", msg: NADA };
   const achada = await fonte.rota(p.slug, p.segmento);
   if (achada.tipo === "nenhum" || (internet && !achada.naInternet)) return { ok: false, status: 404, titulo: "Nada aqui", msg: NADA };
-  // um container é um destino só (o serviço `app`): é como o processo principal, sem rota pelo nome
-  const r = achada.tipo === "container" ? { ...achada, principal: true, peloNome: false } : achada;
+  // um container: o principal (o serviço `app`), ou um serviço com rota pelo nome (que recebe o caminho inteiro)
+  const r = achada.tipo === "container" ? { ...achada, principal: !achada.peloNome, peloNome: !!achada.peloNome } : achada;
   // sem a barra do fim, os caminhos relativos do app quebram: `/apps/x` → `/apps/x/`, `/apps/x/api` → `/apps/x/api/`
   if (!p.barra || (r.peloNome && !p.resto.startsWith("/"))) {
     const alvo = `${PREFIXO_DOS_APPS}${p.slug}/${r.peloNome ? `${p.segmento}/` : ""}${p.consulta}`;

@@ -1,6 +1,7 @@
 // A API do exemplo com worker: Node puro, sem dependências. Responde embaixo do prefixo do portão (LIFEOS_BASE, ex.:
 // /apps/exemplo-worker/):
 //   GET  <base>             a página (cria uma tarefa e mostra quem fez cada uma)
+//   GET  <base>api/         o que a API responde (o link "Abrir a API" da página)
 //   GET  <base>api/oi       um JSON de "oi"
 //   GET  <base>api/tarefas  { tarefas: [{ id, texto, estado, criada_em, feita_por, feita_em }] }, da mais nova à mais velha
 //   POST <base>api/tarefas  { texto } (obrigatório, até 200 caracteres) → { tarefa }: grava "pendente" e põe na fila
@@ -44,6 +45,7 @@ const PAGINA = `<!doctype html>
 <body>
   <h1>Exemplo com worker</h1>
   <p>Três containers: esta API recebe a tarefa, a <b>fila</b> guarda e o <b>worker</b> faz e grava no banco.</p>
+  <p class="suave"><a href="api/" target="_blank" rel="noopener">Abrir a API</a></p>
   <form id="nova" autocomplete="off">
     <input id="texto" name="texto" aria-label="Nova tarefa" maxlength="${MAXIMO}" placeholder="Uma tarefa, por exemplo: lavar a louça">
     <button type="submit">Criar</button>
@@ -113,6 +115,8 @@ const servidor = createServer(async (req, res) => {
   // aceita o caminho com o prefixo (pelo portão) e sem ele (direto na porta, para depurar)
   const caminho = url.pathname.startsWith(BASE) ? url.pathname.slice(BASE.length - 1) : url.pathname;
   try {
+    if (req.method === "GET" && (caminho === "/api" || caminho === "/api/"))
+      return json(res, 200, { ok: true, app: "exemplo-worker", api: BASE + "api/", rotas: ["GET api/oi", "GET api/tarefas", "POST api/tarefas { texto }"] });
     if (req.method === "GET" && caminho === "/api/oi") return json(res, 200, { ok: true, app: "exemplo-worker", mensagem: "Oi da API do exemplo com worker", hora: new Date().toISOString() });
     if (req.method === "GET" && caminho === "/api/tarefas") return json(res, 200, { tarefas: listar.all() });
     if (req.method === "POST" && caminho === "/api/tarefas") {

@@ -10,7 +10,7 @@ import { prepararDados } from "./dados-app.ts";
 import { criarDocker, type ContainerDoApp, type Docker, type EventoDoDocker, type SituacaoDoDocker } from "./docker.ts";
 import { levarKitAoApp } from "./kit-do-app.ts";
 import { envDaApi } from "./permissoes-app.ts";
-import { ARQUIVO_COMPOSE, motivoDaInfra, nomesDosServicos, prepararInfra } from "./infra.ts";
+import { ARQUIVO_COMPOSE, motivoDaInfra, nomesDosServicos, prepararInfra, servicosComRota, servicosDaInfra, variavelDaPorta } from "./infra.ts";
 import { PREFIXO_DOS_APPS, type FonteDoPortao, type RotaDoPortao } from "./portao.ts";
 import type { EstadoDoProcesso } from "./processos.ts";
 
@@ -42,6 +42,10 @@ import type { EstadoDoProcesso } from "./processos.ts";
  * O estado e o religar valem por serviço: cada app traz `servicos` (`{ nome, estado, erro }`, o principal primeiro), e
  * um serviço que não é o principal e parou fora do LifeOS (um `docker kill worker`) volta com `compose start <serviço>`,
  * até 3 vezes em 10 min por serviço, sem mexer nos outros. O estado geral do app continua sendo o do principal.
+ *
+ * As rotas por serviço (onda 3.2): cada serviço com `rota` no contrato ganha a sua porta na mesma faixa interna
+ * (`LIFEOS_PORTA_<NOME>` no compose, publicada em `127.0.0.1`), e o portão leva `/apps/<slug>/<nome>/` a ela. O nome de
+ * um serviço sem rota dá 404 no portão (ele não tem porta publicada: só a rede do app o alcança).
  */
 
 export { ARQUIVO_COMPOSE, SERVICO_PRINCIPAL };
@@ -134,6 +138,8 @@ interface Visto {
 interface ServicoVisto extends EstadoDoServico {
   /** O container existe e está parado. */
   parado?: boolean;
+  /** A porta publicada em `127.0.0.1` (o principal e os serviços com rota), ou `null`. */
+  porta?: number | null;
 }
 
 /** O estado de um container (`principal`: o que o portão chama, que precisa da porta publicada). */
@@ -179,7 +185,7 @@ export function estadoDosContainers(
   for (const x of cs) if (x.servico && !porServico.has(x.servico)) porServico.set(x.servico, x);
   const servicos: ServicoVisto[] = [...porServico.values()].map((x) => {
     const e = estadoDeUm(x, x === c, op.ligadoPelaPessoa);
-    return { nome: x.servico, estado: e.estado, erro: e.erro, ...(e.parado ? { parado: true } : {}) };
+    return { nome: x.servico, estado: e.estado, erro: e.erro, ...(e.parado ? { parado: true } : {}), porta: e.estado === "desligado" || e.parado ? null : x.porta };
   });
   const e = estadoDeUm(c, true, op.ligadoPelaPessoa);
   const porta = e.estado === "desligado" || (e.estado === "erro" && e.parado) ? null : c.porta;
@@ -396,16 +402,29 @@ export function criarServicoAppsPlugin(
     return l;
   }
 
-  /** A porta do app: a que o container já publicou, ou a primeira livre da faixa (fora das dos outros apps). */
-  async function escolherPorta(slug: string): Promise<number> {
+  /**
+   * As portas do app: a do principal e a de cada serviço com rota (`extras`, pelo nome). Cada uma é a que o container
+   * já publicou, ou a primeira livre da faixa (fora das dos outros apps e das já escolhidas para este).
+   */
+  async function escolherPortas(slug: string, c: ContratoDoApp): Promise<{ porta: number; extras: Record<string, number> }> {
     const v = await verEstado(slug);
-    if (v.porta) return v.porta;
-    const usadas = new Set([...vistos.entries()].filter(([s, x]) => s !== slug && x.porta).map(([, x]) => x.porta!));
-    for (let p = de; p <= ate; p++) {
-      if (usadas.has(p)) continue;
-      if (await portaLivre(p)) return p;
-    }
-    throw new ErroDaPonte(503, "sem_porta", `Nenhuma porta livre na faixa ${de}-${ate} (LIFEOS_APPS_PORTAS_INTERNAS).`);
+    const portasDe = (x: Visto) => [x.porta, ...(x.servicos ?? []).map((y) => y.porta)].filter((p): p is number => !!p);
+    const usadas = new Set([...vistos.entries()].filter(([s]) => s !== slug).flatMap(([, x]) => portasDe(x)));
+    const deste = new Set(portasDe(v));
+    const livre = async () => {
+      for (let p = de; p <= ate; p++) {
+        if (usadas.has(p) || deste.has(p)) continue;
+        if (await portaLivre(p)) {
+          usadas.add(p);
+          return p;
+        }
+      }
+      throw new ErroDaPonte(503, "sem_porta", `Nenhuma porta livre na faixa ${de}-${ate} (LIFEOS_APPS_PORTAS_INTERNAS).`);
+    };
+    const porta = v.porta ?? (await livre());
+    const extras: Record<string, number> = {};
+    for (const nome of servicosComRota(c)) extras[nome] = (v.servicos ?? []).find((y) => y.nome === nome)?.porta ?? (await livre());
+    return { porta, extras };
   }
 
   /** Confere o Docker e lança a mensagem com o que fazer quando ele não responde. */
@@ -441,7 +460,7 @@ export function criarServicoAppsPlugin(
    */
   async function subirEmSegundoPlano(l: Lido, modo: "subir" | "reconstruir", op: { esperar?: boolean }): Promise<AppPlugin> {
     const slug = l.slug;
-    const porta = await escolherPorta(slug);
+    const { porta, extras } = await escolherPortas(slug, l.contrato);
     let dados: ReturnType<typeof prepararDados>;
     try {
       // o infra/ gerado a partir do contrato, quando é o caso (infra.ts)
@@ -472,7 +491,8 @@ export function criarServicoAppsPlugin(
     errosDeSubir.delete(slug);
     caindoDesde.delete(slug);
     // a API do LifeOS para os apps (onda 5.3, `permissoes-app.ts`): o endereço e a chave deste app
-    const env = { LIFEOS_PORTA: String(porta), LIFEOS_REDE: `${projetoDe(slug)}-rede`, LIFEOS_BASE: `${PREFIXO_DOS_APPS}${slug}/`, LIFEOS_APP: slug, ...dados.env, ...envDaApi(ctx.config, slug) };
+    const portasDasRotas = Object.fromEntries(Object.entries(extras).map(([nome, p]) => [variavelDaPorta(nome), String(p)]));
+    const env = { LIFEOS_PORTA: String(porta), ...portasDasRotas, LIFEOS_REDE: `${projetoDe(slug)}-rede`, LIFEOS_BASE: `${PREFIXO_DOS_APPS}${slug}/`, LIFEOS_APP: slug, ...dados.env, ...envDaApi(ctx.config, slug) };
     const arquivo = join(l.pasta, ARQUIVO_COMPOSE);
     const tarefa = (modo === "reconstruir" ? docker.reconstruir(projetoDe(slug), arquivo, env, l.pasta) : docker.subir(projetoDe(slug), arquivo, env, l.pasta))
       .catch((e: Error) => {
@@ -583,8 +603,12 @@ export function criarServicoAppsPlugin(
     return ligar(slug, op);
   }
 
-  /** Para onde vai `/apps/<slug>/…` no portão: a porta publicada do container. */
-  async function rota(slug: string): Promise<RotaDoPortao> {
+  /**
+   * Para onde vai `/apps/<slug>/…` no portão: a porta publicada do principal ou, quando `segmento` é o nome de um
+   * serviço com rota, a dele (`/apps/<slug>/<nome>/`). O nome de um serviço sem rota (banco, fila, worker) dá
+   * `nenhum` (404): ele não tem porta publicada e só a rede do app o alcança.
+   */
+  async function rota(slug: string, segmento: string | null): Promise<RotaDoPortao> {
     if (!SLUG_DO_APP.test(slug) || !existsSync(join(pastaDosApps, slug, NOME_DO_CONTRATO))) return { tipo: "nenhum" };
     let v = vistos.get(slug);
     // ligado: vale por 30 s (se cair nesse meio, o portão dá 502); o resto, por 2 s
@@ -592,15 +616,27 @@ export function criarServicoAppsPlugin(
     if (!v || agora() - v.em > validade) v = await verEstado(slug).catch(() => undefined);
     if (!v) return { tipo: "nenhum" };
     let nome = slug;
+    let contrato: ContratoDoApp | null = null;
     try {
-      nome = (JSON.parse(await readFile(join(pastaDosApps, slug, NOME_DO_CONTRATO), "utf8")) as { nome?: string }).nome || slug;
+      const bruto = JSON.parse(await readFile(join(pastaDosApps, slug, NOME_DO_CONTRATO), "utf8")) as { nome?: string };
+      nome = bruto.nome || slug;
+      const r = validarContrato(bruto, slug);
+      if (r.ok) contrato = r.contrato;
     } catch {
       /* o nome fica o slug */
+    }
+    const servico = segmento && contrato ? servicosDaInfra(contrato).find((s) => s.nome === segmento && s.tipo !== "app") : undefined;
+    if (servico && !servico.rota) return { tipo: "nenhum" };
+    if (servico) {
+      const sv = (v.servicos ?? []).find((y) => y.nome === servico.nome);
+      // sem os containers ainda (subindo): o estado geral; ligado sem o container do serviço: desligado
+      const estado: EstadoDoProcesso = sv ? sv.estado : v.estado === "ligado" ? "desligado" : v.estado;
+      return { tipo: "container", nome: `${nome} › ${servico.nome}`, app: slug, porta: sv?.porta ?? null, estado, base: `${PREFIXO_DOS_APPS}${slug}/${servico.nome}/`, peloNome: true, naInternet: false, erro: sv?.erro ?? null };
     }
     return { tipo: "container", nome, app: slug, porta: v.porta, estado: v.estado, base: `${PREFIXO_DOS_APPS}${slug}/`, naInternet: false, erro: v.erro };
   }
 
-  const portao: FonteDoPortao = { rota: (slug) => rota(slug), hostDoTunel: () => null };
+  const portao: FonteDoPortao = { rota: (slug, segmento) => rota(slug, segmento), hostDoTunel: () => null };
 
   /**
    * Ao ligar a ponte: sobe os apps marcados como ligados que não estão rodando (o Docker já religa os que estavam de

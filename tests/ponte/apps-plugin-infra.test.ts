@@ -218,12 +218,14 @@ describe("o estado por serviço", () => {
     const e = estadoDosContainers([c({}), c({ servico: "worker", porta: null, estado: "exited", codigoDeSaida: 137 }), c({ servico: "fila", porta: null, saude: "healthy" })], { ligadoPelaPessoa: true });
     expect(e).toMatchObject({ estado: "ligado", porta: 9591, principal: "app" });
     expect(e.servicos).toEqual([
-      { nome: "app", estado: "ligado", erro: null },
-      { nome: "worker", estado: "erro", erro: "O serviço worker parou com erro (código 137).", parado: true },
-      { nome: "fila", estado: "ligado", erro: null },
+      { nome: "app", estado: "ligado", erro: null, porta: 9591 },
+      { nome: "worker", estado: "erro", erro: "O serviço worker parou com erro (código 137).", parado: true, porta: null },
+      { nome: "fila", estado: "ligado", erro: null, porta: null },
     ]);
     // o worker sem porta não é erro (só o principal precisa publicar)
-    expect(estadoDosContainers([c({}), c({ servico: "worker", porta: null })]).servicos[1]).toEqual({ nome: "worker", estado: "ligado", erro: null });
+    expect(estadoDosContainers([c({}), c({ servico: "worker", porta: null })]).servicos[1]).toEqual({ nome: "worker", estado: "ligado", erro: null, porta: null });
+    // um serviço com rota traz a porta que publicou (onda 3.2: o portão a usa em /apps/<slug>/<nome>/)
+    expect(estadoDosContainers([c({}), c({ servico: "painel", porta: 9592 })]).servicos[1]).toEqual({ nome: "painel", estado: "ligado", erro: null, porta: 9592 });
     expect(estadoDosContainers([c({}), c({ servico: "worker", porta: null, saude: "unhealthy" })]).servicos[1]!.erro).toMatch(/O serviço worker está rodando mas não passou/);
   });
 });

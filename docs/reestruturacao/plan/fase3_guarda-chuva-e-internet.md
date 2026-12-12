@@ -60,7 +60,7 @@ Teste da pessoa:
 4. Abra Logs e escolha "worker": aparecem as linhas dele.
 
 ## Onda 3.2: rotas por serviço no portão
-Status: pendente
+Status: concluída (12/12/2026)
 Objetivo: cada serviço com rota declarada fica no seu endereço, sob o prefixo do app.
 Depende de: 3.1.
 Ler antes: spec §3.3; `ponte/src/apps/portao.ts` (como encaminha hoje, incluindo WebSocket e o `Referer`).
@@ -80,6 +80,26 @@ Entrega: o endereço de cada parte do app.
 Teste da pessoa:
 1. No app "Exemplo com worker", clique em "Abrir a API" (link de teste da tela).
 2. Deve abrir a resposta da API numa aba nova, em `127.0.0.1:7731/apps/exemplo-worker/api/`.
+Feito (notas):
+* Endereços: `/apps/<slug>/` e `/apps/<slug>/api/` → o serviço `app` (a tela e o servidor, como antes);
+  `/apps/<slug>/<servico>/` → o serviço que declarou `"rota": true`, com o prefixo repassado (ele recebe o caminho
+  inteiro, `X-Forwarded-Prefix` e `LIFEOS_BASE=/apps/<slug>/<servico>/`). Sem a barra do fim, 308 para o endereço com
+  a barra. Um serviço `api` com rota fica com `/apps/<slug>/api/` (sem ele, quem responde ali é o `app`).
+* Como o portão alcança o serviço (o mais simples): ele publica porta em `127.0.0.1`, como o principal. O LifeOS
+  escolhe a porta na mesma faixa interna (`LIFEOS_APPS_PORTAS_INTERNAS`), passa ao compose em `LIFEOS_PORTA_<NOME>`
+  (`painel-web` → `LIFEOS_PORTA_PAINEL_WEB`) e reaproveita a que o container já publicou ao religar. O serviço com
+  rota recebe `PORT=8080` e a verificação de saúde HTTP, como o principal.
+* `rota` só vale no `worker` (um serviço de código que responde HTTP); o contrato recusa `rota` em `redis` e
+  `postgres`. Banco, fila e worker sem rota não publicam porta: só a rede do app os alcança.
+* `/apps/<slug>/<nome>/` com o nome de um serviço sem rota (`fila`, `worker`, `postgres`) dá **404** no portão (não
+  cai na tela); um segmento que não é nome de serviço continua na tela (as rotas da tela). O serviço com rota parado
+  dá 503 e o resto do app segue.
+* HTTP em fluxo (SSE, upload) e WebSocket passam pelo mesmo caminho do portão (nada novo: muda só a porta de destino).
+* O "Exemplo com worker" ganhou o link "Abrir a API" e `GET <base>api/` (o que a API responde), para o teste da pessoa.
+* Testes: `tests/ponte/apps-portao-rotas.test.ts` (contrato, compose, as portas na faixa, cada rota no serviço certo,
+  404 dos sem rota, SSE e WebSocket no serviço com rota, 503 do parado; Docker falso) e o aceite com o Docker real
+  `tests/ponte/apps-portao-rotas-docker.test.ts` (`LIFEOS_TESTE_DOCKER=1`; o exemplo com worker mais um `painel` com
+  rota, projeto `lifeos-teste-rotas-worker`, portão na 9721, faixa 9722–9729).
 
 ## Onda 3.3: internet pelo túnel único
 Status: pendente
