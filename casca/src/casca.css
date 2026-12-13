@@ -165,6 +165,18 @@ body.sem-ponte .chat, body.sem-ponte .chat-bolinha { opacity: .5; pointer-events
 .chat-texto ul { margin: 4px 0 6px; padding-left: 18px; }
 .chat-texto code { font-size: 12.5px; padding: 1px 5px; border-radius: 5px; background: var(--bg-sutil); }
 .chat-texto .chat-tit { display: block; margin: 6px 0 2px; }
+.chat-texto ol { margin: 4px 0 6px; padding-left: 22px; }
+.chat-texto li { margin: 2px 0; }
+.chat-texto a { color: var(--link); text-decoration: underline; text-underline-offset: 2px; }
+.chat-texto s { color: var(--fg-suave); }
+.chat-texto hr { border: 0; border-top: 1px solid var(--borda); margin: 10px 0; }
+.chat-texto blockquote { margin: 6px 0; padding: 2px 0 2px 10px; border-left: 3px solid var(--borda); color: var(--fg-suave); }
+.chat-texto pre.chat-codigo { margin: 6px 0; padding: 8px 10px; border-radius: var(--r); background: var(--bg-inset); border: 1px solid var(--borda-sutil); overflow-x: auto; white-space: pre; }
+.chat-texto pre.chat-codigo code { padding: 0; background: none; font-size: 12.5px; font-family: var(--m); }
+.chat-texto .chat-tabela { margin: 6px 0; overflow-x: auto; max-width: 100%; }
+.chat-texto table { border-collapse: collapse; font-size: 13px; min-width: 60%; }
+.chat-texto th, .chat-texto td { border: 1px solid var(--borda); padding: 4px 8px; text-align: left; vertical-align: top; }
+.chat-texto th { background: var(--bg-sutil); font-weight: 600; }
 .chat-etapas { display: flex; flex-wrap: wrap; gap: 4px 10px; margin-top: 8px; font-size: 12px; color: var(--fg-fraco); }
 .chat-etapa { display: inline-flex; align-items: center; gap: 4px; }
 .chat-etapa .ic { width: 12px; height: 12px; }

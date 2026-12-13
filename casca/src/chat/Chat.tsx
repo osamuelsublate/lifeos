@@ -80,12 +80,16 @@ export function Chat({ contexto }: PropsDoChat) {
     return () => cancelAnimationFrame(raf);
   }, [voz.estado]);
 
-  // rolar para o fim quando chega coisa nova (se já estava perto do fim)
+  // rolar para o fim quando chega coisa nova, só se a pessoa está no fim. Rolar para cima (roda, toque, teclado) solta
+  // na hora: o evento de rolagem chega depois do próximo pedaço da resposta, e sem isso o chat puxava de volta para baixo
   const perto = useRef(true);
   useEffect(() => {
     const el = msgs.current;
     if (el && perto.current) el.scrollTop = el.scrollHeight;
   });
+  const soltar = () => {
+    perto.current = false;
+  };
 
   chatUi.abrir = (inicial?: string) => {
     if (chat.min) chat.minimizar(false);
@@ -308,8 +312,21 @@ export function Chat({ contexto }: PropsDoChat) {
             ref={msgs}
             onScroll={(e) => {
               const el = e.currentTarget;
-              perto.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+              perto.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
             }}
+            onWheel={(e) => {
+              if (e.deltaY < 0) soltar();
+            }}
+            onTouchMove={soltar}
+            onKeyDown={(e) => {
+              if (["ArrowUp", "PageUp", "Home"].includes(e.key)) soltar();
+            }}
+            onPointerDown={(e) => {
+              // a barra de rolagem: o clique cai à direita do conteúdo
+              const el = e.currentTarget;
+              if (e.clientX > el.getBoundingClientRect().left + el.clientWidth) soltar();
+            }}
+            tabIndex={0}
           >
             {chat.conversa.map((m, k) => (
               <MensagemDoChat key={k} m={m} />
