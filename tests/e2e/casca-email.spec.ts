@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { subirPonte, type PonteDeTeste } from "./casca-ajuda.ts";
+import { esperarCasca, subirPonte, type PonteDeTeste } from "./casca-ajuda.ts";
 
 /**
  * O E-mail da casca (onda 7.4) em `/#/email`, numa ponte de teste (motor simulado, cofre de demonstração com a
@@ -36,7 +36,7 @@ function vigiarConsole(page: Page) {
 
 async function abrir(page: Page, rota = "email") {
   await page.goto(`${ponte.url}/?semtour#/${rota}`);
-  await page.locator("#abas a").first().waitFor();
+  await esperarCasca(page); // as abas e a loja hidratada (o primeiro /api/estado de um cofre novo demora)
   await expect(page.locator("#gm-app")).toBeVisible();
 }
 
@@ -137,11 +137,26 @@ test("o corpo de um e-mail é só texto: HTML vira texto e as imagens ficam bloq
   const erros = vigiarConsole(page);
   const lista = await caixaDeEntrada();
   const m = lista[0];
+  const RESUMO = "<img src=x onerror=window.__xss=3>";
   await page.route(`**/api/email/${encodeURIComponent(m.id)}`, async (rota) => {
     const r = await rota.fetch();
     const d = await r.json();
     d.corpo = ['<p>Olá!</p><script>window.__xss="corpo"</script><img src="https://rastreio.exemplo.com/p.gif" onerror="window.__xss=1">', "texto <b onmouseover=window.__xss=2>puro</b>"];
-    d.resumo = "<img src=x onerror=window.__xss=3>";
+    d.resumo = RESUMO;
+    await rota.fulfill({ response: r, json: d });
+  });
+  // o resumo é um campo do e-mail: as listas (o /api/estado e o /api/email) trazem o mesmo do detalhe
+  const trocarNaLista = (emails: any[] | undefined) => emails?.forEach((x) => x.id === m.id && (x.resumo = RESUMO));
+  await page.route("**/api/estado", async (rota) => {
+    const r = await rota.fetch();
+    const d = await r.json();
+    trocarNaLista(d.email?.emails);
+    await rota.fulfill({ response: r, json: d });
+  });
+  await page.route("**/api/email?**", async (rota) => {
+    const r = await rota.fetch();
+    const d = await r.json();
+    trocarNaLista(d.emails);
     await rota.fulfill({ response: r, json: d });
   });
   await abrir(page, `email/${encodeURIComponent(m.id)}`);

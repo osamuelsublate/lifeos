@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { subirPonte, type PonteDeTeste } from "./casca-ajuda.ts";
+import { esperarCasca, subirPonte, type PonteDeTeste } from "./casca-ajuda.ts";
 
 /**
  * A Agenda em React (onda 7.4) na casca, numa ponte de teste (motor simulado, cofre de demonstração, porta 9671):
@@ -34,7 +34,7 @@ function vigiarConsole(page: Page) {
 }
 async function abrir(page: Page, rota: string) {
   await page.goto(`${ponte.url}/?semtour#/${rota}`);
-  await page.locator("#abas a").first().waitFor();
+  await esperarCasca(page); // as abas e a loja hidratada (o primeiro /api/estado de um cofre novo demora)
   await expect(page.locator("#agd")).toBeVisible();
   await expect(page.locator("#agd-centro")).toBeVisible();
 }

@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { subirPonte, type PonteDeTeste } from "./casca-ajuda.ts";
+import { esperarCasca, subirPonte, type PonteDeTeste } from "./casca-ajuda.ts";
 
 /**
  * Onda 7.3: Entregas, Aprovações e a aba Claude (Visão geral, Skills, Rotinas, Atividade, Insights) em React, na casca
@@ -34,7 +34,7 @@ function vigiarConsole(page: Page) {
 }
 async function abrir(page: Page, rota = "") {
   await page.goto(`${ponte.url}/?semtour#/${rota}`);
-  await page.locator("#abas a").first().waitFor();
+  await esperarCasca(page); // as abas e a loja hidratada (o primeiro /api/estado de um cofre novo demora)
 }
 const contador = async (page: Page, area: string) => Number((await page.locator(`#abas a[data-area="${area}"] .contador`).textContent({ timeout: 500 }).catch(() => null)) || 0);
 /** Roda um pedido como se fosse uma rotina e espera a aprovação pendente dele. */
