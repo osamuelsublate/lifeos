@@ -13,7 +13,7 @@ import { arquivoDaInternet, ehRotaPublica, gravarMarcasDaInternet, lerMarcasDaIn
 import { chavePublicaDoApp, envDaApi, urlDaApiNoContainer } from "./permissoes-app.ts";
 import { arquivoDosSegredos, erroDeFalta, mensagemDeFalta, prepararSegredos, segredosFaltando } from "./segredo-app.ts";
 import { mensagemDaInfraPerigosa, motivosDaInfra, type LimitesDoApp } from "./seguranca-infra.ts";
-import { ARQUIVO_COMPOSE, motivoDaInfra, nomesDosServicos, prepararInfra, servicosComRota, servicosDaInfra, variavelDaPorta } from "./infra.ts";
+import { ARQUIVO_COMPOSE, ARQUIVO_COMPOSE_GPU, motivoDaInfra, nomesDosServicos, prepararInfra, servicosComRota, servicosDaInfra, variavelDaPorta } from "./infra.ts";
 import { PREFIXO_DOS_APPS, type EstadoDoProcesso, type FonteDoPortao, type RotaDoPortao } from "./portao.ts";
 import type { SituacaoDoNgrok, SituacaoDoTunel, TunelUnico } from "./tunel.ts";
 
@@ -492,6 +492,7 @@ export function criarServicoAppsPlugin(
       LIFEOS_APP: slug,
       LIFEOS_PASTA_DADOS: pastas.dados,
       LIFEOS_PASTA_ARQUIVOS: pastas.arquivos,
+      LIFEOS_PASTA_CACHE: pastas.cache,
       LIFEOS_PASTA_REDIS: pastas.redis,
       LIFEOS_PASTA_POSTGRES: pastas.postgres,
       LIFEOS_PG_SENHA: "conferencia",
@@ -634,7 +635,9 @@ export function criarServicoAppsPlugin(
     errosDeSubir.delete(slug);
     saidasDeSubir.delete(slug);
     caindoDesde.delete(slug);
-    const arquivo = join(l.pasta, ARQUIVO_COMPOSE);
+    // a placa de vídeo (compose.gpu.yaml, serviços com gpu: true): só quando o Docker da máquina tem a NVIDIA
+    const gpu = join(l.pasta, ARQUIVO_COMPOSE_GPU);
+    const arquivo = existsSync(gpu) && (await docker.temGpu?.()) ? [join(l.pasta, ARQUIVO_COMPOSE), gpu] : join(l.pasta, ARQUIVO_COMPOSE);
     const tarefa = (modo === "reconstruir" ? docker.reconstruir(projetoDe(slug), arquivo, env, l.pasta) : docker.subir(projetoDe(slug), arquivo, env, l.pasta))
       .catch((e: Error & { saida?: string[] }) => {
         errosDeSubir.set(slug, `Não deu para ${modo === "reconstruir" ? "reconstruir" : "subir"} o app: ${e.message}. Veja o erro inteiro nos logs (menu do app › Logs), ou peça ao Claude para corrigir (/subir-app ${slug}).`);

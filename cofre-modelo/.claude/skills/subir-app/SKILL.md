@@ -171,6 +171,11 @@ Depois disso o app é um app plugin como qualquer outro: suba por esta skill (si
      "servidor/worker.py" }` (o mesmo código, outra entrada), `{ "nome": "fila", "tipo": "redis" }`; o Postgres é
      `dados.banco: "postgres"` (o LifeOS põe o serviço). Só o serviço `app` passa pelo portão.
    - **Ferramentas**: o ffmpeg entra por `"ferramentas": ["ffmpeg"]` em `servidor` e no worker que usa.
+   - **Placa de vídeo**: trabalho pesado de IA (Whisper, modelos locais) pede `"gpu": true` no worker (ou em
+     `servidor`). O LifeOS gera o `infra/compose.gpu.yaml` e só o junta quando a máquina tem NVIDIA; sem placa, o
+     app sobe igual, na CPU. Na imagem Python gerada entram o CUDA 12 e o cuDNN 9; num Dockerfile escrito à mão,
+     ponha o bloco `ARG GPU` do gerado. O código do app escolhe a placa sozinho quando ela existe (nada de forçar CPU).
+     Modelos baixados vão para `/cache` (`HF_HOME` e `XDG_CACHE_HOME` já apontam para lá), que sobrevive a recriar.
    - `"infra"`: deixe sem o campo (o LifeOS gera o que falta e respeita o que foi escrito à mão), ou `"gerada"` para
      ele refazer o `infra/` a cada subida (o contrato manda em tudo).
 3. **Gere ou ajuste o `infra/`** com `mcp__lifeos__app_subir` e `apenas_infra: true`: ela confere o contrato (recusa

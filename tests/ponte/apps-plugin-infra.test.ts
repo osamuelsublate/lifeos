@@ -115,6 +115,29 @@ describe("infra.ts: o compose gerado", () => {
   });
 });
 
+describe("a placa de vídeo (gpu: true)", () => {
+  const contrato = (gpu?: boolean) => {
+    const r = validarContrato({ contrato: 1, slug: "voz", nome: "Voz", servidor: { runtime: "python" }, servicos: [{ nome: "worker", entrada: "servidor/w.py", ...(gpu === undefined ? {} : { gpu }) }] });
+    if (!r.ok) throw new Error(r.motivos.join("; "));
+    return r.contrato;
+  };
+  it("gera o compose.gpu.yaml só para quem pede, com o build arg GPU e o cache montado em /cache", () => {
+    const c = contrato(true);
+    const arquivos = arquivosDaInfra(c);
+    expect(Object.keys(arquivos)).toContain("infra/compose.gpu.yaml");
+    const gpu = parse(arquivos["infra/compose.gpu.yaml"]!);
+    expect(Object.keys(gpu.services)).toEqual(["worker"]);
+    expect(gpu.services.worker.deploy.resources.reservations.devices).toEqual([{ driver: "nvidia", count: "all", capabilities: ["gpu"] }]);
+    const compose = parse(arquivos["infra/compose.yaml"]!);
+    expect(compose.services.worker.build.args.GPU).toBe("1");
+    expect(compose.services.app.build.args.GPU).toBeUndefined();
+    expect(compose.services.worker.volumes).toContain("${LIFEOS_PASTA_CACHE:?o LifeOS dá a pasta do cache}:/cache");
+    expect(compose.services.worker.environment.HF_HOME).toBe("/cache/huggingface");
+    expect(Object.keys(arquivosDaInfra(contrato()))).not.toContain("infra/compose.gpu.yaml");
+    expect(Object.keys(arquivosDaInfra(contrato(false)))).not.toContain("infra/compose.gpu.yaml");
+  });
+});
+
 describe("contrato: os serviços do guarda-chuva", () => {
   const motivos = (x: Record<string, unknown>) => {
     const r = validarContrato({ contrato: 1, slug: "teste", nome: "Teste", servidor: { runtime: "node" }, ...x });

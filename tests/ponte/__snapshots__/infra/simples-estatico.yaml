@@ -5,6 +5,7 @@
 #   LIFEOS_REDE   a rede só deste app (lifeos-<slug>-rede)
 #   LIFEOS_BASE   o prefixo do app no portão (/apps/<slug>/); LIFEOS_APP, o slug
 #   LIFEOS_PASTA_DADOS, LIFEOS_PASTA_ARQUIVOS  as pastas do app na máquina, montadas em /dados e /arquivos
+#   LIFEOS_PASTA_CACHE  o cache do app na máquina (modelos baixados), montado em /cache; fica fora da exportação
 #   LIFEOS_UID, LIFEOS_GID  o dono das pastas: os containers rodam com ele
 #   LIFEOS_API, LIFEOS_CHAVE_APP  a API do LifeOS para os apps e a chave deste app
 #   LIFEOS_CHAVE_PUBLICA, LIFEOS_ROTAS_PUBLICAS  a chave que quem chama pela internet manda em X-API-Key e as rotas
@@ -37,12 +38,15 @@ services:
       LIFEOS_CHAVE_APP: ${LIFEOS_CHAVE_APP:-}
       LIFEOS_CHAVE_PUBLICA: ${LIFEOS_CHAVE_PUBLICA:-}
       LIFEOS_ROTAS_PUBLICAS: ${LIFEOS_ROTAS_PUBLICAS:-}
+      XDG_CACHE_HOME: /cache
+      HF_HOME: /cache/huggingface
       LIFEOS_TELA: tela/dist
     extra_hosts:
       - host.docker.internal:host-gateway
     volumes:
       - ${LIFEOS_PASTA_DADOS:?o LifeOS dá a pasta de dados}:/dados
       - ${LIFEOS_PASTA_ARQUIVOS:?o LifeOS dá a pasta de arquivos}:/arquivos
+      - ${LIFEOS_PASTA_CACHE:?o LifeOS dá a pasta do cache}:/cache
     ports:
       - 127.0.0.1:${LIFEOS_PORTA:?o LifeOS escolhe a porta}:8080
     healthcheck:

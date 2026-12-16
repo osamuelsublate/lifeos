@@ -170,6 +170,7 @@ describe("a conferência do compose escrito à mão (seguranca-infra.ts)", () =>
       LIFEOS_REDE: "lifeos-teste-alfa-rede",
       LIFEOS_PASTA_DADOS: p.dados,
       LIFEOS_PASTA_ARQUIVOS: p.arquivos,
+      LIFEOS_PASTA_CACHE: p.cache,
       LIFEOS_PASTA_REDIS: p.redis,
       LIFEOS_PASTA_POSTGRES: p.postgres,
       LIFEOS_PG_SENHA: "senha-do-banco-de-teste",

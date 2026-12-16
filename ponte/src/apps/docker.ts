@@ -21,6 +21,9 @@ export interface OpcoesDaChamada {
   prazoMs?: number;
 }
 
+/** Os `-f` do compose: o principal e, se houver, os complementos (o `compose.gpu.yaml`). */
+const comArquivos = (a: string | string[]) => (Array.isArray(a) ? a : [a]).flatMap((f) => ["-f", f]);
+
 export type ExecutorDoDocker = (args: string[], o?: OpcoesDaChamada) => Promise<SaidaDoDocker>;
 
 /**
@@ -220,10 +223,17 @@ export function criarDocker(o: { executar?: ExecutorDoDocker; ouvir?: OuvinteDoD
     return { ok: false, versao: null, mensagem: DOCKER_PARADO, como: COMO_LIGAR };
   }
 
+  let gpu: Promise<boolean> | null = null;
+  /** O Docker da máquina tem o runtime da NVIDIA (a placa de vídeo para os containers)? Pergunta uma vez só. */
+  function temGpu(): Promise<boolean> {
+    gpu ??= executar(["info", "--format", "{{json .Runtimes}}"], { prazoMs: 8000 }).then((r) => r.codigo === 0 && /"nvidia"/.test(r.saida), () => false);
+    return gpu;
+  }
+
   /** `compose up -d --build`: constrói e sobe o projeto. Lança com o resumo do erro. */
-  async function subir(projeto: string, arquivoCompose: string, env: Record<string, string>, cwd?: string): Promise<void> {
+  async function subir(projeto: string, arquivoCompose: string | string[], env: Record<string, string>, cwd?: string): Promise<void> {
     conferirProjeto(projeto);
-    const r = await executar(["compose", "-p", projeto, "-f", arquivoCompose, "up", "-d", "--build", "--remove-orphans"], { env, ...(cwd ? { cwd } : {}), prazoMs: 10 * 60_000 });
+    const r = await executar(["compose", "-p", projeto, ...comArquivos(arquivoCompose), "up", "-d", "--build", "--remove-orphans"], { env, ...(cwd ? { cwd } : {}), prazoMs: 10 * 60_000 });
     if (r.codigo !== 0) throw new ErroDoDocker(r);
   }
 
@@ -248,12 +258,12 @@ export function criarDocker(o: { executar?: ExecutorDoDocker; ouvir?: OuvinteDoD
    * Reconstrói a imagem do zero (`compose build --no-cache`) e recria os containers (`up -d --force-recreate`). As
    * pastas de dados do app ficam como estão: nada de `down -v`.
    */
-  async function reconstruir(projeto: string, arquivoCompose: string, env: Record<string, string>, cwd?: string): Promise<void> {
+  async function reconstruir(projeto: string, arquivoCompose: string | string[], env: Record<string, string>, cwd?: string): Promise<void> {
     conferirProjeto(projeto);
     const o = { env, ...(cwd ? { cwd } : {}), prazoMs: 10 * 60_000 };
-    const b = await executar(["compose", "-p", projeto, "-f", arquivoCompose, "build", "--no-cache"], o);
+    const b = await executar(["compose", "-p", projeto, ...comArquivos(arquivoCompose), "build", "--no-cache"], o);
     if (b.codigo !== 0) throw new ErroDoDocker(b);
-    const r = await executar(["compose", "-p", projeto, "-f", arquivoCompose, "up", "-d", "--force-recreate", "--remove-orphans"], o);
+    const r = await executar(["compose", "-p", projeto, ...comArquivos(arquivoCompose), "up", "-d", "--force-recreate", "--remove-orphans"], o);
     if (r.codigo !== 0) throw new ErroDoDocker(r);
   }
 
@@ -323,7 +333,7 @@ export function criarDocker(o: { executar?: ExecutorDoDocker; ouvir?: OuvinteDoD
     );
   }
 
-  return { conferir, subir, configuracao, reconstruir, parar, reiniciar, ligarServico, apagar, estado, logs, eventos };
+  return { conferir, temGpu, subir, configuracao, reconstruir, parar, reiniciar, ligarServico, apagar, estado, logs, eventos };
 }
 
 export type Docker = ReturnType<typeof criarDocker>;

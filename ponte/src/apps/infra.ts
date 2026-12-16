@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, posix } from "node:path";
 import { stringify } from "yaml";
 import { SERVICO_PRINCIPAL, type ContratoDoApp } from "./contrato.ts";
@@ -26,6 +26,13 @@ import { SERVICO_PRINCIPAL, type ContratoDoApp } from "./contrato.ts";
 
 export const PASTA_DA_INFRA = "infra";
 export const ARQUIVO_COMPOSE = join(PASTA_DA_INFRA, "compose.yaml");
+/**
+ * O complemento com a placa de vídeo (os serviços com `gpu: true`): o LifeOS só junta ao `compose.yaml` quando o Docker
+ * da máquina tem o runtime da NVIDIA; sem placa, o app sobe igual, na CPU.
+ */
+export const ARQUIVO_COMPOSE_GPU = join(PASTA_DA_INFRA, "compose.gpu.yaml");
+/** Onde fica, dentro do container, o cache que sobrevive a recriar (modelos baixados, como os do Whisper). */
+export const CACHE_NO_CONTAINER = "/cache";
 /** A primeira linha de todo arquivo gerado. */
 export const MARCA = "Gerado pelo LifeOS";
 /** A porta do servidor do app dentro do container (o app lê em `PORT`). */
@@ -55,6 +62,8 @@ export interface ServicoDaInfra {
   estatico?: string;
   ferramentas: string[];
   limites: { memoria: string; cpus: number };
+  /** Pede a placa de vídeo NVIDIA (`compose.gpu.yaml`). */
+  gpu: boolean;
   /** Um serviço extra que responde HTTP e o portão leva a `/apps/<slug>/<nome>/` (publica `LIFEOS_PORTA_<NOME>`). */
   rota: boolean;
 }
@@ -85,17 +94,18 @@ export function servicosDaInfra(c: ContratoDoApp): ServicoDaInfra[] {
     ...(c.servidor.runtime === "nenhum" ? { estatico: c.tela.pasta ?? (c.tela.modo === "build" ? "tela/dist" : "tela") } : { entrada: c.servidor.entrada ?? ENTRADA_PADRAO[runtimeDoApp] }),
     ferramentas: [...(c.servidor.ferramentas ?? [])],
     limites: { ...LIMITES_PADRAO.app, ...(c.limites ?? {}) },
+    gpu: c.servidor.gpu === true,
     rota: false,
   };
   const extras: ServicoDaInfra[] = c.servicos.map((s) => {
     if (s.tipo === "worker") {
       const runtime = (s.runtime ?? (c.servidor.runtime === "nenhum" ? "node" : c.servidor.runtime)) as RuntimeDaImagem;
-      return { nome: s.nome, tipo: "worker", descricao: s.descricao ?? "", runtime, entrada: s.entrada!, ferramentas: [...(s.ferramentas ?? [])], limites: { ...LIMITES_PADRAO.worker, ...(s.limites ?? {}) }, rota: s.rota };
+      return { nome: s.nome, tipo: "worker", descricao: s.descricao ?? "", runtime, entrada: s.entrada!, ferramentas: [...(s.ferramentas ?? [])], limites: { ...LIMITES_PADRAO.worker, ...(s.limites ?? {}) }, gpu: s.gpu === true, rota: s.rota };
     }
-    return { nome: s.nome, tipo: s.tipo, descricao: s.descricao ?? "", ferramentas: [], limites: { ...LIMITES_PADRAO[s.tipo], ...(s.limites ?? {}) }, rota: false };
+    return { nome: s.nome, tipo: s.tipo, descricao: s.descricao ?? "", ferramentas: [], limites: { ...LIMITES_PADRAO[s.tipo], ...(s.limites ?? {}) }, gpu: false, rota: false };
   });
   if (c.dados.banco === "postgres" && !extras.some((s) => s.tipo === "postgres"))
-    extras.push({ nome: "postgres", tipo: "postgres", descricao: "o banco do app", ferramentas: [], limites: { ...LIMITES_PADRAO.postgres }, rota: false });
+    extras.push({ nome: "postgres", tipo: "postgres", descricao: "o banco do app", ferramentas: [], limites: { ...LIMITES_PADRAO.postgres }, gpu: false, rota: false });
   return [principal, ...extras];
 }
 
@@ -163,6 +173,9 @@ export function gerarCompose(c: ContratoDoApp): string {
         // a internet (onda 3.3): a chave que quem chama as rotas públicas manda em X-API-Key, e quais são elas
         LIFEOS_CHAVE_PUBLICA: "${LIFEOS_CHAVE_PUBLICA:-}",
         LIFEOS_ROTAS_PUBLICAS: "${LIFEOS_ROTAS_PUBLICAS:-}",
+        // o cache que sobrevive a recriar o container (os modelos baixados não descem de novo a cada subida)
+        XDG_CACHE_HOME: CACHE_NO_CONTAINER,
+        HF_HOME: `${CACHE_NO_CONTAINER}/huggingface`,
         ...(s.estatico ? { LIFEOS_TELA: s.estatico } : {}),
         ...(redis ? { REDIS_URL: `redis://${redis.nome}:6379` } : {}),
         ...(pg ? { DATABASE_URL: `postgresql://${POSTGRES.usuario}:${exigir("LIFEOS_PG_SENHA", "o LifeOS dá a senha do banco")}@${pg.nome}:5432/${POSTGRES.banco}` } : {}),
@@ -170,14 +183,14 @@ export function gerarCompose(c: ContratoDoApp): string {
       const deps = ss.filter((x) => x.tipo === "redis" || x.tipo === "postgres");
       const saude = saudeDe(s);
       services[s.nome] = {
-        build: { context: "..", dockerfile: `infra/Dockerfile.${s.runtime}`, args: { FERRAMENTAS: s.ferramentas.join(" ") } },
+        build: { context: "..", dockerfile: `infra/Dockerfile.${s.runtime}`, args: { FERRAMENTAS: s.ferramentas.join(" "), ...(s.gpu ? { GPU: "1" } : {}) } },
         command: comandoDe(s),
         ...comum(s),
         environment: env,
         // os segredos (onda 3.4, `segredo-app.ts`): o compose lê o arquivo; o valor nunca passa pela ponte nem fica aqui
         ...(c.segredos.length ? { env_file: [{ path: exigir("LIFEOS_SEGREDOS", "o LifeOS dá o arquivo dos segredos"), required: true }] } : {}),
         extra_hosts: ["host.docker.internal:host-gateway"],
-        volumes: [`${exigir("LIFEOS_PASTA_DADOS", "o LifeOS dá a pasta de dados")}:/dados`, `${exigir("LIFEOS_PASTA_ARQUIVOS", "o LifeOS dá a pasta de arquivos")}:/arquivos`],
+        volumes: [`${exigir("LIFEOS_PASTA_DADOS", "o LifeOS dá a pasta de dados")}:/dados`, `${exigir("LIFEOS_PASTA_ARQUIVOS", "o LifeOS dá a pasta de arquivos")}:/arquivos`, `${exigir("LIFEOS_PASTA_CACHE", "o LifeOS dá a pasta do cache")}:${CACHE_NO_CONTAINER}`],
         ...(s.tipo === "app" ? { ports: [`127.0.0.1:${exigir("LIFEOS_PORTA", "o LifeOS escolhe a porta")}:${PORTA_NO_CONTAINER}`] } : {}),
         ...(s.rota ? { ports: [`127.0.0.1:${exigir(variavelDaPorta(s.nome), `o LifeOS escolhe a porta do serviço ${s.nome}`)}:${PORTA_NO_CONTAINER}`] } : {}),
         ...(deps.length ? { depends_on: Object.fromEntries(deps.map((d) => [d.nome, { condition: "service_healthy" }])) } : {}),
@@ -216,6 +229,8 @@ export function gerarCompose(c: ContratoDoApp): string {
     "#   LIFEOS_REDE   a rede só deste app (lifeos-<slug>-rede)",
     "#   LIFEOS_BASE   o prefixo do app no portão (/apps/<slug>/); LIFEOS_APP, o slug",
     "#   LIFEOS_PASTA_DADOS, LIFEOS_PASTA_ARQUIVOS  as pastas do app na máquina, montadas em /dados e /arquivos",
+    "#   LIFEOS_PASTA_CACHE  o cache do app na máquina (modelos baixados), montado em /cache; fica fora da exportação",
+    ...(ss.some((s) => s.gpu) ? [`#   A placa de vídeo (${ss.filter((s) => s.gpu).map((s) => s.nome).join(", ")}): está no compose.gpu.yaml, que o LifeOS junta quando a máquina tem NVIDIA`] : []),
     ...(redis ? ["#   LIFEOS_PASTA_REDIS  a pasta do redis na máquina (a fila sobrevive a desligar)"] : []),
     ...(pg ? ["#   LIFEOS_PASTA_POSTGRES, LIFEOS_PG_SENHA  a pasta do banco na máquina e a senha (os serviços recebem DATABASE_URL)"] : []),
     "#   LIFEOS_UID, LIFEOS_GID  o dono das pastas: os containers rodam com ele",
@@ -225,6 +240,19 @@ export function gerarCompose(c: ContratoDoApp): string {
     ...(c.segredos.length ? [`#   LIFEOS_SEGREDOS  o arquivo dos segredos (${c.segredos.map((x) => x.nome).join(", ")}), preenchidos na tela do app; vira variável nos serviços`] : []),
   ];
   return `${cabecalho.join("\n")}\n${stringify({ services, networks: { rede: { name: exigir("LIFEOS_REDE", "o LifeOS dá o nome da rede") } } }, { lineWidth: 0 })}`;
+}
+
+/** O complemento do compose com a placa de vídeo NVIDIA para os serviços com `gpu: true`, ou `null` se nenhum pede. */
+export function gerarComposeGpu(c: ContratoDoApp): string | null {
+  const ss = servicosDaInfra(c).filter((s) => s.gpu);
+  if (!ss.length) return null;
+  const placa = { deploy: { resources: { reservations: { devices: [{ driver: "nvidia", count: "all", capabilities: ["gpu"] }] } } } };
+  const services = Object.fromEntries(ss.map((s) => [s.nome, { ...placa, environment: { NVIDIA_VISIBLE_DEVICES: "all", NVIDIA_DRIVER_CAPABILITIES: "compute,utility" } }]));
+  return [
+    `# ${MARCA} a partir do lifeos-app.json (ponte/src/apps/infra.ts): a placa de vídeo para ${ss.map((s) => s.nome).join(", ")}.`,
+    "# O LifeOS junta este arquivo ao compose.yaml só quando o Docker da máquina tem o runtime da NVIDIA.",
+    stringify({ services }, { lineWidth: 0 }),
+  ].join("\n");
 }
 
 /** O Dockerfile da imagem padrão do LifeOS para o runtime (as ferramentas, como o ffmpeg, chegam no build arg). */
@@ -258,6 +286,10 @@ export function gerarDockerfile(runtime: RuntimeDaImagem): string {
     "RUN if [ -f pyproject.toml ]; then if [ -f uv.lock ]; then uv sync --frozen --no-dev; else uv sync --no-dev; fi; \\",
     "    elif [ -f requirements.txt ]; then uv venv /app/.venv && uv pip install --python /app/.venv/bin/python -r requirements.txt; \\",
     "    else uv venv /app/.venv; fi",
+    "# com gpu: true no contrato, as bibliotecas CUDA 12 e cuDNN 9 (as do PyTorch, do CTranslate2/faster-whisper) no ambiente",
+    'ARG GPU=""',
+    'RUN if [ -n "$GPU" ]; then uv pip install --python /app/.venv/bin/python "nvidia-cublas-cu12>=12,<13" "nvidia-cudnn-cu12>=9,<10"; fi',
+    'ENV LD_LIBRARY_PATH="/app/.venv/lib/python3.12/site-packages/nvidia/cublas/lib:/app/.venv/lib/python3.12/site-packages/nvidia/cudnn/lib"',
     `EXPOSE ${PORTA_NO_CONTAINER}`,
     "",
   ].join("\n");
@@ -299,6 +331,8 @@ createServer((req, res) => {
 export function arquivosDaInfra(c: ContratoDoApp): Record<string, string> {
   const ss = servicosDaInfra(c);
   const arquivos: Record<string, string> = { [ARQUIVO_COMPOSE]: gerarCompose(c) };
+  const gpu = gerarComposeGpu(c);
+  if (gpu) arquivos[ARQUIVO_COMPOSE_GPU] = gpu;
   for (const r of runtimesDe(ss)) {
     arquivos[join(PASTA_DA_INFRA, `Dockerfile.${r}`)] = gerarDockerfile(r);
     arquivos[join(PASTA_DA_INFRA, `Dockerfile.${r}.dockerignore`)] = gerarIgnorados();
@@ -356,6 +390,12 @@ export function prepararInfra(pastaDoApp: string, c: ContratoDoApp): { decisao: 
     writeFileSync(tmp, conteudo);
     renameSync(tmp, alvo);
     escritos.push(rel);
+  }
+  // tirou o gpu do contrato: o complemento gerado sai junto
+  const gpu = join(pastaDoApp, ARQUIVO_COMPOSE_GPU);
+  if (!gerarComposeGpu(c) && existsSync(gpu) && ehGerado(gpu)) {
+    rmSync(gpu);
+    escritos.push(ARQUIVO_COMPOSE_GPU);
   }
   return { decisao, escritos };
 }

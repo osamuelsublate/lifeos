@@ -129,6 +129,8 @@ export const Contrato = z
         entrada: Caminho.optional(),
         /** Ferramentas a mais na imagem gerada pelo LifeOS (`infra.ts`). */
         ferramentas: Ferramentas,
+        /** A placa de vídeo NVIDIA da máquina para o servidor (quando ela tem; sem placa, sobe sem). */
+        gpu: z.boolean().optional(),
       })
       .strict()
       .default({ runtime: "nenhum" }),
@@ -161,6 +163,8 @@ export const Contrato = z
             entrada: Caminho.optional(),
             ferramentas: Ferramentas,
             limites: Limites.optional(),
+            /** A placa de vídeo NVIDIA da máquina para este worker (Whisper, modelos de IA); sem placa, sobe sem. */
+            gpu: z.boolean().optional(),
             rota: z.boolean().default(false),
           })
           .strict(),

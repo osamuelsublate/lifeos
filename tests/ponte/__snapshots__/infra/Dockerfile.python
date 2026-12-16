@@ -10,4 +10,8 @@ ENV UV_PROJECT_ENVIRONMENT=/app/.venv UV_LINK_MODE=copy UV_COMPILE_BYTECODE=1 PY
 RUN if [ -f pyproject.toml ]; then if [ -f uv.lock ]; then uv sync --frozen --no-dev; else uv sync --no-dev; fi; \
     elif [ -f requirements.txt ]; then uv venv /app/.venv && uv pip install --python /app/.venv/bin/python -r requirements.txt; \
     else uv venv /app/.venv; fi
+# com gpu: true no contrato, as bibliotecas CUDA 12 e cuDNN 9 (as do PyTorch, do CTranslate2/faster-whisper) no ambiente
+ARG GPU=""
+RUN if [ -n "$GPU" ]; then uv pip install --python /app/.venv/bin/python "nvidia-cublas-cu12>=12,<13" "nvidia-cudnn-cu12>=9,<10"; fi
+ENV LD_LIBRARY_PATH="/app/.venv/lib/python3.12/site-packages/nvidia/cublas/lib:/app/.venv/lib/python3.12/site-packages/nvidia/cudnn/lib"
 EXPOSE 8080

@@ -39,6 +39,8 @@ export interface PastasDoApp {
   postgres: string;
   senhaDoPostgres: string;
   redis: string;
+  /** O cache dos serviços (`<raiz>/cache/`, montado em `/cache`): modelos baixados; não entra na exportação. */
+  cache: string;
 }
 
 export const pastasDoApp = (pastaDeDados: string, slug: string): PastasDoApp => {
@@ -51,6 +53,7 @@ export const pastasDoApp = (pastaDeDados: string, slug: string): PastasDoApp => 
     postgres: join(raiz, "postgres"),
     senhaDoPostgres: join(raiz, "postgres.senha"),
     redis: join(raiz, "redis"),
+    cache: join(raiz, "cache"),
   };
 };
 
@@ -59,6 +62,7 @@ export function prepararPastas(pastaDeDados: string, slug: string): PastasDoApp 
   const p = pastasDoApp(pastaDeDados, slug);
   mkdirSync(p.dados, { recursive: true, mode: 0o700 });
   mkdirSync(p.arquivos, { recursive: true, mode: 0o700 });
+  mkdirSync(p.cache, { recursive: true, mode: 0o700 });
   return p;
 }
 
@@ -124,6 +128,7 @@ export function prepararDados(o: { pastaDeDados: string; slug: string; pastaDoAp
   const env: Record<string, string> = {
     LIFEOS_PASTA_DADOS: pastas.dados,
     LIFEOS_PASTA_ARQUIVOS: pastas.arquivos,
+    LIFEOS_PASTA_CACHE: pastas.cache,
     LIFEOS_DB: `${DADOS_NO_CONTAINER}/${NOME_DO_BANCO}`,
     LIFEOS_ARQUIVOS: ARQUIVOS_NO_CONTAINER,
   };
